@@ -1,0 +1,34 @@
+# Paketierung als macOS-App (lokaler Gebrauch).
+# Signierung, Notarisierung und Auto-Update sind vorbereitet, aber aus:
+# dafür braucht es Marcels Apple-Developer-Konto (siehe docs/PAKETIERUNG.md).
+appId: io.spacelane.leitstand
+productName: Leitstand
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+asarUnpack:
+  - "**/node_modules/better-sqlite3/**"
+  - "**/node_modules/node-pty/**"
+  - "**/node_modules/@anthropic-ai/claude-agent-sdk/**"
+# Die nativen Module sind schon für Electron gebaut (postinstall: electron-rebuild).
+npmRebuild: false
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dir
+      arch: [arm64]
+    - target: dmg
+      arch: [arm64]
+  # Ohne Developer-ID-Zertifikat: nicht signieren (Ad-hoc-Signatur macht electron-builder auf Apple Silicon selbst).
+  identity: null
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSAppleEventsUsageDescription: Leitstand steuert auf deinen Wunsch andere Apps (Bedienungshilfen).
+  notarize: false
+# Auto-Update: Ziel vorbereitet, solange kein Feed existiert, wird nichts veröffentlicht.
+publish: null
