@@ -1,7 +1,7 @@
 // Connectors: eigene MCP-Server (http oder stdio), gelten für alle Harnesses. Werte nur maskiert, nie zurückgelesen.
 import { useState } from 'react'
-import { Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
-import type { ConnectorInput, ConnectorView as Connector } from '@shared/api/hub'
+import { Download, KeyRound, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
+import type { ConnectorAuth, ConnectorImportCandidate, ConnectorInput, ConnectorView as Connector } from '@shared/api/hub'
 import { HeaderLead } from '../components/HeaderLead'
 import { selectCls } from '../components/hub/ImportDialog'
 import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch } from '../components/ui'
@@ -63,6 +63,8 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
   const [args, setArgs] = useState(joinArgs(initial?.args ?? []))
   const [headers, setHeaders] = useState<EntryDraft[]>((initial?.headers ?? []).map((h) => ({ key: h.key, value: '', hasValue: h.hasValue })))
   const [env, setEnv] = useState<EntryDraft[]>((initial?.env ?? []).map((h) => ({ key: h.key, value: '', hasValue: h.hasValue })))
+  const [auth, setAuth] = useState<ConnectorAuth>(initial?.auth ?? 'none')
+  const [clientId, setClientId] = useState(initial?.oauth?.clientId ?? '')
   const [busy, setBusy] = useState(false)
   const toInput = (list: EntryDraft[]) => list.filter((e) => e.key.trim()).map((e) => ({ key: e.key.trim(), value: e.value ? e.value : null }))
   const submit = async () => {
@@ -74,7 +76,9 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
       command: transport === 'stdio' ? command : null,
       args: transport === 'stdio' ? splitArgs(args) : [],
       headers: transport === 'http' ? toInput(headers) : [],
-      env: transport === 'stdio' ? toInput(env) : []
+      env: transport === 'stdio' ? toInput(env) : [],
+      auth: transport === 'http' ? auth : 'none',
+      oauthClientId: transport === 'http' && auth === 'oauth' ? clientId.trim() || null : null
     }
     setBusy(true)
     const saved = await act('hub.connectors.save', input)
@@ -117,6 +121,17 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
             <Field label="URL">
               <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://mcp.example.com/mcp" />
             </Field>
+            <Field label="Anmeldung" hint={auth === 'oauth' ? 'Nach dem Speichern „Anmelden“ klicken – die Anmeldung läuft in deinem Browser.' : undefined}>
+              <select className={selectCls} value={auth} onChange={(e) => setAuth(e.target.value as ConnectorAuth)}>
+                <option value="none">Keine bzw. Kopfzeilen (z. B. API-Token)</option>
+                <option value="oauth">OAuth (Anmeldung im Browser)</option>
+              </select>
+            </Field>
+            {auth === 'oauth' && (
+              <Field label="Client-ID (optional)" hint="Nur nötig, wenn der Anbieter keine automatische Registrierung kennt. Weiterleitung dann: http://127.0.0.1:33418/callback">
+                <input className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="leer = automatisch registrieren" />
+              </Field>
+            )}
             <EntryEditor label="Kopfzeilen" keyPlaceholder="Authorization" entries={headers} onChange={setHeaders} />
           </>
         ) : (
@@ -137,9 +152,93 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
   )
 }
 
+const SOURCE_LABELS: Record<ConnectorImportCandidate['source'], string> = { 'claude-code': 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode' }
+
+/** Vorhandene MCP-Server aus den CLI-Konfigurationen (nur lesend, Werte maskiert) auswählen und übernehmen. */
+function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (imported: Connector[]) => void | Promise<void> }) {
+  const scan = useApi('hub.connectors.importScan', [])
+  const [sel, setSel] = useState<Set<string> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const items = scan.data ?? []
+  const selected = sel ?? new Set(items.filter((c) => c.status === 'new').map((c) => c.id))
+  const toggle = (id: string) => {
+    const next = new Set(selected)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setSel(next)
+  }
+  const apply = async () => {
+    setBusy(true)
+    const res = await act('hub.connectors.importApply', [...selected])
+    setBusy(false)
+    if (!res) return
+    if (res.imported.length) toast.success(`${res.imported.length} ${res.imported.length === 1 ? 'Connector' : 'Connectors'} übernommen`)
+    for (const s of res.skipped.slice(0, 3)) toast.error(s.reason)
+    await onDone(res.imported)
+  }
+  const statusChip = (c: ConnectorImportCandidate) =>
+    c.status === 'new' ? null : (
+      <span className={cx('rounded-md px-1.5 text-[11px]', c.status === 'duplicate' ? 'bg-[#F3F1EC] text-[#4A4945]' : 'bg-[#FBE3E1] text-[#A33A31]')}>
+        {c.status === 'duplicate' ? `schon da: ${c.duplicateOf}` : 'nicht übernehmbar'}
+      </span>
+    )
+  return (
+    <Modal
+      title="MCP-Server aus CLIs übernehmen"
+      onClose={onClose}
+      width={680}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Abbrechen
+          </Button>
+          <Button variant="primary" disabled={busy || selected.size === 0} onClick={() => void apply()}>
+            {busy ? <Spinner /> : null} {selected.size} übernehmen
+          </Button>
+        </>
+      }
+    >
+      <div className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
+        <p className="m-0 mb-1 text-xs text-muted">
+          Gelesen aus Claude Code, Codex, Gemini CLI und OpenCode – die Dateien werden nicht verändert. Werte von Kopfzeilen und Umgebungsvariablen landen nur im
+          verschlüsselten Speicher.
+        </p>
+        {scan.loading && !scan.data && <Spinner />}
+        {scan.data && items.length === 0 && <span className="text-[13px] text-muted">Keine MCP-Server in den CLI-Konfigurationen gefunden.</span>}
+        {items.map((c) => (
+          <label key={c.id} className={cx('flex items-start gap-2.5 border-b border-[#F0EEEA] py-2.5', c.status !== 'new' && 'opacity-70')}>
+            <input type="checkbox" className="mt-1" disabled={c.status !== 'new'} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[14px] font-medium">{c.name || c.originalName}</span>
+                {c.name && c.name !== c.originalName && <span className="text-xs text-muted">({c.originalName})</span>}
+                <span className="rounded-md bg-[#F3F1EC] px-1.5 text-[11px] text-[#4A4945]">{c.transport === 'http' ? 'HTTP' : c.transport}</span>
+                {statusChip(c)}
+              </div>
+              <span className="text-xs text-muted">
+                {SOURCE_LABELS[c.source]} · {c.origin}
+              </span>
+              {(c.url || c.command) && <span className="truncate font-mono text-xs text-[#4A4945]">{c.url ?? `${c.command} ${joinArgs(c.args)}`}</span>}
+              {(c.headers.length > 0 || c.env.length > 0) && (
+                <span className="text-xs text-muted">{[...c.headers, ...c.env].map((e) => `${e.key}: ${e.masked}`).join(' · ')}</span>
+              )}
+              {c.warnings.map((w) => (
+                <span key={w} className="text-xs text-[#7A5B12]">
+                  ! {w}
+                </span>
+              ))}
+            </div>
+          </label>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
 export function ConnectorsView() {
   const list = useApi('hub.connectors.list', [])
   const [edit, setEdit] = useState<Connector | null | 'new'>(null)
+  const [importing, setImporting] = useState(false)
   const [checking, setChecking] = useState<string | null>(null)
   const items = list.data ?? []
 
@@ -150,6 +249,19 @@ export function ConnectorsView() {
     list.reload()
     if (r?.status === 'ok') toast.success(`„${c.name}“ verbunden · ${r.statusDetail}`)
     else if (r) toast.error(`„${c.name}“: ${r.statusDetail ?? 'nicht erreichbar'}`)
+  }
+  const signIn = async (c: Connector) => {
+    setChecking(c.id)
+    toast.success(`Anmeldung für „${c.name}“ im Browser geöffnet …`)
+    const r = await act('hub.connectors.oauthSignIn', c.id)
+    setChecking(null)
+    list.reload()
+    if (r?.status === 'ok') toast.success(`„${c.name}“ angemeldet · ${r.statusDetail}`)
+    else if (r) toast.error(`„${c.name}“: ${r.statusDetail ?? 'nicht erreichbar'}`)
+  }
+  const signOut = async (c: Connector) => {
+    await act('hub.connectors.oauthSignOut', c.id)
+    list.reload()
   }
   const remove = async (c: Connector) => {
     if (!window.confirm(`Connector „${c.name}“ entfernen? Gespeicherte Werte werden gelöscht.`)) return
@@ -166,7 +278,10 @@ export function ConnectorsView() {
         <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
           <div className="flex items-center gap-3">
             <h1 className="m-0 font-serif text-[30px] font-normal">Connectors</h1>
-            <Button variant="primary" className="ml-auto" onClick={() => setEdit('new')}>
+            <Button className="ml-auto" onClick={() => setImporting(true)}>
+              <Download size={14} /> Aus CLIs übernehmen
+            </Button>
+            <Button variant="primary" onClick={() => setEdit('new')}>
               <Plus size={14} /> Connector hinzufügen
             </Button>
           </div>
@@ -205,8 +320,27 @@ export function ConnectorsView() {
                     {c.checkedAt && <span className="text-muted"> · geprüft {relTime(c.checkedAt)}</span>}
                   </div>
                   {c.status === 'ok' && c.tools.length > 0 && <div className="truncate text-xs text-faint" title={c.tools.join(', ')}>{c.tools.join(', ')}</div>}
+                  {c.auth === 'oauth' && c.oauth && (
+                    <div className={cx('flex items-center gap-1.5 text-xs', c.oauth.error ? 'text-[#A33A31]' : 'text-muted')}>
+                      <KeyRound size={12} className="flex-none" />
+                      {c.oauth.signedIn
+                        ? `OAuth angemeldet${c.oauth.expiresAt ? ` · Token bis ${new Date(c.oauth.expiresAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : ''}${c.oauth.hasRefreshToken ? ' · frischt sich selbst auf' : ''}`
+                        : 'OAuth: nicht angemeldet'}
+                      {c.oauth.error && <span> · {c.oauth.error}</span>}
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-none items-center gap-1">
+                  {c.auth === 'oauth' && (
+                    <Button size="sm" onClick={() => void signIn(c)} disabled={checking === c.id}>
+                      <KeyRound size={12} /> {c.oauth?.signedIn ? 'Neu anmelden' : 'Anmelden'}
+                    </Button>
+                  )}
+                  {c.auth === 'oauth' && c.oauth?.signedIn && (
+                    <IconButton label="Abmelden" onClick={() => void signOut(c)}>
+                      <LogOut size={14} />
+                    </IconButton>
+                  )}
                   <Button size="sm" onClick={() => void check(c)} disabled={checking === c.id}>
                     {checking === c.id ? <Spinner /> : <RefreshCw size={12} />} {c.status === 'unknown' ? 'Prüfen' : 'Neu verbinden'}
                   </Button>
@@ -222,6 +356,18 @@ export function ConnectorsView() {
           </div>
         </div>
       </div>
+      {importing && (
+        <ImportDialog
+          onClose={() => setImporting(false)}
+          onDone={async (imported) => {
+            setImporting(false)
+            list.reload()
+            // gleich prüfen, damit Status und Werkzeuge stimmen
+            for (const c of imported) if (c.enabled) await act('hub.connectors.check', c.id)
+            list.reload()
+          }}
+        />
+      )}
       {edit && (
         <ConnectorDialog
           initial={edit === 'new' ? null : edit}

@@ -116,5 +116,14 @@ export const migrations: FeatureMigration[] = [
     PRIMARY KEY (connector_id, kind, key)
   );
   `
+  },
+  {
+    // OAuth für entfernte Connectors: Art der Anmeldung und nicht geheime Angaben (Ablauf, Aussteller, eigene Client-ID).
+    // Token und Client-Daten liegen verschlüsselt in hub_connector_secrets (kind 'oauth').
+    name: 'hub-2-connector-oauth',
+    sql: `
+  ALTER TABLE hub_connectors ADD COLUMN auth TEXT NOT NULL DEFAULT 'none';
+  ALTER TABLE hub_connectors ADD COLUMN auth_meta TEXT NOT NULL DEFAULT '{}';
+  `
   }
 ]

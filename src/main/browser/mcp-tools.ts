@@ -115,7 +115,7 @@ export function registerBrowserMcpTools(server: McpServer, scope: BrowserToolSco
     BROWSER_TOOL_NAMES.appControlStatus,
     {
       description:
-        'Sagt, ob die App-Steuerung per macOS-Bedienungshilfen bereit ist und was fehlt. Fordert keine Berechtigung an und ändert keine Einstellungen. Die Aktionen selbst sind noch nicht gebaut.',
+        'Sagt, ob die App-Steuerung per macOS-Bedienungshilfen bereit ist und was fehlt. Fordert keine Berechtigung an und ändert keine Einstellungen. Die Aktionen sind app_list, app_focus, app_ui_tree, app_click, app_type.',
       inputSchema: {}
     },
     async () =>

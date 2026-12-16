@@ -5,7 +5,7 @@ import { CLAUDE_MCP_TOOL_TIMEOUT, ClaudeStreamParser, buildClaudeArgs, claudeAll
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CodexJsonParser, buildCodexArgs, codexExtraMcp, codexFallbackModel, isCodexNotice } from '../src/main/harness/codex'
+import { CodexJsonParser, buildCodexArgs, codexExtraMcp, codexFallbackModel, codexSecretEnvArgs, isCodexNotice } from '../src/main/harness/codex'
 import { GeminiStreamParser, buildGeminiArgs, geminiSettings } from '../src/main/harness/gemini'
 import { OpenCodeEventParser, OpenCodeSecretFiles, SseParser, opencodeConfig, splitModel } from '../src/main/harness/opencode'
 import type { HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
@@ -148,6 +148,13 @@ describe('Codex', () => {
     const r = buildCodexArgs({ ...baseInput, resumeSessionId: 'abc' })
     expect(r.slice(-3)).toEqual(['resume', 'abc', '-'])
   })
+  it('Sandbox: lokal und SSH workspace-write, Docker danger-full-access (Container ist die Grenze)', () => {
+    expect(buildCodexArgs(baseInput)).toContain('sandbox_mode="workspace-write"')
+    expect(buildCodexArgs({ ...baseInput, location: { kind: 'ssh', cwd: '/srv', host: 'box' } })).toContain('sandbox_mode="workspace-write"')
+    const d = buildCodexArgs({ ...baseInput, location: { kind: 'docker', cwd: '/work', host: 'dev' } })
+    expect(d).toContain('sandbox_mode="danger-full-access"')
+    expect(d).not.toContain('sandbox_mode="workspace-write"')
+  })
 })
 
 describe('Gemini CLI', () => {
@@ -245,6 +252,30 @@ describe('Connector-Geheimnisse nicht für Shell-Befehle der Harness sichtbar', 
       expect(args).toContain(`shell_environment_policy.set.${name}=""`)
     }
     expect(args).not.toContain('shell_environment_policy.exclude') // würde eine eigene exclude-/filters-Konfiguration überschreiben
+  })
+
+  it('Codex: alle Connector-Variablen leeren (auch DATABASE_URL), nie PATH/HOME/USER/SHELL/LANG/LC_*', () => {
+    const names = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TERM', 'TMPDIR', 'PWD', 'SSH_AUTH_SOCK', 'GPG_AGENT_INFO', 'DATABASE_URL', 'GITHUB_PAT', 'my_api_key', 'LEITSTAND_MCP_SECRET_X_H0']
+    const set = codexSecretEnvArgs(names).filter((a) => a !== '-c').map((a) => a.replace(/^shell_environment_policy\.set\.|=""$/g, ''))
+    expect(set).toEqual(['DATABASE_URL', 'GITHUB_PAT', 'my_api_key', 'LEITSTAND_MCP_SECRET_X_H0'])
+    // stdio-Connector: harmlos benannte Geheimnisse werden geleert, PATH nicht
+    const a = buildCodexArgs({ ...baseInput, extraMcp: [{ name: 'db', transport: 'stdio', command: 'npx', env: { PATH: '/x', DATABASE_URL: 'postgres://u:G@h/db' } }] })
+    expect(a).toContain('shell_environment_policy.set.DATABASE_URL=""')
+    expect(a.join(' ')).not.toContain('shell_environment_policy.set.PATH')
+    expect(a.join(' ')).not.toContain('postgres://')
+  })
+
+  it('Codex: Variablennamen von „a-b“ und „a_b“ kollidieren nicht', () => {
+    const ex = codexExtraMcp([
+      { name: 'a-b', transport: 'http', url: 'https://x.dev/1', headers: { Authorization: 'Bearer EINS' } },
+      { name: 'a_b', transport: 'http', url: 'https://x.dev/2', headers: { Authorization: 'Bearer ZWEI' } }
+    ])
+    const names = Object.keys(ex.env)
+    expect(names).toHaveLength(2)
+    expect(new Set(Object.values(ex.env))).toEqual(new Set(['Bearer EINS', 'Bearer ZWEI']))
+    for (const n of names) expect(n).toMatch(/^LEITSTAND_MCP_SECRET_A_B_[0-9A-F]{6}_H0$/)
+    // einfache Namen bleiben lesbar
+    expect(Object.keys(codexExtraMcp([{ name: 'github', transport: 'http', url: 'https://x.dev', headers: { A: 'b' } }]).env)).toEqual(['LEITSTAND_MCP_SECRET_GITHUB_H0'])
   })
 
   it('OpenCode: Konfiguration enthält nur {file:…}-Verweise auf 0600-Dateien, die nach dem Lauf gelöscht werden', () => {

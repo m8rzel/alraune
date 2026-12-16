@@ -11,7 +11,7 @@ import { slugify } from '../db/repo'
 import { findTailscaleCli, readStatus } from '../handoff/tailscale'
 import { workLocationFor } from '../harness/types'
 import { findBinary } from '../harness/util'
-import { createProjectContainer, dockerStatus, inspectContainer, mountsCover } from './docker'
+import { createProjectContainer, dockerStatus, inspectContainer, LOGIN_MOUNT_ROOT, mountsCover } from './docker'
 import { ensureRemoteFolder, probeContainer, probeSsh, REMOTE_CLIS } from './remote'
 
 /** Host-Aliasse aus einer ssh_config (ohne Muster wie * ? !). Include wird nicht verfolgt. */
@@ -94,7 +94,8 @@ export async function checkLocation(projectId: string, location: string): Promis
       else {
         const p = await probeContainer(loc.host!, project.path)
         const mounted = mountsCover(c.mounts, project.path)
-        r = { ...base, ...p, running: true, mounted, image: c.image, detail: p.detail ?? (mounted ? null : 'Projektordner ist nicht unter demselben Pfad eingebunden.') }
+        const logins = c.mounts.filter((m) => m.destination.startsWith(`${LOGIN_MOUNT_ROOT}/`)).map((m) => m.destination.split('/')[2])
+        r = { ...base, ...p, running: true, mounted, logins, image: c.image, detail: p.detail ?? (mounted ? null : 'Projektordner ist nicht unter demselben Pfad eingebunden.') }
       }
     }
   } else if (loc.kind === 'ssh') {
@@ -146,11 +147,18 @@ export function containerNameFor(project: Project): string {
   return `leitstand-${slug}-${project.id.slice(-6).toLowerCase().replace(/[^a-z0-9]/g, '')}`
 }
 
-export async function createContainerFor(projectId: string, image: string): Promise<DockerContainer> {
+export async function createContainerFor(projectId: string, image: string, opts: { mountLogins?: boolean } = {}): Promise<DockerContainer> {
   const project = projectOrThrow(projectId)
   if (!existsSync(project.path)) throw new Error(`Projektordner ${project.path} fehlt.`)
   const name = containerNameFor(project)
-  const c = await createProjectContainer({ name, image, projectId, projectPath: project.path, worktreesDir: join(getCtx().dataDir, 'worktrees', projectId) })
+  const c = await createProjectContainer({
+    name,
+    image,
+    projectId,
+    projectPath: project.path,
+    worktreesDir: join(getCtx().dataDir, 'worktrees', projectId),
+    mountLogins: opts.mountLogins === true
+  })
   getRepo().db.prepare('INSERT OR REPLACE INTO location_containers (container, project_id, image, created_at) VALUES (?, ?, ?, ?)').run(name, projectId, image, nowIso())
   return c
 }

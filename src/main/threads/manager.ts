@@ -15,6 +15,7 @@ import { HARNESS_EFFORTS, type ThreadSessionInfo } from '@shared/api/phase2'
 import type { McpServerSpec } from '@shared/api/hub'
 import { nowIso } from '../db/db'
 import { getAdapter } from '../harness/registry'
+import { refreshExpiringTokens } from '../hub/connector-oauth'
 import { getActiveConnectors } from '../hub/connectors'
 import { assertLocationSupported, type HarnessEvent, type HarnessRun, workLocationFor } from '../harness/types'
 import { getMcpEndpoint } from '../mcp/endpoint'
@@ -239,7 +240,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     effort: t.effort,
     resumeSessionId,
     mcp,
-    extraMcp: activeConnectors()
+    extraMcp: await activeConnectors()
   })
   ar.run = run
 
@@ -411,9 +412,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
 // ---------------------------------------------------------------------------------------------
 // Sitzungen je Harness, Übergabe und Ausweich bei Limit
 
-/** Connectors des Nutzers (entschlüsselt); Fehler dürfen den Lauf nicht verhindern. */
-function activeConnectors(): McpServerSpec[] {
+/** Connectors des Nutzers (entschlüsselt); Fehler dürfen den Lauf nicht verhindern. OAuth-Token vorher auffrischen (höchstens 10 s). */
+async function activeConnectors(): Promise<McpServerSpec[]> {
   try {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([refreshExpiringTokens().catch(() => undefined), new Promise((r) => (timer = setTimeout(r, 10_000)))])
+    clearTimeout(timer)
     return getActiveConnectors()
   } catch (err) {
     console.error('[threads] Connectors nicht lesbar:', (err as Error).message)

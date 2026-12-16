@@ -7,6 +7,8 @@ import { HARNESS_LABELS } from '@shared/types'
 import { act, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
+import { ConnectorPermissions } from './ConnectorPermissions'
+import { AppGrants } from '../browser/AppGrants'
 
 type ListKey = 'allowedDirs' | 'autoAllow' | 'alwaysAsk' | 'deny' | 'allowTools'
 
@@ -177,6 +179,7 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
               <span className="text-muted">{probeRes.reason}</span>
             </div>
           )}
+          <ConnectorPermissions perms={p} onSave={(patch) => void save(patch)} />
           <div className="flex flex-col gap-1.5 border-t border-[#F0EEEA] pt-2.5">
             <span className="text-[13px] font-medium">Websites im Browser</span>
             <span className="text-xs text-muted">Dauerhaft erlaubt für dieses Projekt. Entziehen wirkt ab dem nächsten Browser-Fenster.</span>
@@ -198,6 +201,7 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
               </span>
             ))}
           </div>
+          <AppGrants projectId={projectId} />
           <div className="flex flex-col gap-1.5 border-t border-[#F0EEEA] pt-2.5">
             <button className="flex items-center gap-1.5 self-start text-[13px] font-medium" onClick={() => setShowHarness((v) => !v)}>
               Was jede Harness davon durchsetzt

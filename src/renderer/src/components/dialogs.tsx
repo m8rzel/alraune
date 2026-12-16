@@ -7,6 +7,7 @@ import { useStore } from '../lib/store'
 import { cx, PROJECT_COLORS } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Button, Field, HarnessBadge, inputCls, Modal, ProgressRing, ProjectIcon, Spinner, textareaCls } from './ui'
+import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
 
 export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const s = useStore()
@@ -298,7 +299,8 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
 
 export function NewThreadDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const s = useStore()
-  const harness = useApi('harness.list', [])
+  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  const loginHints = useLoginHints()
   const [title, setTitle] = useState('')
   const [prompt, setPrompt] = useState('')
   const [h, setH] = useState<HarnessId | ''>('')
@@ -344,6 +346,10 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
   }
 
   const list = harness.data ?? (Object.keys(HARNESS_LABELS) as HarnessId[]).map((id) => ({ id, label: HARNESS_LABELS[id], status: 'connected' as const, detail: null }))
+  // Gewählte Harness ohne Login: Karte mit Befehl, Start erst nach erkanntem Login
+  const loginHint = h ? (loginHints.data ?? []).find((x) => x.harness === h) : undefined
+  const blockedByLogin = !!loginHint && !loginHint.optional
+  useLoginRecheck(loginHint ? [loginHint.harness] : [])
   return (
     <Modal
       title="Neuer Thread"
@@ -354,7 +360,7 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
           <Button variant="ghost" onClick={onClose}>
             Abbrechen
           </Button>
-          <Button variant="primary" disabled={!prompt.trim() || busy} onClick={start}>
+          <Button variant="primary" disabled={!prompt.trim() || busy || blockedByLogin} onClick={start}>
             {busy ? 'Startet …' : 'Thread starten'}
           </Button>
         </>
@@ -381,9 +387,9 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
             <select className={inputCls} value={h} onChange={(e) => setH(e.target.value as HarnessId | '')}>
               <option value="">Router entscheidet</option>
               {list.map((x) => (
-                <option key={x.id} value={x.id} disabled={x.status !== 'connected'}>
+                <option key={x.id} value={x.id} disabled={x.status !== 'connected' && x.status !== 'not_logged_in'}>
                   {x.label}
-                  {x.status !== 'connected' ? ' (nicht verbunden)' : ''}
+                  {x.status === 'not_logged_in' ? ' (nicht angemeldet)' : x.status !== 'connected' ? ' (nicht verbunden)' : ''}
                 </option>
               ))}
             </select>
@@ -399,6 +405,7 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
             </select>
           </Field>
         </div>
+        {loginHint && <HarnessLoginCard hint={loginHint} compact />}
         {!h && (preview || previewErr) && (
           <div className="flex items-start gap-2 rounded-lg bg-[#F7F6F3] px-3 py-2 text-xs leading-normal text-[#4A4945]">
             {preview ? (

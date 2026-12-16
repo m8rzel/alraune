@@ -4,6 +4,7 @@ import type { HarnessId, HarnessInfo, Message } from '@shared/types'
 import { HARNESS_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
 import { Composer } from '../../components/Composer'
 import { DecisionCard } from '../../components/DecisionCard'
+import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../../components/HarnessLoginCard'
 import { Markdown } from '../../components/Markdown'
 import { TerminalView } from '../../components/TerminalView'
 import { Chip, Empty, IconButton, Spinner } from '../../components/ui'
@@ -125,6 +126,17 @@ function HarnessSwitcher({
   onPick: (h: HarnessId, mode: 'once' | 'rule' | null) => void
 }) {
   const [ask, setAsk] = useState<HarnessId | null>(null)
+  const [login, setLogin] = useState<HarnessId | null>(null)
+  const loginHints = useLoginHints()
+  const loginHint = login ? (loginHints.data ?? []).find((x) => x.harness === login) : undefined
+  useLoginRecheck(loginHint ? [loginHint.harness] : [])
+  // Angemeldet erkannt: Karte schließen und gleich nach dem Merken fragen
+  useEffect(() => {
+    if (login && loginHints.data && !loginHint && list?.find((x) => x.id === login)?.status === 'connected') {
+      setAsk(login)
+      setLogin(null)
+    }
+  }, [login, loginHint, loginHints.data, list])
   const items = list ?? (Object.keys(HARNESS_LABELS) as HarnessId[]).map((id) => ({ id, label: HARNESS_LABELS[id], status: 'connected', detail: null }) as unknown as HarnessInfo)
   const selected = pending?.harness ?? current
   return (
@@ -135,11 +147,14 @@ function HarnessSwitcher({
         return (
           <button
             key={h.id}
-            disabled={!ok && h.id !== current}
+            disabled={!ok && h.status !== 'not_logged_in' && h.id !== current}
             title={ok ? h.label : `${h.label}: ${reason}`}
             onClick={() => {
               if (h.id === current) onPick(current, null)
-              else setAsk(h.id)
+              else if (h.status === 'not_logged_in') {
+                setAsk(null)
+                setLogin(h.id)
+              } else setAsk(h.id)
             }}
             className={cx(
               'h-[26px] rounded-[7px] border px-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40',
@@ -150,6 +165,14 @@ function HarnessSwitcher({
           </button>
         )
       })}
+      {loginHint && (
+        <div className="absolute right-0 bottom-9 z-20 flex w-[360px] flex-col gap-2 rounded-xl border border-line bg-white p-2 shadow-[0_6px_18px_rgba(0,0,0,0.06)] animate-pop-in">
+          <HarnessLoginCard hint={loginHint} compact className="border-0" />
+          <button className="self-end px-1 text-xs text-muted hover:text-ink" onClick={() => setLogin(null)}>
+            Schließen
+          </button>
+        </div>
+      )}
       {ask && (
         <div className="absolute right-0 bottom-9 z-20 flex w-[320px] flex-col gap-2 rounded-xl border border-line bg-white p-3 shadow-[0_6px_18px_rgba(0,0,0,0.06)] animate-pop-in">
           <span className="text-[13px] text-muted">

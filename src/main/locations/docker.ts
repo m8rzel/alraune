@@ -2,8 +2,9 @@
 // Kein Image wird ungefragt gezogen – pullImage läuft nur auf ausdrücklichen Klick in der Oberfläche.
 // Keine Electron-Abhängigkeit.
 import { execFile } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
-import { sep } from 'node:path'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, sep } from 'node:path'
 import { childPathEnv } from '../harness/util'
 import { dockerBin } from './remote'
 
@@ -118,11 +119,69 @@ export async function containerMountsPath(name: string, path: string): Promise<b
   return c.exists && mountsCover(c.mounts, path)
 }
 
+/** Ordner im Container, unter dem Login-Dateien read-only liegen (je CLI ein Unterordner). */
+export const LOGIN_MOUNT_ROOT = '/leitstand-logins'
+
+export interface LoginMount {
+  cli: 'codex' | 'claude' | 'gemini' | 'opencode'
+  /** Datei auf diesem Mac. */
+  hostPath: string
+  /** Ziel im Container (read-only). */
+  containerPath: string
+  exists: boolean
+  /** Warum es fehlt, z. B. Login im macOS-Schlüsselbund. */
+  note: string | null
+}
+
+/**
+ * Login-Dateien der CLIs, die read-only in einen Container eingehängt werden können – nur einzelne Dateien,
+ * keine Verläufe oder Einstellungen. Claude Code legt den Login auf macOS im Schlüsselbund ab; dann gibt es keine Datei.
+ */
+export function loginMountCandidates(env: NodeJS.ProcessEnv = process.env, home = homedir()): LoginMount[] {
+  const codexHome = env.CODEX_HOME || join(home, '.codex')
+  const claudeHome = env.CLAUDE_CONFIG_DIR || join(home, '.claude')
+  const xdg = env.XDG_DATA_HOME || join(home, '.local/share')
+  const list: Array<Omit<LoginMount, 'exists' | 'note'> & { missingNote: string }> = [
+    { cli: 'codex', hostPath: join(codexHome, 'auth.json'), containerPath: `${LOGIN_MOUNT_ROOT}/codex/auth.json`, missingNote: 'Codex ist nicht angemeldet (`codex login`).' },
+    {
+      cli: 'claude',
+      hostPath: join(claudeHome, '.credentials.json'),
+      containerPath: `${LOGIN_MOUNT_ROOT}/claude/.credentials.json`,
+      missingNote: 'Claude Code speichert den Login auf macOS im Schlüsselbund – keine Datei zum Einhängen.'
+    },
+    { cli: 'gemini', hostPath: join(home, '.gemini', 'oauth_creds.json'), containerPath: `${LOGIN_MOUNT_ROOT}/gemini/oauth_creds.json`, missingNote: 'Gemini CLI ist nicht angemeldet.' },
+    { cli: 'opencode', hostPath: join(xdg, 'opencode', 'auth.json'), containerPath: `${LOGIN_MOUNT_ROOT}/opencode/auth.json`, missingNote: 'OpenCode hat keine Zugänge.' }
+  ]
+  return list.map(({ missingNote, ...m }) => {
+    let exists = false
+    try {
+      exists = existsSync(m.hostPath) && statSync(m.hostPath).isFile()
+    } catch {
+      exists = false
+    }
+    return { ...m, exists, note: exists ? null : missingNote }
+  })
+}
+
+/** docker-Argumente für die read-only-Logins (nur vorhandene Dateien). */
+export function loginMountArgs(mounts: LoginMount[]): string[] {
+  return mounts.filter((m) => m.exists).flatMap((m) => ['-v', `${m.hostPath}:${m.containerPath}:ro`])
+}
+
 /**
  * Container für ein Projekt anlegen und starten: Projektordner und Worktree-Ordner unter demselben Pfad eingebunden,
- * Arbeitsordner = Projektordner, hält sich mit `tail -f /dev/null` am Leben. Logins der CLIs werden NICHT kopiert.
+ * Arbeitsordner = Projektordner, hält sich mit `tail -f /dev/null` am Leben. Logins der CLIs werden nie kopiert; mit
+ * mountLogins werden nur die Login-Dateien read-only unter /leitstand-logins eingehängt (Boot-Skript in remote.ts verlinkt sie).
  */
-export async function createProjectContainer(opts: { name: string; image: string; projectId: string; projectPath: string; worktreesDir: string }): Promise<DockerContainerInfo> {
+export async function createProjectContainer(opts: {
+  name: string
+  image: string
+  projectId: string
+  projectPath: string
+  worktreesDir: string
+  /** Nur auf ausdrücklichen Haken des Nutzers: Login-Dateien read-only einhängen (Standard aus). */
+  mountLogins?: boolean
+}): Promise<DockerContainerInfo> {
   if (!IMAGE_RE.test(opts.image)) throw new Error('Ungültiger Image-Name')
   if (!CONTAINER_RE.test(opts.name)) throw new Error('Ungültiger Container-Name')
   mkdirSync(opts.worktreesDir, { recursive: true })
@@ -140,6 +199,7 @@ export async function createProjectContainer(opts: { name: string; image: string
     `${opts.projectPath}:${opts.projectPath}`,
     '-v',
     `${opts.worktreesDir}:${opts.worktreesDir}`,
+    ...(opts.mountLogins ? ['--label', 'leitstand.logins=ro', ...loginMountArgs(loginMountCandidates())] : []),
     '-w',
     opts.projectPath,
     '--entrypoint',

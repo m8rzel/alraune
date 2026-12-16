@@ -3,6 +3,7 @@ import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { HarnessInfo, RoutingRule } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
+import { HarnessLoginCards } from '../components/HarnessLoginCard'
 import { RuleDialog } from '../components/RuleDialog'
 import { QuotaPanel } from '../components/phase2/QuotaPanel'
 import { Button, Empty, HarnessTile, IconButton, Pill, Spinner, Switch } from '../components/ui'
@@ -25,7 +26,7 @@ function HarnessRow({ h, first }: { h: HarnessInfo; first: boolean }) {
     h.status === 'not_installed'
       ? `Installiere die ${h.label} und starte „Neu prüfen“.`
       : h.status === 'not_logged_in'
-        ? `Melde dich im Terminal bei ${h.label} an.`
+        ? `Nicht angemeldet – Befehl siehe Karte unten.`
         : (h.detail ?? h.binaryPath ?? '')
   return (
     <div className={cx('flex items-center gap-3.5 px-4 py-3.5', !first && 'border-t border-[#F0EEEA]')}>
@@ -104,6 +105,8 @@ export function HarnessView() {
             )}
             {harness.data?.map((h, i) => <HarnessRow key={h.id} h={h} first={i === 0} />)}
           </section>
+
+          <HarnessLoginCards />
 
           <QuotaPanel />
 

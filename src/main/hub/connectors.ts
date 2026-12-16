@@ -5,12 +5,12 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import type { ConnectorInput, ConnectorView, McpServerSpec } from '@shared/api/hub'
+import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorView, McpServerSpec } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 
 type Row = Record<string, any>
-type SecretKind = 'header' | 'env'
+type SecretKind = 'header' | 'env' | 'oauth'
 const db = () => getRepo().db
 const CHECK_TIMEOUT_MS = 15_000
 const RESERVED_NAMES = new Set(['leitstand'])
@@ -39,12 +39,16 @@ export function setSecretCipher(c: SecretCipher | null): void {
 
 const NAME_RE = /^[a-z0-9_-]{1,40}$/
 const HEADER_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/
+/** Query-Parameter, die nach Geheimnis aussehen (Vergleich in Kleinbuchstaben). */
+const URL_SECRET_PARAMS = new Set(['token', 'api_key', 'apikey', 'key', 'access_token', 'secret', 'password', 'auth'])
 const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export function validateConnector(input: ConnectorInput): void {
   const name = input.name?.trim() ?? ''
   if (!NAME_RE.test(name)) throw new Error('Name: nur Kleinbuchstaben, Ziffern, - und _ (höchstens 40 Zeichen)')
   if (RESERVED_NAMES.has(name)) throw new Error(`Der Name „${name}“ ist für Leitstand reserviert`)
+  // „__“ trennt in mcp__<connector>__<werkzeug> Connector und Werkzeug (Rechte)
+  if (name.includes('__')) throw new Error('Name: bitte kein doppeltes „__“')
   if (input.transport === 'http') {
     let u: URL
     try {
@@ -54,6 +58,9 @@ export function validateConnector(input: ConnectorInput): void {
     }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('Nur http- und https-URLs')
     if (u.username || u.password) throw new Error('Zugangsdaten bitte nicht in die URL, sondern als Kopfzeile eintragen')
+    // URLs landen unverschlüsselt in DB, Ansicht und Harness-Argumenten → Geheimnisse gehören in verschlüsselte Kopfzeilen
+    const secretParam = [...u.searchParams.keys()].find((k) => URL_SECRET_PARAMS.has(k.toLowerCase()))
+    if (secretParam) throw new Error(`Die URL enthält ein Geheimnis („${secretParam}“) – bitte aus der URL entfernen und als Kopfzeile eintragen (z. B. Authorization)`)
     for (const h of input.headers ?? []) if (!HEADER_RE.test(h.key.trim())) throw new Error(`Ungültiger Kopfzeilen-Name „${h.key}“`)
   } else if (input.transport === 'stdio') {
     const cmd = (input.command ?? '').trim()
@@ -89,9 +96,83 @@ function secretsOf(connectorId: string, kind: SecretKind): { key: string; value_
   }[]
 }
 
+// ---------- OAuth-Zustand (nicht geheim, Spalte auth_meta) ----------
+
+/** Feste Weiterleitung für eine eigene Client-ID (muss beim Anbieter eingetragen werden). */
+export const OAUTH_FIXED_REDIRECT_PORT = 33418
+export const oauthFixedRedirectUrl = () => `http://127.0.0.1:${OAUTH_FIXED_REDIRECT_PORT}/callback`
+
+export interface OAuthMeta {
+  clientId?: string | null
+  signedInAt?: string | null
+  expiresAt?: string | null
+  hasRefreshToken?: boolean
+  issuer?: string | null
+  error?: string | null
+}
+
+export function getAuthMeta(id: string): OAuthMeta {
+  try {
+    return JSON.parse((row(id).auth_meta as string) || '{}') as OAuthMeta
+  } catch {
+    return {}
+  }
+}
+
+export function setAuthMeta(id: string, patch: OAuthMeta): void {
+  const next = { ...getAuthMeta(id), ...patch }
+  db().prepare('UPDATE hub_connectors SET auth_meta = ? WHERE id = ?').run(JSON.stringify(next), id)
+}
+
+function oauthState(r: Row): ConnectorOAuthState {
+  let m: OAuthMeta = {}
+  try {
+    m = JSON.parse(r.auth_meta || '{}')
+  } catch {
+    /* leer */
+  }
+  const hasTokens = !!db().prepare("SELECT 1 FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth' AND key = 'tokens'").get(r.id)
+  return {
+    signedIn: hasTokens,
+    expiresAt: m.expiresAt ?? null,
+    hasRefreshToken: !!m.hasRefreshToken,
+    issuer: m.issuer ?? null,
+    clientId: m.clientId ?? null,
+    redirectUrl: m.clientId ? oauthFixedRedirectUrl() : null,
+    error: m.error ?? null
+  }
+}
+
+/** Ein verschlüsselter Wert (OAuth-Token, Client-Daten) – nur im Hauptprozess. */
+export function getConnectorSecret(id: string, kind: SecretKind, key: string): string | null {
+  const r = db().prepare('SELECT value_enc FROM hub_connector_secrets WHERE connector_id = ? AND kind = ? AND key = ?').get(id, kind, key) as { value_enc: string } | undefined
+  return r ? cipher.decrypt(r.value_enc) : null
+}
+
+export function setConnectorSecret(id: string, kind: SecretKind, key: string, value: string | null): void {
+  if (value === null) {
+    db().prepare('DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = ? AND key = ?').run(id, kind, key)
+    return
+  }
+  db()
+    .prepare('INSERT INTO hub_connector_secrets (connector_id, kind, key, value_enc) VALUES (?, ?, ?, ?) ON CONFLICT(connector_id, kind, key) DO UPDATE SET value_enc = excluded.value_enc')
+    .run(id, kind, key, cipher.encrypt(value))
+}
+
+/** OAuth-Token und Client-Daten löschen (Abmelden). */
+export function clearOAuth(id: string, keepClient = false): void {
+  db()
+    .prepare(`DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'${keepClient ? " AND key <> 'client'" : ''}`)
+    .run(id)
+  setAuthMeta(id, { signedInAt: null, expiresAt: null, hasRefreshToken: false, error: null })
+}
+
 function toView(r: Row): ConnectorView {
   const masked = (kind: SecretKind) => secretsOf(r.id, kind).map((s) => ({ key: s.key, hasValue: !!s.value_enc }))
+  const auth: ConnectorAuth = r.auth === 'oauth' ? 'oauth' : 'none'
   return {
+    auth,
+    ...(auth === 'oauth' ? { oauth: oauthState(r) } : {}),
     id: r.id,
     name: r.name,
     transport: r.transport,
@@ -114,6 +195,10 @@ function row(id: string): Row {
   const r = db().prepare('SELECT * FROM hub_connectors WHERE id = ?').get(id) as Row | undefined
   if (!r) throw new Error('Connector nicht gefunden')
   return r
+}
+
+export function connectorRow(id: string): Row {
+  return row(id)
 }
 
 export function getConnector(id: string): ConnectorView {
@@ -156,9 +241,12 @@ export function saveConnector(input: ConnectorInput): ConnectorView {
   const headers = input.transport === 'http' ? input.headers : []
   const env = input.transport === 'stdio' ? input.env : []
   let id = input.id
+  const prev = id ? row(id) : null
+  const auth: ConnectorAuth = input.transport !== 'http' ? 'none' : (input.auth ?? (prev?.auth as ConnectorAuth | undefined) ?? 'none')
+  const clientId = input.oauthClientId === undefined ? undefined : input.oauthClientId?.trim() || null
+  if (clientId && !/^[\x21-\x7e]{1,200}$/.test(clientId)) throw new Error('Ungültige Client-ID')
   db().transaction(() => {
     if (id) {
-      row(id)
       db()
         .prepare(
           `UPDATE hub_connectors SET name=?, transport=?, url=?, command=?, args=?, enabled=COALESCE(?, enabled), status='unknown', status_detail=NULL, tools='[]', checked_at=NULL, updated_at=? WHERE id=?`
@@ -172,6 +260,14 @@ export function saveConnector(input: ConnectorInput): ConnectorView {
     }
     writeSecrets(id!, 'header', headers)
     writeSecrets(id!, 'env', env)
+    const prevMeta: OAuthMeta = prev ? JSON.parse(prev.auth_meta || '{}') : {}
+    // Andere URL, andere Client-ID oder OAuth aus: alte Token/Client-Daten passen nicht mehr
+    const urlChanged = !!prev && prev.url !== url
+    const clientChanged = clientId !== undefined && (prevMeta.clientId ?? null) !== clientId
+    if (auth !== 'oauth' || urlChanged) db().prepare("DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'").run(id!)
+    else if (clientChanged) db().prepare("DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'").run(id!)
+    const meta: OAuthMeta = auth !== 'oauth' ? {} : urlChanged || clientChanged ? { clientId: clientId ?? prevMeta.clientId ?? null } : { ...prevMeta, ...(clientId !== undefined ? { clientId } : {}) }
+    db().prepare('UPDATE hub_connectors SET auth = ?, auth_meta = ? WHERE id = ?').run(auth, JSON.stringify(meta), id!)
   })()
   getRepo().addEvent('connector.saved', { connectorId: id, name, transport: input.transport })
   return getConnector(id!)
@@ -198,6 +294,12 @@ function specOf(r: Row): McpServerSpec {
   if (r.transport === 'http') {
     spec.url = r.url
     const headers = decryptAll(r.id, 'header')
+    // OAuth: Zugriffstoken als Kopfzeile wie bei statischen Kopfzeilen (eine eigene Authorization-Kopfzeile geht vor)
+    if (r.auth === 'oauth' && !Object.keys(headers).some((h) => h.toLowerCase() === 'authorization')) {
+      const raw = getConnectorSecret(r.id, 'oauth', 'tokens')
+      const tok = raw ? (JSON.parse(raw) as { access_token?: string; token_type?: string }) : null
+      if (tok?.access_token) headers.Authorization = `Bearer ${tok.access_token}`
+    }
     if (Object.keys(headers).length) spec.headers = headers
   } else {
     spec.command = r.command
@@ -289,6 +391,16 @@ export async function checkConnector(id: string): Promise<ConnectorView> {
   } catch (err) {
     status = 'error'
     detail = (err instanceof Error ? err.message : String(err)).slice(0, 500)
+    // 401 bei HTTP: Hinweis auf die Anmeldung
+    if (r.transport === 'http' && /\b401\b|unauthori[sz]ed|invalid_token/i.test(detail)) {
+      const signedIn = r.auth === 'oauth' && !!db().prepare("SELECT 1 FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth' AND key = 'tokens'").get(id)
+      detail =
+        r.auth === 'oauth'
+          ? signedIn
+            ? `Anmeldung abgelaufen oder abgelehnt – bitte neu anmelden (${detail.slice(0, 200)})`
+            : 'Nicht angemeldet – „Anmelden“ klicken'
+          : `Der Server verlangt eine Anmeldung (401) – Kopfzeile eintragen oder „Anmeldung: OAuth“ wählen`
+    }
   }
   db().prepare('UPDATE hub_connectors SET status = ?, status_detail = ?, tools = ?, checked_at = ? WHERE id = ?').run(status, detail, JSON.stringify(tools), nowIso(), id)
   return getConnector(id)

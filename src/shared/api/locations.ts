@@ -23,7 +23,18 @@ export interface LocationCheck {
   running?: boolean
   mounted?: boolean
   image?: string | null
+  /** Docker: CLIs, deren Login read-only eingehängt ist (z. B. ['codex']). */
+  logins?: string[]
   checkedAt: string
+}
+
+/** Login-Datei, die auf Wunsch read-only in einen Container eingehängt wird. */
+export interface DockerLoginMount {
+  cli: 'codex' | 'claude' | 'gemini' | 'opencode'
+  hostPath: string
+  containerPath: string
+  exists: boolean
+  note: string | null
 }
 
 export interface SshHostOption {
@@ -64,7 +75,9 @@ export interface LocationsApi {
   /** Image ziehen – nur auf ausdrücklichen Klick. */
   'locations.dockerPull': (image: string) => Promise<{ ok: boolean; detail: string }>
   /** Container für das Projekt aus einem lokal vorhandenen Image anlegen und starten. */
-  'locations.dockerCreate': (projectId: string, image: string) => Promise<DockerContainer>
+  'locations.dockerCreate': (projectId: string, image: string, opts?: { mountLogins?: boolean }) => Promise<DockerContainer>
+  /** Welche Login-Dateien sich read-only einhängen ließen (nur lesend, für den Haken im Ortsdialog). */
+  'locations.loginMounts': () => Promise<DockerLoginMount[]>
   'locations.dockerStart': (container: string) => Promise<void>
   /** Ort prüfen (erreichbar, CLIs, Ordner); Ergebnis wird gemerkt. */
   'locations.check': (projectId: string, location: string) => Promise<LocationCheck>

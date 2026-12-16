@@ -17,6 +17,7 @@ function clean(projectId: string, raw: Partial<ProjectPermissions>, updatedAt: s
     alwaysAsk: raw.alwaysAsk !== undefined ? normalizePatterns(raw.alwaysAsk) : base.alwaysAsk,
     deny: raw.deny !== undefined ? normalizePatterns(raw.deny) : base.deny,
     allowTools: raw.allowTools !== undefined ? normalizePatterns(raw.allowTools) : base.allowTools,
+    denyTools: raw.denyTools !== undefined ? normalizePatterns(raw.denyTools) : (base.denyTools ?? []),
     network: raw.network === 'allow' || raw.network === 'deny' || raw.network === 'ask' ? raw.network : base.network,
     updatedAt
   }

@@ -13,6 +13,9 @@ export function DockerPanel({ projectId, value, onChange }: { projectId: string;
   const containers = useApi('locations.dockerContainers', status.data?.available ? [] : null)
   const images = useApi('locations.dockerImages', status.data?.available ? [] : null)
   const [image, setImage] = useState('')
+  // Standard aus: Login-Dateien nur auf ausdrücklichen Haken read-only einhängen
+  const [mountLogins, setMountLogins] = useState(false)
+  const loginMounts = useApi('locations.loginMounts', [])
   const [busy, setBusy] = useState<null | 'pull' | 'create' | 'start'>(null)
 
   if (status.loading && !status.data) return <div className="flex items-center gap-2 text-[13px] text-muted"><Spinner /> Docker wird gesucht …</div>
@@ -33,7 +36,7 @@ export function DockerPanel({ projectId, value, onChange }: { projectId: string;
   }
   const create = async () => {
     setBusy('create')
-    const c = await act('locations.dockerCreate', projectId, image.trim())
+    const c = await act('locations.dockerCreate', projectId, image.trim(), { mountLogins })
     setBusy(null)
     if (c) {
       toast.success(`Container ${c.name} läuft`)
@@ -81,6 +84,21 @@ export function DockerPanel({ projectId, value, onChange }: { projectId: string;
             ))}
           </datalist>
         </Field>
+        <label className="flex items-start gap-2 text-xs leading-normal text-[#4A4945]">
+          <input type="checkbox" className="mt-[2px]" checked={mountLogins} onChange={(e) => setMountLogins(e.target.checked)} data-testid="docker-mount-logins" />
+          <span className="flex flex-col gap-1">
+            <span>
+              <b className="font-medium text-ink">Meine Logins read-only einhängen</b> – nur die Login-Dateien, schreibgeschützt, nie ins Image kopiert. Wer im Container
+              arbeitet, kann damit in deinem Namen die CLIs nutzen.
+            </span>
+            {mountLogins &&
+              loginMounts.data?.map((m) => (
+                <span key={m.cli} className={m.exists ? 'font-mono text-[11px]' : 'text-[11px] text-muted'}>
+                  {m.exists ? `${m.hostPath} → ${m.containerPath} (ro)` : `${m.cli}: ${m.note}`}
+                </span>
+              ))}
+          </span>
+        </label>
         <div className="flex gap-2">
           <Button size="sm" onClick={create} disabled={!imageKnown || busy !== null} title={imageKnown ? undefined : 'Image liegt nicht lokal vor'}>
             {busy === 'create' ? <Spinner /> : <Plus size={13} />} Container anlegen

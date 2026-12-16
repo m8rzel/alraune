@@ -4,6 +4,7 @@
 // Codex und Gemini CLI können im Hintergrundbetrieb nicht nachfragen → nur Sandbox/Listen, ehrlich benannt.
 import type { HarnessEnforcement, ProjectPermissions } from '@shared/api/phase2'
 import type { HarnessId } from '@shared/types'
+import { serverPolicy, splitMcpToolName, type ServerPolicy } from '@shared/connector-policy'
 import { isBlanketProgram, isNetworkCommand, isSimpleCommand, lexWords, normCmd, resolveProgram } from './rules'
 
 const SAFE = /^[^,()]+$/
@@ -81,10 +82,81 @@ export function claudePermissionArgs(perms: ProjectPermissions): ClaudePermissio
     .filter((p): p is string => !!p)
     .map((p) => `Bash(${p}:*)`)
   if (perms.network === 'deny') disallowedTools.push('WebFetch', 'WebSearch')
+  // Connector-Rechte: „ablehnen“ als --disallowedTools. Einen ganzen Connector nur sperren, wenn keines seiner Werkzeuge
+  // einzeln erlaubt ist (Claude: Sperre geht vor Freigabe) – sonst lehnt die Rückfrage (permission_request) den Rest ab.
+  for (const t of perms.denyTools ?? []) {
+    if (!SAFE.test(t)) continue
+    const m = splitMcpToolName(t)
+    if (m && !m.tool && perms.allowTools.some((a) => a.startsWith(`mcp__${m.server}__`))) continue
+    disallowedTools.push(t)
+  }
   return { allowedTools: [...new Set(allowedTools)], disallowedTools: [...new Set(disallowedTools)], addDirs: [...new Set(perms.allowedDirs)] }
 }
 
 const tomlStr = (s: string) => JSON.stringify(s)
+
+// ---------- Connector-Werkzeuge (MCP-Server des Nutzers) je CLI ----------
+
+/** Werkzeugnamen, die eine Regel haben. */
+const toolsWith = (sp: ServerPolicy, p: string) => Object.entries(sp.tools).filter(([, v]) => v === p).map(([k]) => k)
+
+/** Connector-Regel für die Abbildung; ohne Projekt-Rechte (Tests ohne Kontext): „fragen“. */
+export function connectorServerPolicy(perms: ProjectPermissions | null | undefined, server: string): ServerPolicy {
+  return serverPolicy(perms ?? null, server)
+}
+
+/**
+ * Codex (approval_policy=never, kann nicht nachfragen): geprüft mit codex 0.178.0.
+ * Standard „auto“ lässt nur Werkzeuge mit readOnlyHint durch und blockiert den Rest („requires approval, but approval
+ * policy is never“); „approve“ lässt alle durch. Abbildung: erlauben → approve, fragen → auto (lesend ja, schreibend
+ * blockiert), ablehnen → Connector nicht einbinden bzw. disabled_tools. null = Connector weglassen.
+ */
+export function codexConnectorConfig(sp: ServerPolicy): { enabledTools?: string[]; disabledTools: string[]; defaultApproval: 'approve' | 'auto'; toolApprove: string[] } | null {
+  const allowed = toolsWith(sp, 'allow')
+  const denied = toolsWith(sp, 'deny')
+  if (sp.server === 'deny') return allowed.length ? { enabledTools: allowed, disabledTools: [], defaultApproval: 'approve', toolApprove: [] } : null
+  return { disabledTools: denied, defaultApproval: sp.server === 'allow' ? 'approve' : 'auto', toolApprove: sp.server === 'allow' ? [] : allowed }
+}
+
+/**
+ * Gemini CLI (kann im Hintergrundbetrieb nicht nachfragen): erlauben → trust, ablehnen → Server weglassen bzw.
+ * excludeTools; werkzeuggenaues „erlauben“ unter gesperrtem Connector → includeTools + trust. null = weglassen.
+ */
+export function geminiConnectorConfig(sp: ServerPolicy): { trust?: boolean; includeTools?: string[]; excludeTools?: string[] } | null {
+  const allowed = toolsWith(sp, 'allow')
+  const denied = toolsWith(sp, 'deny')
+  if (sp.server === 'deny') return allowed.length ? { trust: true, includeTools: allowed } : null
+  return { ...(sp.server === 'allow' ? { trust: true } : {}), ...(denied.length ? { excludeTools: denied } : {}) }
+}
+
+/** OpenCode benennt MCP-Werkzeuge <server>_<werkzeug>, Sonderzeichen → „_“ (geprüft im Binary 1.19.6). */
+export const opencodeToolName = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, '_')
+
+/**
+ * OpenCode-permission-Einträge je Connector: „<server>_*“ und „<server>_<werkzeug>“ → ask/allow/deny (spätere Einträge
+ * gehen vor). Ohne Eintrag führt OpenCode MCP-Werkzeuge ohne Rückfrage aus – deshalb steht „fragen“ ausdrücklich drin.
+ */
+export function opencodeConnectorPermissions(perms: ProjectPermissions | null | undefined, servers: string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const name of servers) {
+    const sp = connectorServerPolicy(perms, name)
+    const n = opencodeToolName(name)
+    out[`${n}_*`] = sp.server
+    for (const [tool, p] of Object.entries(sp.tools)) out[`${n}_${opencodeToolName(tool)}`] = p
+  }
+  return out
+}
+
+/** OpenCode-Werkzeugname (<server>_<werkzeug>) → mcp__<server>__<werkzeug> für die Rechteprüfung; längster Connector-Name gewinnt. */
+export function opencodeToolToMcp(name: string, servers: string[]): string | null {
+  const hit = servers
+    .map((s) => opencodeToolName(s))
+    .filter((s) => name.startsWith(s + '_') && name.length > s.length + 1)
+    .sort((a, b) => b.length - a.length)[0]
+  if (!hit) return null
+  const server = servers.find((s) => opencodeToolName(s) === hit)!
+  return `mcp__${server}__${name.slice(hit.length + 1)}`
+}
 
 /** Codex (approval_policy=never): Sandbox-Schreibordner und Netzwerk an/aus. Befehlsmuster kann Codex hier nicht prüfen. */
 export function codexPermissionArgs(perms: ProjectPermissions): string[] {
@@ -110,7 +182,7 @@ export function geminiPermissionArgs(perms: ProjectPermissions): string[] {
  * OpenCode: alles Fragwürdige auf „ask“ stellen; die Rückfrage kommt beim Leitstand an (permission.asked) und
  * wird dort gegen die Projekt-Rechte geprüft. Abgelehnte Muster zusätzlich direkt in OpenCode sperren.
  */
-export function opencodePermissionConfig(perms: ProjectPermissions): Record<string, unknown> {
+export function opencodePermissionConfig(perms: ProjectPermissions, connectorServers: string[] = []): Record<string, unknown> {
   const bash: Record<string, string> = { '*': 'ask' }
   for (const p of perms.deny) {
     const pre = prefixOf(p)
@@ -119,7 +191,7 @@ export function opencodePermissionConfig(perms: ProjectPermissions): Record<stri
   const web = perms.network === 'deny' ? 'deny' : 'ask'
   // Schreibzugriffe ebenfalls über die Rückfrage: der Leitstand erlaubt im Arbeitsordner ohne Karte und fragt bei
   // ausführungsrelevanten Dateien (.git/, Hooks, .envrc …) und bei package.json-Skripten.
-  return { bash, edit: 'ask', read: 'allow', external_directory: 'ask', webfetch: web, websearch: web }
+  return { bash, edit: 'ask', read: 'allow', external_directory: 'ask', webfetch: web, websearch: web, ...opencodeConnectorPermissions(perms, connectorServers) }
 }
 
 /** „Ohne Rückfrage“-Muster, die Projektcode starten (npm test, make …): der Inhalt (package.json, Makefile, Tests) ist frei änderbar. */
@@ -151,9 +223,13 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
           'Abgelehnte Muster zusätzlich als --disallowedTools',
           'Erlaubte Ordner als --add-dir, andere Ordner mit Rückfrage',
           'Ausführungsrelevante Dateien (.git/, Hooks, .envrc …) immer mit Rückfrage',
-          'Netzwerk-Regel für WebFetch/WebSearch und Shell'
+          'Netzwerk-Regel für WebFetch/WebSearch und Shell',
+          'Connector-Werkzeuge: „fragen“ über die Rückfrage-Karte, „immer erlauben“ als --allowedTools, „ablehnen“ als --disallowedTools'
         ],
-        notEnforced: []
+        notEnforced: [
+          // Echt geprüft: permissions.allow aus .claude/settings.local.json des Projektordners greift im Worktree-Thread
+          'Freigaben („permissions.allow“) aus ~/.claude/settings.json sowie aus .claude/settings.json und .claude/settings.local.json des Projekts gelten in Claude Code weiter und laufen ohne Karte am Leitstand vorbei'
+        ]
       }
     case 'opencode':
       return {
@@ -162,7 +238,8 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         enforced: [
           'Rückfrage je Shell-Befehl, Schreibzugriff, Netzwerk und Ordner außerhalb über den Leitstand (permission.asked)',
           'Abgelehnte Muster direkt in der OpenCode-Konfiguration gesperrt',
-          'Ausführungsrelevante Dateien (.git/, Hooks, .envrc …) immer mit Rückfrage'
+          'Ausführungsrelevante Dateien (.git/, Hooks, .envrc …) immer mit Rückfrage',
+          'Connector-Werkzeuge über die permission-Konfiguration (<connector>_*: fragen/erlauben/ablehnen), Rückfrage beim Leitstand'
         ],
         notEnforced: []
       }
@@ -172,9 +249,12 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         level: 'partial',
         enforced: [
           'Sandbox „workspace-write“: Schreiben nur im Arbeitsordner' + (perms.allowedDirs.length ? ' und in den erlaubten Ordnern' : ''),
-          perms.network === 'allow' ? 'Netzwerk in der Sandbox an' : 'Netzwerk in der Sandbox aus'
+          perms.network === 'allow' ? 'Netzwerk in der Sandbox an' : 'Netzwerk in der Sandbox aus',
+          'Connector-Werkzeuge: „ablehnen“ bindet den Connector nicht ein (bzw. disabled_tools), „immer erlauben“ = approval_mode approve'
         ],
         notEnforced: [
+          'Connector-Werkzeuge mit „fragen“: keine Rückfrage möglich – lesende Werkzeuge (readOnlyHint) laufen ohne Karte, schreibende blockiert Codex',
+          'Arbeitsort Docker: Codex läuft dort ohne eigene Sandbox (danger-full-access) – die Grenze ist der Container (Schreiben überall im Container, Netzwerk wie der Container)',
           'Keine Rückfrage möglich (Codex läuft ohne Freigabe-Dialog): Befehle laufen in der Sandbox ohne Karte',
           ...(hasCmdRules ? ['Befehlsmuster („ohne Rückfrage“, „immer fragen“, „abgelehnt“) prüft Codex nicht'] : []),
           'Schreiben in ausführungsrelevante Dateien (.envrc, .npmrc, Hooks …) wird nicht eigens gefragt',
@@ -188,9 +268,11 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         enforced: [
           'Keine Shell-Freigabe an Gemini: Präfix-Freigaben ließen beliebige Zusatzargumente zu',
           'Erlaubte Ordner als --include-directories',
-          'Dateiänderungen automatisch (auto_edit)'
+          'Dateiänderungen automatisch (auto_edit)',
+          'Connector-Werkzeuge: „ablehnen“ lässt den Connector weg (bzw. excludeTools), „immer erlauben“ = trust'
         ],
         notEnforced: [
+          'Connector-Werkzeuge mit „fragen“: keine Rückfrage möglich – Gemini führt nicht vertrauenswürdige MCP-Werkzeuge im Hintergrundbetrieb nicht aus (nicht live geprüft)',
           'Keine Rückfrage möglich: Shell-Befehle (auch Muster „ohne Rückfrage“) lehnt Gemini im Hintergrundbetrieb ab, statt zu fragen (nicht live geprüft)',
           '„Immer fragen“ wirkt dadurch wie „abgelehnt“',
           'Dateiänderungen laufen automatisch (auto_edit), auch an ausführungsrelevanten Dateien (.git/, Hooks, .envrc …)'

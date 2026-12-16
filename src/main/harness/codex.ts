@@ -3,6 +3,7 @@
 // (developers.openai.com/codex, "Non-interactive mode"): Events thread.started, turn.started/completed/failed,
 // item.started/updated/completed mit item.type agent_message, reasoning, command_execution, file_change,
 // mcp_tool_call, web_search, todo_list, error.
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +11,7 @@ import type { HarnessInfo } from '@shared/types'
 import type { McpServerSpec } from '@shared/api/hub'
 import type { ProjectPermissions } from '@shared/api/phase2'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
-import { codexPermissionArgs } from '../permissions/harness-args'
+import { codexConnectorConfig, codexPermissionArgs, connectorServerPolicy } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { reportUsage } from '../quota/sink'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
@@ -49,7 +50,18 @@ export function codexFallbackModel(codexHome: string): string | null {
 
 // Namen mit „SECRET“ filtert Codex aus der Umgebung seiner Shell-Befehle (Standard-Ausschluss *KEY*/*SECRET*/*TOKEN*
 // in shell_environment_policy, geprüft im Binary 0.178.0). Zusätzlich setzt codexSecretEnvArgs sie dort auf "".
-const envName = (name: string, suffix: string) => `LEITSTAND_MCP_SECRET_${name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_${suffix}`
+// Namen mit - oder _ bekommen ein kurzes Hash-Suffix, sonst ergäben „a-b“ und „a_b“ dieselbe Variable
+const envName = (name: string, suffix: string) =>
+  `LEITSTAND_MCP_SECRET_${name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}${/[^a-z0-9]/.test(name) ? '_' + createHash('sha256').update(name).digest('hex').slice(0, 6).toUpperCase() : ''}_${suffix}`
+
+/** Variablen, die nie geleert werden (sonst findet die Shell von Codex keine Programme mehr o. ä.). */
+const NEVER_CLEAR = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TERM', 'TMPDIR', 'PWD', 'SSH_AUTH_SOCK', 'GPG_AGENT_INFO'])
+/**
+ * Darf die Variable für die Shell geleert werden? Alle Namen aus extra.env stammen aus hub_connector_secrets
+ * (stdio-env, auch harmlos benannte wie DATABASE_URL) bzw. sind LEITSTAND_MCP_SECRET_* – geleert wird alles außer
+ * den Variablen, ohne die die Shell nicht funktioniert.
+ */
+export const isClearableEnvName = (n: string) => !NEVER_CLEAR.has(n) && !/^LC_/.test(n)
 
 /**
  * Geheimnis-Variablen für die Shell-Befehle von Codex leeren: `shell_environment_policy.set.NAME=""`.
@@ -58,7 +70,7 @@ const envName = (name: string, suffix: string) => `LEITSTAND_MCP_SECRET_${name.t
  * Die MCP-Server selbst bekommen ihre Werte weiter aus der Codex-Umgebung (env_http_headers, bearer_token_env_var, env_vars).
  */
 export function codexSecretEnvArgs(names: string[]): string[] {
-  return [...new Set(names)].filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)).flatMap((n) => ['-c', `shell_environment_policy.set.${n}=""`])
+  return [...new Set(names)].filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n) && isClearableEnvName(n)).flatMap((n) => ['-c', `shell_environment_policy.set.${n}=""`])
 }
 const tomlKey = (k: string) => JSON.stringify(k)
 
@@ -66,12 +78,16 @@ const tomlKey = (k: string) => JSON.stringify(k)
  * Connectors (extraMcp) als Codex-`-c mcp_servers.<name>.…`. Geheimnisse nie in die Argumente:
  * Kopfzeilen über env_http_headers (Wert in einer Umgebungsvariable), stdio-Umgebung über env_vars (Durchreichen).
  */
-export function codexExtraMcp(extra: McpServerSpec[] = []): { args: string[]; env: Record<string, string> } {
+export function codexExtraMcp(extra: McpServerSpec[] = [], perms?: ProjectPermissions | null): { args: string[]; env: Record<string, string> } {
   const args: string[] = []
   const env: Record<string, string> = {}
   for (const c of extra) {
     if (c.name === MCP_SERVER_NAME || !/^[a-z0-9_-]+$/.test(c.name)) continue
+    // Connector-Rechte (siehe codexConnectorConfig): abgelehnt → gar nicht einbinden
+    const pol = codexConnectorConfig(connectorServerPolicy(perms, c.name))
+    if (!pol) continue
     const k = `mcp_servers.${c.name}`
+    const before = args.length
     if (c.transport === 'http' && c.url) {
       args.push('-c', `${k}.url=${tomlStr(c.url)}`)
       const hs = Object.entries(c.headers ?? {})
@@ -92,6 +108,12 @@ export function codexExtraMcp(extra: McpServerSpec[] = []): { args: string[]; en
         args.push('-c', `${k}.env_vars=[${es.map(([n]) => tomlStr(n)).join(',')}]`)
       }
     }
+    if (args.length === before) continue
+    // Ohne „approve“ blockiert Codex (approval_policy=never) jedes Werkzeug ohne readOnlyHint
+    args.push('-c', `${k}.default_tools_approval_mode=${tomlStr(pol.defaultApproval)}`)
+    if (pol.enabledTools) args.push('-c', `${k}.enabled_tools=[${pol.enabledTools.map(tomlStr).join(',')}]`)
+    if (pol.disabledTools.length) args.push('-c', `${k}.disabled_tools=[${pol.disabledTools.map(tomlStr).join(',')}]`)
+    if (pol.toolApprove.length) args.push('-c', `${k}.tools={${pol.toolApprove.map((t) => `${tomlKey(t)}={approval_mode="approve"}`).join(',')}}`)
   }
   return { args, env }
 }
@@ -104,15 +126,20 @@ export function isCodexNotice(msg: string): boolean {
 export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check']
   if (input.model) args.push('-m', input.model)
-  args.push('-c', 'sandbox_mode="workspace-write"', '-c', 'approval_policy="never"')
+  // Docker: der Container ist die Grenze. Codex' eigene Sandbox (bwrap) braucht Namespaces, die ein Container ohne
+  // Zusatzrechte nicht hat (belegt mit codex exec im Container) → dort ohne eigene Sandbox. Lokal und SSH: workspace-write.
+  const sandbox = input.location.kind === 'docker' ? 'danger-full-access' : 'workspace-write'
+  args.push('-c', `sandbox_mode="${sandbox}"`, '-c', 'approval_policy="never"')
   if (input.effort) args.push('-c', `model_reasoning_effort=${tomlStr(input.effort)}`)
   // Projekt-Rechte, soweit Codex sie ohne Rückfrage abbilden kann (Schreibordner, Netzwerk)
   if (perms) args.push(...codexPermissionArgs(perms))
   if (input.mcp?.url) {
     args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.url=${tomlStr(input.mcp.url)}`)
     args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.bearer_token_env_var=${tomlStr(TOKEN_ENV)}`)
+    // Leitstand-Werkzeuge (Checkliste, Entscheidungen, Browser) prüfen ihre Rechte selbst; ohne „approve“ blockiert Codex sie
+    args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.default_tools_approval_mode="approve"`)
   }
-  const extra = codexExtraMcp(input.extraMcp)
+  const extra = codexExtraMcp(input.extraMcp, perms)
   args.push(...extra.args)
   args.push(...codexSecretEnvArgs([...Object.keys(extra.env), ...(input.mcp?.url ? [TOKEN_ENV] : [])]))
   if (input.resumeSessionId) args.push('resume', input.resumeSessionId)
@@ -254,13 +281,14 @@ export class CodexAdapter implements HarnessAdapter {
   start(input: HarnessRunInput): HarnessRun {
     const parser = new CodexJsonParser()
     const model = input.model ?? codexFallbackModel(process.env.CODEX_HOME || join(homedir(), '.codex'))
+    const perms = permissionsForRun(input.projectId)
     return spawnJsonlRun({
       label: 'Codex',
       cmd: this.bin() ?? 'codex',
-      args: buildCodexArgs({ ...input, model }, permissionsForRun(input.projectId)),
+      args: buildCodexArgs({ ...input, model }, perms),
       cwd: input.location.cwd,
       location: input.location,
-      env: { ...input.env, ...codexExtraMcp(input.extraMcp).env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
+      env: { ...input.env, ...codexExtraMcp(input.extraMcp, perms).env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
       stdin: promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId),
       onJson: (o) => parser.parse(o)
     })

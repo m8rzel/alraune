@@ -10,7 +10,7 @@ import type { HarnessInfo } from '@shared/types'
 import type { McpServerSpec } from '@shared/api/hub'
 import type { ProjectPermissions } from '@shared/api/phase2'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
-import { geminiPermissionArgs } from '../permissions/harness-args'
+import { connectorServerPolicy, geminiConnectorConfig, geminiPermissionArgs } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
@@ -20,7 +20,7 @@ export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissio
   const args = [`--prompt=${prompt}`, '--output-format', 'stream-json', '--approval-mode', 'auto_edit', '--skip-trust']
   if (input.model) args.push('-m', input.model)
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
-  const servers = Object.keys(geminiSettings(input).mcpServers as Record<string, unknown>)
+  const servers = Object.keys(geminiSettings(input, perms).mcpServers as Record<string, unknown>)
   if (servers.length) args.push('--allowed-mcp-server-names', ...servers)
   // Projekt-Rechte: Gemini kann im Hintergrundbetrieb nicht nachfragen → nur Freigabe-Liste und zusätzliche Ordner
   if (perms) args.push(...geminiPermissionArgs(perms))
@@ -28,18 +28,21 @@ export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissio
 }
 
 /** Connectors (extraMcp) als Gemini-mcpServers (landen in der 0600-Einstellungsdatei, nicht in den Argumenten). */
-export function geminiExtraMcpServers(extra: McpServerSpec[] = []): Record<string, unknown> {
+export function geminiExtraMcpServers(extra: McpServerSpec[] = [], perms?: ProjectPermissions | null): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const c of extra) {
     if (c.name === MCP_SERVER_NAME) continue
-    if (c.transport === 'http' && c.url) out[c.name] = { httpUrl: c.url, ...(c.headers && Object.keys(c.headers).length ? { headers: c.headers } : {}) }
-    else if (c.transport === 'stdio' && c.command) out[c.name] = { command: c.command, args: c.args ?? [], ...(c.env && Object.keys(c.env).length ? { env: c.env } : {}) }
+    // Connector-Rechte (siehe geminiConnectorConfig): abgelehnt → weglassen, erlaubt → trust
+    const pol = geminiConnectorConfig(connectorServerPolicy(perms, c.name))
+    if (!pol) continue
+    if (c.transport === 'http' && c.url) out[c.name] = { httpUrl: c.url, ...(c.headers && Object.keys(c.headers).length ? { headers: c.headers } : {}), ...pol }
+    else if (c.transport === 'stdio' && c.command) out[c.name] = { command: c.command, args: c.args ?? [], ...(c.env && Object.keys(c.env).length ? { env: c.env } : {}), ...pol }
   }
   return out
 }
 
-export function geminiSettings(input: HarnessRunInput): Record<string, unknown> {
-  const servers = geminiExtraMcpServers(input.extraMcp)
+export function geminiSettings(input: HarnessRunInput, perms?: ProjectPermissions | null): Record<string, unknown> {
+  const servers = geminiExtraMcpServers(input.extraMcp, perms)
   if (input.mcp?.url) servers[MCP_SERVER_NAME] = { httpUrl: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` }, trust: true }
   return { mcpServers: servers }
 }
@@ -128,11 +131,12 @@ export class GeminiAdapter implements HarnessAdapter {
     const parser = new GeminiStreamParser()
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-gemini-'))
     const settingsPath = join(dir, 'settings.json')
-    writeFileSync(settingsPath, JSON.stringify(geminiSettings(input)), { mode: 0o600 })
+    const perms = permissionsForRun(input.projectId)
+    writeFileSync(settingsPath, JSON.stringify(geminiSettings(input, perms)), { mode: 0o600 })
     return spawnJsonlRun({
       label: 'Gemini CLI',
       cmd: this.bin() ?? 'gemini',
-      args: buildGeminiArgs(input, permissionsForRun(input.projectId)),
+      args: buildGeminiArgs(input, perms),
       cwd: input.location.cwd,
       location: input.location,
       env: { ...input.env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath },

@@ -32,6 +32,36 @@ export function shq(s: string): string {
 export const REMOTE_PATH_EXPORT =
   'PATH="$HOME/.local/bin:$HOME/.claude/local:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.volta/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH'
 
+/**
+ * Docker: read-only eingehängte Login-Dateien (siehe loginMountCandidates in docker.ts) für die CLIs sichtbar machen.
+ * Nur Verweise (Symlinks) in einem beschreibbaren Ordner im Container – die Datei selbst bleibt read-only und wird nie kopiert.
+ * Vom Adapter gesetzte Variablen (adapterEnv, z. B. CODEX_HOME) haben Vorrang; ein vom Image gesetztes CODEX_HOME wird
+ * ersetzt (der Nutzer hat den Login-Haken gesetzt), dessen config.toml wird mitverlinkt. Fehlt /leitstand-logins, passiert nichts.
+ */
+export function dockerLoginLinks(adapterEnv: Iterable<string> = []): string {
+  const set = new Set(adapterEnv)
+  const lines = ['L=/leitstand-logins; h="${HOME:-/tmp}/.leitstand-logins"']
+  if (!set.has('CODEX_HOME'))
+    lines.push(
+      'if [ -r "$L/codex/auth.json" ]; then o="${CODEX_HOME:-}"; mkdir -p "$h/codex" && ln -sf "$L/codex/auth.json" "$h/codex/auth.json" && { [ -z "$o" ] || [ ! -f "$o/config.toml" ] || ln -sf "$o/config.toml" "$h/codex/config.toml"; } && CODEX_HOME="$h/codex" && export CODEX_HOME; fi'
+    )
+  if (!set.has('CLAUDE_CONFIG_DIR'))
+    lines.push(
+      'if [ -r "$L/claude/.credentials.json" ]; then mkdir -p "$h/claude" && ln -sf "$L/claude/.credentials.json" "$h/claude/.credentials.json" && CLAUDE_CONFIG_DIR="$h/claude" && export CLAUDE_CONFIG_DIR; fi'
+    )
+  if (!set.has('XDG_DATA_HOME'))
+    lines.push(
+      'if [ -r "$L/opencode/auth.json" ]; then mkdir -p "$h/xdg/opencode" && ln -sf "$L/opencode/auth.json" "$h/xdg/opencode/auth.json" && XDG_DATA_HOME="$h/xdg" && export XDG_DATA_HOME; fi'
+    )
+  lines.push(
+    'if [ -r "$L/gemini/oauth_creds.json" ] && [ ! -e "${HOME:-/tmp}/.gemini/oauth_creds.json" ]; then mkdir -p "${HOME:-/tmp}/.gemini" && ln -s "$L/gemini/oauth_creds.json" "${HOME:-/tmp}/.gemini/oauth_creds.json"; fi'
+  )
+  return lines.join('\n')
+}
+
+/** Standardfall ohne Adapter-Variablen (für Tests und Diagnose). */
+export const DOCKER_LOGIN_LINKS = dockerLoginLinks()
+
 /** CLIs, nach denen am Ziel gesucht wird. */
 export const REMOTE_CLIS = ['claude', 'codex', 'gemini', 'opencode'] as const
 
@@ -164,6 +194,7 @@ export function planRemoteRun(t: RemoteTarget, req: RemoteRunRequest): RemoteRun
     REMOTE_PATH_EXPORT,
     ...files,
     ...envLines,
+    ...(t.kind === 'docker' ? [dockerLoginLinks(Object.keys(req.env ?? {}))] : []),
     `cd ${shq(req.cwd)} || { echo "Arbeitsordner ${req.cwd.replace(/["$`\\]/g, '')} fehlt am Ziel" >&2; exit 98; }`,
     `command -v ${shq(bin)} >/dev/null 2>&1 || { echo "${bin} ist am Ziel nicht installiert" >&2; exit 127; }`,
     'echo $$ > "$d/pid"',

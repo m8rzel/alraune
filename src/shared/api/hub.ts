@@ -174,6 +174,57 @@ export interface ConnectorView {
   checkedAt: string | null
   createdAt: string
   updatedAt: string
+  /** Anmeldung: keine/statische Kopfzeilen oder OAuth (Anmeldung im Browser). Fehlt bei Altdaten = 'none'. */
+  auth?: ConnectorAuth
+  /** Nur bei auth 'oauth': Zustand ohne Geheimnisse. */
+  oauth?: ConnectorOAuthState
+}
+
+export type ConnectorAuth = 'none' | 'oauth'
+
+export interface ConnectorOAuthState {
+  signedIn: boolean
+  /** Ablauf des Zugriffstokens (wird vorher automatisch aufgefrischt, solange ein Refresh-Token da ist). */
+  expiresAt: string | null
+  hasRefreshToken: boolean
+  /** Autorisierungsserver (Aussteller), falls bekannt. */
+  issuer: string | null
+  /** Eigene Client-ID (Server ohne dynamische Registrierung); sonst null. */
+  clientId: string | null
+  /** Weiterleitungs-Adresse für eine eigene Client-ID (zum Eintragen beim Anbieter). */
+  redirectUrl: string | null
+  /** Letzter Fehler (z. B. Auffrischen fehlgeschlagen → neu anmelden). */
+  error: string | null
+}
+
+/** Ein in einer CLI-Konfiguration gefundener MCP-Server (Vorschau; Werte nur maskiert). */
+export interface ConnectorImportCandidate {
+  /** Stabil je Quelle/Ort/Name, für importApply. */
+  id: string
+  source: 'claude-code' | 'codex' | 'gemini' | 'opencode'
+  /** Wo gefunden, z. B. „~/.claude.json (global)“ oder „Projekt …/.mcp.json“. */
+  origin: string
+  /** Name in der Quelle */
+  originalName: string
+  /** Vorgeschlagener Leitstand-Name */
+  name: string
+  transport: 'http' | 'stdio' | 'sse' | 'unknown'
+  url: string | null
+  command: string | null
+  /** Argumente, geheim aussehende maskiert */
+  args: string[]
+  headers: { key: string; masked: string; resolved: boolean }[]
+  env: { key: string; masked: string; resolved: boolean }[]
+  /** 'new' = übernehmbar, 'duplicate' = gleicher Server schon vorhanden, 'unsupported' = nicht übernehmbar */
+  status: 'new' | 'duplicate' | 'unsupported'
+  /** Bei duplicate: Name des vorhandenen Connectors bzw. id des gleichen Kandidaten aus einer anderen Quelle. */
+  duplicateOf: string | null
+  warnings: string[]
+}
+
+export interface ConnectorImportResult {
+  imported: ConnectorView[]
+  skipped: { id: string; reason: string }[]
 }
 
 export interface ConnectorInput {
@@ -187,6 +238,10 @@ export interface ConnectorInput {
   /** value undefined/null = vorhandenen Wert behalten; Einträge, die fehlen, werden gelöscht. */
   headers?: { key: string; value?: string | null }[]
   env?: { key: string; value?: string | null }[]
+  /** Nur http: Anmeldung per OAuth. Fehlt = unverändert (neu: 'none'). */
+  auth?: ConnectorAuth
+  /** Nur OAuth: eigene Client-ID, falls der Server keine dynamische Registrierung anbietet (leer = dynamisch). */
+  oauthClientId?: string | null
 }
 
 export interface HubApi {
@@ -225,4 +280,12 @@ export interface HubApi {
   /** Status prüfen bzw. „Neu verbinden“: initialize + tools/list. */
   'hub.connectors.check': (id: string) => ConnectorView
   'hub.connectors.delete': (id: string) => void
+  /** MCP-Server aus den Konfigurationen von Claude Code, Codex, Gemini CLI und OpenCode lesen (nur lesend, Werte maskiert). */
+  'hub.connectors.importScan': () => ConnectorImportCandidate[]
+  /** Ausgewählte Kandidaten übernehmen (liest die Quellen neu; Werte gehen nur in den verschlüsselten Speicher). */
+  'hub.connectors.importApply': (ids: string[]) => ConnectorImportResult
+  /** OAuth-Anmeldung im Browser starten und auf die Rückleitung warten (bis 5 min). */
+  'hub.connectors.oauthSignIn': (id: string) => ConnectorView
+  /** OAuth-Token und registrierte Client-Daten löschen. */
+  'hub.connectors.oauthSignOut': (id: string) => ConnectorView
 }

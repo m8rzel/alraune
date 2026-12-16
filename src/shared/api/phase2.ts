@@ -20,6 +20,8 @@ export interface ProjectPermissions {
   deny: string[]
   /** Werkzeuge (nicht Shell), die ohne Rückfrage laufen dürfen, z. B. „WebFetch“. */
   allowTools: string[]
+  /** Werkzeuge (nicht Shell), die immer abgelehnt werden, z. B. „mcp__github“ oder „mcp__github__delete_repo“ (Connector-Rechte). */
+  denyTools?: string[]
   network: NetworkPolicy
   updatedAt: string | null
 }

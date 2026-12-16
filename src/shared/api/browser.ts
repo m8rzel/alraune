@@ -33,10 +33,34 @@ export interface BrowserActivityMeta {
 /** meta einer Nachricht kind 'activity' mit activity 'app' (App-Steuerung per Bedienungshilfen). */
 export interface AppControlActivityMeta {
   activity: 'app'
-  action: 'status'
+  /** Letzte Aktion; 'status' = nur Statusprüfung (Karte „Berechtigung fehlt“ bzw. „bereit“). */
+  action: AppControlAction
   trusted: boolean
   platform: string
   missing: string[]
+  /** Gesteuerte App (Anzeigename), bei Aktionen. */
+  app?: string | null
+  /** Aufeinanderfolgende Schritte derselben App in einer Karte. */
+  steps?: AppControlStep[]
+}
+
+export type AppControlAction = 'status' | 'list' | 'focus' | 'tree' | 'click' | 'type' | 'blocked'
+
+export interface AppControlStep {
+  action: AppControlAction
+  /** Kurzer Zusatz, z. B. Element-Pfad und Rolle. */
+  detail?: string
+  at: string
+}
+
+/** Dauerhafte Erlaubnis eines Projekts für eine App. */
+export interface AppControlGrant {
+  projectId: string
+  /** Schlüssel: Bundle-ID (oder Name klein, wenn keine). */
+  app: string
+  label: string
+  createdAt: string
+  createdBy: string | null
 }
 
 /** Dauerhaft gespeicherte Erlaubnis eines Projekts für eine Website. */
@@ -67,4 +91,7 @@ export interface BrowserApi {
   'appControl.status': () => AppControlStatus
   /** Öffnet nur die Systemeinstellungen (Datenschutz → Bedienungshilfen), ändert nichts. */
   'appControl.openSettings': () => void
+  /** Dauerhafte App-Erlaubnisse eines Projekts. */
+  'appControl.grants': (projectId: string) => AppControlGrant[]
+  'appControl.revokeGrant': (projectId: string, app: string) => void
 }

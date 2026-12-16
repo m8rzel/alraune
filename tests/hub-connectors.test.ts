@@ -39,6 +39,9 @@ describe('Connectors', () => {
     expect(() => validateConnector({ name: 'leitstand', transport: 'http', url: 'https://x.dev/mcp' })).toThrow(/reserviert/)
     expect(() => validateConnector({ name: 'a', transport: 'http', url: 'ftp://x' })).toThrow(/http/)
     expect(() => validateConnector({ name: 'a', transport: 'http', url: 'https://u:p@x.dev' })).toThrow(/Kopfzeile/)
+    for (const p of ['token', 'api_key', 'APIKEY', 'key', 'access_token', 'Secret', 'password', 'auth'])
+      expect(() => validateConnector({ name: 'a', transport: 'http', url: `https://x.dev/mcp?mode=1&${p}=abc` }), p).toThrow(/als Kopfzeile eintragen/)
+    expect(() => validateConnector({ name: 'a', transport: 'http', url: 'https://x.dev/mcp?mode=1&keyword=x&author=y' })).not.toThrow()
     expect(() => validateConnector({ name: 'a', transport: 'http', url: 'https://x.dev', headers: [{ key: 'Bad Header', value: 'x' }] })).toThrow()
     expect(() => validateConnector({ name: 'a', transport: 'stdio', command: ' ' })).toThrow(/Befehl/)
     expect(() => validateConnector({ name: 'a', transport: 'stdio', command: 'npx', env: [{ key: '1X', value: 'x' }] })).toThrow()
@@ -107,6 +110,21 @@ describe('Connectors', () => {
     await expect(
       probeMcpServer({ name: 'x', transport: 'stdio', command: process.execPath, args: [FIXTURE], env: { HUB_TEST_TOKEN: 'anderes-geheimnis', ELECTRON_RUN_AS_NODE: '1' } }, 8000)
     ).rejects.toThrow(/falsches Token: ••••/)
+  })
+
+  it('Test-Server tests/fixtures/echo-mcp.mjs: stdio und Streamable HTTP mit Bearer-Pflicht', async () => {
+    const echo = resolve(__dirname, 'fixtures/echo-mcp.mjs')
+    const env = { ELECTRON_RUN_AS_NODE: '1' }
+    expect((await probeMcpServer({ name: 'e', transport: 'stdio', command: process.execPath, args: [echo], env })).sort()).toEqual(['leitstand_echo', 'leitstand_write'])
+    const { spawn } = await import('node:child_process')
+    const p = spawn(process.execPath, [echo, '--http', '--token', 'geheim-9'], { env: { ...process.env, ...env } })
+    try {
+      const url = JSON.parse(await new Promise<string>((r) => p.stdout.once('data', (d) => r(String(d).split('\n')[0])))).url as string
+      expect(await probeMcpServer({ name: 'e', transport: 'http', url, headers: { Authorization: 'Bearer geheim-9' } })).toContain('leitstand_echo')
+      await expect(probeMcpServer({ name: 'e', transport: 'http', url, headers: { Authorization: 'Bearer falsch' } }, 5000)).rejects.toThrow()
+    } finally {
+      p.kill()
+    }
   })
 
   it('maskiert Werte in Texten', () => {

@@ -1,11 +1,13 @@
 // Adapter für Claude Code: `claude -p --output-format stream-json --verbose` im Arbeitsordner des Threads.
 // Geprüft gegen claude 2.1.348 (`claude --help`). Der Auftrag geht über stdin, damit variadische Optionen
 // (--allowedTools, --mcp-config) ihn nicht verschlucken und Aufträge mit führendem "-" funktionieren.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { McpServerSpec } from '@shared/api/hub'
 import type { HarnessInfo } from '@shared/types'
+import { getRepo } from '../context'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { type ClaudePermissionArgs, claudePermissionArgs } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
@@ -154,6 +156,73 @@ export class ClaudeStreamParser {
   }
 }
 
+// ---------- Projekt-Konfiguration im Worktree ----------
+// Threads laufen in einem Git-Worktree, der nur Eingechecktes enthält. Nicht eingecheckte Skills/Slash-Befehle
+// (.claude/skills, .claude/commands) und git-ignorierte lokale Einstellungen (Hooks/Rechte in .claude/settings.local.json,
+// CLAUDE.local.md) fehlten dort (live geprüft mit claude 2.1.348). Abhilfe: --add-dir <Projektordner> (Claude lädt Skills und
+// Befehle auch aus zusätzlichen Ordnern, live geprüft) und Kopie der git-ignorierten Dateien (tauchen so nicht als Änderung auf).
+
+/** Dateien, die in den Worktree kopiert werden, wenn sie dort fehlen und git-ignoriert sind. */
+export const CLAUDE_LOCAL_FILES = ['.claude/settings.local.json', 'CLAUDE.local.md']
+
+const samePath = (a: string, b: string) => {
+  try {
+    return realpathSync(a) === realpathSync(b)
+  } catch {
+    return a === b
+  }
+}
+
+/** Projektordner, wenn der lokale Lauf in einem anderen Ordner (Worktree) stattfindet; sonst null. */
+export function claudeWorktreeProjectDir(projectPath: string | null | undefined, input: Pick<HarnessRunInput, 'location'>): string | null {
+  if (!projectPath || input.location.kind !== 'local' || !existsSync(projectPath)) return null
+  return samePath(projectPath, input.location.cwd) ? null : projectPath
+}
+
+/** Kopiert git-ignorierte lokale Claude-Dateien aus dem Projektordner in den Worktree (nur wenn dort fehlend). Liefert die kopierten. */
+export function syncIgnoredClaudeFiles(projectDir: string, cwd: string): string[] {
+  const out: string[] = []
+  for (const rel of CLAUDE_LOCAL_FILES) {
+    const src = join(projectDir, rel)
+    const dst = join(cwd, rel)
+    if (!existsSync(src) || existsSync(dst)) continue
+    try {
+      // nur ignorierte Dateien: sonst stünden sie als neue Datei in den Änderungen des Threads
+      execFileSync('git', ['-C', cwd, 'check-ignore', '-q', '--no-index', rel], { stdio: 'ignore', timeout: 5000 })
+    } catch {
+      continue
+    }
+    if (rel === '.claude/settings.local.json') {
+      // Rechte nicht mitkopieren. Achtung: Claude liest permissions.allow aus dem Projektordner trotzdem (echt geprüft) – siehe notEnforced in harness-args.ts.
+      // Hooks, env usw. bleiben. Nicht lesbares JSON wird gar nicht kopiert.
+      let settings: Record<string, unknown>
+      try {
+        const parsed = JSON.parse(readFileSync(src, 'utf8')) as unknown
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+        settings = { ...(parsed as Record<string, unknown>) }
+      } catch {
+        continue
+      }
+      delete settings.permissions
+      mkdirSync(dirname(dst), { recursive: true })
+      writeFileSync(dst, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 })
+    } else {
+      mkdirSync(dirname(dst), { recursive: true })
+      copyFileSync(src, dst)
+    }
+    out.push(rel)
+  }
+  return out
+}
+
+function projectPathOf(projectId: string): string | null {
+  try {
+    return getRepo().getProject(projectId)?.path ?? null
+  } catch {
+    return null
+  }
+}
+
 /** Zeitlimit für MCP-Werkzeugaufrufe in ms (Entscheidungen können lange offen sein). */
 export const CLAUDE_MCP_TOOL_TIMEOUT = '86400000'
 
@@ -214,7 +283,17 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const bin = this.bin() ?? 'claude'
     const parser = new ClaudeStreamParser()
     const perms = permissionsForRun(input.projectId)
-    const permArgs = perms ? claudePermissionArgs(perms) : undefined
+    let permArgs = perms ? claudePermissionArgs(perms) : undefined
+    // Worktree: Skills/Befehle aus dem Projektordner mitladen, ignorierte lokale Einstellungen kopieren
+    const projectDir = claudeWorktreeProjectDir(projectPathOf(input.projectId), input)
+    if (projectDir) {
+      try {
+        syncIgnoredClaudeFiles(projectDir, input.location.cwd)
+      } catch {
+        /* Kopie ist eine Hilfe, kein Muss */
+      }
+      permArgs = { allowedTools: permArgs?.allowedTools ?? [], disallowedTools: permArgs?.disallowedTools ?? [], addDirs: [...new Set([...(permArgs?.addDirs ?? []), projectDir])] }
+    }
     let cfgDir: string | null = null
     let cfgPath: string | undefined
     if (claudeNeedsMcpConfig(input)) {

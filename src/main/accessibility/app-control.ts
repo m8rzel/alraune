@@ -1,20 +1,32 @@
-// App-Steuerung per macOS-Bedienungshilfen – nur Gerüst.
-// Gebaut ist: Prüfen, ob die Berechtigung erteilt ist (ohne zu fragen), Status-Text, Rechte-Karte vor jeder Nutzung.
-// NICHT gebaut: die eigentlichen Aktionen (Apps auflisten, Bedienbaum lesen, Knopf drücken). Sie werfen NotBuiltError.
+// App-Steuerung per macOS-Bedienungshilfen: Apps auflisten, nach vorn holen, Bedienbaum lesen, Elemente drücken, tippen.
+// Ablauf jeder Aktion: 1. Bedienungshilfen-Berechtigung nur PRÜFEN (nie anfordern) – fehlt sie, klare Ablehnung plus
+// Karte „Berechtigung fehlt“ im Thread. 2. Rechte-Karte je App (einmal / für den Thread / immer fürs Projekt / ablehnen).
+// 3. Ausführung über den Swift-Helfer (ax-backend.ts). 4. Aktivitätskarte im Thread.
 // Ohne Electron: die Berechtigungsprüfung wird in registerBrowserIpc() gesetzt (setTrustCheck).
-import type { AppControlStatus } from '@shared/api/browser'
+import { execFileSync } from 'node:child_process'
+import type { AppControlAction, AppControlGrant, AppControlStatus } from '@shared/api/browser'
 import { getRepo } from '../context'
+import { nowIso } from '../db/db'
 import { requestDecisionAndWait } from '../mcp/tools'
+import { recordAppAction, recordAppControlActivity } from './activity'
+import { runAx, type AxRequest, type AxResponse } from './ax-backend'
 
+/** Früher für noch nicht gebaute Aktionen; bleibt für ältere Importe bestehen. */
 export class NotBuiltError extends Error {
   constructor(what: string) {
-    super(`${what}: noch nicht gebaut. Die App-Steuerung per Bedienungshilfen ist bisher nur ein Gerüst.`)
+    super(`${what}: noch nicht gebaut.`)
   }
 }
 
+/** Abgelehnt: Berechtigung fehlt oder der Nutzer hat nein gesagt. */
 export class AppControlDenied extends Error {}
+/** Grundsätzlich gesperrte App (Leitstand selbst, Terminals, Sicherheits- und Passwort-Apps, KI-Desktop-Apps). */
+export class AppControlBlocked extends AppControlDenied {}
+/** Erwarteter Fehler einer Aktion (App läuft nicht, Element weg …), Meldung geht so an die Harness. */
+export class AppControlToolError extends Error {}
 
 export const SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
+export const SETTINGS_PATH = 'Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen → Leitstand einschalten'
 
 /** Prüft die Bedienungshilfen-Berechtigung. Muss OHNE Nachfrage prüfen (isTrustedAccessibilityClient(false)). */
 export type TrustCheck = () => boolean
@@ -33,12 +45,8 @@ export function describeAppControl(input: { platform: string; trusted: boolean |
   const missing: string[] = []
   if (!supported) missing.push('App-Steuerung gibt es nur auf macOS.')
   else if (input.trusted === null) missing.push('Die Berechtigung lässt sich in dieser Umgebung nicht prüfen.')
-  else if (!input.trusted)
-    missing.push(
-      'Leitstand hat keine Bedienungshilfen-Berechtigung. Der Nutzer muss sie selbst erteilen: Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen → Leitstand einschalten.'
-    )
-  missing.push('Die Aktionen (Apps auflisten, Bedienbaum lesen, Knöpfe drücken) sind noch nicht gebaut.')
-  return { supported, trusted: supported && input.trusted === true, missing, actionsBuilt: false }
+  else if (!input.trusted) missing.push(`Leitstand hat keine Bedienungshilfen-Berechtigung. Der Nutzer muss sie selbst erteilen: ${SETTINGS_PATH}.`)
+  return { supported, trusted: supported && input.trusted === true, missing, actionsBuilt: true }
 }
 
 export function appControlStatus(): AppControlStatus {
@@ -54,24 +62,34 @@ export function appControlStatus(): AppControlStatus {
 }
 
 export function formatAppControlStatus(s: AppControlStatus): string {
-  const head = !s.supported ? 'App-Steuerung: nicht verfügbar.' : s.trusted ? 'App-Steuerung: Berechtigung erteilt.' : 'App-Steuerung: Berechtigung fehlt.'
+  const head = !s.supported ? 'App-Steuerung: nicht verfügbar.' : s.trusted ? 'App-Steuerung: Berechtigung erteilt, bereit.' : 'App-Steuerung: Berechtigung fehlt.'
   return [head, ...s.missing.map((m) => `- ${m}`)].join('\n')
 }
 
-// ---------- Schnittstelle der späteren Aktionen ----------
+// ---------- Typen ----------
 
 export interface AppInfo {
   name: string
   bundleId: string | null
   pid: number
+  active?: boolean
+  hidden?: boolean
+  /** Grundsätzlich gesperrt (Leitstand selbst, Terminals, Passwort-Apps …). */
+  blocked?: boolean
 }
 
 export interface AxNode {
-  /** Pfad zum Element, z. B. "0/3/1" (Kind-Indizes ab Fenster). */
+  /** Pfad zum Element: erstes Glied = Fenster-Index (0, 1 …) oder "m" (Menüleiste), dann Kind-Indizes, z. B. "0/3/1". */
   path: string
   role: string
-  title: string | null
-  value: string | null
+  subrole?: string
+  title?: string | null
+  value?: string | null
+  secure?: boolean
+  enabled?: boolean
+  focused?: boolean
+  /** Weitere Kinder jenseits der Tiefe (mit path erneut lesen). */
+  more?: number
   children: AxNode[]
 }
 
@@ -80,43 +98,387 @@ export interface AppControlScope {
   threadId: string | null
 }
 
-const threadAllowKey = (threadId: string, app: string) => `appControl.allow.${threadId}.${app.toLowerCase()}`
+// ---------- Harte Sperren ----------
+// Unabhängig von jeder Freigabe, auch nicht als Rechte-Karte angeboten: sonst ließen sich die Rechte des Projekts
+// umgehen (Shell in einem Terminal, Freigaben in Leitstand selbst klicken, Systemeinstellungen, Passwörter).
+
+export const BLOCKED_MESSAGE = 'Diese App steuert Leitstand grundsätzlich nicht.'
+
+/** Bundle-IDs (klein); gesperrt bei Gleichheit oder als Präfix vor einem Punkt (z. B. com.github.electron.helper). */
+export const BLOCKED_BUNDLE_IDS = [
+  // Leitstand selbst (gebaut und im Dev-Lauf)
+  'io.spacelane.leitstand',
+  'com.github.electron',
+  // Terminals und Shells
+  'com.apple.terminal',
+  'com.googlecode.iterm2',
+  'dev.warp',
+  'com.mitchellh.ghostty',
+  'net.kovidgoyal.kitty',
+  'org.alacritty',
+  'io.alacritty',
+  'com.github.wez.wezterm',
+  'co.zeit.hyper',
+  // Automatisierung und System
+  'com.apple.scripteditor2',
+  'com.apple.automator',
+  'com.apple.systempreferences',
+  'com.apple.settings',
+  'com.apple.keychainaccess',
+  // Passwörter
+  'com.apple.passwords',
+  'com.1password',
+  'com.agilebits',
+  'com.nordpass',
+  'com.nordsec.nordpass',
+  'com.bitwarden',
+  'com.8bit.bitwarden',
+  // KI-Desktop-Apps (Claude, ChatGPT/Codex)
+  'com.anthropic',
+  'com.openai'
+]
+
+/** Namen (klein), falls eine App ohne oder mit unbekannter Bundle-ID läuft. */
+export const BLOCKED_APP_NAMES = [
+  'leitstand',
+  'electron',
+  'terminal',
+  'iterm',
+  'iterm2',
+  'warp',
+  'ghostty',
+  'kitty',
+  'alacritty',
+  'wezterm',
+  'hyper',
+  'script editor',
+  'skripteditor',
+  'automator',
+  'systemeinstellungen',
+  'system settings',
+  'system preferences',
+  'schlüsselbundverwaltung',
+  'keychain access',
+  'passwörter',
+  'passwords',
+  '1password',
+  '1password 7',
+  'nordpass',
+  'bitwarden',
+  'claude',
+  'chatgpt',
+  'codex'
+]
+
+/** Leitstand selbst: eigene PID und alle Kindprozesse (Electron-Helper, gestartete Programme), eigene Bundle-IDs. */
+export interface SelfInfo {
+  pids: Set<number>
+  bundleIds: string[]
+}
+
+/** Aus `ps -A -o pid=,ppid=`: alle Nachkommen von root (inkl. root). Rein, testbar. */
+export function descendantPids(root: number, psOutput: string): Set<number> {
+  const children = new Map<number, number[]>()
+  for (const line of psOutput.split('\n')) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number)
+    if (!Number.isFinite(pid) || !Number.isFinite(ppid)) continue
+    const list = children.get(ppid) ?? []
+    list.push(pid)
+    children.set(ppid, list)
+  }
+  const out = new Set<number>([root])
+  const stack = [root]
+  while (stack.length) for (const c of children.get(stack.pop()!) ?? []) if (!out.has(c)) (out.add(c), stack.push(c))
+  return out
+}
+
+function defaultSelfInfo(): SelfInfo {
+  let pids = new Set<number>([process.pid])
+  try {
+    pids = descendantPids(process.pid, execFileSync('/bin/ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: 5000 }))
+  } catch {
+    /* nur eigene PID */
+  }
+  return { pids, bundleIds: [] }
+}
+
+let selfInfoProvider: () => SelfInfo = defaultSelfInfo
+
+/** Nur für Tests. */
+export function setSelfInfoProviderForTests(fn: (() => SelfInfo) | null): void {
+  selfInfoProvider = fn ?? defaultSelfInfo
+}
+
+const bundleBlocked = (id: string, list: string[]) => list.some((b) => id === b || id.startsWith(`${b}.`))
 
 /**
- * Rechte-Karte vor jeder Nutzung: "Thread X will <App> steuern: <Aktion>". Antworten: einmal, für diesen Thread, ablehnen.
+ * Warum eine App gesperrt ist (null = nicht gesperrt). apps = aktuelle Liste: daraus wird die Bundle-ID des eigenen
+ * Prozesses gelernt (z. B. eine umbenannte Electron-Bundle-ID im Dev-Lauf), damit auch deren Helper gesperrt sind.
+ */
+export function blockReason(app: Pick<AppInfo, 'name' | 'bundleId' | 'pid'>, self: SelfInfo, apps: AppInfo[] = []): 'self' | 'blocked' | null {
+  const ownIds = [...self.bundleIds, ...apps.filter((a) => self.pids.has(a.pid) && a.bundleId).map((a) => a.bundleId!.toLowerCase())]
+  const id = app.bundleId?.toLowerCase() ?? null
+  if (self.pids.has(app.pid) || (id && bundleBlocked(id, ownIds))) return 'self'
+  if (id && bundleBlocked(id, BLOCKED_BUNDLE_IDS)) return 'blocked'
+  if (BLOCKED_APP_NAMES.includes(app.name.trim().toLowerCase())) return 'blocked'
+  return null
+}
+
+function assertNotBlocked(scope: AppControlScope | null, app: Pick<AppInfo, 'name' | 'bundleId' | 'pid'>, apps: AppInfo[] = []): void {
+  const why = blockReason(app, selfInfoProvider(), apps)
+  if (!why) return
+  if (scope) recordAppAction(scope, { action: 'blocked', app: app.name, detail: BLOCKED_MESSAGE })
+  throw new AppControlBlocked(`${BLOCKED_MESSAGE} (${app.name}${why === 'self' ? ' – das ist Leitstand selbst' : ''}) Nicht erneut versuchen und keine anderen Wege suchen.`)
+}
+
+// ---------- Erlaubnisse ----------
+
+/** Antwortmöglichkeiten der App-Karte; Reihenfolge = Options-IDs o1..o4. */
+export const APP_OPTIONS = ['Einmal erlauben', 'Für diesen Thread erlauben', 'Immer für dieses Projekt erlauben', 'Ablehnen'] as const
+export type AppChoice = 'once' | 'thread' | 'always' | 'deny'
+
+export function appChoiceFromAnswer(answer: string): AppChoice {
+  const a = answer.trim()
+  if (a === 'o1' || a === APP_OPTIONS[0]) return 'once'
+  if (a === 'o2' || a === APP_OPTIONS[1]) return 'thread'
+  if (a === 'o3' || a === APP_OPTIONS[2]) return 'always'
+  return 'deny' // o4 und Freitext
+}
+
+/** Schlüssel einer App: Bundle-ID, sonst Name klein. */
+export function appKey(app: Pick<AppInfo, 'name' | 'bundleId'> | string): string {
+  return typeof app === 'string' ? app.trim().toLowerCase() : (app.bundleId ?? app.name).trim().toLowerCase()
+}
+
+const threadAllowKey = (threadId: string, key: string) => `appControl.allow.${threadId}.${key}`
+
+export function hasAppGrant(projectId: string, key: string): boolean {
+  return !!getRepo().db.prepare('SELECT 1 FROM app_control_grants WHERE project_id = ? AND app = ?').get(projectId, key)
+}
+
+function addAppGrant(projectId: string, key: string, label: string, createdBy: string | null): void {
+  getRepo()
+    .db.prepare('INSERT OR IGNORE INTO app_control_grants (project_id, app, label, created_at, created_by) VALUES (?, ?, ?, ?, ?)')
+    .run(projectId, key, label, nowIso(), createdBy)
+}
+
+export function listAppGrants(projectId: string): AppControlGrant[] {
+  const rows = getRepo().db.prepare('SELECT * FROM app_control_grants WHERE project_id = ? ORDER BY label').all(projectId) as Array<{
+    project_id: string
+    app: string
+    label: string
+    created_at: string
+    created_by: string | null
+  }>
+  return rows.map((r) => ({ projectId: r.project_id, app: r.app, label: r.label, createdAt: r.created_at, createdBy: r.created_by }))
+}
+
+export function revokeAppGrant(projectId: string, key: string): void {
+  getRepo().db.prepare('DELETE FROM app_control_grants WHERE project_id = ? AND app = ?').run(projectId, key)
+}
+
+const pendingAsks = new Map<string, Promise<AppChoice>>()
+
+function who(scope: AppControlScope): string {
+  const t = scope.threadId ? getRepo().getThread(scope.threadId) : null
+  return t ? `Thread „${t.title}“` : 'Der Koordinator'
+}
+
+/** Berechtigung nur prüfen; fehlt sie: Karte „Berechtigung fehlt“ im Thread und klare Ablehnung. */
+export function ensureTrusted(scope: AppControlScope | null): void {
+  const status = appControlStatus()
+  if (status.supported && status.trusted) return
+  if (scope) recordAppControlActivity(scope, status)
+  throw new AppControlDenied(
+    `${formatAppControlStatus(status)}\nDie App-Steuerung ist abgeschaltet, bis der Nutzer die Berechtigung erteilt. Nicht erneut versuchen und keine anderen Wege suchen.`
+  )
+}
+
+/**
+ * Rechte-Karte vor der Nutzung einer App: "Thread X will die App „Y“ steuern: <Aktion>".
  * Prüft vorher die Bedienungshilfen-Berechtigung (ohne nachzufragen).
  */
-export async function ensureAppControlAllowed(scope: AppControlScope, app: string, action: string, signal?: AbortSignal): Promise<void> {
-  const status = appControlStatus()
-  if (!status.supported || !status.trusted) throw new AppControlDenied(formatAppControlStatus(status))
+export async function ensureAppControlAllowed(scope: AppControlScope, app: string | AppInfo, action: string, signal?: AbortSignal): Promise<void> {
+  ensureTrusted(scope)
+  // Gesperrte Apps nie als Rechte-Karte anbieten
+  assertNotBlocked(scope, typeof app === 'string' ? { name: app, bundleId: null, pid: -1 } : app)
+  const label = typeof app === 'string' ? app : app.name
+  const key = appKey(app)
   const repo = getRepo()
-  if (scope.threadId && repo.getSetting<boolean>(threadAllowKey(scope.threadId, app), false)) return
-  const t = scope.threadId ? repo.getThread(scope.threadId) : null
-  const r = await requestDecisionAndWait(
-    {
-      projectId: scope.projectId,
-      threadId: scope.threadId,
-      kind: 'permission',
-      question: `${t ? `Thread „${t.title}“` : 'Der Koordinator'} will die App „${app}“ steuern: ${action}`,
-      options: ['Einmal erlauben', 'Für diesen Thread erlauben', 'Ablehnen'],
-      meta: { appControl: true, app, action }
-    },
-    signal
+  if (hasAppGrant(scope.projectId, key)) return
+  if (scope.threadId && repo.getSetting<boolean>(threadAllowKey(scope.threadId, key), false)) return
+  const askKey = `${scope.threadId ?? `project:${scope.projectId}`}|${key}|${action}`
+  let p = pendingAsks.get(askKey)
+  if (!p) {
+    p = requestDecisionAndWait(
+      {
+        projectId: scope.projectId,
+        threadId: scope.threadId,
+        kind: 'permission',
+        question: `${who(scope)} will die App „${label}“ steuern: ${action}`,
+        options: [...APP_OPTIONS],
+        meta: { appControl: true, app: label, appKey: key, action }
+      },
+      signal
+    )
+      .then((r) => {
+        const choice = appChoiceFromAnswer(r.answer)
+        if (choice === 'thread' && scope.threadId) repo.setSetting(threadAllowKey(scope.threadId, key), true)
+        if (choice === 'always') addAppGrant(scope.projectId, key, label, scope.threadId ? `thread:${scope.threadId}` : 'coordinator')
+        return choice
+      })
+      .finally(() => pendingAsks.delete(askKey))
+    pendingAsks.set(askKey, p)
+  }
+  const choice = await p
+  if (choice === 'deny') {
+    recordAppAction(scope, { action: 'blocked', app: label, detail: `abgelehnt: ${action}` })
+    throw new AppControlDenied(`Vom Nutzer abgelehnt: ${label} – ${action}. Nicht erneut versuchen, außer er bittet darum.`)
+  }
+}
+
+// ---------- Ausführung ----------
+
+async function call(req: AxRequest, scope: AppControlScope | null): Promise<AxResponse> {
+  const r = await runAx(req)
+  if (r.error === 'not_trusted') {
+    // Prüfung im Hauptprozess sagte ja, der Helfer nein (z. B. Berechtigung gerade entzogen)
+    if (scope) recordAppControlActivity(scope, describeAppControl({ platform, trusted: false }))
+    throw new AppControlDenied(`App-Steuerung: Berechtigung fehlt.\n- ${SETTINGS_PATH}.`)
+  }
+  if (r.error) throw new AppControlToolError(String(r.message ?? r.error))
+  return r
+}
+
+function parseApps(r: AxResponse): AppInfo[] {
+  const list = Array.isArray(r.apps) ? (r.apps as Array<Record<string, unknown>>) : []
+  return list
+    .filter((a) => typeof a.pid === 'number' && typeof a.name === 'string')
+    .map((a) => ({ name: a.name as string, bundleId: typeof a.bundleId === 'string' ? a.bundleId : null, pid: a.pid as number, active: !!a.active, hidden: !!a.hidden }))
+}
+
+/** Findet eine laufende App über Bundle-ID, Namen (genau, dann Anfang) oder PID. */
+export function matchApp(apps: AppInfo[], query: string): AppInfo | null {
+  const q = query.trim().toLowerCase()
+  if (!q) return null
+  if (/^\d+$/.test(q)) return apps.find((a) => a.pid === Number(q)) ?? null
+  return (
+    apps.find((a) => a.bundleId?.toLowerCase() === q) ??
+    apps.find((a) => a.name.toLowerCase() === q) ??
+    apps.find((a) => a.name.toLowerCase().startsWith(q)) ??
+    null
   )
-  if (r.answer === 'o2' && scope.threadId) repo.setSetting(threadAllowKey(scope.threadId, app), true)
-  if (r.answer !== 'o1' && r.answer !== 'o2') throw new AppControlDenied('Vom Nutzer abgelehnt.')
 }
 
-export async function listApps(): Promise<AppInfo[]> {
-  throw new NotBuiltError('list_apps')
+async function resolveApp(scope: AppControlScope, query: string): Promise<AppInfo> {
+  const apps = parseApps(await call({ op: 'list' }, scope))
+  const app = matchApp(apps, query)
+  if (!app)
+    throw new AppControlToolError(
+      `Die App „${query}“ läuft nicht. Leitstand startet keine Apps. Laufende Apps: ${apps
+        .map((a) => a.name)
+        .slice(0, 30)
+        .join(', ')}`
+    )
+  assertNotBlocked(scope, app, apps)
+  return app
 }
 
-export async function axTree(scope: AppControlScope, app: string, signal?: AbortSignal): Promise<AxNode> {
+export async function listApps(scope: AppControlScope): Promise<AppInfo[]> {
+  ensureTrusted(scope)
+  const all = parseApps(await call({ op: 'list' }, scope))
+  const self = selfInfoProvider()
+  const apps = all.map((a) => ({ ...a, blocked: blockReason(a, self, all) !== null }))
+  recordAppAction(scope, { action: 'list', app: null, detail: `${apps.length} Apps` })
+  return apps
+}
+
+export function formatApps(apps: AppInfo[]): string {
+  if (!apps.length) return 'Keine Apps mit Fenstern gefunden.'
+  return ['Laufende Apps (Name · Bundle-ID · PID):', ...apps.map((a) => `- ${a.name} · ${a.bundleId ?? '–'} · ${a.pid}${a.active ? ' · im Vordergrund' : ''}${a.hidden ? ' · ausgeblendet' : ''}${a.blocked ? ' · gesperrt (steuert Leitstand grundsätzlich nicht)' : ''}`)].join('\n')
+}
+
+export async function focusApp(scope: AppControlScope, query: string, signal?: AbortSignal): Promise<string> {
+  ensureTrusted(scope)
+  const app = await resolveApp(scope, query)
+  await ensureAppControlAllowed(scope, app, 'nach vorn holen', signal)
+  const r = await call({ op: 'focus', pid: app.pid }, scope)
+  recordAppAction(scope, { action: 'focus', app: app.name })
+  return r.ok ? `${app.name} ist jetzt im Vordergrund.` : `${app.name} ließ sich nicht nach vorn holen (macOS hat abgelehnt).`
+}
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+
+/** Bedienbaum als eingerückter Text: "[0/3/1] AXButton „OK“ = Wert". */
+export function formatTree(appName: string, roots: AxNode[], truncated: boolean): string {
+  const lines: string[] = [`Bedienbaum von ${appName} (Pfad in eckigen Klammern für app_click / app_type):`]
+  const walk = (n: AxNode, depth: number) => {
+    const parts = [`${'  '.repeat(depth)}[${n.path}] ${n.role}${n.subrole ? `/${n.subrole}` : ''}`]
+    if (n.title) parts.push(`„${clip(n.title, 100)}“`)
+    if (n.secure) parts.push('(Passwortfeld)')
+    else if (n.value) parts.push(`= ${JSON.stringify(clip(n.value, 120))}`)
+    if (n.enabled === false) parts.push('(deaktiviert)')
+    if (n.focused) parts.push('(fokussiert)')
+    if (n.more) parts.push(`(+${n.more} Kinder, mit path nachladen)`)
+    lines.push(parts.join(' '))
+    for (const c of n.children ?? []) walk(c, depth + 1)
+  }
+  roots.forEach((r) => walk(r, 0))
+  if (!roots.length) lines.push('(keine Fenster – App mit app_focus nach vorn holen)')
+  if (truncated) lines.push('… gekürzt. Mit path einen Teilbaum lesen.')
+  return lines.join('\n')
+}
+
+export async function axTree(
+  scope: AppControlScope,
+  query: string,
+  opts: { path?: string; maxDepth?: number } = {},
+  signal?: AbortSignal
+): Promise<string> {
+  ensureTrusted(scope)
+  const app = await resolveApp(scope, query)
   await ensureAppControlAllowed(scope, app, 'Bedienelemente lesen', signal)
-  throw new NotBuiltError('ax_tree')
+  const r = await call({ op: 'tree', pid: app.pid, path: opts.path, maxDepth: opts.maxDepth }, scope)
+  const roots = (Array.isArray(r.roots) ? r.roots : []) as AxNode[]
+  recordAppAction(scope, { action: 'tree', app: app.name, detail: `${typeof r.count === 'number' ? r.count : '?'} Elemente${opts.path ? ` ab ${opts.path}` : ''}` })
+  return formatTree(app.name, roots, !!r.truncated)
 }
 
-export async function axPress(scope: AppControlScope, app: string, path: string, signal?: AbortSignal): Promise<void> {
-  await ensureAppControlAllowed(scope, app, `Element ${path} drücken`, signal)
-  throw new NotBuiltError('ax_press')
+const PATH_RE = /^(m|\d+)(\/\d+)*$/
+
+function checkPath(path: string): string {
+  const p = path.trim()
+  if (!PATH_RE.test(p)) throw new AppControlToolError(`Ungültiger Pfad „${path}“ – Pfade aus app_ui_tree nehmen, z. B. "0/3/1" oder "m/2".`)
+  return p
 }
+
+export async function axPress(scope: AppControlScope, query: string, path: string, signal?: AbortSignal): Promise<string> {
+  ensureTrusted(scope)
+  const p = checkPath(path)
+  const app = await resolveApp(scope, query)
+  await ensureAppControlAllowed(scope, app, `Element ${p} drücken`, signal)
+  const r = await call({ op: 'press', pid: app.pid, path: p }, scope)
+  const what = `${r.role ?? 'Element'}${typeof r.title === 'string' && r.title ? ` „${clip(r.title, 60)}“` : ''}`
+  recordAppAction(scope, { action: 'click', app: app.name, detail: `[${p}] ${what}` })
+  return `Gedrückt: [${p}] ${what} in ${app.name}. Danach app_ui_tree neu lesen.`
+}
+
+export async function axType(
+  scope: AppControlScope,
+  query: string,
+  text: string,
+  opts: { path?: string; submit?: boolean } = {},
+  signal?: AbortSignal
+): Promise<string> {
+  ensureTrusted(scope)
+  const p = opts.path ? checkPath(opts.path) : undefined
+  const app = await resolveApp(scope, query)
+  const where = p ? `Feld ${p}` : 'fokussiertes Feld'
+  await ensureAppControlAllowed(scope, app, `in ${where} tippen: „${clip(text, 60)}“${opts.submit ? ' und Enter drücken' : ''}`, signal)
+  const r = await call({ op: 'type', pid: app.pid, path: p, text, submit: !!opts.submit }, scope)
+  recordAppAction(scope, { action: 'type', app: app.name, detail: `${p ? `[${p}] ` : ''}„${clip(text, 40)}“${opts.submit ? ' + Enter' : ''}` })
+  return `Eingetippt in ${app.name} (${where}${r.how === 'keys' ? ', per Tastendruck' : ''})${opts.submit ? ', Enter gedrückt' : ''}.`
+}
+
+/** Nur für Typen in Aktivitätskarten. */
+export type { AppControlAction }

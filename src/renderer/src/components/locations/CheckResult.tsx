@@ -19,6 +19,8 @@ export function CheckResult({ check }: { check: LocationCheck }) {
           <Pill {...folder}>{check.folder === 'exists' ? (check.writable ? 'Ordner da' : 'Ordner da, nur lesbar') : check.folder === 'missing' ? 'Ordner fehlt' : 'Ordner unbekannt'}</Pill>
         )}
         {check.mounted === false && <Pill {...bad}>Nicht eingebunden</Pill>}
+        {check.logins && check.logins.length > 0 && <Pill {...neutral}>Logins read-only: {check.logins.join(', ')}</Pill>}
+        {check.logins && check.logins.length === 0 && check.running && <Pill {...neutral}>Ohne Logins</Pill>}
         <span className="ml-auto text-xs text-faint">geprüft {agoShort(check.checkedAt)}</span>
       </div>
       {check.reachable && (

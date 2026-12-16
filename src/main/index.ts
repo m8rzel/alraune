@@ -10,6 +10,7 @@ import { registerBrowserIpc } from './browser/ipc'
 import { registerCoordinatorIpc } from './coordinator/ipc'
 import { registerHandoffIpc } from './handoff/ipc'
 import { registerHubIpc } from './hub/ipc'
+import { registerHarnessLoginIpc } from './harness/login-ipc'
 import { stopScheduler } from './hub/scheduler'
 import { registerCoreIpc } from './ipc/core'
 import { registerLocationsIpc } from './locations/ipc'
@@ -89,6 +90,7 @@ app.whenReady().then(async () => {
   registerBrowserIpc()
   registerLocationsIpc()
   registerHubIpc()
+  registerHarnessLoginIpc()
   // Module mit Hintergrunddiensten hängen sich über startServices ein (siehe services/startup.ts)
   const { startServices } = await import('./services/startup')
   await startServices()

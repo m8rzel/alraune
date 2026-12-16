@@ -20,8 +20,14 @@ export const MCP_TOOL_NAMES = {
   browserScreenshot: 'browser_screenshot',
   browserBack: 'browser_back',
   browserClose: 'browser_close',
-  /** App-Steuerung per Bedienungshilfen (Gerüst): nur Status, fordert nichts an. */
+  /** App-Steuerung per Bedienungshilfen: Status, fordert die Berechtigung nie an. */
   appControlStatus: 'app_control_status',
+  /** App-Steuerung (src/main/accessibility): eigene Rechte-Karte je App, daher ohne permission_request erlaubt. */
+  appList: 'app_list',
+  appFocus: 'app_focus',
+  appUiTree: 'app_ui_tree',
+  appClick: 'app_click',
+  appType: 'app_type',
   /** Für claude --permission-prompt-tool mcp__leitstand__permission_request */
   permissionRequest: 'permission_request'
 } as const

@@ -14,7 +14,7 @@ import type { McpServerSpec } from '@shared/api/hub'
 import type { HarnessInfo } from '@shared/types'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { askHarnessPermission } from '../permissions/bridge'
-import { opencodePermissionConfig } from '../permissions/harness-args'
+import { opencodePermissionConfig, opencodeToolToMcp } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
@@ -86,7 +86,11 @@ export function opencodeConfig(input: HarnessRunInput, extras: OpenCodeConfigExt
 }
 
 /** OpenCode-Rückfrage (permission.asked) in Werkzeugname + Eingabe für die Leitstand-Rechteprüfung übersetzen. */
-export function opencodePermissionToTool(p: { permission?: string; patterns?: string[]; metadata?: Record<string, any> }): { toolName: string; input: Record<string, unknown> } {
+export function opencodePermissionToTool(
+  p: { permission?: string; patterns?: string[]; metadata?: Record<string, any> },
+  /** Connector-Namen: deren Werkzeuge (<server>_<werkzeug>) werden zu mcp__<server>__<werkzeug> */
+  connectorServers: string[] = []
+): { toolName: string; input: Record<string, unknown> } {
   const kind = String(p.permission ?? 'tool')
   const meta = p.metadata ?? {}
   const pat = Array.isArray(p.patterns) ? p.patterns.filter((x) => typeof x === 'string') : []
@@ -107,7 +111,7 @@ export function opencodePermissionToTool(p: { permission?: string; patterns?: st
     case 'websearch':
       return { toolName: 'WebSearch', input: { query: meta.query ?? pat[0] ?? '' } }
     default:
-      return { toolName: kind, input: { ...meta, patterns: pat } }
+      return { toolName: opencodeToolToMcp(kind, connectorServers) ?? kind, input: { ...meta, patterns: pat } }
   }
 }
 
@@ -296,6 +300,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     let finished = false
     const abort = new AbortController()
     const secrets = new OpenCodeSecretFiles()
+    const connectorServers = (input.extraMcp ?? []).map((c) => c.name).filter((n) => n !== MCP_SERVER_NAME)
 
     const finish = (code: number | null) => {
       if (finished) return
@@ -329,7 +334,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
     const answerPermission = async (p: Record<string, any>) => {
       const id = String(p.id ?? '')
       if (!id) return
-      const { toolName, input: toolInput } = opencodePermissionToTool(p)
+      const { toolName, input: toolInput } = opencodePermissionToTool(p, connectorServers)
       let reply: 'once' | 'reject' = 'reject'
       let message: string | undefined
       try {
@@ -355,7 +360,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       const perms = permissionsForRun(input.projectId)
       const ol = await ollamaStatus().catch(() => null)
       const extras: OpenCodeConfigExtras = {
-        permission: perms ? opencodePermissionConfig(perms) : undefined,
+        permission: perms ? opencodePermissionConfig(perms, connectorServers) : undefined,
         ollamaModels: ol?.running ? ol.models : undefined,
         ollamaBaseUrl: ol?.baseUrl
       }

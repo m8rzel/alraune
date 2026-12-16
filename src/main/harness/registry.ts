@@ -7,6 +7,7 @@ import { ClaudeCodeAdapter } from './claude-code'
 import { CodexAdapter } from './codex'
 import { GeminiAdapter } from './gemini'
 import { OpenCodeAdapter } from './opencode'
+import { diffLogin } from './login'
 import type { HarnessAdapter } from './types'
 
 export const HARNESS_ORDER: HarnessId[] = [...HARNESS_IDS]
@@ -72,6 +73,22 @@ export function refreshHarnesses(): Promise<HarnessInfo[]> {
 /** Liste aus dem Cache (erkennt beim ersten Aufruf). */
 export async function listHarnesses(): Promise<HarnessInfo[]> {
   return cache ?? refreshHarnesses()
+}
+
+/**
+ * Nur einzelne Harnesses neu erkennen (z. B. solange eine Login-Karte sichtbar ist).
+ * Ergebnis wird in den Cache übernommen; harness.updated nur, wenn sich etwas geändert hat.
+ */
+export async function recheckHarnesses(ids: HarnessId[]): Promise<{ list: HarnessInfo[]; changed: HarnessId[]; loggedIn: HarnessId[] }> {
+  const prev = await listHarnesses()
+  const wanted = HARNESS_ORDER.filter((id) => ids.includes(id))
+  const fresh = await Promise.all(wanted.map(detectOne))
+  const before = prev.filter((h) => wanted.includes(h.id))
+  const { changed, loggedIn } = diffLogin(before, fresh)
+  const base = cache ?? prev
+  cache = base.map((h) => fresh.find((f) => f.id === h.id) ?? h)
+  if (changed.length) emitUi({ type: 'harness.updated' })
+  return { list: cache, changed, loggedIn }
 }
 
 /** Letzter bekannter Stand ohne zu warten (null = noch nicht erkannt). */

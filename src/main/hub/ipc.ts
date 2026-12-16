@@ -1,6 +1,8 @@
 // IPC und Hintergrunddienste für Bibliothek, Docs, geplante Aufgaben, Connectors. Wird in src/main/index.ts aufgerufen.
-import { BrowserWindow, dialog, safeStorage } from 'electron'
+import { BrowserWindow, dialog, safeStorage, shell } from 'electron'
 import { handle } from '../ipc/handle'
+import { applyImport, scanImportCandidates } from './connector-import'
+import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
 import { checkConnector, deleteConnector, listConnectors, saveConnector, setConnectorEnabled, setSecretCipher } from './connectors'
 import { addDocComment, createDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
@@ -33,6 +35,11 @@ function installSafeStorageCipher(): void {
 
 export function registerHubIpc(): void {
   installSafeStorageCipher()
+  // OAuth-Anmeldung im Standardbrowser des Nutzers (nur http/https)
+  setOAuthUrlOpener(async (url) => {
+    if (!/^https?:\/\//i.test(url)) throw new Error('Anmeldeseite hat keine http(s)-Adresse')
+    await shell.openExternal(url)
+  })
 
   // ---------- Bibliothek ----------
   handle('hub.artifacts.list', (projectId) => listHubArtifacts(projectId))
@@ -80,7 +87,15 @@ export function registerHubIpc(): void {
   handle('hub.connectors.list', () => listConnectors())
   handle('hub.connectors.save', (input) => saveConnector(input))
   handle('hub.connectors.setEnabled', (id, enabled) => setConnectorEnabled(id, enabled))
-  handle('hub.connectors.check', (id) => checkConnector(id))
+  handle('hub.connectors.check', async (id) => {
+    // OAuth: abgelaufenes Token vorher auffrischen (Fehler landen im Zustand, die Prüfung zeigt dann 401)
+    if (needsRefresh(id)) await refreshConnectorToken(id).catch(() => undefined)
+    return checkConnector(id)
+  })
+  handle('hub.connectors.importScan', () => scanImportCandidates())
+  handle('hub.connectors.importApply', (ids) => applyImport(ids))
+  handle('hub.connectors.oauthSignIn', (id) => signInConnector(id))
+  handle('hub.connectors.oauthSignOut', (id) => signOutConnector(id))
   handle('hub.connectors.delete', (id) => {
     deleteConnector(id)
   })

@@ -5,6 +5,7 @@
 // Ausführungsrelevante Dateien (.git/, Hooks, .envrc …) werden beim Schreiben immer gefragt.
 import { basename, dirname, isAbsolute, normalize, resolve, sep } from 'node:path'
 import type { NetworkPolicy, PermissionCheck, PermissionVerdict, ProjectPermissions } from '@shared/api/phase2'
+import { connectorPolicy, splitMcpToolName } from '@shared/connector-policy'
 
 // git diff/log/show/branch sind „ohne Rückfrage“, aber nur ohne gefährliche Optionen (--output, -D, -c … → gitRisk).
 export const DEFAULT_AUTO_ALLOW = [
@@ -30,6 +31,7 @@ export function defaultPermissions(projectId: string): ProjectPermissions {
     alwaysAsk: [...DEFAULT_ALWAYS_ASK],
     deny: [],
     allowTools: [],
+    denyTools: [],
     network: 'ask',
     updatedAt: null
   }
@@ -1210,6 +1212,16 @@ function touchesAutoScripts(perms: ProjectPermissions, input: Record<string, unk
 /** Prüft einen beliebigen Werkzeug-Aufruf (Name wie von der Harness gemeldet). */
 export function evaluatePermission(perms: ProjectPermissions, ctx: PermissionContext, toolName: string, input: Record<string, unknown>): PermissionCheck {
   const cat = toolCategory(toolName)
+  // Connector-Werkzeuge (mcp__<connector>__<werkzeug>): werkzeuggenaue Regel vor Connector-Regel, „ablehnen“ ohne Karte
+  const mcp = splitMcpToolName(toolName)
+  if (mcp?.tool) {
+    const { policy, source } = connectorPolicy(perms, mcp.server, mcp.tool)
+    const what = source === 'tool' ? `Werkzeug ‚${mcp.tool}‘ von Connector ‚${mcp.server}‘` : `Connector ‚${mcp.server}‘`
+    if (policy === 'deny') return { verdict: 'deny', reason: `${what} ist in diesem Projekt abgelehnt`, canRemember: false, remember: null }
+    if (policy === 'allow') return { verdict: 'allow', reason: `${what} ist in diesem Projekt erlaubt`, canRemember: false, remember: null }
+    return { verdict: 'ask', reason: `Connector-Werkzeug (${mcp.server} → ${mcp.tool})`, canRemember: true, remember: { kind: 'tool', value: toolName } }
+  }
+  if ((perms.denyTools ?? []).includes(toolName)) return { verdict: 'deny', reason: `‚${toolName}‘ ist in diesem Projekt abgelehnt`, canRemember: false, remember: null }
   // „mcp__github“ erlaubt alle Werkzeuge dieses Connectors (mcp__github__*)
   if (cat !== 'shell' && cat !== 'file' && perms.allowTools.some((t) => t === toolName || (t.startsWith('mcp__') && toolName.startsWith(t + '__')))) {
     if (cat === 'web' && perms.network === 'deny') return NETWORK_DENIED

@@ -15,5 +15,19 @@ export const migrations: FeatureMigration[] = [
         PRIMARY KEY (project_id, site)
       );
     `
+  },
+  {
+    // App-Steuerung: dauerhafte Erlaubnis je Projekt und App ("immer für dieses Projekt"); app = Bundle-ID oder Name klein
+    name: 'browser-2-app-control-grants',
+    sql: `
+      CREATE TABLE IF NOT EXISTS app_control_grants (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        app TEXT NOT NULL,
+        label TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        created_by TEXT,
+        PRIMARY KEY (project_id, app)
+      );
+    `
   }
 ]

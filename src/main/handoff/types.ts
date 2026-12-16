@@ -103,7 +103,8 @@ export const HANDOFF_EXCLUDED_TABLES: Record<string, string> = {
   location_checks: 'Prüfergebnis gilt nur für das prüfende Gerät (Erreichbarkeit, Docker, SSH-Schlüssel)',
   location_containers: 'Container existieren nur im Docker des Quellgeräts',
   hub_connectors: 'Connectors sind kontoweit, nicht projektbezogen',
-  hub_connector_secrets: 'per safeStorage verschlüsselt und an den Schlüsselbund des Geräts gebunden'
+  hub_connector_secrets: 'per safeStorage verschlüsselt und an den Schlüsselbund des Geräts gebunden',
+  app_control_grants: 'App-Steuerung gilt für die Apps und die Bedienungshilfen-Berechtigung dieses Macs'
 }
 
 export type Row = Record<string, unknown>
