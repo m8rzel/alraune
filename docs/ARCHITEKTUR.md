@@ -58,6 +58,10 @@ tests/                     vitest (läuft unter Electron-Node: `npm test`)
 - Live-Updates an die Oberfläche nur über `emitUi(...)` mit den `UiEvent`-Typen; die Oberfläche lädt dann per IPC nach.
 - Geheimnisse nie in Logs. Zugangsdaten von Connectors nur verschlüsselt (safeStorage) in der DB, an Harnesses nur über
   0600-Dateien oder ausgefilterte Umgebungsvariablen, nie in Argumenten (Prozessliste).
+  Grenze (live geprüft): Prozesse desselben Nutzers lesen die Start-Umgebung eines Prozesses per `ps -E` und jede
+  0600-Datei – auch die Shell-Befehle der Harness selbst. Das gilt für das Server-Passwort von `opencode serve` (nur per
+  Umgebung möglich; ein Plugin entfernt es nur aus der vererbten Umgebung) und die `{file:}`-Geheimnisse; beides steht
+  in der Rechte-Übersicht unter „nicht durchgesetzt“.
 - Prüfen: `npm run typecheck` (zeigt ggf. auch Fehler anderer, die gerade arbeiten – nur eigene beheben), `npm test`,
   `npx electron-vite build`.
 - Zweite, getrennte App-Instanz: `LEITSTAND_DATA_DIR=/tmp/x LEITSTAND_DEVICE_NAME=Test npm run dev`.

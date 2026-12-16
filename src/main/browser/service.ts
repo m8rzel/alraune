@@ -45,22 +45,47 @@ function windowTitle(scope: BrowserScope): string {
 
 /**
  * Lokale Adressen dieses Rechners (localhost, *.localhost, 127.x, ::1): kein Netzwerkzugriff nach draußen, deshalb auch
- * bei „Netzwerk: ablehnen“ erlaubt (eigener Dev-Server). Hinweis: eine lokale Seite kann per Skript trotzdem Inhalte von
- * draußen nachladen; das sperrt diese Prüfung nicht (nur Seitenwechsel im Fenster werden geprüft).
+ * bei „Netzwerk: ablehnen“ erlaubt (eigener Dev-Server). Was eine lokale Seite selbst nachlädt (Bilder, Skripte, fetch,
+ * XHR, WebSocket, Unterrahmen), prüft bei „ablehnen“ isOfflineRequestAllowed über session.webRequest (window.ts);
+ * WebRTC (STUN/TURN) sperrt dort die Richtlinie „disable_non_proxied_udp“.
+ * Bekannte Grenze: DNS-Vorabauflösung (dns-prefetch) und preconnect laufen an webRequest vorbei – eine Seite kann so
+ * Namen auflösen lassen bzw. Verbindungen aufbauen (ohne Inhalt zu laden); damit sind DNS-Abfragen als Kanal nach
+ * draußen nicht ausgeschlossen.
  */
 export function isLocalSite(site: string): boolean {
   const host = (site.startsWith('[') ? site.slice(1, site.indexOf(']')) : site.replace(/:\d+$/, '')).toLowerCase()
   return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
 }
 
-/** Projekt-Rechte „Netzwerk: ablehnen“ für eine Website? Ohne lesbare Rechte vorsichtshalber ja. */
-function networkDenied(projectId: string, site: string): boolean {
-  if (isLocalSite(site)) return false
+/** Schemata ohne Netzwerkzugriff nach draußen (Inhalt im Speicher oder Browser-intern). */
+const OFFLINE_SCHEMES = new Set(['data:', 'blob:', 'about:', 'devtools:', 'chrome:', 'chrome-devtools:'])
+
+/** Bei „Netzwerk: ablehnen“: darf diese Anfrage einer Seite trotzdem raus? Nur lokale Adressen und Offline-Schemata. */
+export function isOfflineRequestAllowed(url: string): boolean {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return false
+  }
+  if (OFFLINE_SCHEMES.has(u.protocol)) return true
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return false
+  return !!u.host && isLocalSite(u.host)
+}
+
+/** Steht das Projekt auf „Netzwerk: ablehnen“? Ohne lesbare Rechte vorsichtshalber ja. */
+function projectNetworkDenied(projectId: string): boolean {
   try {
     return getPermissions(projectId).network === 'deny'
   } catch {
     return true
   }
+}
+
+/** Projekt-Rechte „Netzwerk: ablehnen“ für eine Website? Ohne lesbare Rechte vorsichtshalber ja. */
+function networkDenied(projectId: string, site: string): boolean {
+  if (isLocalSite(site)) return false
+  return projectNetworkDenied(projectId)
 }
 
 const networkDeniedMessage = (site: string) =>
@@ -148,6 +173,10 @@ export async function browserOpen(scope: BrowserScope, rawUrl: string, signal?: 
           const s = siteOf(u)
           return !!s && !networkDenied(scope.projectId, s) && access.isAllowed(scope.projectId, key, s)
         },
+        // Unterressourcen: bei „ablehnen“ nur lokal (Rechte werden je Anfrage gelesen, Änderungen wirken sofort);
+        // sonst wie bisher frei – geprüft wird dann nur der Seitenwechsel per Karte
+        isRequestAllowed: (u) => !projectNetworkDenied(scope.projectId) || isOfflineRequestAllowed(u),
+        isNetworkDenied: () => projectNetworkDenied(scope.projectId),
         onClosed: () => access.endSession(key)
       },
       target.url,

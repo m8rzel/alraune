@@ -22,6 +22,13 @@ export interface WindowOptions {
   title: string
   /** Darf die Hauptseite zu dieser Adresse navigieren? (Synchron, für will-navigate/will-redirect.) */
   isUrlAllowed(url: string): boolean
+  /**
+   * Darf diese Unterressource/Anfrage (Bild, Skript, fetch, XHR, WebSocket, Unterrahmen …) geladen werden?
+   * Synchron, für session.webRequest.onBeforeRequest. Fehlt die Funktion, wird nichts zusätzlich geblockt.
+   */
+  isRequestAllowed?(url: string): boolean
+  /** Steht das Projekt gerade auf „Netzwerk: ablehnen“? (Für die WebRTC-Richtlinie des Fensters.) */
+  isNetworkDenied?(): boolean
   /** Fenster wurde geschlossen (vom Nutzer oder per close). */
   onClosed(): void
 }

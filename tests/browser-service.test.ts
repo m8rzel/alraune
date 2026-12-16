@@ -10,7 +10,7 @@ import { internal } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
 import { setBrowserDriver, type BrowserDriver, type PageState, type WindowOptions } from '../src/main/browser/driver'
 import { listGrants } from '../src/main/browser/grants-repo'
-import { browserClick, browserClose, browserOpen, browserScreenshot, browserSnapshot, browserType } from '../src/main/browser/service'
+import { browserClick, browserClose, browserOpen, browserScreenshot, browserSnapshot, browserType, isOfflineRequestAllowed } from '../src/main/browser/service'
 import type { ElementInfo } from '../src/main/browser/snapshot'
 import { getMcpEndpoint, setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
@@ -222,6 +222,29 @@ describe('Browser-Dienst', () => {
     } finally {
       savePermissions(projectId, { network: 'ask' })
     }
+  })
+
+  it('„Netzwerk: ablehnen“ sperrt auch Unterressourcen lokaler Seiten nach draußen; sonst bleiben sie frei', async () => {
+    nextAnswers = ['o1']
+    await browserOpen(scope(), 'http://localhost:5173/')
+    const req = (u: string) => windows.get(threadId)!.opts.isRequestAllowed!(u)
+    // „fragen“: Unterressourcen wie bisher frei (geprüft wird nur der Seitenwechsel)
+    expect(req('https://example.org/bild.png')).toBe(true)
+    expect(windows.get(threadId)!.opts.isNetworkDenied!()).toBe(false)
+    savePermissions(projectId, { network: 'deny' })
+    try {
+      expect(windows.get(threadId)!.opts.isNetworkDenied!()).toBe(true)
+      // wirkt sofort für das offene Fenster
+      for (const u of ['https://example.org/bild.png', 'https://example.org/', 'wss://example.org/ws', 'http://192.168.1.5/', 'ftp://example.org/x', 'file:///etc/hosts', 'kaputt'])
+        expect(req(u), u).toBe(false)
+      for (const u of ['http://localhost:5173/app.js', 'ws://localhost:5173/hmr', 'http://127.0.0.1:8080/api', 'http://[::1]:3000/', 'http://app.localhost/', 'data:image/png;base64,AA', 'blob:http://localhost:5173/abc', 'devtools://devtools/x', 'about:blank'])
+        expect(req(u), u).toBe(true)
+    } finally {
+      savePermissions(projectId, { network: 'ask' })
+    }
+    expect(req('https://example.org/bild.png')).toBe(true)
+    expect(isOfflineRequestAllowed('https://localhost.example.org/')).toBe(false)
+    expect(isOfflineRequestAllowed('http://127.0.0.1.nip.io/')).toBe(false)
   })
 
   it('ohne Fenster: verständlicher Fehler', async () => {

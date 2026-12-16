@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { McpServerSpec } from '@shared/api/hub'
 import type { HarnessInfo } from '@shared/types'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
@@ -26,7 +27,27 @@ export interface OpenCodeConfigExtras {
   /** Ollama-Modelle (ohne „ollama/“), wenn der lokale Server läuft. */
   ollamaModels?: string[]
   ollamaBaseUrl?: string
+  /** Zusätzliche OpenCode-Plugins (file://-URLs), z. B. das Umgebungs-Plugin unten. */
+  plugins?: string[]
 }
+
+/**
+ * OpenCode-Plugin, das das Server-Passwort nach dem Start aus `process.env` des OpenCode-Prozesses entfernt.
+ * Hintergrund (live geprüft mit 1.19.6): Bash-Werkzeug, POST /session/:id/shell und PTYs starten Befehle mit
+ * `{...process.env, ...shell.env-Hook}` – ohne das Plugin erbte jeder Shell-Befehl OPENCODE_SERVER_PASSWORD.
+ * Die Basic-Auth liest das Passwort einmal beim Serverstart (Effect-Config-Layer) und bleibt nach dem Löschen aktiv.
+ *
+ * KEINE Sicherheitsgrenze, nur gegen versehentliches Vererben: Die Start-Umgebung bleibt für Prozesse desselben Nutzers
+ * lesbar (`ps -E -ww -p <pid>`, KERN_PROCARGS2) – live geprüft, auch aus einem OpenCode-Shell-Befehl über $PPID.
+ * Einen anderen Weg für das Passwort gibt es in 1.19.6 nicht (nur die Umgebungsvariable; kein Konfig-Feld, keine
+ * Option für `serve`; BUN_OPTIONS/bunfig-Preload ignoriert das kompilierte Binary). Steht unter „nicht durchgesetzt“.
+ */
+export const OPENCODE_ENV_SCRUB_PLUGIN = `// Leitstand: Server-Passwort nicht an Shell-Befehle vererben
+export const LeitstandEnvScrub = async () => {
+  delete process.env.OPENCODE_SERVER_PASSWORD
+  return {}
+}
+`
 
 /** Ersetzt einen Geheimniswert in der Konfiguration (Standard: unverändert, für Tests). */
 export type SecretRef = (value: string) => string
@@ -47,6 +68,13 @@ export class OpenCodeSecretFiles {
     const p = join(this.dir, `s${this.n++}`)
     writeFileSync(p, value, { mode: 0o600 })
     return `{file:${p}}`
+  }
+  /** Legt eine Hilfsdatei (0600) im selben Ordner ab und gibt den Pfad zurück; wird mit cleanup() gelöscht. */
+  writeFile(name: string, content: string): string {
+    if (!this.dir) this.dir = mkdtempSync(join(tmpdir(), 'leitstand-oc-'))
+    const p = join(this.dir, name.replace(/[^\w.-]/g, '_'))
+    writeFileSync(p, content, { mode: 0o600 })
+    return p
   }
   get path(): string | null {
     return this.dir
@@ -81,6 +109,7 @@ export function opencodeConfig(input: HarnessRunInput, extras: OpenCodeConfigExt
   if (input.mcp?.url) mcp[MCP_SERVER_NAME] = { type: 'remote', url: input.mcp.url, enabled: true, headers: { Authorization: secret(`Bearer ${input.mcp.token}`) } }
   if (Object.keys(mcp).length) cfg.mcp = mcp
   if (extras.permission) cfg.permission = extras.permission
+  if (extras.plugins?.length) cfg.plugin = extras.plugins
   if (extras.ollamaModels?.length) cfg.provider = ollamaProviderConfig(extras.ollamaModels, extras.ollamaBaseUrl)
   return cfg
 }
@@ -362,7 +391,9 @@ export class OpenCodeAdapter implements HarnessAdapter {
       const extras: OpenCodeConfigExtras = {
         permission: perms ? opencodePermissionConfig(perms, connectorServers) : undefined,
         ollamaModels: ol?.running ? ol.models : undefined,
-        ollamaBaseUrl: ol?.baseUrl
+        ollamaBaseUrl: ol?.baseUrl,
+        // Passwort aus der Umgebung des Servers tilgen, bevor Shell-Befehle laufen (siehe OPENCODE_ENV_SCRUB_PLUGIN)
+        plugins: [pathToFileURL(secrets.writeFile('leitstand-env-scrub.js', OPENCODE_ENV_SCRUB_PLUGIN)).href]
       }
       child = spawn(bin, ['serve', '--port', String(port), '--hostname', '127.0.0.1'], {
         cwd: input.location.cwd,

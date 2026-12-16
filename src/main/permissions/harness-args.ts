@@ -234,14 +234,19 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
     case 'opencode':
       return {
         harness,
-        level: 'full',
+        // nicht „full“: ein erlaubter Shell-Befehl kann das Server-Passwort lesen (siehe notEnforced)
+        level: 'partial',
         enforced: [
           'Rückfrage je Shell-Befehl, Schreibzugriff, Netzwerk und Ordner außerhalb über den Leitstand (permission.asked)',
           'Abgelehnte Muster direkt in der OpenCode-Konfiguration gesperrt',
           'Ausführungsrelevante Dateien (.git/, Hooks, .envrc …) immer mit Rückfrage',
           'Connector-Werkzeuge über die permission-Konfiguration (<connector>_*: fragen/erlauben/ablehnen), Rückfrage beim Leitstand'
         ],
-        notEnforced: []
+        notEnforced: [
+          // Live geprüft (OpenCode 1.19.6): `ps -E -ww -p $PPID` aus einem Shell-Befehl zeigt die Start-Umgebung des Servers
+          'Server-Passwort von „opencode serve“: OpenCode nimmt es nur per Umgebungsvariable; der Leitstand entfernt es zwar aus der Umgebung der Shell-Befehle, ein erlaubter Shell-Befehl kann es aber per „ps -E“ lesen und damit die OpenCode-API steuern (z. B. eigene Rückfragen selbst beantworten)',
+          'Geheimnisse der Connectors und das Leitstand-Token liegen während des Laufs in 0600-Dateien, deren Pfade in OPENCODE_CONFIG_CONTENT stehen – ein erlaubter Shell-Befehl kann sie lesen'
+        ]
       }
     case 'codex':
       return {

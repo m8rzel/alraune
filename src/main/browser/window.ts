@@ -5,11 +5,24 @@
 // Warum je Thread und nicht je Projekt: Threads laufen gleichzeitig; teilten sie sich ein Fenster, würden sie sich
 // gegenseitig die Seite unter den Füßen wegnavigieren und Refs ungültig machen. Anmeldungen (Cookies) teilen sich
 // trotzdem alle über die gemeinsame Sitzung, sodass sich der Nutzer nur einmal anmelden muss.
+// Ausnahme „Netzwerk: ablehnen“: solche Fenster laufen in einer eigenen Offline-Sitzung (siehe sessionFor).
 import { BrowserWindow, session, type Session } from 'electron'
 import type { BrowserDriver, CaptureResult, PageState, WindowOptions } from './driver'
+import { decideRequest } from './request-policy'
+import type { UiEvent } from '@shared/types'
+import { internal } from '../bus'
+import { isOfflineRequestAllowed as isOfflineSafe } from './service'
 import { ISOLATED_WORLD_ID } from './snapshot'
 
 export const BROWSER_PARTITION = 'persist:leitstand-browser'
+/** Sitzung für Projekte mit „Netzwerk: ablehnen“ (nur im Speicher). */
+export const OFFLINE_PARTITION = 'leitstand-browser-offline'
+/**
+ * Proxy der Offline-Sitzung: nicht erreichbar. Loopback (localhost, *.localhost, 127.x, ::1) führt Chromium von sich aus
+ * am Proxy vorbei. Zusammen mit der WebRTC-Richtlinie „disable_non_proxied_udp“ muss WebRTC dann auch TCP (TURN über
+ * TCP) über diesen Proxy schicken – live geprüft: ohne Proxy baute TURN/TCP trotz Richtlinie eine Verbindung nach draußen auf.
+ */
+const DEAD_PROXY = 'http://127.0.0.1:1'
 const SCREENSHOT_WIDTH = 1024
 const THUMB_WIDTH = 320
 
@@ -17,14 +30,44 @@ interface Entry {
   win: BrowserWindow
   opts: WindowOptions
   blocked: string | null
+  /** Läuft in der Offline-Sitzung. */
+  offline: boolean
+  /** Zuletzt gesetzte WebRTC-Richtlinie. */
+  webrtc?: WebRtcPolicy
+}
+
+type WebRtcPolicy = 'default' | 'disable_non_proxied_udp'
+
+/** Projekt des Fensters steht auf „ablehnen“? Bei Fehler: ja. */
+function wantsOffline(opts: WindowOptions): boolean {
+  try {
+    return !!opts.isNetworkDenied?.()
+  } catch {
+    return true
+  }
+}
+
+/**
+ * WebRTC (STUN/TURN, ICE) läuft an webRequest vorbei. Bei „Netzwerk: ablehnen“ daher „disable_non_proxied_udp“
+ * (kein UDP ohne Proxy; TCP nur über den toten Proxy der Offline-Sitzung). Neu bestimmt beim Anlegen, bei jedem Laden
+ * und je Anfrage. Wechselt das Recht auf „ablehnen“, während ein Fenster in der normalen Sitzung offen ist, sperrt die
+ * Richtlinie UDP sofort; TURN über TCP erst, wenn browser_open das Fenster in der Offline-Sitzung neu anlegt.
+ */
+function applyWebRtcPolicy(e: Entry): void {
+  if (e.win.isDestroyed()) return
+  const want: WebRtcPolicy = e.offline || wantsOffline(e.opts) ? 'disable_non_proxied_udp' : 'default'
+  if (e.webrtc === want) return
+  e.win.webContents.setWebRTCIPHandlingPolicy(want)
+  e.webrtc = want
 }
 
 const windows = new Map<string, Entry>()
-let sess: Session | null = null
+const sessions = new Map<boolean, { s: Session; ready: Promise<void> }>()
 
-function browserSession(): Session {
-  if (sess) return sess
-  const s = session.fromPartition(BROWSER_PARTITION)
+function sessionFor(offline: boolean): { s: Session; ready: Promise<void> } {
+  const known = sessions.get(offline)
+  if (known) return known
+  const s = session.fromPartition(offline ? OFFLINE_PARTITION : BROWSER_PARTITION)
   // Keine Kamera, kein Mikrofon, kein Standort, keine Mitteilungen, kein Zwischenablage-Lesen
   s.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
   s.setPermissionCheckHandler(() => false)
@@ -33,8 +76,60 @@ function browserSession(): Session {
   s.on('will-download', (e) => e.preventDefault())
   // Normales Chrome-Kennzeichen, sonst sperren manche Seiten "Electron" aus
   s.setUserAgent(s.getUserAgent().replace(/\s(Electron|leitstand)\/\S+/gi, ''))
-  sess = s
-  return s
+  // Alle Anfragen (auch Bilder, Skripte, fetch, XHR, WebSocket, Unterrahmen) gegen das Fenster prüfen, aus dem sie kommen.
+  // Die Sitzung teilen sich mehrere Fenster; zugeordnet wird über webContentsId. Fehler → sperren.
+  s.webRequest.onBeforeRequest((details, cb) => {
+    let ok = false
+    try {
+      ok = (!offline || isOfflineSafe(details.url)) && requestAllowed(offline, details.webContentsId, details.url)
+    } catch {
+      ok = false
+    }
+    cb({ cancel: !ok })
+  })
+  const ready = offline
+    ? s.setProxy({ proxyRules: DEAD_PROXY, proxyBypassRules: '' }).catch((err: unknown) => {
+        // nicht dauerhaft merken: nächster Versuch richtet die Sitzung neu ein
+        sessions.delete(offline)
+        throw new Error(`Offline-Sitzung für „Netzwerk: ablehnen“ nicht einrichtbar (Proxy): ${err instanceof Error ? err.message : String(err)}`)
+      })
+    : Promise.resolve()
+  const entry = { s, ready }
+  sessions.set(offline, entry)
+  watchPermissionChanges()
+  return entry
+}
+
+let watching = false
+/**
+ * Wechselt ein Projekt auf „Netzwerk: ablehnen“ (savePermissions → project.updated), werden seine Fenster in der
+ * normalen Sitzung sofort geschlossen – sonst bliebe dort bis zum nächsten browser_open WebRTC über TCP (TURN) offen.
+ */
+function watchPermissionChanges(): void {
+  if (watching) return
+  watching = true
+  internal.on('ui', (ev: UiEvent) => {
+    if (ev.type !== 'project.updated' || !('projectId' in ev)) return
+    for (const e of [...windows.values()])
+      if (!e.win.isDestroyed() && !e.offline && e.opts.projectId === ev.projectId && wantsOffline(e.opts)) e.win.destroy() // destroy: beforeunload der Seite darf das Schließen nicht verhindern
+  })
+}
+
+/**
+ * Anfrage aus Fenster `webContentsId` der Sitzung `offline` erlaubt? Zuordnung und Rückfall in request-policy.ts.
+ * Rückfall ohne Zuordnung (Service Worker gehören zur Partition) je Sitzung: offline ohnehin nur Lokales (Prüfung im
+ * Handler); in der normalen Sitzung nur gesperrt, wenn dort gerade ein Fenster eines „ablehnen“-Projekts offen ist.
+ */
+function requestAllowed(offline: boolean, webContentsId: number | undefined, url: string): boolean {
+  const live = [...windows.values()].filter((e) => !e.win.isDestroyed() && e.offline === offline)
+  const owner = live.find((e) => e.win.webContents.id === webContentsId)
+  if (owner) applyWebRtcPolicy(owner)
+  return decideRequest(
+    live.map((e) => ({ webContentsId: e.win.webContents.id, isRequestAllowed: (u: string) => e.opts.isRequestAllowed?.(u) ?? true })),
+    webContentsId,
+    url,
+    () => true
+  )
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string, onTimeout?: () => void): Promise<T> {
@@ -61,7 +156,7 @@ function getEntry(key: string): Entry {
   return e
 }
 
-function createEntry(opts: WindowOptions): Entry {
+function createEntry(opts: WindowOptions, offline: boolean): Entry {
   const win = new BrowserWindow({
     width: 1200,
     height: 860,
@@ -71,7 +166,7 @@ function createEntry(opts: WindowOptions): Entry {
     title: opts.title,
     backgroundColor: '#FFFFFF',
     webPreferences: {
-      session: browserSession(),
+      session: sessionFor(offline).s,
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -82,8 +177,10 @@ function createEntry(opts: WindowOptions): Entry {
       spellcheck: false
     }
   })
-  const entry: Entry = { win, opts, blocked: null }
+  const entry: Entry = { win, opts, blocked: null, offline }
   const wc = win.webContents
+  applyWebRtcPolicy(entry)
+  wc.on('did-start-navigation', () => applyWebRtcPolicy(entry))
 
   // Nur Websites mit Erlaubnis in der Hauptseite; Unterrahmen (Werbung, Einbettungen) bleiben unberührt.
   wc.on('will-navigate', (ev) => {
@@ -193,9 +290,21 @@ async function captureWithFallback(e: Entry): Promise<Electron.NativeImage> {
 
 export const electronBrowserDriver: BrowserDriver = {
   async open(opts, url, timeoutMs) {
+    const offline = wantsOffline(opts)
+    await sessionFor(offline).ready
+    // erst nach dem await lesen: parallele open() für denselben Key sollen kein zweites Fenster anlegen
     let e = windows.get(opts.key)
-    if (!e || e.win.isDestroyed()) e = createEntry(opts)
+    // Recht geändert, seit das Fenster offen ist → in der passenden Sitzung neu anlegen
+    if (e && !e.win.isDestroyed() && e.offline !== offline) {
+      const old = e
+      windows.delete(opts.key)
+      old.opts = { ...old.opts, onClosed: () => {} }
+      old.win.destroy()
+      e = undefined
+    }
+    if (!e || e.win.isDestroyed()) e = createEntry(opts, offline)
     else e.opts = opts
+    applyWebRtcPolicy(e)
     return load(e, url, timeoutMs)
   },
   has(key) {
