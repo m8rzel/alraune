@@ -4,6 +4,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { HarnessId } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
+import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { getRepo } from '../context'
 import { startHandoff } from '../handoff/service'
 import { readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, writeMemory } from '../mcp/tools'
@@ -31,7 +32,12 @@ function threadOfProject(projectId: string, threadId: string) {
 }
 
 export function buildCoordinatorTools(projectId: string, signal: () => AbortSignal | undefined) {
-  const tools = [
+  return createSdkMcpServer({ name: COORDINATOR_MCP_NAME, version: '0.1.0', tools: coordinatorToolDefs(projectId, signal) })
+}
+
+/** Die Werkzeuge des Koordinators als Liste (für den MCP-Server und für Tests). */
+export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal | undefined) {
+  return [
     tool(
       'thread_start',
       'Startet einen Thread (eine Aufgabe für eine Harness). Der Router wählt die Harness nach den Routing-Regeln, außer du gibst harness ausdrücklich vor (nur wenn der Nutzer es in dieser Nachricht verlangt). Der prompt muss für sich allein verständlich sein.',
@@ -64,7 +70,12 @@ export function buildCoordinatorTools(projectId: string, signal: () => AbortSign
             content: thread.title,
             meta: { threadId: thread.id, harness: thread.harness, reason: res.reason }
           })
-          return text(`Thread gestartet: ${thread.id} „${thread.title}“ mit ${HARNESS_LABELS[thread.harness]}. ${res.reason}.`)
+          const where = thread.branch
+            ? ` Arbeitet in eigenem Git-Worktree auf Branch ${thread.branch} – getrennt von anderen Threads, bis zusammengeführt wird.`
+            : thread.worktreePath
+              ? ` Arbeitet direkt im Projektordner ${thread.worktreePath} (kein Git-Worktree) – gleichzeitige Threads können sich dort in die Quere kommen.`
+              : ''
+          return text(`Thread gestartet: ${thread.id} „${thread.title}“ mit ${HARNESS_LABELS[thread.harness]}${thread.model ? ` (${thread.model})` : ''}. ${res.reason}.${where}`)
         })
     ),
     tool(
@@ -78,16 +89,23 @@ export function buildCoordinatorTools(projectId: string, signal: () => AbortSign
           return text('Nachricht zugestellt.')
         })
     ),
-    tool('thread_list', 'Listet alle Threads dieses Projekts mit Status, Harness und aktuellem Schritt.', {}, async () =>
-      run(() => {
-        const list = getRepo().listThreads(projectId)
-        if (!list.length) return text('Noch keine Threads.')
-        return text(
-          list
-            .map((t) => `- ${t.id} „${t.title}“ · ${THREAD_STATUS_LABELS[t.status]} · ${HARNESS_LABELS[t.harness]}${t.stepText ? ` · Schritt: ${t.stepText}` : ''}`)
-            .join('\n')
-        )
-      })
+    tool(
+      'thread_list',
+      'Listet alle Threads dieses Projekts mit Status, Harness, Modell, aktuellem Schritt und Arbeitsort (Branch, Worktree-Pfad). Die Dateien eines Threads liegen in seinem Worktree – oft noch nicht committet; mit Read/Glob/Grep auf den Pfad lesen.',
+      {},
+      async () =>
+        run(() => {
+          const list = getRepo().listThreads(projectId)
+          if (!list.length) return text('Noch keine Threads.')
+          return text(
+            list
+              .map((t) => {
+                const where = [t.branch ? `Branch ${t.branch}` : '', t.worktreePath ? `Ordner ${t.worktreePath}` : ''].filter(Boolean).join(', ')
+                return `- ${t.id} „${t.title}“ · ${THREAD_STATUS_LABELS[t.status]} · ${HARNESS_LABELS[t.harness]}${t.model ? ` (${t.model})` : ''}${t.stepText ? ` · Schritt: ${t.stepText}` : ''}${where ? ` · ${where}` : ''}`
+              })
+              .join('\n')
+          )
+        })
     ),
     tool(
       'decision_request',
@@ -142,6 +160,8 @@ export function buildCoordinatorTools(projectId: string, signal: () => AbortSign
       {
         task_kind: z.string().min(1).describe(`Aufgabenart: ${Object.keys(TASK_KIND_LABELS).join(', ')}`),
         harness: z.enum(HARNESS_IDS),
+        model: z.string().optional().describe('Nur, wenn der Nutzer ein Modell nennt (z. B. "haiku", "gpt-5.5")'),
+        effort: z.string().optional().describe('Nur, wenn der Nutzer einen Aufwand nennt (low, medium, high …)'),
         fallback: z.array(z.enum(HARNESS_IDS)).optional().describe('Ausweich-Reihenfolge'),
         scope: z.enum(['project', 'global']).default('project'),
         keywords: z.array(z.string()).optional().describe('Nur, wenn der Nutzer die Regel auf bestimmte Stichwörter einschränkt'),
@@ -149,11 +169,16 @@ export function buildCoordinatorTools(projectId: string, signal: () => AbortSign
       },
       async (a) =>
         run(() => {
+          const effort = a.effort?.trim() || null
+          if (effort && !HARNESS_EFFORTS[a.harness as HarnessId].includes(effort))
+            throw new ToolError(`Aufwand „${effort}“ gibt es bei ${HARNESS_LABELS[a.harness as HarnessId]} nicht (möglich: ${HARNESS_EFFORTS[a.harness as HarnessId].join(', ') || 'keiner'})`)
           const rule = saveRule(
             {
               projectId: a.scope === 'global' ? null : projectId,
               taskKind: a.task_kind,
               harness: a.harness as HarnessId,
+              model: a.model?.trim() || null,
+              effort,
               fallback: (a.fallback ?? []) as HarnessId[],
               match: a.keywords?.length ? { keywords: a.keywords } : {},
               label: a.label ?? TASK_KIND_LABELS[a.task_kind] ?? a.task_kind,
@@ -168,10 +193,10 @@ export function buildCoordinatorTools(projectId: string, signal: () => AbortSign
             projectId,
             role: 'coordinator',
             kind: 'routing_card',
-            content: `Routing gemerkt: ${TASK_KIND_LABELS[rule.taskKind] ?? rule.taskKind}${rule.match.keywords?.length ? ` (${rule.match.keywords.join(', ')})` : ''} → ${HARNESS_LABELS[rule.harness]}`,
+            content: `Routing gemerkt: ${TASK_KIND_LABELS[rule.taskKind] ?? rule.taskKind}${rule.match.keywords?.length ? ` (${rule.match.keywords.join(', ')})` : ''} → ${HARNESS_LABELS[rule.harness]}${rule.model ? ` · ${rule.model}` : ''}`,
             meta: { ruleId: rule.id, variant: 'saved' }
           })
-          return text(`Regel gespeichert (${rule.id}): ${ruleLabel(rule)} → ${HARNESS_LABELS[rule.harness]}, ${rule.projectId ? 'dieses Projekt' : 'alle Projekte'}.`)
+          return text(`Regel gespeichert (${rule.id}): ${ruleLabel(rule)} → ${HARNESS_LABELS[rule.harness]}${rule.model ? ` (Modell ${rule.model})` : ''}, ${rule.projectId ? 'dieses Projekt' : 'alle Projekte'}.`)
         })
     ),
     tool(
@@ -235,7 +260,6 @@ export function buildCoordinatorTools(projectId: string, signal: () => AbortSign
         })
     )
   ]
-  return createSdkMcpServer({ name: COORDINATOR_MCP_NAME, version: '0.1.0', tools })
 }
 
 export const COORDINATOR_TOOL_NAMES = [

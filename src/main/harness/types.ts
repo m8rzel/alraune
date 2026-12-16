@@ -47,6 +47,8 @@ export type HarnessEvent =
   | { type: 'result'; text: string; costUsd?: number; durationMs?: number; isError?: boolean }
   | { type: 'error'; message: string }
   | { type: 'limit'; message: string; resetsAt?: string }
+  /** Die CLI wiederholt eine fehlgeschlagene API-Anfrage (z. B. kein Netz); nur Zwischenstand, kein Fehler. */
+  | { type: 'retry'; attempt: number; maxRetries?: number; delayMs?: number; error?: string }
   | { type: 'exit'; code: number | null }
 
 export interface HarnessRun {

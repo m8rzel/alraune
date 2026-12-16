@@ -11,6 +11,7 @@ import { newId } from '../db/db'
 import { buildProjectContext } from '../services/memory'
 import { postMessage, pushCoordinatorNote, takeCoordinatorNotes } from './chat'
 import { buildCoordinatorTools, COORDINATOR_MCP_NAME } from './tools'
+import { claudeSdkExecutable } from './sdk-path'
 
 /** Eingebaute Werkzeuge des Koordinators: nur lesend. */
 export const READ_ONLY_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch']
@@ -20,6 +21,7 @@ export const COORDINATOR_ROLE = `Du bist der Koordinator dieses Projekts im Leit
 Deine Rolle:
 - Du führst das Projekt: Du verstehst das Ziel (Zielbild), hältst den Überblick und sagst ehrlich, wo es steht.
 - Du verteilst Arbeit auf Threads (thread_start). Ein Thread ist eine abgegrenzte Aufgabe mit eigenem Auftrag; der Router wählt die Harness nach den Routing-Regeln. Gib harness nur vor, wenn der Nutzer es in dieser Nachricht ausdrücklich verlangt.
+- In Git-Repos arbeitet jeder Thread in einem eigenen Worktree auf eigenem Branch: parallele Threads sehen die Änderungen der anderen nicht, bis sie zusammengeführt werden. Was thread_start dazu zurückmeldet, gilt – behaupte nichts anderes.
 - Du änderst selbst keine Dateien und führst keine Befehle aus. Du darfst lesen (Read, Glob, Grep) und recherchieren, um gute Aufträge zu formulieren. Alles, was das Projekt verändert, geht über Threads.
 - Du fasst Ergebnisse von Threads kurz zusammen, wenn sie fertig sind, und schlägst den nächsten Schritt vor.
 - Du pflegst das Memory (memory_write): dauerhaftes Wissen, Entscheidungen, Konventionen. Kurz und aktuell, keine Protokolle.
@@ -123,6 +125,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     let gotMessages = false
     let streamId: string | null = null
     let streamBuf = ''
+    let retryNoted = false
     const flushPartial = (stopped: boolean) => {
       if (streamId && streamBuf.trim()) {
         postMessage({ projectId, role: 'coordinator', content: streamBuf, meta: { streamId, ...(stopped ? { stopped: true } : {}) } })
@@ -137,6 +140,8 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
           cwd: existsSync(project.path) ? project.path : homedir(),
           resume,
           model: project.coordinatorModel ?? undefined,
+          // In der gepackten App liegt die SDK-Binary in app.asar.unpacked (sonst spawn ENOTDIR)
+          pathToClaudeCodeExecutable: claudeSdkExecutable(),
           systemPrompt: { type: 'preset', preset: 'claude_code', append: COORDINATOR_ROLE },
           tools: READ_ONLY_TOOLS,
           // Kein allowedTools: jede Freigabe läuft über canUseTool (nur lesend + eigene Werkzeuge)
@@ -155,6 +160,18 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
         gotMessages = true
         if (m.type === 'system' && m.subtype === 'init') {
           saveSession(projectId, m.session_id)
+        } else if (m.type === 'system' && m.subtype === 'api_retry') {
+          // Ohne Netz wiederholt die CLI minutenlang – einmal je Zug sagen, warum keine Antwort kommt
+          if (!retryNoted) {
+            retryNoted = true
+            postMessage({
+              projectId,
+              role: 'system',
+              kind: 'status',
+              content: `Der Koordinator erreicht die API gerade nicht und versucht es erneut (bis zu ${m.max_retries}×). Prüfe Netz, VPN oder Proxy – mit Stopp brichst du ab.`,
+              meta: { retry: true }
+            })
+          }
         } else if (m.type === 'stream_event') {
           if (m.parent_tool_use_id !== null) continue
           const ev = m.event as { type: string; delta?: { type: string; text?: string } }

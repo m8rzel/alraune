@@ -59,9 +59,16 @@ export function initQuota(): void {
 /** Limits überleben einen Neustart: aus den harness.limit-Events der letzten Tage. */
 export function restoreLimits(now = Date.now()): void {
   const events = getRepo().listEvents({ type: 'harness.limit', limit: 200 })
+  // Ein späterer erfolgreicher Lauf (harness.limit_cleared) hebt ältere Limits auf
+  const cleared = new Map<string, number>()
+  for (const c of getRepo().listEvents({ type: 'harness.limit_cleared', limit: 200 })) {
+    const h = String(c.payload.harness)
+    cleared.set(h, Math.max(cleared.get(h) ?? 0, Date.parse(c.createdAt)))
+  }
   for (const e of events) {
     const h = e.payload.harness as HarnessId
     if (!HARNESS_IDS.includes(h)) continue
+    if ((cleared.get(h) ?? 0) >= Date.parse(e.createdAt)) continue
     const until = typeof e.payload.resetsAt === 'string' ? Date.parse(e.payload.resetsAt) : Date.parse(e.createdAt) + DEFAULT_LIMIT_MS
     if (Number.isFinite(until) && until > now && (harnessLimitedUntil(h) ?? 0) < until) markHarnessLimited(h, until)
   }

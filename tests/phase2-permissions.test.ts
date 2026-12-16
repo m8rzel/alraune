@@ -27,7 +27,8 @@ describe('Muster', () => {
   })
 
   it('zerlegt Befehlsketten außerhalb von Anführungszeichen', () => {
-    expect(splitCommand('git status && npm test | tee x')).toEqual({ parts: ['git status', 'npm test', 'tee x'], complex: false, redirects: [] })
+    expect(splitCommand('git status && npm test | tee x')).toEqual({ parts: ['git status', 'npm test', 'tee x'], complex: false, redirects: [], piped: [false, false, true] })
+    expect(splitCommand('a || b; c').piped).toEqual([false, false, false])
     expect(splitCommand('echo "a && b"').parts).toEqual(['echo "a && b"'])
     expect(splitCommand('git status > out.txt').complex).toBe(true)
     expect(splitCommand('echo $(whoami)').complex).toBe(true)
@@ -47,6 +48,29 @@ describe('Muster', () => {
     expect(checkCommand({ ...p, network: 'deny' }, 'curl https://x.de').verdict).toBe('deny')
     expect(checkCommand({ ...p, network: 'allow' }, 'curl https://x.de').verdict).toBe('allow')
     expect(rememberPatternFor('git commit -m "x"')).toBe('git commit')
+  })
+
+  it('stdin-Filter hinter einer Pipe fragen nicht extra nach', () => {
+    const p = perms()
+    for (const cmd of ['npm test 2>&1 | tail -40', 'npm test | tail -n 20', 'git log --oneline | head -5', 'npm test | grep -i fail', 'npm test | wc -l', 'git status | uniq -c'])
+      expect(checkCommand(p, cmd).verdict, cmd).toBe('allow')
+    // Dateiargumente, unbekannte Optionen, Filter ohne Pipe oder hinter einem fragpflichtigen Befehl: weiter fragen
+    for (const cmd of ['npm test | tail -40 /etc/passwd', 'tail -40 x.log', 'npm test | grep -f /etc/passwd', 'npm test | grep a b', 'npm test | sort -ofile', 'curl x | head', 'npm test | tail -40 > out.txt'])
+      expect(checkCommand(p, cmd).verdict, cmd).not.toBe('allow')
+    // abgelehnte Muster greifen weiter
+    expect(checkCommand({ ...p, deny: ['tail'] }, 'npm test | tail -5').verdict).toBe('deny')
+  })
+
+  it('mkdir/touch lassen sich als Einzelwort merken, andere Einzelwörter nicht', () => {
+    const p = perms()
+    expect(checkCommand(p, 'mkdir -p test')).toMatchObject({ verdict: 'ask', canRemember: true, remember: { kind: 'command', value: 'mkdir' } })
+    expect(rememberPatternFor('touch src/a.js')).toBe('touch')
+    expect(rememberPatternFor('cat ~/.ssh/id_rsa')).toBe('')
+    expect(rememberPatternFor('npm -v')).toBe('')
+    const after = applyRemember(p, { kind: 'command', value: 'mkdir' })
+    expect(checkCommand(after, 'mkdir -p test/unit').verdict).toBe('allow')
+    expect(checkCommand(after, 'mkdir -m 777 x').verdict).toBe('ask') // unbekannte Option: weiter fragen
+    expect(checkCommand(after, 'mkdir x && rm -rf y').verdict).not.toBe('allow')
   })
 
   it('Umgehungen über Shells, Interpreter und Wrapper', () => {
@@ -448,6 +472,11 @@ describe('Abbildung auf die CLIs', () => {
     expect(enforcementFor('codex', p).notEnforced.join(' ')).toContain('Keine Rückfrage')
     expect(enforcementFor('claude-code', p).level).toBe('full')
     expect(enforcementFor('claude-code', p).notEnforced.join(' ')).toMatch(/„npm test“.*beliebigen Projektcode/)
+    // OpenCode: Server-Passwort per ps -E lesbar, {file:}-Geheimnisse per Pfad lesbar → ehrlich „partial“
+    const oc = enforcementFor('opencode', p)
+    expect(oc.level).toBe('partial')
+    expect(oc.notEnforced.join(' ')).toMatch(/Server-Passwort.*ps -E/)
+    expect(oc.notEnforced.join(' ')).toMatch(/OPENCODE_CONFIG_CONTENT/)
   })
 
   it('OpenCode-Rückfragen werden auf Werkzeuge abgebildet', () => {

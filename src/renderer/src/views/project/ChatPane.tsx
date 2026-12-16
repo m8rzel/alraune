@@ -29,6 +29,10 @@ export function ChatPane() {
   const { project, busy } = useProjectData()
   const pid = project.id
   const chat = useApi('chat.list', [pid], (e) => e.type === 'message.created' && e.projectId === pid && e.threadId === null)
+  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  const coordinatorModels = [
+    ...new Set([...(harness.data?.find((h) => h.id === 'claude-code')?.models ?? []), ...(project.coordinatorModel ? [project.coordinatorModel] : [])])
+  ]
   // Live-Text je Nachricht (message.delta) und frisch angekommene Nachrichten, bis die Liste nachgeladen ist
   const [live, setLive] = useState<Record<string, string>>({})
   const [pending, setPending] = useState<Message[]>([])
@@ -176,9 +180,22 @@ export function ChatPane() {
           autoFocus
         />
         <div className="flex justify-end gap-3 text-xs text-muted">
-          <span>
-            Koordinator: <b className="font-medium text-ink">Claude Code · {project.coordinatorModel ?? 'Standardmodell'}</b>
-          </span>
+          <label className="flex items-center gap-1" title="Modell des Koordinators (gilt ab dem nächsten Zug)">
+            Koordinator: <b className="font-medium text-ink">Claude Code ·</b>
+            <select
+              aria-label="Modell des Koordinators"
+              className="cursor-pointer border-0 bg-transparent p-0 font-medium text-ink outline-none"
+              value={project.coordinatorModel ?? ''}
+              onChange={(e) => void run('projects.update', pid, { coordinatorModel: e.target.value || null })}
+            >
+              <option value="">Standardmodell</option>
+              {coordinatorModels.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
           <span>
             Threads: <b className="font-medium text-ink">automatisch</b>
           </span>

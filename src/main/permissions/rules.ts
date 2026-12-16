@@ -140,8 +140,18 @@ export function extractSubstitutions(cmd: string): string[] {
  * (2>&1 u. ä. schreibt in keine Datei und zählt nicht). Klammern ( ) trennen ebenfalls und machen den Befehl complex.
  * redirects = Ziele von Ausgabe-Umleitungen (> datei, >> datei, &> datei), für die Prüfung geschützter Dateien.
  */
-export function splitCommand(cmd: string): { parts: string[]; complex: boolean; redirects: string[] } {
-  const parts: string[] = []
+export function splitCommand(cmd: string): { parts: string[]; complex: boolean; redirects: string[]; piped: boolean[] } {
+  const rawParts: string[] = []
+  // je Teil: steht er hinter einer einfachen Pipe „|“ (liest also stdin des vorigen Befehls)?
+  const rawPiped: boolean[] = []
+  let nextPiped = false
+  const parts = {
+    push(p: string, pipeAfter = false) {
+      rawParts.push(p)
+      rawPiped.push(nextPiped)
+      nextPiped = pipeAfter
+    }
+  }
   const redirects: string[] = []
   let cur = ''
   let q: '"' | "'" | null = null
@@ -211,7 +221,7 @@ export function splitCommand(cmd: string): { parts: string[]; complex: boolean; 
       continue
     }
     if (c === ';' || c === '|' || c === '\n') {
-      parts.push(cur)
+      parts.push(cur, c === '|')
       cur = ''
       continue
     }
@@ -224,7 +234,43 @@ export function splitCommand(cmd: string): { parts: string[]; complex: boolean; 
     cur += c
   }
   parts.push(cur)
-  return { parts: parts.map(normCmd).filter(Boolean), complex, redirects }
+  const kept = rawParts.map((p, i) => ({ p: normCmd(p), piped: rawPiped[i] })).filter((x) => x.p)
+  return { parts: kept.map((x) => x.p), complex, redirects, piped: kept.map((x) => x.piped) }
+}
+
+/**
+ * Filter hinter einer Pipe, die nur stdin lesen und auf stdout schreiben: head/tail/wc/grep/uniq ohne Dateiargumente
+ * und nur mit bekannten, harmlosen Optionen. Für sie fragt „npm test 2>&1 | tail -40“ nicht nach, wenn „npm test“
+ * ohne Rückfrage läuft. Alles mit Sonderzeichen, Dateinamen oder anderen Optionen fällt durch (→ normale Prüfung).
+ */
+export function isStdinFilter(part: string): boolean {
+  if (!/^[A-Za-z0-9 ._-]+$/.test(part)) return false
+  const [prog, ...args] = part.split(' ').filter(Boolean)
+  switch (prog) {
+    case 'head':
+    case 'tail': {
+      for (let i = 0; i < args.length; i++) {
+        const a = args[i]
+        if (/^-[nc]?\d+$/.test(a) || /^-[qvf]+$/.test(a)) continue
+        if (/^-[nc]$/.test(a) && /^\d+$/.test(args[i + 1] ?? '')) {
+          i++
+          continue
+        }
+        return false
+      }
+      return true
+    }
+    case 'wc':
+      return args.every((a) => /^-[lwcm]+$/.test(a))
+    case 'uniq':
+      return args.every((a) => /^-[cdui]+$/.test(a))
+    case 'grep': {
+      const words = args.filter((a) => !a.startsWith('-'))
+      return args.filter((a) => a.startsWith('-')).every((a) => /^-[ivnclwxEFoh]+$/.test(a)) && words.length <= 1
+    }
+    default:
+      return false
+  }
 }
 
 function wildcardRe(pattern: string): RegExp {
@@ -909,6 +955,7 @@ export function rememberPatternFor(part: string): string {
   const rawWords = lexWords(part).map((w) => w.text)
   if (out.some((w) => /[A-Z]/.test(w) || rawWords.some((r) => r !== w && r.toLowerCase() === w))) return ''
   if (out.some((w) => isBlanketProgram(resolveProgram(w).name)) || out.some((w, k) => k > 0 && RUNNER_SUBCOMMANDS[out[k - 1]]?.includes(w))) return ''
+  if (out.length === 1 && SINGLE_WORD_REMEMBER.has(out[0])) return out[0]
   return out.length >= 2 ? out.join(' ') : ''
 }
 
@@ -936,8 +983,16 @@ const SAFE_OPTIONS: Record<string, RegExp> = {
   'git show': /^(--stat|--name-only|--name-status)$/,
   'git branch': /^(-a|-r|-v|-vv|--list|--show-current)$/,
   ls: /^-[lahR1AFtrS]+$/,
-  pwd: /^(-L|-P)$/
+  pwd: /^(-L|-P)$/,
+  mkdir: /^-[pv]+$/
 }
+
+/**
+ * Programme, für die „immer erlauben“ das einzelne Programmwort merken darf: sie legen nur Ordner/leere Dateien an
+ * (keine Inhalte lesen, nichts ausführen, nichts löschen). Ohne diese Liste bot eine Karte für „mkdir -p test“ nie
+ * „Immer erlauben“ an, weil Einzelwörter sonst als Pauschale gelten (npm, git, make …).
+ */
+const SINGLE_WORD_REMEMBER = new Set(['mkdir', 'touch'])
 
 /**
  * „Ohne Rückfrage“ für einen abgewickelten Befehl: 'allow', ein Grund (Muster passt, aber ein Argument ist nicht
@@ -1073,13 +1128,20 @@ function rawTextNet(perms: ProjectPermissions, command: string): PermissionCheck
  * so bleibt jede künftige Lücke im Shell-Parser (Quotes, $'…', #-Kommentare …) für ALLOW folgenlos.
  */
 export function isSimpleCommand(command: string): boolean {
-  let c = command.trim()
-  for (let prev = ''; prev !== c; ) {
-    prev = c
-    c = c.replace(/\s*(2>&1|[12]?>\s?\/dev\/null)$/, '').trim()
+  // 2>&1 und >/dev/null am Ende eines Teils (auch vor „| tail“) sind harmlos
+  const strip = (x: string) => {
+    let c = x.trim()
+    for (let prev = ''; prev !== c; ) {
+      prev = c
+      c = c.replace(/\s*(2>&1|[12]?>\s?\/dev\/null)$/, '').trim()
+    }
+    return c
   }
-  if (!c) return false
-  return c.split(/&&|;|\|/).every((p) => /^[A-Za-z0-9 \-_.\/,:=+@%]+$/.test(p) && p.trim().length > 0)
+  if (!strip(command)) return false
+  return command.split(/&&|;|\|/).every((p) => {
+    const c = strip(p)
+    return /^[A-Za-z0-9 \-_.\/,:=+@%]+$/.test(c) && c.length > 0
+  })
 }
 
 const NOT_SIMPLE: PermissionCheck = {
@@ -1092,7 +1154,7 @@ const NOT_SIMPLE: PermissionCheck = {
 /** Prüft einen Shell-Befehl gegen die Projekt-Rechte (verschachtelte Befehle in bash -c, eval, find -exec rekursiv). */
 export function checkCommand(perms: ProjectPermissions, command: string, depth = 0): PermissionCheck {
   if (depth > 4) return { verdict: 'ask', reason: 'Zu tief verschachtelter Befehl', canRemember: false, remember: null }
-  const { parts, complex, redirects } = splitCommand(command)
+  const { parts, complex, redirects, piped } = splitCommand(command)
   if (!parts.length) return { verdict: 'ask', reason: 'Leerer Befehl', canRemember: false, remember: null }
   type Ask = { reason: string; forced: boolean; remember: string }
   let ask = null as Ask | null
@@ -1113,7 +1175,7 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
     if (r.verdict === 'deny') return r
     if (r.verdict === 'ask') addAsk({ reason: r.reason, forced: true, remember: '' })
   }
-  for (const part of parts) {
+  for (const [idx, part] of parts.entries()) {
     const a = analyzePart(part)
     const canon = joinWords(a.tokens)
     const alt = a.alt ? joinWords(a.alt) : null
@@ -1134,6 +1196,7 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
       addAsk({ reason: `‚${al}‘ wird immer gefragt`, forced: true, remember: '' })
       continue
     }
+    if (piped[idx] && isStdinFilter(part)) continue // liest nur die Ausgabe des vorigen Befehls
     if (a.shellOnly && !a.hard) continue // Ergebnis = verschachtelte Befehle
     if (a.hard) {
       if (a.interpreter && perms.autoAllow.some((p) => autoAllowMatches(p, canon, true))) continue

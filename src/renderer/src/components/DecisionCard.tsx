@@ -90,6 +90,8 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
             </form>
           )}
         </>
+      ) : decision.status === 'cancelled' ? (
+        <span className="text-[13px] text-muted">Ohne Antwort geschlossen – der Lauf, der darauf wartete, ist beendet.</span>
       ) : (
         <span className="text-[13px] text-[#4A4945]">
           Antwort: <b className="font-medium">{chosen?.label ?? decision.answer ?? '–'}</b>

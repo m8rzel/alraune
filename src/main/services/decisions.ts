@@ -61,3 +61,23 @@ export function waitForDecision(decisionId: string, signal?: AbortSignal): Promi
     signal?.addEventListener('abort', () => reject(new Error('abgebrochen')), { once: true })
   })
 }
+
+/**
+ * Bricht offene Karten eines Threads ab, auf die kein Lauf mehr wartet (Lauf gestoppt, beendet oder App abgestürzt).
+ * Sonst blieben sie klickbar, obwohl die Antwort nirgends mehr ankommt. Liefert die Anzahl.
+ */
+export function cancelOpenThreadDecisions(threadId: string): number {
+  const repo = getRepo()
+  const t = repo.getThread(threadId)
+  if (!t) return 0
+  const open = repo.listDecisions(t.projectId, true).filter((d) => d.threadId === threadId)
+  for (const d of open) {
+    repo.answerDecision(d.id, '', 'cancelled')
+    repo.addEvent('decision.cancelled', { decisionId: d.id }, d.projectId, d.threadId)
+    const ws = waiters.get(d.id)
+    waiters.delete(d.id)
+    ws?.forEach((w) => w(''))
+    emitUi({ type: 'decision.updated', projectId: d.projectId, threadId: d.threadId, decisionId: d.id })
+  }
+  return open.length
+}

@@ -19,13 +19,13 @@ import { refreshExpiringTokens } from '../hub/connector-oauth'
 import { getActiveConnectors } from '../hub/connectors'
 import { assertLocationSupported, type HarnessEvent, type HarnessRun, workLocationFor } from '../harness/types'
 import { getMcpEndpoint } from '../mcp/endpoint'
-import { availabilityForLocation, getHarnessAvailability, markHarnessLimited } from '../routing/availability'
+import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
 import { fallbackStatusText, pickFallbackHarness } from '../routing/fallback'
 import { buildCatchUpNote, buildHandoverContext, gitChanges } from '../routing/handover'
 import { DEFAULT_ORDER } from '../routing/router'
 import { assertProjectUnlocked } from '../services/locks'
 import { recordHarnessSwitch, recordRoutingDecision, resolveRouting } from '../routing/service'
-import { onDecisionAnswered } from '../services/decisions'
+import { cancelOpenThreadDecisions, onDecisionAnswered } from '../services/decisions'
 import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
 import { prepareWorkdir } from './worktree'
@@ -54,6 +54,8 @@ interface ActiveRun {
 const active = new Map<string, ActiveRun>()
 const HANDOFF_KEY = 'threads.pausedForHandoff'
 const TOOL_OUTPUT_MAX = 1200
+/** Wie oft Live-Text eines Threads zwischengespeichert wird (ms). */
+const STREAM_SAVE_MS = 1000
 let hooksInstalled = false
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
@@ -92,12 +94,29 @@ export function initThreadManager(): void {
   })
 }
 
-/** Beim App-Start: Threads, die beim Absturz noch liefen, auf 'stopped' setzen. */
+/** Beim App-Start: Threads, die beim Absturz noch liefen oder auf eine Karte warteten, auf 'stopped' setzen. */
 export function recoverCrashedThreads(): number {
   const repo = getRepo()
-  const crashed = repo.listThreadsByStatus(['running'])
+  // needs_you nur mit offener Karte: dann wartete ein Lauf auf die Antwort. Ohne Karte ist es eine Frage im Text
+  // nach sauber beendetem Lauf – die bleibt stehen.
+  const waiting = new Set(repo.listThreadsByStatus(['needs_you']).filter((t) => repo.listDecisions(t.projectId, true).some((d) => d.threadId === t.id)).map((t) => t.id))
+  const crashed = repo.listThreadsByStatus(['running', 'needs_you']).filter((t) => t.status === 'running' || waiting.has(t.id))
+  // Beim Start wartet kein Lauf auf eine Karte: offene Thread-Karten sind verwaist (auch bei schon gestoppten Threads)
+  const orphaned = new Set(
+    repo
+      .listProjects()
+      .flatMap((p) => repo.listDecisions(p.id, true))
+      .map((d) => d.threadId)
+      .filter((id): id is string => !!id && !active.has(id))
+  )
+  for (const id of orphaned) cancelOpenThreadDecisions(id)
   for (const t of crashed) {
     if (active.has(t.id)) continue
+    // Live-Text, der beim Absturz noch lief: als abgeschlossen markieren (leere Reste mit Hinweis statt leerer Blase)
+    for (const m of repo.listMessages(t.projectId, t.id, 2000)) {
+      if (m.meta.streaming !== true) continue
+      repo.updateMessage(m.id, { content: m.content.trim() ? m.content : '_(Text ging beim Beenden verloren)_', meta: { ...m.meta, streaming: false, interrupted: true } })
+    }
     patchThread(t.id, { status: 'stopped', stepText: 'Unterbrochen (App wurde beendet)' })
     statusLine(t, 'Lauf wurde unterbrochen, weil Leitstand beendet wurde. Mit „Fortsetzen“ geht es weiter.')
   }
@@ -206,6 +225,12 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
       }
     } finally {
       active.delete(threadId)
+      // Karten, auf die dieser Lauf gewartet hat, sind ohne Lauf wertlos
+      try {
+        cancelOpenThreadDecisions(threadId)
+      } catch (err) {
+        console.error('[threads] Offene Karten nicht abgebrochen:', err)
+      }
       resolveDone()
     }
   })()
@@ -245,13 +270,14 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   ar.run = run
 
   // Zustand dieses Laufs
-  let streamMsg: { id: string; text: string } | null = null
+  let streamMsg: { id: string; text: string; savedAt: number } | null = null
   let lastText = ''
   let result: { text: string; isError: boolean } | null = null
   let exitCode: number | null = null
   const errors: string[] = []
   let limitHit = false
   let limitResetsAt: string | null = null
+  let retryNoted = false
   const toolNames = new Map<string, string>()
   /** Werkzeug-Aufrufe ohne eigene Nachricht (Checkliste) – deren Ergebnis auch nicht zeigen. */
   const silentTools = new Set<string>()
@@ -259,7 +285,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   const finalizeStream = (finalText?: string) => {
     if (!streamMsg) return
     const text = finalText ?? streamMsg.text
-    repo.updateMessage(streamMsg.id, { content: text })
+    // streaming: false, damit die Oberfläche den fertigen Text statt des Live-Puffers zeigt (kein Schreib-Cursor mehr)
+    repo.updateMessage(streamMsg.id, { content: text, meta: { harness: t.harness, streaming: false } })
     lastText = text
     streamMsg = null
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
@@ -275,10 +302,15 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         if (e.partial) {
           if (!streamMsg) {
             const m = addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'text', content: '', meta: { harness: t.harness, streaming: true } })
-            streamMsg = { id: m.id, text: '' }
+            streamMsg = { id: m.id, text: '', savedAt: Date.now() }
             patchThread(t.id, { stepText: 'Schreibt …' })
           }
           streamMsg.text += e.text
+          // Zwischenstand höchstens jede Sekunde sichern: bei Absturz oder hartem Beenden bleibt der Text erhalten
+          if (Date.now() - streamMsg.savedAt >= STREAM_SAVE_MS) {
+            repo.updateMessage(streamMsg.id, { content: streamMsg.text })
+            streamMsg.savedAt = Date.now()
+          }
           emitUi({ type: 'message.delta', projectId: t.projectId, threadId: t.id, messageId: streamMsg.id, text: e.text })
         } else if (streamMsg) {
           finalizeStream(e.text)
@@ -343,10 +375,22 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         errors.push(e.message)
         addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: e.message })
         break
-      case 'limit':
+      case 'limit': {
         finalizeStream()
+        // Ein Limit kommt oft doppelt (Rate-Limit-Event und Fehlerergebnis): nur einmal melden und zählen
+        const first = !limitHit
         limitHit = true
         limitResetsAt = e.resetsAt ?? limitResetsAt
+        if (!first) {
+          if (e.resetsAt) {
+            try {
+              markHarnessLimited(t.harness, e.resetsAt) // genauere Zurücksetzzeit nachtragen
+            } catch {
+              /* Routing-Modul optional */
+            }
+          }
+          break
+        }
         try {
           markHarnessLimited(t.harness, e.resetsAt)
         } catch {
@@ -355,6 +399,16 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: `Limit erreicht: ${e.message}`, meta: { limit: true, resetsAt: e.resetsAt ?? null } })
         repo.addEvent('harness.limit', { harness: t.harness, message: e.message, resetsAt: e.resetsAt ?? null }, t.projectId, t.id)
         break
+      }
+      case 'retry': {
+        // Nur Schritt-Text aktualisieren; beim ersten Versuch einmal sichtbar erklären, warum es dauert
+        if (!retryNoted) {
+          retryNoted = true
+          statusLine(t, `${HARNESS_LABELS[t.harness]} erreicht die API gerade nicht und versucht es erneut${e.maxRetries ? ` (bis zu ${e.maxRetries}×)` : ''}. Prüfe Netz, VPN oder Proxy – mit Stopp brichst du ab.`, { retry: true })
+        }
+        patchThread(t.id, { stepText: `Keine Verbindung – Versuch ${e.attempt}${e.maxRetries ? ` von ${e.maxRetries}` : ''}` })
+        break
+      }
       case 'exit':
         exitCode = e.code
         break
@@ -391,6 +445,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'text', content: res.text, meta: { harness: t.harness, result: true } })
   if (res?.isError && res.text.trim() && !errors.includes(res.text)) addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: res.text })
 
+  // Erfolgreicher Lauf: ein gemerktes Limit dieser Harness gilt nicht mehr (auch nach Neustart, siehe restoreLimits)
+  if (!failed && !limitHit && harnessLimitedUntil(t.harness)) {
+    clearHarnessLimit(t.harness)
+    repo.addEvent('harness.limit_cleared', { harness: t.harness }, t.projectId, t.id)
+    emitUi({ type: 'harness.updated' })
+  }
   const status: ThreadStatus = failed ? 'failed' : 'review'
   const done = patchThread(t.id, {
     status: cur.status === 'needs_you' && !failed ? 'needs_you' : status,
@@ -427,6 +487,8 @@ async function activeConnectors(): Promise<McpServerSpec[]> {
 
 const fallbackKey = (threadId: string) => `threads.fallback.${threadId}`
 const nextModelKey = (threadId: string) => `threads.nextModel.${threadId}`
+/** Zuletzt genutztes Modell/Aufwand je Harness an einem Thread (für den Rückwechsel). */
+const harnessModelKey = (threadId: string, harness: HarnessId) => `threads.harnessModel.${threadId}.${harness}`
 
 /** Merkt die Sitzungs-ID je Harness am Thread (Tabelle thread_sessions). */
 export function saveThreadSession(threadId: string, harness: HarnessId, sessionId: string): void {
@@ -481,8 +543,17 @@ async function switchHarness(threadId: string, to: HarnessId, reason: string, pr
   const pending = repo.getSetting<{ harness: HarnessId; model: string | null; effort: string | null } | null>(nextModelKey(threadId), null)
   const usePending = pending && pending.harness === to
   if (pending) repo.setSetting(nextModelKey(threadId), null)
-  const effort = usePending ? pending.effort : t.effort && HARNESS_EFFORTS[to].includes(t.effort) ? t.effort : null
-  patchThread(threadId, { harness: to, sessionId: prev?.sessionId ?? null, model: usePending ? pending.model : null, effort })
+  // Modell der verlassenen Harness merken; beim Ziel: Vormerkung > dort zuletzt genutzt > Modell der Routing-Regel
+  // (falls sie auf die Ziel-Harness zeigt) > Standard. Sonst liefe ein Rückwechsel still mit dem Standardmodell.
+  repo.setSetting(harnessModelKey(threadId, from), { model: t.model, effort: t.effort })
+  const remembered = repo.getSetting<{ model: string | null; effort: string | null } | null>(harnessModelKey(threadId, to), null)
+  const decRule = repo.latestRoutingDecision(threadId)?.ruleId
+  const rule = decRule ? repo.getRule(decRule) : null
+  const ruleFor = rule && rule.harness === to ? rule : null
+  const validEffort = (e: string | null | undefined) => (e && HARNESS_EFFORTS[to].includes(e) ? e : null)
+  const model = usePending ? pending.model : remembered ? remembered.model : (ruleFor?.model ?? null)
+  const effort = usePending ? pending.effort : remembered ? validEffort(remembered.effort) : validEffort(ruleFor?.effort ?? t.effort)
+  patchThread(threadId, { harness: to, sessionId: prev?.sessionId ?? null, model, effort })
 
   const msgs = repo.listMessages(t.projectId, threadId, 2000)
   // Die gerade gesendete Nachricht ist der Auftrag selbst, nicht Teil des Verlaufs

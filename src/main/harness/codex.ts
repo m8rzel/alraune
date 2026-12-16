@@ -120,7 +120,8 @@ export function codexExtraMcp(extra: McpServerSpec[] = [], perms?: ProjectPermis
 
 /** Codex meldet manche Hinweise (z. B. gekürzte Hook-Zeitlimits eigener Plugins) als error-Item, obwohl der Lauf weitergeht. */
 export function isCodexNotice(msg: string): boolean {
-  return /^\s*(warning:|clamping .*hook timeout)/i.test(msg)
+  // „Model metadata for `x` not found. Defaulting to fallback metadata …“ ist eine Warnung; der echte Fehler folgt getrennt
+  return /^\s*(warning:|clamping .*hook timeout|model metadata for .* not found\. defaulting to fallback)/i.test(msg)
 }
 
 export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {

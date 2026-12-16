@@ -144,6 +144,20 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
         fallbackUsed: false
       }
     }
+    // Nur „im Limit“ (Stand der letzten Meldung): ausdrücklicher Wunsch wird trotzdem versucht – das Limit kann
+    // längst aufgehoben sein (Extra-Nutzung, Fenster vorbei). Kommt es erneut, übernimmt der Ausweich im Thread.
+    if (availability[want]?.reason === 'limit') {
+      return {
+        harness: want,
+        model: input.explicitModel ?? null,
+        effort: null,
+        fallback,
+        ruleId: null,
+        taskKind: input.taskKind,
+        reason: `${L(want)} gewählt, weil ausdrücklich in diesem Auftrag vorgegeben – laut letzter Meldung im Limit, bei erneutem Limit übernimmt der Ausweich`,
+        fallbackUsed: false
+      }
+    }
     const alt = firstAvailable(fallback, availability)
     if (alt) {
       return {
@@ -228,6 +242,12 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
   return noneAvailable(DEFAULT_HARNESS, input, availability, 'Standard')
 }
 
+/** Warum die übrigen Harnesses ausfallen, z. B. „ (Claude Code im Limit, Gemini CLI nicht installiert)“. */
+function othersText(av: HarnessAvailability, h: HarnessId): string {
+  const parts = (Object.keys(av) as HarnessId[]).filter((x) => x !== h && av[x]?.available === false).map((x) => `${HARNESS_LABELS[x]} ${unavailableText(av, x)}`)
+  return parts.length ? ` (${parts.join(', ')})` : ''
+}
+
 /** Keine Harness verfügbar: bei der ersten Wahl bleiben und das deutlich sagen. */
 function noneAvailable(h: HarnessId, input: RouterInput, av: HarnessAvailability, why: string, rule?: RoutingRule): RoutingResolution {
   return {
@@ -237,7 +257,7 @@ function noneAvailable(h: HarnessId, input: RouterInput, av: HarnessAvailability
     fallback: [],
     ruleId: rule?.id ?? null,
     taskKind: input.taskKind,
-    reason: `${HARNESS_LABELS[h]} gewählt (${why}), obwohl ${unavailableText(av, h)} – keine andere Harness verfügbar`,
+    reason: `${HARNESS_LABELS[h]} gewählt (${why}), obwohl ${unavailableText(av, h)} – keine andere Harness verfügbar${othersText(av, h)}`,
     fallbackUsed: false
   }
 }

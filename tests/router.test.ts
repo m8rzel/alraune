@@ -172,6 +172,12 @@ describe('Router: Ausweich', () => {
     expect(res.reason).toBe('Claude Code gewählt, weil Gemini CLI nicht installiert ist – Standard-Ausweich zu Regel ‚Recherche‘ (von dir, neu)')
   })
 
+  it('ausdrückliche Vorgabe im Limit wird trotzdem versucht (Limit kann aufgehoben sein)', () => {
+    const res = resolve([], input({ explicitHarness: 'claude-code' }), { 'claude-code': { available: false, reason: 'limit' } })
+    expect(res).toMatchObject({ harness: 'claude-code', fallbackUsed: false })
+    expect(res.reason).toContain('laut letzter Meldung im Limit')
+  })
+
   it('ausdrückliche Vorgabe nicht verfügbar → Standard-Reihenfolge', () => {
     const res = resolve([], input({ explicitHarness: 'gemini' }), { gemini: { available: false, reason: 'not_logged_in' } })
     expect(res).toMatchObject({ harness: 'claude-code', fallbackUsed: true })
@@ -191,6 +197,9 @@ describe('Router: Ausweich', () => {
     const res = resolve([r()], input({ taskKind: 'data' }), none)
     expect(res).toMatchObject({ harness: 'codex', fallbackUsed: false, ruleId: expect.any(String) })
     expect(res.reason).toContain('keine andere Harness verfügbar')
+    // die Gründe der übrigen stehen dabei, damit klar ist, warum nichts ausweicht
+    const mixed = resolve([r()], input({ taskKind: 'data' }), { ...none, 'claude-code': { available: false, reason: 'limit' } })
+    expect(mixed.reason).toContain('(Claude Code im Limit, Gemini CLI nicht installiert, OpenCode nicht installiert)')
   })
 
   it('Verfügbarkeit aus HarnessInfo', () => {

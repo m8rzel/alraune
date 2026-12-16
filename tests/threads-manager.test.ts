@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { UiEvent } from '@shared/types'
 import { addUiSink, internal } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
+import { createDecision, waitForDecision } from '../src/main/services/decisions'
 import { setAdapterForTests } from '../src/main/harness/registry'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from '../src/main/harness/types'
 import { AsyncQueue } from '../src/main/harness/util'
@@ -119,6 +120,8 @@ describe('ThreadManager', () => {
     expect(msgs.some((m) => m.kind === 'status' && m.content.includes('Eigener Worktree'))).toBe(true)
     const texts = msgs.filter((m) => m.role === 'thread' && m.kind === 'text').map((m) => m.content)
     expect(texts).toEqual(['Ich fange an.', 'fertig'])
+    // abgeschlossene Stream-Nachricht gilt nicht mehr als „streaming“ (sonst bleibt der Schreib-Cursor stehen)
+    expect(msgs.find((m) => m.content === 'Ich fange an.')?.meta).toMatchObject({ streaming: false, harness: 'claude-code' })
     expect(msgs.filter((m) => m.kind === 'tool_use').map((m) => m.content)).toEqual(['Schreibt hallo.txt'])
     expect(msgs.filter((m) => m.kind === 'tool_result').map((m) => m.content)).toEqual(['File created'])
     expect(repo.getChecklist(t.id).map((c) => [c.text, c.state])).toEqual([
@@ -167,9 +170,10 @@ describe('ThreadManager', () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
     claude.scripts.push([{ type: 'session', sessionId: 'sess-x' }, { type: 'error', message: 'kaputt' }, { type: 'exit', code: 1 }])
-    const t = await startThread({ projectId: p.id, title: 'F', prompt: 'mach was' })
+    const t = await startThread({ projectId: p.id, title: 'F', prompt: 'mach was', model: 'haiku' })
     await waitForThreadIdle(t.id)
     expect(repo.getThread(t.id)!.status).toBe('failed')
+    expect(repo.getThread(t.id)!.model).toBe('haiku')
     expect(attention.at(-1)?.kind).toBe('failed')
     expect(repo.listMessages(p.id, t.id).some((m) => m.kind === 'error' && m.content === 'kaputt')).toBe(true)
 
@@ -182,6 +186,14 @@ describe('ThreadManager', () => {
     expect(codex.inputs[0].systemContext).toContain('Bisheriger Verlauf')
     expect(codex.inputs[0].systemContext).toContain('mach was')
     expect(repo.listMessages(p.id, t.id).some((m) => m.kind === 'status' && m.content.includes('Wechsel von Claude Code zu Codex'))).toBe(true)
+    expect(after.model).toBeNull() // Codex: kein Claude-Modell übernehmen
+
+    // Rückwechsel: Claude-Sitzung fortsetzen und das dort genutzte Modell wiederherstellen (nicht still Standard)
+    claude.scripts.push([{ type: 'text', text: 'zurück' }, { type: 'result', text: 'zurück' }, { type: 'exit', code: 0 }])
+    await sendToThread(t.id, 'und wieder du', { harness: 'claude-code', switchMode: 'once' })
+    await waitForThreadIdle(t.id)
+    expect(repo.getThread(t.id)).toMatchObject({ harness: 'claude-code', model: 'haiku', sessionId: 'sess-x' })
+    expect(claude.inputs.at(-1)).toMatchObject({ model: 'haiku', resumeSessionId: 'sess-x' })
   })
 
   it('Stopp für Gerätewechsel und Fortsetzen; Absturz-Aufräumen', async () => {
@@ -205,7 +217,62 @@ describe('ThreadManager', () => {
     expect(repo.getThread(t.id)!.status).toBe('review')
 
     const crashed = repo.createThread({ projectId: p.id, title: 'C', harness: 'claude-code', status: 'running' })
+    const half = repo.addMessage({ projectId: p.id, threadId: crashed.id, role: 'thread', kind: 'text', content: 'Ich schrei', meta: { streaming: true } })
+    const empty = repo.addMessage({ projectId: p.id, threadId: crashed.id, role: 'thread', kind: 'text', content: '', meta: { streaming: true } })
     expect(recoverCrashedThreads()).toBe(1)
     expect(repo.getThread(crashed.id)!.status).toBe('stopped')
+    const after = repo.listMessages(p.id, crashed.id)
+    expect(after.find((m) => m.id === half.id)).toMatchObject({ content: 'Ich schrei', meta: { streaming: false, interrupted: true } })
+    expect(after.find((m) => m.id === empty.id)!.content).toContain('verloren')
+  })
+
+  it('kein Netz: Wiederholungen als Schritt-Text, einmal erklärt; Fehler nur einmal', async () => {
+    const repo = getRepo()
+    const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
+    claude.scripts.push([
+      { type: 'session', sessionId: 'sess-n' },
+      { type: 'retry', attempt: 1, maxRetries: 10 },
+      { type: 'retry', attempt: 2, maxRetries: 10 },
+      { type: 'error', message: 'API Error: Connection refused' },
+      { type: 'result', text: 'API Error: Connection refused', isError: true },
+      { type: 'exit', code: 1 }
+    ])
+    const t = await startThread({ projectId: p.id, title: 'N', prompt: 'x' })
+    await waitForThreadIdle(t.id)
+    const msgs = repo.listMessages(p.id, t.id)
+    expect(msgs.filter((m) => m.meta.retry === true)).toHaveLength(1)
+    expect(msgs.filter((m) => m.content === 'API Error: Connection refused')).toHaveLength(1)
+    expect(ui.some((e) => e.type === 'thread.updated')).toBe(true)
+    expect(repo.getThread(t.id)!.status).toBe('failed')
+  })
+
+  it('offene Karten werden abgebrochen, wenn kein Lauf mehr auf sie wartet (Stopp, Absturz)', async () => {
+    const repo = getRepo()
+    const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
+    claude.scripts.push([{ type: 'session', sessionId: 'sess-k' }, { type: 'text', text: 'warte …', partial: true }]) // bleibt offen
+    const t = await startThread({ projectId: p.id, title: 'K', prompt: 'Aufgabe' })
+    await new Promise((r) => setTimeout(r, 30))
+    const d = createDecision({ projectId: p.id, threadId: t.id, kind: 'permission', question: 'Darf ich?', options: [{ id: 'o1', label: 'Erlauben' }] })
+    const waiting = waitForDecision(d.id)
+    await stopThread(t.id)
+    expect(repo.getDecision(d.id)!.status).toBe('cancelled')
+    await expect(waiting).resolves.toBe('') // Wartende hängen nicht
+    expect(repo.getThread(t.id)!.status).toBe('stopped')
+
+    // Absturz: needs_you mit offener Karte → gestoppt; needs_you ohne Karte (Frage im Text) bleibt
+    const withCard = repo.createThread({ projectId: p.id, title: 'W', harness: 'claude-code', status: 'running' })
+    const d2 = createDecision({ projectId: p.id, threadId: withCard.id, kind: 'permission', question: 'Darf ich?', options: [{ id: 'o1', label: 'Erlauben' }] })
+    const asked = repo.createThread({ projectId: p.id, title: 'F', harness: 'claude-code', status: 'needs_you' })
+    expect(repo.getThread(withCard.id)!.status).toBe('needs_you')
+    expect(recoverCrashedThreads()).toBe(1)
+    expect(repo.getThread(withCard.id)!.status).toBe('stopped')
+    expect(repo.getDecision(d2.id)!.status).toBe('cancelled')
+    expect(repo.getThread(asked.id)!.status).toBe('needs_you')
+    // verwaiste Karte an einem schon gestoppten Thread (z. B. aus einem älteren Stand) wird beim Start ebenfalls geschlossen
+    const old = createDecision({ projectId: p.id, threadId: t.id, kind: 'permission', question: 'Alt?', options: [{ id: 'o1', label: 'Erlauben' }] })
+    repo.updateThread(t.id, { status: 'stopped' })
+    expect(recoverCrashedThreads()).toBe(0)
+    expect(repo.getDecision(old.id)!.status).toBe('cancelled')
+    expect(repo.getThread(t.id)!.status).toBe('stopped')
   })
 })

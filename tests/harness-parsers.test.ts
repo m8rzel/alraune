@@ -85,6 +85,20 @@ describe('Claude Code', () => {
     expect(ev).toContainEqual(expect.objectContaining({ type: 'result', isError: true }))
   })
 
+  it('Claude: Wiederholungen (api_retry) und von der CLI erzeugte API-Fehlertexte', () => {
+    const ev = parseAll(
+      [
+        '{"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"retry_delay_ms":2332,"error_status":null,"error":"unknown"}',
+        '{"type":"assistant","error":"server_error","isApiErrorMessage":true,"message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"API Error: Connection refused"}]}}',
+        '{"type":"assistant","message":{"model":"claude-haiku","role":"assistant","content":[{"type":"text","text":"Hallo"}]}}'
+      ],
+      new ClaudeStreamParser()
+    )
+    expect(ev[0]).toEqual({ type: 'retry', attempt: 3, maxRetries: 10, delayMs: 2332, error: 'unknown' })
+    expect(ev[1]).toEqual({ type: 'error', message: 'API Error: Connection refused' })
+    expect(ev[2]).toEqual({ type: 'text', text: 'Hallo' })
+  })
+
   it('baut die Argumente mit MCP, Rechte-Werkzeug und allowedTools', () => {
     const args = buildClaudeArgs({ ...baseInput, resumeSessionId: 'sess-1', model: 'opus' }, [], '/tmp/x/mcp.json')
     expect(args.slice(0, 5)).toEqual(['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'])
@@ -325,6 +339,8 @@ describe('codexFallbackModel', () => {
 describe('isCodexNotice', () => {
   it('erkennt Hinweise, die keine Fehler sind', () => {
     expect(isCodexNotice('clamping SessionEnd hook timeout to 3s in /x/hooks.json')).toBe(true)
+    expect(isCodexNotice('Model metadata for `gpt-5.5` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.')).toBe(true)
+    expect(isCodexNotice("The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account.")).toBe(false)
     expect(isCodexNotice('stream disconnected before completion')).toBe(false)
   })
 })

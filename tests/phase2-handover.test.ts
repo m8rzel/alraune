@@ -15,6 +15,7 @@ import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from '
 import { AsyncQueue } from '../src/main/harness/util'
 import { availabilityForLocation, clearHarnessLimit, harnessLimitedUntil, setHarnessInfoProvider } from '../src/main/routing/availability'
 import { fallbackStatusText, pickFallbackHarness } from '../src/main/routing/fallback'
+import { restoreLimits } from '../src/main/quota/service'
 import { buildCatchUpNote, buildHandoverContext } from '../src/main/routing/handover'
 import { listThreadSessions, sendToThread, setThreadModel, startThread, waitForThreadIdle } from '../src/main/threads/manager'
 
@@ -159,6 +160,7 @@ describe('ThreadManager mit Phase 2', () => {
     claude.scripts.push([
       { type: 'session', sessionId: 'cl-1' },
       { type: 'limit', message: 'Nutzungslimit erreicht', resetsAt },
+      { type: 'limit', message: 'You have hit your limit' }, // dieselbe Grenze ein zweites Mal (Fehlerergebnis)
       { type: 'result', text: 'limit', isError: true },
       { type: 'exit', code: 1 }
     ])
@@ -173,6 +175,17 @@ describe('ThreadManager mit Phase 2', () => {
     expect(status?.content).toMatch(/^Codex übernimmt, weil Claude Code-Limit bis .+ erreicht ist\.$/)
     expect(harnessLimitedUntil('claude-code')).toBe(Date.parse(resetsAt))
     expect(repo.latestRoutingDecision(t.id)).toMatchObject({ harness: 'codex', fallbackUsed: true })
+    expect(repo.listMessages(p.id, t.id).filter((m) => m.kind === 'error' && m.meta.limit === true)).toHaveLength(1)
+
+    // Ausdrücklich Claude gewählt, obwohl im Limit: wird versucht; Erfolg hebt das Limit auf – auch nach Neustart
+    claude.scripts.push([{ type: 'session', sessionId: 'cl-2' }, { type: 'text', text: 'geht wieder' }, { type: 'result', text: 'geht wieder' }, { type: 'exit', code: 0 }])
+    const t2 = await startThread({ projectId: p.id, title: 'Wieder da', prompt: 'kurz', harness: 'claude-code', startedBy: 'user' })
+    expect(t2.harness).toBe('claude-code')
+    await waitForThreadIdle(t2.id)
+    expect(repo.getThread(t2.id)!.status).toBe('review')
+    expect(harnessLimitedUntil('claude-code')).toBeNull()
+    restoreLimits()
+    expect(harnessLimitedUntil('claude-code')).toBeNull()
   })
 
   it('Limit ohne verfügbaren Ausweich → fehlgeschlagen mit Hinweis', async () => {

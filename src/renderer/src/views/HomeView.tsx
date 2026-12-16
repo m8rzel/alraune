@@ -25,8 +25,6 @@ export function HomeView() {
     if (!pid && active.length) setPid(s.projectId ?? active[0].id)
   }, [active, pid, s.projectId])
   const project = active.find((p) => p.id === pid)
-  const harness = useApi('harness.list', [])
-  const cc = harness.data?.find((h) => h.id === 'claude-code')
   const { rows } = useAllArtifacts(active)
   const [preview, setPreview] = useState<ArtifactRow | null>(null)
 
@@ -88,7 +86,7 @@ export function HomeView() {
                 CC
               </span>
               {HARNESS_LABELS['claude-code']}
-              <span className="text-muted">· {project?.coordinatorModel ?? cc?.models[0] ?? 'Koordinator'}</span>
+              <span className="text-muted">· {project?.coordinatorModel ?? 'Standardmodell'}</span>
             </span>
             <span title="Threads wählen ihre Harness automatisch über das Routing">Auto</span>
           </div>

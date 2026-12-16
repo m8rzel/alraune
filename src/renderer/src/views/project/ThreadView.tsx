@@ -56,7 +56,7 @@ function ToolGroup({ list }: { list: Message[] }) {
   )
 }
 
-function Checklist({ items }: { items: { id: string; text: string; state: string }[] }) {
+function Checklist({ items, running = true }: { items: { id: string; text: string; state: string }[]; running?: boolean }) {
   if (items.length === 0) return null
   return (
     <div className="flex flex-col gap-[9px] rounded-xl bg-[#F5F4F0] px-4 py-3.5">
@@ -67,7 +67,10 @@ function Checklist({ items }: { items: { id: string; text: string; state: string
               <Check size={10} strokeWidth={3.4} color="#fff" />
             </span>
           ) : c.state === 'doing' ? (
-            <span className="box-border h-4 w-4 flex-none animate-spin-slow rounded-full border-2 border-accent border-r-[#ECEAE5]" />
+            <span
+              title={running ? 'In Arbeit' : 'Angefangen, Lauf ruht'}
+              className={cx('box-border h-4 w-4 flex-none rounded-full border-2 border-accent border-r-[#ECEAE5]', running && 'animate-spin-slow')}
+            />
           ) : (
             <span className="box-border h-4 w-4 flex-none rounded-full border-[1.5px] border-dashed border-[#B5B2AA]" />
           )}
@@ -300,7 +303,10 @@ export function ThreadView({ threadId }: { threadId: string }) {
   }
 
   const renderMsg = (m: Message, idx: number) => {
-    const content = live[m.id] ?? m.content
+    // Live-Text nur, solange die Nachricht in der DB noch als „streaming“ gilt; danach zählt der fertige Text
+    // (Thread-Nachrichten werden per updateMessage abgeschlossen, ohne neues message.created).
+    const streaming = m.meta.streaming === true && live[m.id] !== undefined && t.status === 'running'
+    const content = streaming ? live[m.id] : m.content || (live[m.id] ?? '')
     if (m.kind === 'decision_card') {
       const dec = d.decisions.find((x) => x.id === m.meta.decisionId)
       if (!dec || firstCardFor.get(dec.id) !== m.id) return null
@@ -326,7 +332,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           {content}
         </div>
       )
-    return <Markdown key={m.id} text={content} className={live[m.id] !== undefined ? 'caret' : undefined} />
+    return <Markdown key={m.id} text={content} className={streaming ? 'caret' : undefined} />
   }
 
   return (
@@ -408,15 +414,15 @@ export function ThreadView({ threadId }: { threadId: string }) {
             {items.map((it, i) => (
               <div key={it.type === 'msg' ? it.m.id : 'tools-' + it.list[0].id} className="flex flex-col gap-4">
                 {it.type === 'tools' ? <ToolGroup list={it.list} /> : renderMsg(it.m, i)}
-                {i === Math.max(0, firstUserIdx) && <Checklist items={d.checklist} />}
+                {i === Math.max(0, firstUserIdx) && <Checklist items={d.checklist} running={t.status === 'running'} />}
               </div>
             ))}
-            {items.length === 0 && <Checklist items={d.checklist} />}
+            {items.length === 0 && <Checklist items={d.checklist} running={t.status === 'running'} />}
             {looseDecisions.map((x) => (
               <DecisionCard key={x.id} decision={x} onAnswered={detail.reload} />
             ))}
             {Object.keys(live)
-              .filter((id) => !d.messages.some((m) => m.id === id))
+              .filter((id) => t.status === 'running' && !d.messages.some((m) => m.id === id))
               .map((id) => (
                 <Markdown key={id} text={live[id]} className="caret" />
               ))}

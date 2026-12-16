@@ -93,6 +93,14 @@ export class ClaudeStreamParser {
     switch (o.type) {
       case 'system':
         if (o.subtype === 'init' && typeof o.session_id === 'string') out.push({ type: 'session', sessionId: o.session_id })
+        else if (o.subtype === 'api_retry' && typeof o.attempt === 'number')
+          out.push({
+            type: 'retry',
+            attempt: o.attempt,
+            maxRetries: typeof o.max_retries === 'number' ? o.max_retries : undefined,
+            delayMs: typeof o.retry_delay_ms === 'number' ? o.retry_delay_ms : undefined,
+            error: typeof o.error === 'string' ? o.error : undefined
+          })
         break
       case 'stream_event': {
         if (o.parent_tool_use_id) break
@@ -104,8 +112,10 @@ export class ClaudeStreamParser {
       case 'assistant': {
         if (o.parent_tool_use_id) break // Teilagenten nicht im Thread zeigen
         const content = Array.isArray(o.message?.content) ? o.message.content : []
+        // Von der CLI erzeugte Fehlermeldung („API Error: …“, Modell <synthetic>) ist keine Antwort des Modells
+        const apiError = (typeof o.error === 'string' && o.error !== 'rate_limit') || (o.message?.model === '<synthetic>' && o.isApiErrorMessage === true)
         for (const c of content) {
-          if (c?.type === 'text' && typeof c.text === 'string' && c.text.length) out.push({ type: 'text', text: c.text })
+          if (c?.type === 'text' && typeof c.text === 'string' && c.text.length) out.push(apiError ? { type: 'error', message: c.text } : { type: 'text', text: c.text })
           else if (c?.type === 'tool_use') {
             const name = String(c.name ?? 'tool')
             out.push({ type: 'tool_use', id: String(c.id ?? ''), name, input: c.input ?? {}, summary: summarizeToolUse(name, c.input) })
