@@ -18,7 +18,7 @@ src/main/bus.ts            emitUi(UiEvent) → alle Fenster; internal EventEmitt
 src/main/services/         decisions.ts (anlegen/beantworten/warten), memory.ts (speichern, buildProjectContext, syncRoutingDoc),
                            startup.ts + starters.ts (Hintergrunddienste registrieren)
 src/main/ipc/              handle.ts (typisierter ipcMain.handle), core.ts (app, projects, memory, decisions, artifacts)
-src/main/harness/          types.ts (HarnessAdapter, HarnessEvent, WorkLocation) + Adapter je CLI
+src/main/harness/          types.ts (HarnessAdapter, HarnessEvent, WorkLocation) + Adapter je CLI, login.ts (Login-Befehle, Neuprüfen)
 src/main/threads/          manager.ts (Vertrag: startThread/sendToThread/stopThread/resumeThread), Worktrees, PTY, ipc.ts
 src/main/mcp/              endpoint.ts (Vertrag: getMcpEndpoint, Werkzeugnamen), Server
 src/main/routing/          service.ts (Vertrag: resolveRouting/recordRoutingDecision/recordHarnessSwitch), Router
@@ -27,9 +27,11 @@ src/main/handoff/          service.ts (Vertrag), Gerätewechsel per Tailscale, i
 src/main/permissions/      Rechte je Projekt (rules.ts Abgleich, store.ts, harness-args.ts Abbildung auf die CLIs), ipc.ts (Phase 2)
 src/main/quota/            Kontingente aus Stream-Events und CLI-Dateien (nur lesend), Ollama-Erkennung
 src/main/browser/          eingebautes Browser-Fenster, MCP-Werkzeuge browser_*, Website-Rechte, Aktivitätskarten
-src/main/accessibility/    App-Steuerung per Bedienungshilfen (Gerüst: nur Berechtigungsprüfung + Rechte-Karte)
+src/main/accessibility/    App-Steuerung per Bedienungshilfen (MCP app_*, Rechte-Karte je App, Swift-Helfer mit JXA-Rückfall;
+                           fordert die Berechtigung nie selbst an; Leitstand selbst, Terminals und Sicherheits-Apps gesperrt)
 src/main/locations/        Arbeitsorte Docker und SSH (Erkennung, Ordner, Container, entfernter Start mit MCP-Tunnel)
 src/main/hub/              Bibliothek (Artefakt-Versionen, Kommentare), Docs, geplante Aufgaben, Connectors
+                           (Import aus CLI-Konfigs nur lesend, OAuth mit PKCE/Loopback, Werkzeug-Rechte je Connector)
 src/renderer/              Oberfläche
 tests/                     vitest (läuft unter Electron-Node: `npm test`)
 ```
