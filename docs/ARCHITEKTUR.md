@@ -9,10 +9,11 @@ Daten in SQLite (better-sqlite3) im Hauptprozess. Plan: `docs/plan.txt`. Design:
 ```
 src/shared/types.ts        Domänentypen (Project, Thread, Message, Decision, RoutingRule, Device, UiEvent …)
 src/shared/ipc.ts          IPC-Vertrag LeitstandApi: Kanalname → Signatur. Oberfläche ruft window.leitstand.invoke(kanal, …)
+src/shared/api/*.ts        Kanäle und Typen je Funktionsbereich (phase2, browser, locations, hub), in LeitstandApi eingemischt
 src/preload/               Brücke (invoke, onEvent, onPty)
 src/main/index.ts          App-Start, Fenster, registriert IPC-Module
 src/main/context.ts        initContext/getCtx/getRepo (ohne Electron, testbar)
-src/main/db/               schema.ts (Migrationen, nur anhängen), repo.ts (Repo-Klasse, synchron)
+src/main/db/               schema.ts (Grund-Migrationen), migrations/*.ts (Migrationen je Bereich), repo.ts (Repo-Klasse, synchron)
 src/main/bus.ts            emitUi(UiEvent) → alle Fenster; internal EventEmitter
 src/main/services/         decisions.ts (anlegen/beantworten/warten), memory.ts (speichern, buildProjectContext, syncRoutingDoc),
                            startup.ts + starters.ts (Hintergrunddienste registrieren)
@@ -23,6 +24,12 @@ src/main/mcp/              endpoint.ts (Vertrag: getMcpEndpoint, Werkzeugnamen),
 src/main/routing/          service.ts (Vertrag: resolveRouting/recordRoutingDecision/recordHarnessSwitch), Router
 src/main/coordinator/      Koordinator (Agent SDK), ipc.ts (chat.*, routing.*)
 src/main/handoff/          service.ts (Vertrag), Gerätewechsel per Tailscale, ipc.ts (devices.*, handoff.*)
+src/main/permissions/      Rechte je Projekt (rules.ts Abgleich, store.ts, harness-args.ts Abbildung auf die CLIs), ipc.ts (Phase 2)
+src/main/quota/            Kontingente aus Stream-Events und CLI-Dateien (nur lesend), Ollama-Erkennung
+src/main/browser/          eingebautes Browser-Fenster, MCP-Werkzeuge browser_*, Website-Rechte, Aktivitätskarten
+src/main/accessibility/    App-Steuerung per Bedienungshilfen (Gerüst: nur Berechtigungsprüfung + Rechte-Karte)
+src/main/locations/        Arbeitsorte Docker und SSH (Erkennung, Ordner, Container, entfernter Start mit MCP-Tunnel)
+src/main/hub/              Bibliothek (Artefakt-Versionen, Kommentare), Docs, geplante Aufgaben, Connectors
 src/renderer/              Oberfläche
 tests/                     vitest (läuft unter Electron-Node: `npm test`)
 ```
@@ -34,13 +41,17 @@ tests/                     vitest (läuft unter Electron-Node: `npm test`)
   Nichts global installieren, keine Logins bei CLIs durchführen, keine Tailscale-Einstellungen ändern.
 - Nur die eigenen Dateien anfassen. Gemeinsame Dateien (`src/shared/*`, `src/main/db/*`, `src/main/services/*`,
   `src/main/index.ts`) **nur additiv** und **nur mit dem Edit-Werkzeug** (nie ganze Datei neu schreiben) – andere arbeiten gleichzeitig darin.
-  Schema-Änderungen nur als **neuer Eintrag am Ende** von `MIGRATIONS`.
+  Schema-Änderungen eines Bereichs als **neuer Eintrag am Ende** seiner Datei `src/main/db/migrations/<bereich>.ts`
+  (`{ name, sql }`, Name eindeutig und dauerhaft; gemerkt in der Tabelle `applied_migrations`). `schema.ts` nicht mehr erweitern.
+- **Neue Tabellen und der Gerätewechsel:** jede Tabelle muss in `handoff/types.ts` entweder exportiert werden oder in der
+  Ausschlussliste mit Begründung stehen – ein Test schlägt sonst fehl.
 - Vertragsdateien (`threads/manager.ts`, `routing/service.ts`, `handoff/service.ts`, `mcp/endpoint.ts`): Signaturen stabil halten,
   nur der Besitzer füllt die Rümpfe.
 - Hintergrunddienst starten: in eigener Datei `registerStarter('name', fn)` aus `services/startup.ts` aufrufen und in
   `services/starters.ts` eine `import './…'`-Zeile ergänzen (Edit, additiv).
 - Live-Updates an die Oberfläche nur über `emitUi(...)` mit den `UiEvent`-Typen; die Oberfläche lädt dann per IPC nach.
-- Geheimnisse nie in DB oder Logs.
+- Geheimnisse nie in Logs. Zugangsdaten von Connectors nur verschlüsselt (safeStorage) in der DB, an Harnesses nur über
+  0600-Dateien oder ausgefilterte Umgebungsvariablen, nie in Argumenten (Prozessliste).
 - Prüfen: `npm run typecheck` (zeigt ggf. auch Fehler anderer, die gerade arbeiten – nur eigene beheben), `npm test`,
   `npx electron-vite build`.
 - Zweite, getrennte App-Instanz: `LEITSTAND_DATA_DIR=/tmp/x LEITSTAND_DEVICE_NAME=Test npm run dev`.
