@@ -51,6 +51,10 @@ tests/                     vitest (läuft unter Electron-Node: `npm test`)
   nur der Besitzer füllt die Rümpfe.
 - Hintergrunddienst starten: in eigener Datei `registerStarter('name', fn)` aus `services/startup.ts` aufrufen und in
   `services/starters.ts` eine `import './…'`-Zeile ergänzen (Edit, additiv).
+- **Claude-Freigaben (Entscheidung Marcel, 2026-12-16):** `permissions.allow` aus `~/.claude/settings.json` und aus
+  `.claude/settings.json`/`settings.local.json` des Projekts gelten in Leitstand-Threads bewusst weiter (dort erlaubte
+  Befehle laufen ohne Leitstand-Karte), damit Hooks, Plugins und Skills aktiv bleiben. Kein `--setting-sources` setzen;
+  die Rechte-Übersicht nennt die Lücke unter „nicht durchgesetzt“.
 - Live-Updates an die Oberfläche nur über `emitUi(...)` mit den `UiEvent`-Typen; die Oberfläche lädt dann per IPC nach.
 - Geheimnisse nie in Logs. Zugangsdaten von Connectors nur verschlüsselt (safeStorage) in der DB, an Harnesses nur über
   0600-Dateien oder ausgefilterte Umgebungsvariablen, nie in Argumenten (Prozessliste).
