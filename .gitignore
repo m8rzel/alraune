@@ -15,3 +15,4 @@ dist
 mcp.json
 # zeigt echte Tailnet-Gerätenamen und -IPs
 docs/screenshots/10-geraetewechsel.png
+.handoff-test/
