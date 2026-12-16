@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kontext</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#1F1E1D}
+.ft{border-collapse:separate;border-spacing:0;overflow:clip}
+.ft tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; min-height: 900px; display: flex; flex-wrap: wrap; background: #FFFFFF; color: #1F1E1D; font-family: Inter, system-ui, sans-serif">
+<div style="flex: 1 1 240px; max-width: 100%">
+<dc-import name="Sidebar" min-h="{{sbh}}" project="{{zero}}" hint-size="100%,900px"></dc-import>
+</div>
+<main style="flex: 999 1 420px; min-width: 0; display: flex; flex-direction: column">
+<header style="display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-bottom: 1px solid #F0EEEA">
+<span style="width: 24px; height: 24px; border-radius: 6px; background: #FBE3E1; color: #B8433A; font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center">CP</span>
+<h1 style="margin: 0; font-size: 14px; font-weight: 500">orchester</h1><span style="color: #6B6A66">···</span>
+</header>
+<div style="display: flex; flex-direction: column; gap: 20px; padding: 22px 36px">
+<div style="align-self: flex-end; max-width: 420px; padding: 11px 16px; border-radius: 18px; background: #FBEAE8; font-size: 15px; line-height: 1.55">Merk dir: E-Mails immer erst als Entwurf zeigen.</div>
+<div style="font-size: 15px; line-height: 1.6">Gemerkt. Steht jetzt in <span style="font-family: ui-monospace, Menlo, monospace; font-size: 13px; padding: 1px 5px; border-radius: 5px; background: #F3F1EC">praeferenzen.md</span> und gilt für alle Harnesses.</div>
+</div>
+</main>
+<aside aria-label="Kontext" style="flex: 1 1 520px; min-width: 0; box-sizing: border-box; border-left: 1px solid #ECEAE5; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 10px; border-bottom: 1px solid #F0EEEA">
+<a href="Main.dc.html" style="padding: 6px 10px; border-radius: 8px; font-size: 13px; color: #6B6A66; text-decoration: none">Threads</a>
+<span style="padding: 6px 10px; border-radius: 8px; background: #F3F1EC; font-size: 13px; font-weight: 500">Kontext</span>
+<span style="padding: 6px 8px; font-size: 16px; color: #6B6A66">+</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 14px 16px">
+<div style="font-size: 14px; font-weight: 500">Alle Dateien</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: 12px; border: 1px solid #ECEAE5; box-shadow: 0 1px 2px rgba(0,0,0,0.03)"><span style="font-size: 14px; font-weight: 500">Anweisungen</span><span style="font-size: 13px; color: #6B6A66; line-height: 1.5">Antworte auf Deutsch. E-Mails nur nach Freigabe. Bei Code immer ein PR.</span></div>
+<div style="display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: 12px; border: 1px solid #ECEAE5; background: #FCFBF9"><span style="display: flex; font-size: 14px; font-weight: 500">Zielbild<span style="margin-left: auto; font-size: 12px; font-weight: 400; color: #6B6A66">1 von 4</span></span><span style="font-size: 13px; color: #6B6A66; line-height: 1.5">Ein Koordinator führt meine Projekte und verteilt Arbeit auf meine KI-Abos.</span></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: center; font-size: 13px; color: #6B6A66">Memory · 5 Dokumente<span style="margin-left: auto; font-size: 12px">alle Harnesses lesen mit</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{mem}}" as="m" hint-placeholder-count="5">
+<span style="display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; border: 1px solid #ECEAE5; font-size: 13px"><span style="font-family: ui-monospace, Menlo, monospace; font-size: 12px">{{m.path}}</span><span style="font-size: 11px; color: #8A8985">{{m.who}}</span></span>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 13px; color: #6B6A66">Angepinnt</div>
+<div style="padding: 18px; border-radius: 12px; border: 1px dashed #D6D3CC; text-align: center; font-size: 13px; color: #6B6A66">Ziehe eine Datei hierher, um sie anzupinnen</div>
+</div>
+<table class="ft" style="width: 100%; font-size: 14px">
+<thead><tr><th scope="col" style="width: 74%; text-align: left; font-weight: 400; font-size: 13px; color: #6B6A66; padding: 8px 4px; border-bottom: 1px solid #ECEAE5">Name</th><th scope="col" style="width: 26%; text-align: left; font-weight: 400; font-size: 13px; color: #6B6A66; padding: 8px 4px; border-bottom: 1px solid #ECEAE5">Bearbeitet ↓</th></tr></thead>
+<tbody>
+<tr><td style="padding: 10px 4px; border-bottom: 1px solid #F0EEEA"><div style="display: flex; align-items: center; gap: 10px"><span style="width: 30px; height: 30px; border-radius: 6px; background: #F3F1EC; border: 1px solid #ECEAE5"></span><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Orchestrator-App – Design-Entwurf</span><span style="font-size: 12px; color: #6B6A66">Design · Claude Code</span></div></div></td><td style="padding: 10px 4px; border-bottom: 1px solid #F0EEEA; color: #6B6A66; font-size: 13px">vor 2 m</td></tr>
+<tr><td style="padding: 10px 4px; border-bottom: 1px solid #F0EEEA"><div style="display: flex; align-items: center; gap: 10px"><span style="width: 30px; height: 30px; border-radius: 6px; background: #FFFFFF; border: 1px solid #ECEAE5"></span><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Leitstand: Plan</span><span style="font-size: 12px; color: #6B6A66">Docs · Claude Code</span></div></div></td><td style="padding: 10px 4px; border-bottom: 1px solid #F0EEEA; color: #6B6A66; font-size: 13px">vor 12 m</td></tr>
+<tr><td style="padding: 10px 4px; border-bottom: 1px solid #F0EEEA"><div style="display: flex; align-items: center; gap: 10px"><span style="width: 30px; height: 30px; border-radius: 6px; background: #FBE3E1; border: 1px solid #ECEAE5"></span><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Wochenbericht-KW51.pdf</span><span style="font-size: 12px; color: #6B6A66">PDF · Codex · vom MacBook</span></div></div></td><td style="padding: 10px 4px; border-bottom: 1px solid #F0EEEA; color: #6B6A66; font-size: 13px">vor 4 m</td></tr>
+<tr><td style="padding: 10px 4px; border-bottom: 1px solid #F0EEEA"><div style="display: flex; align-items: center; gap: 10px"><span style="width: 30px; height: 30px; border-radius: 6px; background: #E3F1EA; border: 1px solid #ECEAE5"></span><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Landingpage Variante B</span><span style="font-size: 12px; color: #6B6A66">ChatGPT Canvas · importiert</span></div></div></td><td style="padding: 10px 4px; border-bottom: 1px solid #F0EEEA; color: #6B6A66; font-size: 13px">gestern</td></tr>
+</tbody>
+</table>
+<div style="display: flex; gap: 12px; padding: 14px; border-radius: 12px; border: 1px solid #ECEAE5"><span style="display: flex; flex-direction: column; gap: 3px; font-size: 13px; flex: 1"><b style="font-weight: 500">Jeder Harness kann Dateien erstellen</b><span style="color: #6B6A66; line-height: 1.5">Bitte in einem Thread um Dokumente, Artefakte oder Ordner. Sie landen hier, egal ob Claude Code, Codex oder Gemini sie gebaut hat.</span></span><span style="color: #8A8985">×</span></div>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid #F0EEEA; font-size: 13px"><b style="font-weight: 500">Projektspeicher</b><span style="color: #6B6A66">Noch 10,7 GB frei</span><span style="margin-left: auto; width: 80px; height: 4px; border-radius: 2px; background: #ECEAE5"><span style="display: block; width: 12%; height: 4px; border-radius: 2px; background: #6B6A66"></span></span></div>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      sbh: 900,
+      zero: 0,
+      mem: [
+        { path: 'MEMORY.md', who: 'Index' },
+        { path: 'praeferenzen.md', who: 'vor 1 m' },
+        { path: 'orchestrator-app.md', who: 'Claude Code' },
+        { path: 'abos.md', who: 'Codex' },
+        { path: 'systeme/atelier.md', who: 'Gemini' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

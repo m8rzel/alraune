@@ -1,0 +1,304 @@
+// Lokaler Leitstand-MCP-Server: Streamable HTTP auf 127.0.0.1, zufälliger Port, Bearer-Token pro App-Start.
+// Thread-Bezug über die Query: /mcp?project=<id>&thread=<id>. Zustandslos: pro HTTP-Anfrage ein frischer McpServer.
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { randomBytes, timingSafeEqual, createHmac } from 'node:crypto'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { z } from 'zod'
+import { getRepo } from '../context'
+import { MCP_SERVER_NAME, MCP_TOOL_NAMES, setMcpEndpointResolver, type McpEndpoint } from './endpoint'
+import {
+  messageCoordinator,
+  publishArtifact,
+  readMemory,
+  requestDecisionAndWait,
+  requestPermission,
+  setThreadChecklist,
+  ToolError,
+  writeMemory
+} from './tools'
+
+export interface McpScope {
+  projectId: string
+  threadId: string | null
+}
+
+export interface RunningMcpServer {
+  port: number
+  token: string
+  url: string
+  endpoint(scope: { projectId: string; threadId?: string }): McpEndpoint
+  close(): Promise<void>
+}
+
+const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] })
+const fail = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }], isError: true })
+
+/** Führt eine Werkzeug-Funktion aus und macht Fehler zu lesbaren Tool-Fehlern. */
+async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<CallToolResult> {
+  try {
+    return await fn()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (!(err instanceof ToolError)) console.error('[mcp] Werkzeugfehler:', err)
+    return fail(msg)
+  }
+}
+
+/** Baut den MCP-Server mit allen Thread-Werkzeugen für einen Bezug (Projekt + optional Thread). */
+export function buildThreadMcpServer(scope: McpScope): McpServer {
+  const server = new McpServer({ name: MCP_SERVER_NAME, version: '0.1.0' })
+  const needThread = (): string => {
+    if (!scope.threadId) throw new ToolError('Dieses Werkzeug braucht einen Thread-Bezug (?thread=… in der MCP-URL).')
+    return scope.threadId
+  }
+  const author = scope.threadId ? `thread:${scope.threadId}` : 'mcp'
+
+  server.registerTool(
+    MCP_TOOL_NAMES.checklistSet,
+    {
+      description:
+        'Setzt die ganze Checkliste dieses Threads (ersetzt die bisherige). Halte genau einen Punkt auf "doing" – er wird als aktueller Schritt angezeigt.',
+      inputSchema: {
+        items: z.array(z.object({ text: z.string().min(1), state: z.enum(['todo', 'doing', 'done']) })).describe('Alle Punkte in Reihenfolge')
+      }
+    },
+    async ({ items }) =>
+      run(() => {
+        const list = setThreadChecklist(needThread(), items)
+        return text(`Checkliste gespeichert (${list.length} Punkte).`)
+      })
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.memoryRead,
+    {
+      description: 'Liest Projekt-Memory. Ohne slug: Anweisungen, Zielbild, alle Memory-Dokumente und eine Liste der slugs. Mit slug: genau dieses Dokument.',
+      inputSchema: { slug: z.string().optional().describe('z. B. "memory", "zielbild", "routing"') }
+    },
+    async ({ slug }) => run(() => text(readMemory(scope.projectId, slug || undefined)))
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.memoryWrite,
+    {
+      description: 'Schreibt ein Memory-Dokument des Projekts (ganzer neuer Inhalt, Markdown). Jede Änderung wird als neue Version gespeichert. Legt das Dokument an, wenn es fehlt.',
+      inputSchema: {
+        slug: z.string().min(1),
+        content: z.string(),
+        title: z.string().optional().describe('Titel, nur beim Anlegen')
+      }
+    },
+    async ({ slug, content, title }) =>
+      run(() => {
+        const doc = writeMemory(scope.projectId, slug, content, author, title)
+        return text(`Gespeichert: ${doc.slug}, Version ${doc.version}.`)
+      })
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.decisionRequest,
+    {
+      description:
+        'Fragt den Nutzer nach einer Entscheidung (Karte in der App) und wartet auf die Antwort. Nutze das, wenn du ohne seine Wahl nicht sinnvoll weiterkommst.',
+      inputSchema: {
+        question: z.string().min(1),
+        options: z.array(z.string().min(1)).min(1).describe('Antwortmöglichkeiten'),
+        recommendation: z.string().optional().describe('Deine Empfehlung (Text einer Option)')
+      }
+    },
+    async ({ question, options, recommendation }, extra) =>
+      run(async () => {
+        const r = await requestDecisionAndWait({ projectId: scope.projectId, threadId: scope.threadId, question, options, recommendation }, extra.signal)
+        return text(`Antwort des Nutzers: ${r.label}`)
+      })
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.messageCoordinator,
+    {
+      description: 'Schickt eine kurze Nachricht in den Projekt-Chat an den Koordinator (z. B. Zwischenstand, Frage an andere Threads, Ergebnis).',
+      inputSchema: { text: z.string().min(1) }
+    },
+    async ({ text: t }) =>
+      run(() => {
+        messageCoordinator(scope.projectId, needThread(), t)
+        return text('Nachricht an den Koordinator geschickt.')
+      })
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.artifactPublish,
+    {
+      description: 'Veröffentlicht ein Ergebnis zum Ansehen (eigenständige HTML-Seite oder Markdown) als Artefakt im Projekt.',
+      inputSchema: {
+        title: z.string().min(1),
+        html: z.string().optional().describe('Vollständiges HTML-Dokument'),
+        markdown: z.string().optional()
+      }
+    },
+    async ({ title, html, markdown }) =>
+      run(() => {
+        const art = publishArtifact(scope, { title, html, markdown })
+        return text(`Artefakt veröffentlicht: ${art.title} (${art.id}).`)
+      })
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.permissionRequest,
+    {
+      description: 'Rechte-Abfrage für claude --permission-prompt-tool. Fragt den Nutzer, ob ein Werkzeug ausgeführt werden darf.',
+      inputSchema: {
+        tool_name: z.string(),
+        input: z.record(z.string(), z.unknown()),
+        tool_use_id: z.string().optional()
+      }
+    },
+    async ({ tool_name, input }, extra) =>
+      run(async () => {
+        const res = await requestPermission(scope, tool_name, input, extra.signal)
+        return text(JSON.stringify(res))
+      })
+  )
+
+  return server
+}
+
+function readBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    req.on('data', (c: Buffer) => {
+      size += c.length
+      if (size > 20 * 1024 * 1024) {
+        reject(new Error('Anfrage zu groß'))
+        req.destroy()
+        return
+      }
+      chunks.push(c)
+    })
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8')
+      if (!raw) return resolve(undefined)
+      try {
+        resolve(JSON.parse(raw))
+      } catch (e) {
+        reject(e)
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  if (res.headersSent) return
+  res.writeHead(status, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify(body))
+}
+
+function tokenOk(header: string | undefined, token: string): boolean {
+  const m = /^Bearer\s+(.+)$/i.exec(header ?? '')
+  if (!m) return false
+  const a = Buffer.from(m[1].trim())
+  const b = Buffer.from(token)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+/** Leitet aus dem Server-Geheimnis ein Token je Projekt/Thread ab (HMAC-SHA256). */
+export function scopeToken(secret: string, projectId: string | null, threadId: string | null): string {
+  return createHmac('sha256', secret).update(`${projectId ?? ''}|${threadId ?? ''}`).digest('base64url')
+}
+
+/** Ermittelt den Bezug aus der Query; Projekt notfalls aus dem Thread. */
+function scopeFromUrl(url: URL): McpScope | null {
+  const threadId = url.searchParams.get('thread') || null
+  let projectId = url.searchParams.get('project') || null
+  const repo = getRepo()
+  if (threadId) {
+    const t = repo.getThread(threadId)
+    if (!t) return null
+    if (projectId && projectId !== t.projectId) return null
+    projectId = t.projectId
+  }
+  if (!projectId || !repo.getProject(projectId)) return null
+  return { projectId, threadId }
+}
+
+export async function startMcpServer(opts: { port?: number; token?: string } = {}): Promise<RunningMcpServer> {
+  const token = opts.token ?? randomBytes(24).toString('base64url')
+
+  const http: Server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      if (url.pathname !== '/mcp') return sendJson(res, 404, { error: 'Nicht gefunden' })
+      // Token ist an Projekt+Thread gebunden: ein Thread kann sich nicht als anderer ausgeben
+      if (!tokenOk(req.headers.authorization, scopeToken(token, url.searchParams.get('project'), url.searchParams.get('thread'))))
+        return sendJson(res, 401, { error: 'Nicht berechtigt' })
+      if (req.method !== 'POST') {
+        // Zustandslos: kein SSE-Kanal per GET, keine Sitzungen zum Löschen
+        res.writeHead(405, { Allow: 'POST' }).end()
+        return
+      }
+      const scope = scopeFromUrl(url)
+      if (!scope) return sendJson(res, 400, { error: 'Unbekanntes Projekt oder unbekannter Thread' })
+      const body = await readBody(req)
+      const server = buildThreadMcpServer(scope)
+      const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
+      res.on('close', () => {
+        void transport.close()
+        void server.close()
+      })
+      await server.connect(transport)
+      await transport.handleRequest(req, res, body)
+    } catch (err) {
+      console.error('[mcp] Anfrage fehlgeschlagen:', err)
+      sendJson(res, 500, { jsonrpc: '2.0', error: { code: -32603, message: 'Interner Fehler' }, id: null })
+    }
+  })
+  // Lange Werkzeugaufrufe (Entscheidungen) nicht durch Server-Zeitlimits kappen
+  http.requestTimeout = 0
+  http.headersTimeout = 60_000
+  http.keepAliveTimeout = 5_000
+
+  await new Promise<void>((resolve, reject) => {
+    http.once('error', reject)
+    http.listen(opts.port ?? 0, '127.0.0.1', () => resolve())
+  })
+  const port = (http.address() as AddressInfo).port
+  const base = `http://127.0.0.1:${port}/mcp`
+
+  const endpoint = (scope: { projectId: string; threadId?: string }): McpEndpoint => {
+    const q = new URLSearchParams({ project: scope.projectId })
+    if (scope.threadId) q.set('thread', scope.threadId)
+    return { url: `${base}?${q.toString()}`, token: scopeToken(token, scope.projectId, scope.threadId ?? null) }
+  }
+
+  return {
+    port,
+    token,
+    url: base,
+    endpoint,
+    close: () =>
+      new Promise<void>((resolve) => {
+        http.closeAllConnections?.()
+        http.close(() => resolve())
+      })
+  }
+}
+
+let running: RunningMcpServer | null = null
+
+/** App-Start: Server starten und den Endpunkt-Resolver setzen. */
+export async function startAppMcpServer(): Promise<RunningMcpServer> {
+  if (running) return running
+  running = await startMcpServer()
+  setMcpEndpointResolver(running.endpoint)
+  console.log(`[mcp] Leitstand-MCP-Server läuft auf 127.0.0.1:${running.port}`)
+  return running
+}
+
+export function getRunningMcpServer(): RunningMcpServer | null {
+  return running
+}

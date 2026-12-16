@@ -1,0 +1,140 @@
+// IPC-Vertrag zwischen Oberfläche und Hauptprozess.
+// Jede Methode ist ein ipcMain.handle-Kanal mit genau diesem Namen.
+// Die Oberfläche ruft: window.leitstand.invoke('threads.list', projectId)
+import type {
+  Artifact,
+  ChecklistItem,
+  Decision,
+  Device,
+  HarnessId,
+  HarnessInfo,
+  MemoryDoc,
+  MemoryVersion,
+  Message,
+  Project,
+  RoutingDecision,
+  RoutingResolution,
+  RoutingRule,
+  RoutingSuggestion,
+  Thread,
+  ThreadStatus,
+  UiEvent
+} from './types'
+
+export interface ThreadDetail {
+  thread: Thread
+  messages: Message[]
+  checklist: ChecklistItem[]
+  decisions: Decision[]
+  routing: RoutingDecision | null
+}
+
+export interface StartThreadInput {
+  projectId: string
+  title: string
+  prompt: string
+  /** Explizite Vorgabe; sonst entscheidet der Router. */
+  harness?: HarnessId
+  model?: string
+  taskKind?: string
+}
+
+export interface SendToThreadOptions {
+  /** Harness für diese Nachricht wechseln. */
+  harness?: HarnessId
+  /** Bei Harness-Wechsel: 'once' = nur diesmal, 'rule' = als Regel merken. */
+  switchMode?: 'once' | 'rule'
+}
+
+export interface HandoffStatus {
+  projectId: string
+  phase: 'idle' | 'pausing' | 'packing' | 'transferring' | 'importing' | 'resuming' | 'done' | 'failed'
+  percent: number
+  targetDevice: string | null
+  detail: string | null
+}
+
+export interface AppInfo {
+  version: string
+  dataDir: string
+  deviceName: string
+  platform: string
+}
+
+export interface LeitstandApi {
+  'app.info': () => AppInfo
+
+  'projects.list': () => Project[]
+  'projects.get': (projectId: string) => Project | null
+  'projects.create': (input: { name: string; path: string; color?: string }) => Project
+  'projects.update': (projectId: string, patch: Partial<Pick<Project, 'name' | 'color' | 'instructions' | 'pinned' | 'archived' | 'coordinatorModel'>>) => Project
+  'projects.pickFolder': () => string | null
+
+  /** Projekt-Chat (Nachrichten ohne threadId). */
+  'chat.list': (projectId: string) => Message[]
+  'chat.send': (projectId: string, text: string) => void
+  'chat.stop': (projectId: string) => void
+
+  'threads.list': (projectId: string) => Thread[]
+  'threads.get': (threadId: string) => ThreadDetail
+  'threads.start': (input: StartThreadInput) => Thread
+  'threads.send': (threadId: string, text: string, opts?: SendToThreadOptions) => void
+  'threads.stop': (threadId: string) => void
+  'threads.resume': (threadId: string) => void
+  'threads.setStatus': (threadId: string, status: ThreadStatus) => void
+  'threads.setReminder': (threadId: string, at: string | null) => void
+  'threads.markRead': (threadId: string) => void
+
+  'decisions.list': (projectId: string) => Decision[]
+  'decisions.answer': (decisionId: string, answer: string) => void
+
+  'memory.list': (projectId: string) => MemoryDoc[]
+  'memory.versions': (docId: string) => MemoryVersion[]
+  'memory.save': (docId: string, content: string) => MemoryDoc
+  'memory.create': (projectId: string | null, title: string, kind?: MemoryDoc['kind']) => MemoryDoc
+
+  'routing.rules': (projectId?: string | null) => RoutingRule[]
+  'routing.saveRule': (rule: Partial<RoutingRule> & Pick<RoutingRule, 'taskKind' | 'harness'>) => RoutingRule
+  'routing.deleteRule': (ruleId: string) => void
+  'routing.suggestions': (projectId?: string | null) => RoutingSuggestion[]
+  'routing.acceptSuggestion': (suggestionId: string) => RoutingRule
+  'routing.rejectSuggestion': (suggestionId: string) => void
+  'routing.preview': (projectId: string, prompt: string, taskKind?: string) => RoutingResolution
+
+  'harness.list': () => HarnessInfo[]
+  'harness.refresh': () => HarnessInfo[]
+
+  'artifacts.list': (projectId: string) => Artifact[]
+  /** Liefert eine URL im eigenen Schema leitstand-artifact://… für die abgeschottete Vorschau. */
+  'artifacts.url': (artifactId: string) => string
+
+  /** Terminal je Thread (Shell im Arbeitsordner des Threads). Daten kommen über 'leitstand:pty'. */
+  'pty.open': (threadId: string) => { ptyId: string; backlog: string }
+  'pty.write': (ptyId: string, data: string) => void
+  'pty.resize': (ptyId: string, cols: number, rows: number) => void
+  'pty.close': (ptyId: string) => void
+
+  'devices.list': () => Device[]
+  'devices.refresh': () => Device[]
+  'handoff.start': (projectId: string, deviceId: string) => void
+  'handoff.status': (projectId: string) => HandoffStatus
+  'handoff.reclaim': (projectId: string) => void
+}
+
+export type ApiChannel = keyof LeitstandApi
+export type ApiArgs<K extends ApiChannel> = Parameters<LeitstandApi[K]>
+export type ApiResult<K extends ApiChannel> = Awaited<ReturnType<LeitstandApi[K]>>
+
+export const UI_EVENT_CHANNEL = 'leitstand:event'
+export const PTY_DATA_CHANNEL = 'leitstand:pty'
+export interface PtyDataEvent {
+  ptyId: string
+  data: string
+  exited?: boolean
+}
+
+export interface PreloadBridge {
+  invoke<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>): Promise<ApiResult<K>>
+  onEvent(cb: (e: UiEvent) => void): () => void
+  onPty(cb: (e: PtyDataEvent) => void): () => void
+}

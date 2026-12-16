@@ -1,0 +1,76 @@
+# Leitstand – Architektur und Regeln für parallele Arbeit
+
+Native macOS-App (Electron 45 + electron-vite 6 + React 19 + Tailwind 4 + TypeScript 7).
+Daten in SQLite (better-sqlite3) im Hauptprozess. Plan: `docs/plan.txt`. Design: `docs/design/*.dc.html`
+(HTML-Mockups, die Inline-Styles sind die Wahrheit für Farben, Abstände, Schriftgrößen).
+
+## Ordner
+
+```
+src/shared/types.ts        Domänentypen (Project, Thread, Message, Decision, RoutingRule, Device, UiEvent …)
+src/shared/ipc.ts          IPC-Vertrag LeitstandApi: Kanalname → Signatur. Oberfläche ruft window.leitstand.invoke(kanal, …)
+src/preload/               Brücke (invoke, onEvent, onPty)
+src/main/index.ts          App-Start, Fenster, registriert IPC-Module
+src/main/context.ts        initContext/getCtx/getRepo (ohne Electron, testbar)
+src/main/db/               schema.ts (Migrationen, nur anhängen), repo.ts (Repo-Klasse, synchron)
+src/main/bus.ts            emitUi(UiEvent) → alle Fenster; internal EventEmitter
+src/main/services/         decisions.ts (anlegen/beantworten/warten), memory.ts (speichern, buildProjectContext, syncRoutingDoc),
+                           startup.ts + starters.ts (Hintergrunddienste registrieren)
+src/main/ipc/              handle.ts (typisierter ipcMain.handle), core.ts (app, projects, memory, decisions, artifacts)
+src/main/harness/          types.ts (HarnessAdapter, HarnessEvent, WorkLocation) + Adapter je CLI
+src/main/threads/          manager.ts (Vertrag: startThread/sendToThread/stopThread/resumeThread), Worktrees, PTY, ipc.ts
+src/main/mcp/              endpoint.ts (Vertrag: getMcpEndpoint, Werkzeugnamen), Server
+src/main/routing/          service.ts (Vertrag: resolveRouting/recordRoutingDecision/recordHarnessSwitch), Router
+src/main/coordinator/      Koordinator (Agent SDK), ipc.ts (chat.*, routing.*)
+src/main/handoff/          service.ts (Vertrag), Gerätewechsel per Tailscale, ipc.ts (devices.*, handoff.*)
+src/renderer/              Oberfläche
+tests/                     vitest (läuft unter Electron-Node: `npm test`)
+```
+
+## Regeln
+
+- Sprache: UI-Texte, Kommentare, Logs **Deutsch**. Bezeichner (Dateien, Variablen, Funktionen, Typen) **Englisch**.
+- **Kein git commit, kein push.** Kein `npm install` (Abhängigkeiten sind installiert; wenn wirklich etwas fehlt: im Bericht nennen).
+  Nichts global installieren, keine Logins bei CLIs durchführen, keine Tailscale-Einstellungen ändern.
+- Nur die eigenen Dateien anfassen. Gemeinsame Dateien (`src/shared/*`, `src/main/db/*`, `src/main/services/*`,
+  `src/main/index.ts`) **nur additiv** und **nur mit dem Edit-Werkzeug** (nie ganze Datei neu schreiben) – andere arbeiten gleichzeitig darin.
+  Schema-Änderungen nur als **neuer Eintrag am Ende** von `MIGRATIONS`.
+- Vertragsdateien (`threads/manager.ts`, `routing/service.ts`, `handoff/service.ts`, `mcp/endpoint.ts`): Signaturen stabil halten,
+  nur der Besitzer füllt die Rümpfe.
+- Hintergrunddienst starten: in eigener Datei `registerStarter('name', fn)` aus `services/startup.ts` aufrufen und in
+  `services/starters.ts` eine `import './…'`-Zeile ergänzen (Edit, additiv).
+- Live-Updates an die Oberfläche nur über `emitUi(...)` mit den `UiEvent`-Typen; die Oberfläche lädt dann per IPC nach.
+- Geheimnisse nie in DB oder Logs.
+- Prüfen: `npm run typecheck` (zeigt ggf. auch Fehler anderer, die gerade arbeiten – nur eigene beheben), `npm test`,
+  `npx electron-vite build`.
+- Zweite, getrennte App-Instanz: `LEITSTAND_DATA_DIR=/tmp/x LEITSTAND_DEVICE_NAME=Test npm run dev`.
+
+## Interne Events
+
+Hauptprozess-intern über `internal` aus `src/main/bus.ts` (EventEmitter, nicht an die Oberfläche).
+
+| Event | Sender | Empfänger | Payload |
+|---|---|---|---|
+| `thread.finished` | Thread-Manager, wenn ein Lauf endet (Status `review`, `done`, `failed`, `stopped`, `needs_you` durch Rückfrage) | Koordinator: Ergebnis geht beim nächsten Koordinator-Zug als Hinweis in den Kontext | `{ projectId, threadId, status, summary? }` – `summary` = letzte Antwort der Harness (gekürzt ist ok) |
+
+Senden: `internal.emit('thread.finished', { projectId, threadId, status, summary })`.
+
+## Abmachungen Koordinator / Routing / MCP
+
+- **Streaming im Projekt-Chat:** `message.delta` trägt in `text` nur das **neue Stück** (anhängen). `messageId` ist eine vorläufige
+  Stream-ID (`stm_…`), keine Nachrichten-ID. Die fertige Nachricht kommt danach als `message.created` (role `coordinator`)
+  mit `meta.streamId` = derselben Stream-ID; die Oberfläche ersetzt dann die vorläufige Blase.
+- **Routing-Entscheidung speichern:** `startThread({ routing })` speichert sie per `recordRoutingDecision` (Thread-Manager).
+  Der Koordinator prüft danach `latestRoutingDecision` und speichert nur, wenn noch keine da ist.
+- **Karten im Projekt-Chat** (`role: 'coordinator'`): `thread_card` (meta `threadId`, `harness`, `reason`),
+  `routing_card` (meta `ruleId` + `variant: 'saved'` = „Routing gemerkt“ mit Rückgängig = `routing.deleteRule`;
+  `variant: 'weakened'` = erkannte Regel zu oft überstimmt; meta `suggestionId` + `variant: 'suggestion'` = Vorschlag mit
+  `routing.acceptSuggestion` / `routing.rejectSuggestion`), `decision_card` (meta `decisionId`, auch im Thread bei
+  `decision_request` eines Threads), `artifact` (meta `artifactId`, bei Threads zusätzlich `threadId`, `threadTitle`).
+  Nachrichten von Threads an den Koordinator: role `thread`, kind `text`, meta `threadId`, `threadTitle`.
+- **Harness-Verfügbarkeit für den Router:** `routing/availability.ts` liest `listHarnesses()` aus `harness/registry.ts`
+  (oder einen per `setHarnessInfoProvider` gesetzten Anbieter). Limits: `markHarnessLimited(harness, resetsAt?)`.
+- **MCP-Server:** `getMcpEndpoint({ projectId, threadId })` liefert `http://127.0.0.1:<port>/mcp?project=…&thread=…` und das
+  Bearer-Token. Rechte-Abfrage: `--permission-prompt-tool mcp__leitstand__permission_request`; Antwort ist Text-JSON
+  `{"behavior":"allow","updatedInput":…}` bzw. `{"behavior":"deny","message":…}`. Lange Werkzeugaufrufe (Entscheidungen)
+  blockieren, bis du antwortest – für Claude Code ggf. `MCP_TOOL_TIMEOUT` hoch setzen.

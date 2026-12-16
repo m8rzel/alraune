@@ -1,0 +1,193 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
+import type { Message } from '@shared/types'
+import { Composer } from '../../components/Composer'
+import { Spinner } from '../../components/ui'
+import { onUiEvent, run, useApi } from '../../lib/api'
+import { useStore } from '../../lib/store'
+import { dayLabel } from '../../lib/format'
+import { ChatMessage } from './ChatCards'
+import { useProjectData } from './ProjectData'
+
+const SEEN_KEY = (pid: string) => `leitstand.seen.${pid}`
+
+function NewDivider() {
+  const wave = (
+    <svg width="100%" height="6" viewBox="0 0 200 6" preserveAspectRatio="none" className="flex-1" aria-hidden>
+      <path d="M0 3 Q5 0 10 3 T20 3 T30 3 T40 3 T50 3 T60 3 T70 3 T80 3 T90 3 T100 3 T110 3 T120 3 T130 3 T140 3 T150 3 T160 3 T170 3 T180 3 T190 3 T200 3" fill="none" stroke="#E7A398" strokeWidth="1" />
+    </svg>
+  )
+  return (
+    <div className="flex items-center gap-2.5 text-xs text-[#C9543F]">
+      {wave}Neu{wave}
+    </div>
+  )
+}
+
+export function ChatPane() {
+  const s = useStore()
+  const { project, busy } = useProjectData()
+  const pid = project.id
+  const chat = useApi('chat.list', [pid], (e) => e.type === 'message.created' && e.projectId === pid && e.threadId === null)
+  // Live-Text je Nachricht (message.delta) und frisch angekommene Nachrichten, bis die Liste nachgeladen ist
+  const [live, setLive] = useState<Record<string, string>>({})
+  const [pending, setPending] = useState<Message[]>([])
+  const [seenAt] = useState(() => localStorage.getItem(SEEN_KEY(pid)))
+  const scroller = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const [showJump, setShowJump] = useState(false)
+
+  useEffect(() => {
+    setLive({})
+    setPending([])
+  }, [pid])
+
+  useEffect(
+    () =>
+      onUiEvent((e) => {
+        if (e.type === 'message.delta' && e.projectId === pid && e.threadId === null) {
+          setLive((prev) => {
+            // text ist nur das neue Stück – anhängen
+            return { ...prev, [e.messageId]: (prev[e.messageId] ?? '') + e.text }
+          })
+        }
+        if (e.type === 'message.created' && e.projectId === pid && e.threadId === null) {
+          setPending((p) => (p.some((m) => m.id === e.message.id) ? p : [...p, e.message]))
+          // fertige Nachricht ersetzt die vorläufige Stream-Blase (meta.streamId)
+          const streamId = typeof e.message.meta.streamId === 'string' ? e.message.meta.streamId : e.message.id
+          setLive((prev) => {
+            if (!(streamId in prev)) return prev
+            const next = { ...prev }
+            delete next[streamId]
+            return next
+          })
+        }
+      }),
+    [pid]
+  )
+
+  const messages = useMemo(() => {
+    const base = chat.data ?? []
+    const ids = new Set(base.map((m) => m.id))
+    const merged = [...base, ...pending.filter((m) => !ids.has(m.id))]
+    // Streaming-Nachrichten, die es noch nicht gibt
+    for (const id of Object.keys(live)) {
+      if (!merged.some((m) => m.id === id))
+        merged.push({ id, projectId: pid, threadId: null, role: 'coordinator', kind: 'text', content: '', meta: {}, createdAt: new Date().toISOString() })
+    }
+    return merged
+  }, [chat.data, pending, live, pid])
+
+  // gelesen merken
+  useEffect(() => {
+    const last = messages[messages.length - 1]
+    if (last) localStorage.setItem(SEEN_KEY(pid), last.createdAt)
+  }, [messages, pid])
+
+  useEffect(() => {
+    const el = scroller.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }, [messages, live])
+
+  const firstNewIdx = seenAt ? messages.findIndex((m) => m.createdAt > seenAt && m.role !== 'user') : -1
+
+  const send = async (text: string) => {
+    stick.current = true
+    const ok = await run('chat.send', pid, text)
+    if (ok) chat.reload()
+    return ok
+  }
+
+  const locked = !!project.lockedByDevice
+  const chips: { label: string; onClick: () => void }[] = [
+    { label: 'Letzte Arbeit wieder aufnehmen', onClick: () => void send('Wo stehen wir? Fass den letzten Stand zusammen und schlag die nächsten Schritte vor.') },
+    { label: 'Plan erstellen', onClick: () => void send('Erstell einen Plan für dieses Projekt: Ziel, Meilensteine und erste Threads.') },
+    { label: 'Abos und Harnesses verbinden', onClick: () => s.go('harness') }
+  ]
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 overflow-y-auto"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+          stick.current = atBottom
+          setShowJump(!atBottom)
+        }}
+      >
+        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-[22px] px-11 pt-[22px] pb-6">
+          {chat.loading && !chat.data && !chat.missing && (
+            <div className="flex justify-center py-10">
+              <Spinner />
+            </div>
+          )}
+          {(chat.data || chat.missing) && messages.length === 0 && (
+            <div className="flex flex-col gap-3 animate-fade-in">
+              <div className="text-[15px] leading-[1.6]">Hi, ich freue mich darauf, mit {project.name} loszulegen. Hier sind ein paar Möglichkeiten für den Einstieg.</div>
+              <div className="flex flex-wrap gap-2">
+                {chips.map((c) => (
+                  <button key={c.label} disabled={locked} onClick={c.onClick} className="rounded-full border border-[#E8E6E1] px-3 py-[7px] text-[13px] text-[#33322F] transition-colors hover:border-[#D6D3CC] hover:bg-[#F7F6F3] disabled:opacity-50">
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              {chat.missing && <div className="text-xs text-faint">Der Koordinator ist noch nicht verbunden – Nachrichten werden später zugestellt.</div>}
+            </div>
+          )}
+          {messages.map((m, i) => {
+            const prev = messages[i - 1]
+            const showDay = !prev || new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() > 3 * 3600_000
+            return (
+              <FragmentRow key={m.id}>
+                {showDay && <div className="text-center text-xs text-faint">{dayLabel(m.createdAt)}</div>}
+                {i === firstNewIdx && i > 0 && <NewDivider />}
+                <ChatMessage m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m} streaming={live[m.id] !== undefined} />
+              </FragmentRow>
+            )
+          })}
+          {busy && Object.keys(live).length === 0 && (
+            <div className="flex items-center gap-2 text-[13px] text-muted animate-fade-in">
+              <Spinner /> Koordinator denkt nach …
+            </div>
+          )}
+        </div>
+      </div>
+      {showJump && (
+        <button
+          aria-label="Zum Ende"
+          className="absolute bottom-[112px] left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-white shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:bg-[#F7F6F3]"
+          onClick={() => {
+            const el = scroller.current
+            if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+          }}
+        >
+          <ChevronDown size={16} />
+        </button>
+      )}
+      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-1.5 px-11 pb-[18px]">
+        <Composer
+          placeholder={locked ? `Läuft gerade auf ${project.lockedByDevice}` : 'Stelle dem Koordinator eine Frage oder starte eine Aufgabe …'}
+          onSend={send}
+          busy={busy}
+          onStop={() => void run('chat.stop', pid)}
+          disabled={locked}
+          autoFocus
+        />
+        <div className="flex justify-end gap-3 text-xs text-muted">
+          <span>
+            Koordinator: <b className="font-medium text-ink">Claude Code · {project.coordinatorModel ?? 'Standardmodell'}</b>
+          </span>
+          <span>
+            Threads: <b className="font-medium text-ink">automatisch</b>
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function FragmentRow({ children }: { children: React.ReactNode }) {
+  return <>{children}</>
+}

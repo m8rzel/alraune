@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Bibliothek</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#1F1E1D}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; min-height: 1000px; display: flex; flex-wrap: wrap; background: #FFFFFF; color: #1F1E1D; font-family: Inter, system-ui, sans-serif">
+<div style="flex: 1 1 240px; max-width: 100%">
+<dc-import name="Sidebar" min-h="{{sbh}}" active="bibliothek" hint-size="100%,1000px"></dc-import>
+</div>
+<main style="flex: 999 1 560px; min-width: 0; display: flex; justify-content: center; padding: 28px 32px">
+<div style="width: 100%; max-width: 880px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; align-items: center; gap: 12px">
+<h1 style="margin: 0; font-family: Newsreader, Georgia, serif; font-size: 30px; font-weight: 400">Deine Bibliothek</h1>
+<label style="margin-left: auto; display: flex; align-items: center; gap: 8px; height: 34px; width: 220px; padding: 0 10px; border-radius: 9px; background: #F5F4F0; font-size: 13px; color: #8A8985"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A8985" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><input aria-label="Suchen" placeholder="Suchen" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: inherit"></label>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 18px; border-bottom: 1px solid #F0EEEA">
+<span style="padding: 0 0 10px; font-size: 14px; color: #6B6A66">Neueste</span>
+<span style="padding: 0 0 10px; font-size: 14px; font-weight: 500; border-bottom: 2px solid #1F1E1D">Artefakte</span>
+<span style="padding: 0 0 10px; font-size: 14px; color: #6B6A66">Chats</span>
+<span style="padding: 0 0 10px; font-size: 14px; color: #6B6A66">Geplante Aufgaben</span>
+<span style="padding: 0 0 10px; font-size: 14px; color: #6B6A66">Importiert</span>
+<span style="margin-left: auto; display: flex; align-items: center; gap: 12px; padding-bottom: 8px; font-size: 13px; color: #33322F">Typ ⌄<button style="height: 32px; padding: 0 12px; border-radius: 8px; border: 0; background: #1F1E1D; color: #FFFFFF; font: 500 13px Inter, sans-serif">Neu ⌄</button></span>
+</div>
+<div role="group" aria-label="Quelle" style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{srcs}}" as="s" hint-placeholder-count="6">
+<button onClick="{{s.pick}}" style="{{s.style}}">{{s.label}}</button>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 13px; color: #6B6A66">Etwas Neues erstellen</div>
+<div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{tiles}}" as="t" hint-placeholder-count="7">
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="height: 64px; border-radius: 10px; background: {{t.bg}}; display: flex; align-items: center; justify-content: center; font-family: Newsreader, serif; font-size: 22px; color: {{t.fg}}">{{t.mark}}</span><span style="font-size: 13px">{{t.label}}</span></div>
+</sc-for>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px">
+<sc-for list="{{items}}" as="a" hint-placeholder-count="6">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="position: relative; height: 150px; border-radius: 12px; background: #F5F4F0; display: flex; align-items: flex-end; justify-content: center; padding: 18px 22px 0; box-sizing: border-box; overflow: hidden">
+<span style="width: 100%; height: 118px; border-radius: 6px 6px 0 0; background: #FFFFFF; box-shadow: 0 1px 4px rgba(0,0,0,0.08); display: flex; flex-direction: column; gap: 6px; padding: 12px; box-sizing: border-box"><span style="height: 8px; width: 60%; border-radius: 3px; background: {{a.ink}}"></span><span style="height: 5px; width: 90%; border-radius: 3px; background: #ECEAE5"></span><span style="height: 5px; width: 80%; border-radius: 3px; background: #ECEAE5"></span><span style="flex: 1; border-radius: 4px; background: {{a.tint}}"></span></span>
+<span style="position: absolute; top: 10px; left: 10px; font-size: 11px; font-weight: 500; padding: 2px 7px; border-radius: 6px; background: #FFFFFF; color: #33322F; box-shadow: 0 1px 2px rgba(0,0,0,0.08)">{{a.src}}</span>
+</div>
+<span style="font-size: 14px; font-weight: 500; padding: 0 4px">{{a.title}}</span>
+<span style="font-size: 12px; color: #6B6A66; padding: 0 4px">{{a.meta}}</span>
+</div>
+</sc-for>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { s: 'Alle' }; }
+  renderVals() {
+    const all = [
+      { title: 'Orchestrator-App – Design-Entwurf', src: 'Claude', meta: 'Geöffnet: vor 2 m · orchester', ink: '#1F1E1D', tint: '#F3F1EC' },
+      { title: 'Leitstand: Plan', src: 'Claude', meta: 'Geöffnet: vor 11 m · Docs', ink: '#3559B8', tint: '#EEF2FB' },
+      { title: 'Landingpage Variante B', src: 'ChatGPT', meta: 'Importiert gestern · Canvas', ink: '#2E6B4C', tint: '#E3F1EA' },
+      { title: 'Marktrecherche Leitstände', src: 'Gemini', meta: 'Importiert Mo · Deep Research', ink: '#3559B8', tint: '#E5ECFB' },
+      { title: 'Upload-Flow Prototyp', src: 'v0', meta: 'Importiert Mo · atelier', ink: '#1F1E1D', tint: '#EDEBF7' },
+      { title: 'Wochenbericht KW 51', src: 'Codex', meta: 'Erstellt vor 4 m · PDF', ink: '#A33A31', tint: '#FBEAE8' }
+    ];
+    const s = this.state.s;
+    const tiles = [
+      { label: 'Dokumente', bg: '#DCE7FB', fg: '#2F55B5', mark: 'D' },
+      { label: 'Folien', bg: '#F8DCCB', fg: '#A8501E', mark: 'F' },
+      { label: 'Tabelle', bg: '#D5EFD9', fg: '#2E7D45', mark: 'T' },
+      { label: 'Design', bg: '#E3DDF8', fg: '#5B46C2', mark: 'G' },
+      { label: 'Daten', bg: '#F8D6DA', fg: '#B23A4A', mark: 'Z' },
+      { label: 'Whiteboard', bg: '#F7D9EC', fg: '#A8357E', mark: 'W' },
+      { label: 'Importieren', bg: '#E6E4DF', fg: '#33322F', mark: '↓' }
+    ];
+    return {
+      sbh: 1000,
+      tiles,
+      srcs: ['Alle', 'Claude', 'ChatGPT', 'Gemini', 'v0', 'Codex'].map((x) => ({ label: x, pick: () => this.setState({ s: x }),
+        style: 'height: 30px; padding: 0 12px; border-radius: 999px; cursor: pointer; font: 500 12px Inter, sans-serif; ' + (x === s ? 'background: #1F1E1D; color: #FFFFFF; border: 1px solid #1F1E1D' : 'background: #FFFFFF; color: #33322F; border: 1px solid #E3E1DB') })),
+      items: all.filter((a) => s === 'Alle' || a.src === s)
+    };
+  }
+}
+</script>
+</body>
+</html>

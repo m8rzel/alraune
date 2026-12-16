@@ -1,0 +1,19 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { PreloadBridge, PtyDataEvent } from '../shared/ipc'
+import type { UiEvent } from '../shared/types'
+
+const bridge: PreloadBridge = {
+  invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args) as never,
+  onEvent(cb) {
+    const l = (_: unknown, e: UiEvent) => cb(e)
+    ipcRenderer.on('leitstand:event', l)
+    return () => ipcRenderer.removeListener('leitstand:event', l)
+  },
+  onPty(cb) {
+    const l = (_: unknown, e: PtyDataEvent) => cb(e)
+    ipcRenderer.on('leitstand:pty', l)
+    return () => ipcRenderer.removeListener('leitstand:pty', l)
+  }
+}
+
+contextBridge.exposeInMainWorld('leitstand', bridge)

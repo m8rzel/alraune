@@ -1,0 +1,320 @@
+// Gemeinsame Domänentypen für Hauptprozess und Oberfläche.
+// Zeitstempel sind immer ISO-Strings (UTC), IDs sind kurze Zufalls-Strings.
+
+export const HARNESS_IDS = ['claude-code', 'codex', 'gemini', 'opencode'] as const
+export type HarnessId = (typeof HARNESS_IDS)[number]
+
+export const HARNESS_LABELS: Record<HarnessId, string> = {
+  'claude-code': 'Claude Code',
+  codex: 'Codex',
+  gemini: 'Gemini CLI',
+  opencode: 'OpenCode'
+}
+
+/** Aufgabenarten, nach denen das Routing entscheidet. Frei erweiterbar, das sind die Standards. */
+export const TASK_KINDS = ['code', 'research', 'review', 'writing', 'data', 'design', 'ops', 'other'] as const
+export type TaskKind = (typeof TASK_KINDS)[number] | (string & {})
+
+export const TASK_KIND_LABELS: Record<string, string> = {
+  code: 'Code und PRs',
+  research: 'Recherche',
+  review: 'Review',
+  writing: 'Texte',
+  data: 'Daten auf dem Gerät',
+  design: 'Design',
+  ops: 'Betrieb und Deploy',
+  other: 'Sonstiges'
+}
+
+export interface Project {
+  id: string
+  name: string
+  /** Absoluter Pfad zum Arbeitsordner (meist ein Git-Repo). */
+  path: string
+  color: string
+  /** Projekt-Anweisungen (frei, Markdown). */
+  instructions: string
+  coordinatorSessionId: string | null
+  coordinatorModel: string | null
+  /** Gesetzt, wenn das Projekt auf ein anderes Gerät umgezogen ist: Gerätename. */
+  lockedByDevice: string | null
+  lockedAt: string | null
+  pinned: boolean
+  archived: boolean
+  /** Arbeitsort: 'local' heute, später 'ssh:<host>' oder 'cloud:<env>'. */
+  location: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type ThreadStatus =
+  | 'queued' // angelegt, noch nicht gestartet
+  | 'running' // Harness arbeitet
+  | 'needs_you' // wartet auf Entscheidung/Antwort
+  | 'review' // fertig, Review bereit
+  | 'reminder' // Erinnerung gesetzt
+  | 'done' // gelöst
+  | 'failed'
+  | 'stopped'
+
+export const THREAD_STATUS_LABELS: Record<ThreadStatus, string> = {
+  queued: 'Wartet auf Start',
+  running: 'In Bearbeitung',
+  needs_you: 'Braucht dich',
+  review: 'Review bereit',
+  reminder: 'Erinnerung gesetzt',
+  done: 'Gelöst',
+  failed: 'Fehlgeschlagen',
+  stopped: 'Gestoppt'
+}
+
+export interface Thread {
+  id: string
+  projectId: string
+  title: string
+  status: ThreadStatus
+  harness: HarnessId
+  model: string | null
+  effort: string | null
+  taskKind: string | null
+  /** Arbeitsordner des Threads (eigener Git-Worktree, oder Projektordner, wenn kein Git). */
+  worktreePath: string | null
+  branch: string | null
+  /** Sitzungs-ID der Harness (z. B. Claude-Code-session_id) für --resume. */
+  sessionId: string | null
+  /** Aktueller Schritt für die Übersicht. */
+  stepText: string | null
+  reminderAt: string | null
+  unread: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export type MessageRole = 'user' | 'coordinator' | 'thread' | 'system'
+
+/**
+ * kind steuert die Darstellung:
+ * - text: normale Nachricht (Markdown)
+ * - tool_use / tool_result: Werkzeug-Aktivität einer Harness
+ * - thread_card: Verweis auf einen Thread im Projekt-Chat (meta.threadId)
+ * - routing_card: "Routing gemerkt" (meta.ruleId) oder Vorschlag (meta.suggestionId)
+ * - decision_card: Entscheidung (meta.decisionId)
+ * - artifact: Artefakt-Kachel (meta.artifactId)
+ * - status: kurze Statuszeile (z. B. "Codex gewählt, weil …")
+ * - error
+ */
+export type MessageKind =
+  | 'text'
+  | 'tool_use'
+  | 'tool_result'
+  | 'thread_card'
+  | 'routing_card'
+  | 'decision_card'
+  | 'artifact'
+  | 'status'
+  | 'error'
+
+export interface Message {
+  id: string
+  projectId: string
+  /** null = Projekt-Chat mit dem Koordinator. */
+  threadId: string | null
+  role: MessageRole
+  kind: MessageKind
+  content: string
+  meta: Record<string, unknown>
+  createdAt: string
+}
+
+export type ChecklistState = 'todo' | 'doing' | 'done'
+export interface ChecklistItem {
+  id: string
+  threadId: string
+  position: number
+  text: string
+  state: ChecklistState
+}
+
+export interface DecisionOption {
+  id: string
+  label: string
+  description?: string
+  recommended?: boolean
+}
+
+export type DecisionKind = 'choice' | 'permission' | 'harness_switch'
+export interface Decision {
+  id: string
+  projectId: string
+  threadId: string | null
+  kind: DecisionKind
+  question: string
+  options: DecisionOption[]
+  /** Freitext der Empfehlung, optional. */
+  recommendation: string | null
+  status: 'open' | 'answered' | 'cancelled'
+  /** Gewählte Option-ID oder Freitext. */
+  answer: string | null
+  meta: Record<string, unknown>
+  createdAt: string
+  answeredAt: string | null
+}
+
+export type MemoryDocKind = 'memory' | 'goal' | 'instructions' | 'routing'
+export interface MemoryDoc {
+  id: string
+  /** null = konto-weit (global). */
+  projectId: string | null
+  slug: string
+  title: string
+  kind: MemoryDocKind
+  content: string
+  version: number
+  updatedAt: string
+}
+export interface MemoryVersion {
+  id: string
+  docId: string
+  version: number
+  content: string
+  author: string
+  createdAt: string
+}
+
+export type RuleSource = 'user' | 'detected'
+export interface RoutingMatch {
+  /** Stichwörter, von denen mindestens eines im Auftrag vorkommen muss (klein geschrieben). */
+  keywords?: string[]
+  repo?: string
+  folder?: string
+  device?: string
+  language?: string
+}
+export interface RoutingRule {
+  id: string
+  /** null = gilt für alle Projekte. */
+  projectId: string | null
+  taskKind: string
+  match: RoutingMatch
+  harness: HarnessId
+  model: string | null
+  effort: string | null
+  /** Ausweich-Reihenfolge nach der ersten Harness. */
+  fallback: HarnessId[]
+  source: RuleSource
+  /** 0..1, nur für erkannte Regeln relevant; Regeln von dir haben 1. */
+  confidence: number
+  enabled: boolean
+  appliedCount: number
+  overriddenCount: number
+  lastUsedAt: string | null
+  label: string | null
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface RoutingSuggestion {
+  id: string
+  projectId: string | null
+  /** Vorgeschlagene Regel (ohne IDs/Zähler). */
+  rule: Pick<RoutingRule, 'taskKind' | 'match' | 'harness' | 'model' | 'fallback' | 'projectId' | 'label'>
+  evidence: string
+  status: 'pending' | 'accepted' | 'rejected'
+  createdAt: string
+}
+
+export interface RoutingResolution {
+  harness: HarnessId
+  model: string | null
+  effort: string | null
+  fallback: HarnessId[]
+  ruleId: string | null
+  taskKind: string
+  /** Menschenlesbar: "Codex gewählt, weil Regel 'Daten auf dem MacBook' (von dir, 14× angewendet)". */
+  reason: string
+  fallbackUsed: boolean
+}
+
+export interface RoutingDecision {
+  id: string
+  threadId: string
+  projectId: string
+  taskKind: string
+  harness: HarnessId
+  model: string | null
+  ruleId: string | null
+  reason: string
+  fallbackUsed: boolean
+  overridden: boolean
+  createdAt: string
+}
+
+export interface HarnessInfo {
+  id: HarnessId
+  label: string
+  installed: boolean
+  binaryPath: string | null
+  version: string | null
+  /** Angemeldet nach bestem Wissen (z. B. Login-Datei vorhanden). null = unbekannt. */
+  loggedIn: boolean | null
+  /** Abo-/Zugangs-Bezeichnung, z. B. "Claude Max". */
+  plan: string | null
+  status: 'connected' | 'not_installed' | 'not_logged_in' | 'error'
+  detail: string | null
+  models: string[]
+}
+
+export interface Device {
+  id: string
+  name: string
+  hostname: string
+  tailscaleIp: string | null
+  os: string | null
+  isSelf: boolean
+  online: boolean
+  /** Läuft Leitstand dort (Port erreichbar)? */
+  leitstandRunning: boolean
+  lastSeen: string | null
+}
+
+export interface Artifact {
+  id: string
+  projectId: string
+  threadId: string | null
+  title: string
+  kind: 'html' | 'markdown' | 'image' | 'file' | 'link'
+  /** Pfad relativ zum Artefakt-Ordner oder URL bei kind=link. */
+  path: string
+  version: number
+  createdAt: string
+}
+
+/** Persistiertes Protokoll-Event (Tabelle events). */
+export interface AppEventRecord {
+  id: string
+  projectId: string | null
+  threadId: string | null
+  type: string
+  payload: Record<string, unknown>
+  createdAt: string
+}
+
+/**
+ * Live-Events an die Oberfläche (über den Kanal 'leitstand:event').
+ * Die Oberfläche lädt nach einem Event die betroffenen Daten neu, die Payload ist nur ein Hinweis.
+ */
+export type UiEvent =
+  | { type: 'project.updated'; projectId: string }
+  | { type: 'projects.changed' }
+  | { type: 'message.created'; projectId: string; threadId: string | null; message: Message }
+  | { type: 'message.delta'; projectId: string; threadId: string | null; messageId: string; text: string }
+  | { type: 'thread.updated'; projectId: string; threadId: string }
+  | { type: 'checklist.updated'; projectId: string; threadId: string }
+  | { type: 'decision.updated'; projectId: string; threadId: string | null; decisionId: string }
+  | { type: 'memory.updated'; projectId: string | null; docId: string }
+  | { type: 'routing.updated'; projectId: string | null }
+  | { type: 'harness.updated' }
+  | { type: 'devices.updated' }
+  | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string }
+  | { type: 'coordinator.busy'; projectId: string; busy: boolean }

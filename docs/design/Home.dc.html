@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Startseite</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#1F1E1D}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; min-height: 900px; display: flex; flex-wrap: wrap; background: #FFFFFF; color: #1F1E1D; font-family: Inter, system-ui, sans-serif">
+<div style="flex: 1 1 240px; max-width: 100%">
+<dc-import name="Sidebar" min-h="{{sbh}}" active="neu" hint-size="100%,900px"></dc-import>
+</div>
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 40px 24px">
+<h1 style="margin: 0; display: flex; align-items: center; gap: 14px; font-family: Newsreader, Georgia, serif; font-size: 40px; font-weight: 400; letter-spacing: -0.01em"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#C96A4A" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="2.6" fill="#C96A4A"></circle><ellipse cx="12" cy="12" rx="10" ry="4.2"></ellipse><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)"></ellipse><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(120 12 12)"></ellipse></svg>Guten Tag, Marcel</h1>
+<div style="width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-direction: column; gap: 18px; padding: 14px 14px 10px 16px; border-radius: 18px; border: 1px solid #E3E1DB; box-shadow: 0 4px 16px rgba(0,0,0,0.04)">
+<input aria-label="Aufgabe" placeholder="Tippe / für Skills" style="border: 0; outline: none; font: 16px Inter, sans-serif; color: #1F1E1D; background: transparent">
+<div style="display: flex; align-items: center; gap: 12px"><span style="font-size: 20px; color: #4A4945">+</span><span style="margin-left: auto; display: flex; gap: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4A4945" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4A4945" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"></path></svg></span></div>
+</div>
+<div style="display: flex; align-items: center; gap: 14px; padding: 0 12px; font-size: 13px; color: #33322F">
+<span>Projekt ⌄</span>
+<span style="margin-left: auto; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 7px; background: #F5F4F0"><span style="width: 14px; height: 14px; border-radius: 4px; background: #F8E6DF; color: #9A4A2E; font-size: 8px; font-weight: 700; display: flex; align-items: center; justify-content: center">CC</span>Claude Code<span style="color: #6B6A66">· Opus 5.5 · Mittel ⌄</span></span>
+<span>Auto</span>
+</div>
+</div>
+<div style="width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 10px; margin-top: 26px">
+<div style="display: flex; font-size: 13px; color: #6B6A66; padding: 0 6px">Neueste Artefakte<a href="Library.dc.html" style="margin-left: auto; color: #6B6A66; text-decoration: none">Alle anzeigen</a></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{arts}}" as="a" hint-placeholder-count="3">
+<a href="Library.dc.html" style="display: flex; flex-direction: column; border-radius: 12px; border: 1px solid #ECEAE5; overflow: hidden; text-decoration: none">
+<span style="height: 92px; background: {{a.bg}}; display: flex; align-items: flex-end; justify-content: center; padding: 12px 16px 0"><span style="width: 100%; height: 70px; border-radius: 6px 6px 0 0; background: #FFFFFF; box-shadow: 0 1px 4px rgba(0,0,0,0.08)"></span></span>
+<span style="display: flex; align-items: center; gap: 6px; padding: 9px 10px; font-size: 13px"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.title}}</span><span style="font-size: 12px; color: #8A8985">{{a.when}}</span></span>
+</a>
+</sc-for>
+</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      sbh: 900, arts: [
+      { title: 'Orchestrator-App Design', when: 'vor 2 m', bg: '#F3F1EC' },
+      { title: 'Leitstand: Plan', when: 'vor 11 m', bg: '#E5ECFB' },
+      { title: 'Landingpage Variante B', when: 'gestern', bg: '#E3F1EA' }
+    ] };
+  }
+}
+</script>
+</body>
+</html>

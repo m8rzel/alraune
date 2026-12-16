@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Harnesses und Abos</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#1F1E1D}
+.rt{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #ECEAE5;border-radius:12px}
+.rt tbody tr:last-child td,.rt tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; min-height: 1000px; display: flex; flex-wrap: wrap; background: #FFFFFF; color: #1F1E1D; font-family: Inter, system-ui, sans-serif">
+<div style="flex: 1 1 240px; max-width: 100%">
+<dc-import name="Sidebar" min-h="{{sbh}}" active="harness" hint-size="100%,1000px"></dc-import>
+</div>
+<main style="flex: 999 1 560px; min-width: 0; display: flex; justify-content: center; padding: 28px 32px">
+<div style="width: 100%; max-width: 880px; display: flex; flex-direction: column; gap: 26px">
+<div style="display: flex; align-items: flex-end; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 6px"><h1 style="margin: 0; font-family: Newsreader, Georgia, serif; font-size: 30px; font-weight: 400">Harnesses &amp; Abos</h1><span style="font-size: 14px; color: #6B6A66">Jeder Agent läuft mit deinem eigenen Login. Der Koordinator wählt pro Thread den passenden.</span></div>
+<button style="margin-left: auto; height: 34px; padding: 0 14px; border-radius: 9px; border: 0; background: #1F1E1D; color: #FFFFFF; font: 500 13px Inter, sans-serif">Verbinden ⌄</button>
+</div>
+<section style="display: flex; flex-direction: column; border-radius: 14px; border: 1px solid #ECEAE5">
+<sc-for list="{{rows}}" as="h" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-top: 1px solid {{h.line}}">
+<span style="width: 36px; height: 36px; flex: none; border-radius: 9px; background: {{h.bg}}; color: {{h.fg}}; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{h.ini}}</span>
+<div style="display: flex; flex-direction: column; gap: 3px; min-width: 0; width: 210px"><span style="font-size: 14px; font-weight: 500">{{h.name}}</span><span style="font-size: 13px; color: #6B6A66">{{h.sub}}</span></div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 120px"><span style="display: flex; font-size: 12px; color: #6B6A66">{{h.limit}}<span style="margin-left: auto">{{h.pct}}</span></span><span style="height: 5px; border-radius: 3px; background: #F0EEEA"><span style="display: block; width: {{h.pct}}; height: 5px; border-radius: 3px; background: {{h.bar}}"></span></span></div>
+<span style="{{h.chip}}">{{h.state}}</span>
+<span style="font-size: 13px; color: #6B6A66">···</span>
+</div>
+</sc-for>
+</section>
+<div style="display: flex; flex-wrap: wrap; gap: 24px">
+<section style="flex: 1.4 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: baseline; gap: 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 500">Routing</h2><span style="font-size: 13px; color: #6B6A66">Regeln von dir und erkannte · 1 Vorschlag wartet</span></div>
+<table class="rt" style="width: 100%; font-size: 13px">
+<thead><tr>
+<th scope="col" style="width: 40%; text-align: left; font-weight: 400; color: #6B6A66; padding: 9px 12px; border-bottom: 1px solid #ECEAE5; background: #FCFBF9">Aufgabe</th>
+<th scope="col" style="width: 30%; text-align: left; font-weight: 400; color: #6B6A66; padding: 9px 12px; border-bottom: 1px solid #ECEAE5; background: #FCFBF9">Harness</th>
+<th scope="col" style="width: 30%; text-align: left; font-weight: 400; color: #6B6A66; padding: 9px 12px; border-bottom: 1px solid #ECEAE5; background: #FCFBF9">Herkunft</th>
+</tr></thead>
+<tbody>
+<tr><th scope="row" style="text-align: left; font-weight: 500; padding: 10px 12px; border-bottom: 1px solid #F0EEEA">Koordinator</th><td style="padding: 10px 12px; border-bottom: 1px solid #F0EEEA">Claude Code <span style="color: #6B6A66">› OpenRouter-Key</span></td><td style="padding: 10px 12px; border-bottom: 1px solid #F0EEEA"><span style="font-size: 12px; padding: 2px 8px; border-radius: 999px; font-weight: 500; background: #F8E6DF; color: #9A4A2E">Von dir</span></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 500; padding: 10px 12px; border-bottom: 1px solid #F0EEEA">Code und PRs</th><td style="padding: 10px 12px; border-bottom: 1px solid #F0EEEA">Claude Code <span style="color: #6B6A66">› Codex</span></td><td style="padding: 10px 12px; border-bottom: 1px solid #F0EEEA"><span style="font-size: 12px; padding: 2px 8px; border-radius: 999px; font-weight: 500; background: #E5ECFB; color: #3559B8">Erkannt</span></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 500; padding: 10px 12px; border-bottom: 1px solid #F0EEEA">Review, zweite Meinung</th><td style="padding: 10px 12px; border-bottom: 1px solid #F0EEEA">Codex <span style="color: #6B6A66">› Gemini CLI</span></td><td style="padding: 10px 12px; border-bottom: 1px solid #F0EEEA"><span style="font-size: 12px; padding: 2px 8px; border-radius: 999px; font-weight: 500; background: #F6EBCF; color: #7A5B12">Vorschlag</span></td></tr>
+<tr><th scope="row" style="text-align: left; font-weight: 500; padding: 10px 12px; border-bottom: 1px solid #F0EEEA">Recherche, lange Dokumente</th><td style="padding: 10px 12px; border-bottom: 1px solid #F0EEEA">Gemini CLI <span style="color: #6B6A66">› Claude Code</span></td><td style="padding: 10px 12px; border-bottom: 1px solid #F0EEEA"><span style="font-size: 12px; padding: 2px 8px; border-radius: 999px; font-weight: 500; background: #F8E6DF; color: #9A4A2E">Von dir</span></td></tr>
+</tbody>
+</table>
+</section>
+<section style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 500">Geräte</h2>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 12px; border: 1px solid #ECEAE5">
+<span style="display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500"><span style="width: 7px; height: 7px; border-radius: 4px; background: #2E7D57"></span>MacBook Pro<span style="margin-left: auto; font-size: 12px; font-weight: 400; color: #6B6A66">verbunden</span></span>
+<span style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px"><span style="padding: 3px 8px; border-radius: 6px; background: #F3F1EC">Ordner ~/Reports</span><span style="padding: 3px 8px; border-radius: 6px; background: #F3F1EC">Remote Control</span><span style="padding: 3px 8px; border-radius: 6px; background: #F3F1EC">Browser</span><span style="padding: 3px 8px; border-radius: 6px; background: #F3F1EC">Apps</span></span>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; padding: 14px; border-radius: 12px; border: 1px solid #ECEAE5; font-size: 14px"><span style="width: 7px; height: 7px; border-radius: 4px; background: #2E7D57"></span><b style="font-weight: 500">Cloud-Sandbox</b><span style="margin-left: auto; font-size: 12px; color: #6B6A66">ein Container pro Thread</span></div>
+<div style="padding: 12px 14px; border-radius: 12px; border: 1px dashed #D6D3CC; font-size: 13px; color: #6B6A66">+ VPS per SSH hinzufügen</div>
+</section>
+</div>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 500">Connectors <span style="font-weight: 400; font-size: 13px; color: #6B6A66">gelten für alle Harnesses</span></h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px">
+<span style="display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid #ECEAE5"><span style="width: 6px; height: 6px; border-radius: 3px; background: #2E7D57"></span>Gmail</span>
+<span style="display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid #ECEAE5"><span style="width: 6px; height: 6px; border-radius: 3px; background: #2E7D57"></span>GitHub</span>
+<span style="display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid #ECEAE5"><span style="width: 6px; height: 6px; border-radius: 3px; background: #2E7D57"></span>ATELIER Studio</span>
+<span style="display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid #F1D2CD; background: #FDF6F5; color: #A33A31"><span style="width: 6px; height: 6px; border-radius: 3px; background: #C0392B"></span>Kundenportal · Neu verbinden</span>
+<span style="display: flex; align-items: center; padding: 7px 12px; border-radius: 999px; border: 1px dashed #D6D3CC; color: #6B6A66">+ Connector</span>
+</div>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const chip = (bg, fg) => 'flex: none; font-size: 12px; font-weight: 500; padding: 3px 9px; border-radius: 999px; background: ' + bg + '; color: ' + fg;
+    const ok = chip('#E3F1EA', '#2E6B4C');
+    const rows = [
+      { ini: 'CC', name: 'Claude Code', sub: 'Claude Max · Opus 5.5', limit: '5-Stunden-Fenster', pct: '62%', bg: '#F8E6DF', fg: '#9A4A2E', bar: '#C96A4A', state: 'Standard', chip: chip('#1F1E1D', '#FFFFFF') },
+      { ini: 'CX', name: 'Codex CLI', sub: 'ChatGPT Pro', limit: 'Wochenlimit', pct: '18%', bg: '#E3F1EA', fg: '#2E6B4C', bar: '#3A7D5C', state: 'Verbunden', chip: ok },
+      { ini: 'GE', name: 'Gemini CLI', sub: 'Google AI Pro', limit: 'Tageslimit', pct: '7%', bg: '#E5ECFB', fg: '#3559B8', bar: '#3559B8', state: 'Verbunden', chip: ok },
+      { ini: 'OC', name: 'OpenCode', sub: 'OpenRouter-Key', limit: '11 von 50 € im Monat', pct: '22%', bg: '#ECE8FB', fg: '#5B46C2', bar: '#5B46C2', state: 'Verbunden', chip: ok },
+      { ini: 'OL', name: 'Ollama', sub: 'lokal auf dem MacBook', limit: 'unbegrenzt', pct: '0%', bg: '#EEEDEA', fg: '#4A4945', bar: '#6B6A66', state: 'Aus', chip: chip('#F3F1EC', '#4A4945') }
+    ];
+    return {
+      sbh: 1000, rows: rows.map((r, i) => ({ ...r, line: i === 0 ? 'transparent' : '#F0EEEA' })) };
+  }
+}
+</script>
+</body>
+</html>

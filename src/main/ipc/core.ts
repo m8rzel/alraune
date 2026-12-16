@@ -1,0 +1,55 @@
+// IPC für App, Projekte, Memory, Entscheidungen und Artefakte.
+import { app, BrowserWindow, dialog } from 'electron'
+import { existsSync, statSync } from 'node:fs'
+import { basename } from 'node:path'
+import { emitUi } from '../bus'
+import { getCtx, getRepo } from '../context'
+import { answerDecision } from '../services/decisions'
+import { createMemoryDoc, saveMemoryDoc } from '../services/memory'
+import { handle } from './handle'
+
+export function registerCoreIpc(): void {
+  handle('app.info', () => ({
+    version: app.getVersion(),
+    dataDir: getCtx().dataDir,
+    deviceName: getCtx().deviceName,
+    platform: process.platform
+  }))
+
+  handle('projects.list', () => getRepo().listProjects())
+  handle('projects.get', (id) => getRepo().getProject(id))
+  handle('projects.create', (input) => {
+    if (!input.path || !existsSync(input.path) || !statSync(input.path).isDirectory()) {
+      throw new Error('Der gewählte Ordner existiert nicht.')
+    }
+    const p = getRepo().createProject({ name: input.name?.trim() || basename(input.path), path: input.path, color: input.color })
+    getRepo().addEvent('project.created', { name: p.name, path: p.path }, p.id)
+    emitUi({ type: 'projects.changed' })
+    return p
+  })
+  handle('projects.update', (id, patch) => {
+    const p = getRepo().updateProject(id, patch)
+    emitUi({ type: 'project.updated', projectId: id })
+    emitUi({ type: 'projects.changed' })
+    return p
+  })
+  handle('projects.pickFolder', async () => {
+    const win = BrowserWindow.getFocusedWindow()
+    const opts = { properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>, title: 'Projektordner wählen' }
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    return res.canceled ? null : (res.filePaths[0] ?? null)
+  })
+
+  handle('memory.list', (projectId) => getRepo().listDocs(projectId, true))
+  handle('memory.versions', (docId) => getRepo().listVersions(docId))
+  handle('memory.save', (docId, content) => saveMemoryDoc(docId, content, 'user'))
+  handle('memory.create', (projectId, title, kind) => createMemoryDoc(projectId, title, kind ?? 'memory'))
+
+  handle('decisions.list', (projectId) => getRepo().listDecisions(projectId))
+  handle('decisions.answer', (decisionId, answer) => {
+    answerDecision(decisionId, answer)
+  })
+
+  handle('artifacts.list', (projectId) => getRepo().listArtifacts(projectId))
+  handle('artifacts.url', (artifactId) => `leitstand-artifact://${artifactId}/`)
+}

@@ -1,0 +1,141 @@
+// Globaler Oberflächen-Zustand: Ansicht, gewähltes Projekt, rechtes Panel, Dialoge.
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import type { AppInfo } from '@shared/ipc'
+import type { Project } from '@shared/types'
+import { useApi } from './api'
+
+export type View = 'home' | 'project' | 'projects' | 'library' | 'harness'
+export type RightTab = 'threads' | 'context'
+export type DialogState =
+  | { kind: 'newProject' }
+  | { kind: 'search' }
+  | { kind: 'newThread'; projectId: string }
+  | { kind: 'handoff'; projectId: string }
+  | null
+
+interface Recent {
+  type: 'project' | 'thread'
+  id: string
+  projectId: string
+  title: string
+}
+
+interface Store {
+  view: View
+  projectId: string | null
+  rightTab: RightTab
+  threadId: string | null
+  rightOpen: boolean
+  sidebarCollapsed: boolean
+  dialog: DialogState
+  recents: Recent[]
+  projects: Project[]
+  projectsMissing: boolean
+  reloadProjects: () => void
+  info: AppInfo | undefined
+  go: (view: View) => void
+  openProject: (projectId: string) => void
+  openThread: (projectId: string, threadId: string, title?: string) => void
+  closeThread: () => void
+  setRightTab: (t: RightTab) => void
+  setRightOpen: (v: boolean) => void
+  toggleSidebar: () => void
+  setDialog: (d: DialogState) => void
+}
+
+const Ctx = createContext<Store | null>(null)
+
+const RECENTS_KEY = 'leitstand.recents'
+function loadRecents(): Recent[] {
+  try {
+    return JSON.parse(localStorage.getItem(RECENTS_KEY) || '[]') as Recent[]
+  } catch {
+    return []
+  }
+}
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [view, setView] = useState<View>('home')
+  const [projectId, setProjectId] = useState<string | null>(null)
+  const [rightTab, setRightTab] = useState<RightTab>('threads')
+  const [threadId, setThreadId] = useState<string | null>(null)
+  const [rightOpen, setRightOpen] = useState(true)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('leitstand.sidebar') === '1')
+  const [dialog, setDialog] = useState<DialogState>(null)
+  const [recents, setRecents] = useState<Recent[]>(loadRecents)
+
+  const projectsApi = useApi('projects.list', [], (e) => e.type === 'projects.changed' || e.type === 'project.updated')
+  const infoApi = useApi('app.info', [])
+
+  const remember = useCallback((r: Recent) => {
+    setRecents((prev) => {
+      const next = [r, ...prev.filter((x) => !(x.type === r.type && x.id === r.id))].slice(0, 8)
+      localStorage.setItem(RECENTS_KEY, JSON.stringify(next))
+      return next
+    })
+  }, [])
+
+  const projects = projectsApi.data ?? []
+
+  const store = useMemo<Store>(
+    () => ({
+      view,
+      projectId,
+      rightTab,
+      threadId,
+      rightOpen,
+      sidebarCollapsed,
+      dialog,
+      recents,
+      projects,
+      projectsMissing: projectsApi.missing,
+      reloadProjects: projectsApi.reload,
+      info: infoApi.data,
+      go: (v) => {
+        setView(v)
+        setDialog(null)
+      },
+      openProject: (id) => {
+        setProjectId(id)
+        setView('project')
+        setThreadId(null)
+        const p = projects.find((x) => x.id === id)
+        if (p) remember({ type: 'project', id, projectId: id, title: p.name })
+      },
+      openThread: (pid, tid, title) => {
+        setProjectId(pid)
+        setView('project')
+        setRightOpen(true)
+        setRightTab('threads')
+        setThreadId(tid)
+        if (title) remember({ type: 'thread', id: tid, projectId: pid, title })
+      },
+      closeThread: () => setThreadId(null),
+      setRightTab: (t) => {
+        setRightTab(t)
+        setRightOpen(true)
+        if (t === 'context') setThreadId(null)
+      },
+      setRightOpen,
+      toggleSidebar: () =>
+        setSidebarCollapsed((v) => {
+          localStorage.setItem('leitstand.sidebar', v ? '0' : '1')
+          return !v
+        }),
+      setDialog
+    }),
+    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, recents, projects, projectsApi.missing, projectsApi.reload, infoApi.data, remember]
+  )
+  return <Ctx.Provider value={store}>{children}</Ctx.Provider>
+}
+
+export function useStore(): Store {
+  const s = useContext(Ctx)
+  if (!s) throw new Error('StoreProvider fehlt')
+  return s
+}
+
+export function useCurrentProject(): Project | null {
+  const { projects, projectId } = useStore()
+  return projects.find((p) => p.id === projectId) ?? null
+}

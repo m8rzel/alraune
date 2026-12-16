@@ -1,0 +1,17 @@
+node_modules
+out
+dist
+.leitstand-data
+*.log
+.DS_Store
+.claude/
+# lokale Datenbanken und Token-/Konfigurationsdateien
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+.env
+.env.*
+mcp.json
+# zeigt echte Tailnet-Gerätenamen und -IPs
+docs/screenshots/10-geraetewechsel.png

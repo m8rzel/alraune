@@ -1,0 +1,247 @@
+// Gemeinsame Werkzeug-Logik für den MCP-Server (Threads) und den Koordinator (In-Process-MCP).
+// Ohne Electron, ohne Transport – testbar.
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Artifact, ChecklistItem, ChecklistState, Decision, DecisionKind, DecisionOption, MemoryDoc } from '@shared/types'
+import { emitUi } from '../bus'
+import { getCtx, getRepo } from '../context'
+import { postMessage, pushCoordinatorNote } from '../coordinator/chat'
+import { newId } from '../db/db'
+import { slugify } from '../db/repo'
+import { createDecision, waitForDecision } from '../services/decisions'
+import { buildProjectContext, saveMemoryDoc } from '../services/memory'
+
+export class ToolError extends Error {}
+
+// ---------- Checkliste ----------
+export function setThreadChecklist(threadId: string, items: Array<{ text: string; state?: ChecklistState }>): ChecklistItem[] {
+  const repo = getRepo()
+  const thread = repo.getThread(threadId)
+  if (!thread) throw new ToolError(`Thread ${threadId} gibt es nicht`)
+  const clean = items
+    .map((i) => ({ text: String(i.text ?? '').trim(), state: (['todo', 'doing', 'done'].includes(i.state as string) ? i.state : 'todo') as ChecklistState }))
+    .filter((i) => i.text)
+  const list = repo.setChecklist(threadId, clean)
+  const doing = list.find((i) => i.state === 'doing')
+  const stepText = doing?.text ?? (list.length && list.every((i) => i.state === 'done') ? 'Alle Schritte erledigt' : (list.find((i) => i.state === 'todo')?.text ?? null))
+  repo.updateThread(threadId, { stepText })
+  emitUi({ type: 'checklist.updated', projectId: thread.projectId, threadId })
+  emitUi({ type: 'thread.updated', projectId: thread.projectId, threadId })
+  return list
+}
+
+// ---------- Memory ----------
+export function readMemory(projectId: string, slug?: string): string {
+  const repo = getRepo()
+  if (!slug) {
+    const docs = repo.listDocs(projectId, true)
+    const index = docs.map((d) => `- ${d.slug}: ${d.title}${d.projectId ? '' : ' (konto-weit)'} · v${d.version}`).join('\n')
+    return `${buildProjectContext(projectId)}\n\n## Dokumente (slug: Titel)\n${index}`
+  }
+  const doc = repo.getDocBySlug(projectId, slug) ?? repo.getDocBySlug(null, slug)
+  if (!doc) throw new ToolError(`Kein Memory-Dokument „${slug}“. Ohne slug aufrufen, um alle zu sehen.`)
+  return `# ${doc.title} (slug: ${doc.slug}, Version ${doc.version})\n\n${doc.content}`
+}
+
+export function writeMemory(projectId: string, slug: string, content: string, author: string, title?: string): MemoryDoc {
+  const repo = getRepo()
+  const s = slugify(slug)
+  if (s === 'routing') throw new ToolError('Das Dokument „Routing“ wird aus den Regeln erzeugt. Regeln über routing_rule_save ändern.')
+  const existing = repo.getDocBySlug(projectId, s)
+  if (existing) return saveMemoryDoc(existing.id, content, author)
+  const kind: MemoryDoc['kind'] = s === 'zielbild' ? 'goal' : 'memory'
+  const doc = repo.createDoc(projectId, title?.trim() || slug, kind, content, author, s)
+  repo.addEvent('memory.saved', { docId: doc.id, version: doc.version, author }, projectId)
+  emitUi({ type: 'memory.updated', projectId, docId: doc.id })
+  return doc
+}
+
+// ---------- Entscheidungen ----------
+export interface DecisionInput {
+  projectId: string
+  threadId?: string | null
+  question: string
+  options: Array<string | { label: string; description?: string }>
+  recommendation?: string | null
+  kind?: DecisionKind
+  meta?: Record<string, unknown>
+}
+
+export function openDecision(input: DecisionInput): Decision {
+  const options: DecisionOption[] = input.options.map((o, i) => {
+    const label = typeof o === 'string' ? o : o.label
+    const description = typeof o === 'string' ? undefined : o.description
+    const recommended = !!input.recommendation && label.trim().toLowerCase() === input.recommendation.trim().toLowerCase()
+    return { id: `o${i + 1}`, label, ...(description ? { description } : {}), ...(recommended ? { recommended: true } : {}) }
+  })
+  const d = createDecision({
+    projectId: input.projectId,
+    threadId: input.threadId ?? null,
+    kind: input.kind ?? 'choice',
+    question: input.question,
+    options,
+    recommendation: input.recommendation ?? null,
+    meta: input.meta
+  })
+  postMessage({
+    projectId: input.projectId,
+    threadId: input.threadId ?? null,
+    role: input.threadId ? 'thread' : 'coordinator',
+    kind: 'decision_card',
+    content: input.question,
+    meta: { decisionId: d.id }
+  })
+  return d
+}
+
+/** Übersetzt die gespeicherte Antwort (Options-ID oder Freitext) in lesbaren Text. */
+export function answerLabel(d: Decision, answer: string): string {
+  return d.options.find((o) => o.id === answer)?.label ?? answer
+}
+
+/** Nach der Antwort: Thread wieder auf „läuft“, wenn er nur auf diese Entscheidung gewartet hat. */
+function resumeThreadStatus(d: Decision): void {
+  if (!d.threadId) return
+  const repo = getRepo()
+  const t = repo.getThread(d.threadId)
+  if (t && t.status === 'needs_you' && repo.listThreadDecisions(t.id).every((x) => x.status !== 'open')) {
+    repo.updateThread(t.id, { status: 'running' })
+    emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
+  }
+}
+
+export async function requestDecisionAndWait(input: DecisionInput, signal?: AbortSignal): Promise<{ decision: Decision; answer: string; label: string }> {
+  const d = openDecision(input)
+  const answer = await waitForDecision(d.id, signal)
+  const fresh = getRepo().getDecision(d.id) ?? d
+  resumeThreadStatus(fresh)
+  return { decision: fresh, answer, label: answerLabel(fresh, answer) }
+}
+
+// ---------- Rechte-Anfragen (claude --permission-prompt-tool) ----------
+export const PERMISSION_OPTIONS: DecisionOption[] = [
+  { id: 'allow', label: 'Erlauben' },
+  { id: 'allow_always', label: 'Immer erlauben in diesem Thread' },
+  { id: 'deny', label: 'Ablehnen' }
+]
+
+/** Beschriftung je Werkzeug: Bei Bash gilt "immer" für JEDEN Shell-Befehl – das soll die Karte klar sagen. */
+export function permissionOptionLabels(toolName: string): string[] {
+  return PERMISSION_OPTIONS.map((o) =>
+    o.id === 'allow_always' && toolName === 'Bash' ? 'Alle Shell-Befehle in diesem Thread erlauben' : o.id === 'allow_always' ? `„${toolName}“ in diesem Thread immer erlauben` : o.label
+  )
+}
+
+const alwaysKey = (threadId: string) => `mcp.alwaysAllow.${threadId}`
+
+export function alwaysAllowedTools(threadId: string): string[] {
+  return getRepo().getSetting<string[]>(alwaysKey(threadId), [])
+}
+
+function summarizeToolInput(toolName: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>
+  if (typeof i.command === 'string') return i.command
+  if (typeof i.file_path === 'string') return i.file_path
+  if (typeof i.url === 'string') return i.url
+  if (typeof i.path === 'string') return i.path
+  const s = JSON.stringify(input)
+  return s && s.length > 300 ? s.slice(0, 300) + '…' : (s ?? toolName)
+}
+
+export type PermissionAnswer = { behavior: 'allow'; updatedInput: Record<string, unknown> } | { behavior: 'deny'; message: string }
+
+/**
+ * Antwort im Format von `claude --permission-prompt-tool`: als Text-JSON
+ * {"behavior":"allow","updatedInput":{…}} oder {"behavior":"deny","message":"…"}.
+ */
+export async function requestPermission(
+  scope: { projectId: string; threadId: string | null },
+  toolName: string,
+  input: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<PermissionAnswer> {
+  const repo = getRepo()
+  if (scope.threadId && alwaysAllowedTools(scope.threadId).includes(toolName)) {
+    return { behavior: 'allow', updatedInput: input }
+  }
+  const thread = scope.threadId ? repo.getThread(scope.threadId) : null
+  const who = thread ? `Thread „${thread.title}“` : 'Der Agent'
+  const d = openDecision({
+    projectId: scope.projectId,
+    threadId: scope.threadId,
+    kind: 'permission',
+    question: `${who} möchte „${toolName}“ ausführen: ${summarizeToolInput(toolName, input)}`,
+    options: permissionOptionLabels(toolName),
+    meta: { toolName, input }
+  })
+  // openDecision vergibt o1..o3 → auf sprechende IDs abbilden
+  const answer = await waitForDecision(d.id, signal)
+  const fresh = repo.getDecision(d.id) ?? d
+  resumeThreadStatus(fresh)
+  const label = answerLabel(fresh, answer)
+  const labels = permissionOptionLabels(toolName)
+  const idx = labels.indexOf(label)
+  const chosen = idx >= 0 ? PERMISSION_OPTIONS[idx].id : PERMISSION_OPTIONS.find((o) => o.label === label || o.id === answer)?.id
+  if (chosen === 'allow_always' && scope.threadId) {
+    const list = alwaysAllowedTools(scope.threadId)
+    if (!list.includes(toolName)) repo.setSetting(alwaysKey(scope.threadId), [...list, toolName])
+  }
+  if (chosen === 'allow' || chosen === 'allow_always') return { behavior: 'allow', updatedInput: input }
+  return { behavior: 'deny', message: chosen === 'deny' ? 'Vom Nutzer abgelehnt.' : `Vom Nutzer abgelehnt: ${label}` }
+}
+
+// ---------- Nachricht an den Koordinator ----------
+export function messageCoordinator(projectId: string, threadId: string, text: string): void {
+  const repo = getRepo()
+  const thread = repo.getThread(threadId)
+  const title = thread?.title ?? threadId
+  postMessage({ projectId, threadId: null, role: 'thread', kind: 'text', content: text, meta: { threadId, threadTitle: title } })
+  pushCoordinatorNote(projectId, `Nachricht von Thread „${title}“ (${threadId}): ${text}`)
+}
+
+// ---------- Artefakte ----------
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function markdownPage(title: string, md: string): string {
+  return `<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+<style>body{font:15px/1.6 -apple-system,system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1f1f1f}
+pre{white-space:pre-wrap;word-wrap:break-word;font:inherit}</style></head>
+<body><pre>${escapeHtml(md)}</pre></body></html>
+`
+}
+
+export function publishArtifact(scope: { projectId: string; threadId: string | null }, input: { title: string; html?: string; markdown?: string }): Artifact {
+  if (!input.html && !input.markdown) throw new ToolError('html oder markdown angeben.')
+  const repo = getRepo()
+  const id = newId('art')
+  const rel = join(scope.projectId, id)
+  const dir = join(getCtx().dataDir, 'artifacts', rel)
+  mkdirSync(dir, { recursive: true })
+  if (input.html) {
+    writeFileSync(join(dir, 'index.html'), input.html)
+  } else {
+    writeFileSync(join(dir, 'index.md'), input.markdown!)
+    writeFileSync(join(dir, 'index.html'), markdownPage(input.title, input.markdown!))
+  }
+  const art = repo.addArtifact({
+    id,
+    projectId: scope.projectId,
+    threadId: scope.threadId,
+    title: input.title,
+    kind: input.html ? 'html' : 'markdown',
+    path: join(rel, 'index.html')
+  })
+  repo.addEvent('artifact.published', { artifactId: art.id, title: art.title }, scope.projectId, scope.threadId)
+  postMessage({
+    projectId: scope.projectId,
+    threadId: null,
+    role: scope.threadId ? 'thread' : 'coordinator',
+    kind: 'artifact',
+    content: art.title,
+    meta: { artifactId: art.id, ...(scope.threadId ? { threadId: scope.threadId, threadTitle: repo.getThread(scope.threadId)?.title } : {}) }
+  })
+  return art
+}

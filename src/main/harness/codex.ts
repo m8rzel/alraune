@@ -1,0 +1,167 @@
+// Adapter für die Codex CLI: `codex exec --json` (JSONL-Events), Fortsetzen mit `codex exec resume <id>`.
+// NICHT lokal geprüft (Codex ist auf diesem Mac nicht installiert) – gebaut nach der offiziellen Doku
+// (developers.openai.com/codex, "Non-interactive mode"): Events thread.started, turn.started/completed/failed,
+// item.started/updated/completed mit item.type agent_message, reasoning, command_execution, file_change,
+// mcp_tool_call, web_search, todo_list, error.
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type { HarnessInfo } from '@shared/types'
+import { MCP_SERVER_NAME } from '../mcp/endpoint'
+import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
+import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse } from './util'
+
+const TOKEN_ENV = 'LEITSTAND_MCP_TOKEN'
+const tomlStr = (s: string) => JSON.stringify(s) // TOML-Basic-Strings sind mit JSON-Strings kompatibel
+
+export function buildCodexArgs(input: HarnessRunInput): string[] {
+  const args = ['exec', '--json', '--skip-git-repo-check']
+  if (input.model) args.push('-m', input.model)
+  args.push('-c', 'sandbox_mode="workspace-write"', '-c', 'approval_policy="never"')
+  if (input.effort) args.push('-c', `model_reasoning_effort=${tomlStr(input.effort)}`)
+  if (input.mcp?.url) {
+    args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.url=${tomlStr(input.mcp.url)}`)
+    args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.bearer_token_env_var=${tomlStr(TOKEN_ENV)}`)
+  }
+  if (input.resumeSessionId) args.push('resume', input.resumeSessionId)
+  args.push('-') // Auftrag von stdin
+  return args
+}
+
+export class CodexJsonParser {
+  private lastAgentText = ''
+  private startedTools = new Set<string>()
+
+  parse(o: Record<string, any>): HarnessEvent[] {
+    const out: HarnessEvent[] = []
+    switch (o.type) {
+      case 'thread.started':
+        if (typeof o.thread_id === 'string') out.push({ type: 'session', sessionId: o.thread_id })
+        break
+      case 'item.started':
+      case 'item.updated':
+      case 'item.completed':
+        out.push(...this.item(o.item ?? {}, o.type))
+        break
+      case 'turn.completed':
+        out.push({ type: 'result', text: this.lastAgentText })
+        break
+      case 'turn.failed': {
+        const msg = String(o.error?.message ?? 'Codex-Lauf fehlgeschlagen')
+        if (/usage limit|rate limit/i.test(msg)) out.push({ type: 'limit', message: msg })
+        out.push({ type: 'result', text: msg, isError: true })
+        break
+      }
+      case 'error': {
+        const msg = String(o.message ?? o.error?.message ?? 'Fehler')
+        if (/usage limit|rate limit/i.test(msg)) out.push({ type: 'limit', message: msg })
+        else out.push({ type: 'error', message: msg })
+        break
+      }
+    }
+    return out
+  }
+
+  private item(it: Record<string, any>, phase: string): HarnessEvent[] {
+    const out: HarnessEvent[] = []
+    const id = String(it.id ?? '')
+    const done = phase === 'item.completed'
+    const useOnce = (name: string, input: unknown, summary?: string) => {
+      if (this.startedTools.has(id)) return
+      this.startedTools.add(id)
+      out.push({ type: 'tool_use', id, name, input, summary: summary ?? summarizeToolUse(name, input) })
+    }
+    switch (it.type) {
+      case 'agent_message':
+        if (done && typeof it.text === 'string') {
+          this.lastAgentText = it.text
+          out.push({ type: 'text', text: it.text })
+        }
+        break
+      case 'command_execution':
+        useOnce('shell', { command: it.command })
+        if (done)
+          out.push({ type: 'tool_result', id, output: String(it.aggregated_output ?? ''), isError: typeof it.exit_code === 'number' ? it.exit_code !== 0 : it.status === 'failed' })
+        break
+      case 'file_change': {
+        const changes: Array<{ path: string; kind?: string }> = Array.isArray(it.changes) ? it.changes : []
+        if (done) {
+          const names = changes.map((c) => c.path.split('/').pop()).join(', ')
+          useOnce('apply_patch', { changes }, `Ändert ${names || 'Dateien'}`)
+          for (const c of changes) out.push({ type: 'file_changed', path: c.path })
+          out.push({ type: 'tool_result', id, output: changes.map((c) => `${c.kind ?? 'update'} ${c.path}`).join('\n'), isError: it.status === 'failed' })
+        }
+        break
+      }
+      case 'mcp_tool_call': {
+        const name = `mcp__${it.server ?? 'mcp'}__${it.tool ?? 'tool'}`
+        useOnce(name, it.arguments ?? {})
+        if (done) {
+          const output = it.error?.message ?? (it.result ? JSON.stringify(it.result.content ?? it.result) : '')
+          out.push({ type: 'tool_result', id, output: String(output), isError: it.status === 'failed' || !!it.error })
+        }
+        break
+      }
+      case 'web_search':
+        useOnce('web_search', { query: it.query })
+        break
+      case 'todo_list':
+        // Laufend aktualisierte Liste → als Checklisten-Werkzeug melden (der ThreadManager übernimmt sie)
+        out.push({ type: 'tool_use', id: `${id}:${phase}`, name: 'todo_list', input: { items: it.items ?? [] }, summary: 'Aktualisiert die Checkliste' })
+        break
+      case 'error':
+        if (typeof it.message === 'string') out.push({ type: 'error', message: it.message })
+        break
+    }
+    return out
+  }
+}
+
+export class CodexAdapter implements HarnessAdapter {
+  readonly id = 'codex' as const
+  constructor(private opts: { binary?: string } = {}) {}
+  private bin(): string | null {
+    return this.opts.binary ?? findBinary('codex')
+  }
+
+  async detect(): Promise<HarnessInfo> {
+    const info: HarnessInfo = {
+      id: 'codex',
+      label: 'Codex',
+      installed: false,
+      binaryPath: null,
+      version: null,
+      loggedIn: null,
+      plan: null,
+      status: 'not_installed',
+      detail: 'codex nicht gefunden (z. B. `npm i -g @openai/codex`)',
+      models: ['gpt-5-codex', 'gpt-5']
+    }
+    const bin = this.bin()
+    if (!bin) return info
+    info.installed = true
+    info.binaryPath = bin
+    const v = await runQuiet(bin, ['--version'])
+    info.version = v ? extractVersion(v.stdout) : null
+    // Nur lesend: Login-Datei (ChatGPT-Anmeldung oder API-Key)
+    const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
+    info.loggedIn = existsSync(join(codexHome, 'auth.json')) || !!process.env.OPENAI_API_KEY
+    info.plan = existsSync(join(codexHome, 'auth.json')) ? 'ChatGPT' : process.env.OPENAI_API_KEY ? 'API-Key' : null
+    info.status = info.loggedIn ? 'connected' : 'not_logged_in'
+    info.detail = info.loggedIn ? null : 'Nicht angemeldet – im Terminal `codex login` ausführen'
+    return info
+  }
+
+  start(input: HarnessRunInput): HarnessRun {
+    const parser = new CodexJsonParser()
+    return spawnJsonlRun({
+      label: 'Codex',
+      cmd: this.bin() ?? 'codex',
+      args: buildCodexArgs(input),
+      cwd: input.location.cwd,
+      env: { ...input.env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
+      stdin: promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId),
+      onJson: (o) => parser.parse(o)
+    })
+  }
+}

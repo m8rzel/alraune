@@ -1,0 +1,72 @@
+// Projektweite Daten (Threads, Entscheidungen, Artefakte, Routing) einmal laden und teilen.
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import type { Artifact, Decision, Project, RoutingRule, RoutingSuggestion, Thread } from '@shared/types'
+import { onUiEvent, useApi } from '../../lib/api'
+
+interface ProjectData {
+  project: Project
+  threads: Thread[]
+  threadsMissing: boolean
+  decisions: Decision[]
+  artifacts: Artifact[]
+  rules: RoutingRule[]
+  suggestions: RoutingSuggestion[]
+  busy: boolean
+  reloadThreads: () => void
+  reloadDecisions: () => void
+  reloadRouting: () => void
+}
+
+const Ctx = createContext<ProjectData | null>(null)
+
+// "Arbeitet gerade" je Projekt merken, auch wenn die Ansicht wechselt.
+const busyMap = new Map<string, boolean>()
+onUiEvent((e) => {
+  if (e.type === 'coordinator.busy') busyMap.set(e.projectId, e.busy)
+})
+
+export function ProjectDataProvider({ project, children }: { project: Project; children: ReactNode }) {
+  const pid = project.id
+  const threads = useApi('threads.list', [pid], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || (e.type === 'message.created' && e.message.kind === 'thread_card')) && e.projectId === pid)
+  const decisions = useApi('decisions.list', [pid], (e) => e.type === 'decision.updated' && e.projectId === pid)
+  const artifacts = useApi('artifacts.list', [pid], (e) => e.type === 'message.created' && e.projectId === pid && e.message.kind === 'artifact')
+  const rules = useApi('routing.rules', [pid], (e) => e.type === 'routing.updated')
+  const suggestions = useApi('routing.suggestions', [pid], (e) => e.type === 'routing.updated')
+  const [busy, setBusy] = useState(busyMap.get(pid) ?? false)
+
+  useEffect(() => {
+    setBusy(busyMap.get(pid) ?? false)
+    return onUiEvent((e) => {
+      if (e.type === 'coordinator.busy' && e.projectId === pid) setBusy(e.busy)
+    })
+  }, [pid])
+
+  return (
+    <Ctx.Provider
+      value={{
+        project,
+        threads: threads.data ?? [],
+        threadsMissing: threads.missing,
+        decisions: decisions.data ?? [],
+        artifacts: artifacts.data ?? [],
+        rules: rules.data ?? [],
+        suggestions: suggestions.data ?? [],
+        busy,
+        reloadThreads: threads.reload,
+        reloadDecisions: decisions.reload,
+        reloadRouting: () => {
+          rules.reload()
+          suggestions.reload()
+        }
+      }}
+    >
+      {children}
+    </Ctx.Provider>
+  )
+}
+
+export function useProjectData(): ProjectData {
+  const v = useContext(Ctx)
+  if (!v) throw new Error('ProjectDataProvider fehlt')
+  return v
+}

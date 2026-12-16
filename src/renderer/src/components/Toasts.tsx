@@ -1,0 +1,27 @@
+import { useEffect, useState } from 'react'
+import { X } from 'lucide-react'
+import { dismiss, subscribeToasts, type ToastItem } from '../lib/toast'
+import { cx } from '../lib/format'
+
+export function Toasts() {
+  const [items, setItems] = useState<ToastItem[]>([])
+  useEffect(() => subscribeToasts(setItems), [])
+  return (
+    <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2" aria-live="polite">
+      {items.map((t) => (
+        <div
+          key={t.id}
+          className={cx(
+            'pointer-events-auto flex max-w-[480px] items-center gap-3 rounded-xl px-4 py-2.5 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.14)] animate-pop-in',
+            t.kind === 'error' ? 'border border-[#F1D2CD] bg-[#FDF6F5] text-[#A33A31]' : 'bg-ink text-white'
+          )}
+        >
+          <span>{t.text}</span>
+          <button aria-label="Schließen" className="opacity-60 hover:opacity-100" onClick={() => dismiss(t.id)}>
+            <X size={13} />
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+}

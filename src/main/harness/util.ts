@@ -1,0 +1,307 @@
+// Gemeinsame Bausteine der Adapter: Zeilen-Puffer, Event-Warteschlange, Prozessstart mit JSONL-Ausgabe,
+// Suche nach CLI-Binärdateien und kurze Zusammenfassungen von Werkzeug-Aufrufen.
+// Keine Electron-Abhängigkeit (wird in Tests geladen).
+import { type ChildProcess, execFile, spawn } from 'node:child_process'
+import { accessSync, constants } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, delimiter, join } from 'node:path'
+import type { HarnessEvent, HarnessRun } from './types'
+
+/** Zerlegt einen Byte-/Text-Strom in vollständige Zeilen; unvollständige Reste bleiben bis zum nächsten Stück liegen. */
+export class LineSplitter {
+  private rest = ''
+  push(chunk: string): string[] {
+    const text = this.rest + chunk
+    const parts = text.split(/\r?\n/)
+    this.rest = parts.pop() ?? ''
+    return parts.filter((l) => l.trim().length > 0)
+  }
+  /** Am Ende: verbliebene (evtl. unvollständige) Zeile. */
+  flush(): string[] {
+    const r = this.rest
+    this.rest = ''
+    return r.trim() ? [r] : []
+  }
+}
+
+/** JSON einer Zeile lesen, ohne zu werfen. */
+export function parseJsonLine(line: string): Record<string, any> | null {
+  const t = line.trim()
+  if (!t.startsWith('{')) return null
+  try {
+    const v = JSON.parse(t)
+    return v && typeof v === 'object' ? (v as Record<string, any>) : null
+  } catch {
+    return null
+  }
+}
+
+/** Einfache asynchrone Warteschlange als AsyncIterable. */
+export class AsyncQueue<T> implements AsyncIterable<T> {
+  private items: T[] = []
+  private waiting: Array<(r: IteratorResult<T>) => void> = []
+  private closed = false
+  push(item: T): void {
+    if (this.closed) return
+    const w = this.waiting.shift()
+    if (w) w({ value: item, done: false })
+    else this.items.push(item)
+  }
+  close(): void {
+    if (this.closed) return
+    this.closed = true
+    for (const w of this.waiting.splice(0)) w({ value: undefined as never, done: true })
+  }
+  get isClosed(): boolean {
+    return this.closed
+  }
+  [Symbol.asyncIterator](): AsyncIterator<T> {
+    return {
+      next: () => {
+        if (this.items.length) return Promise.resolve({ value: this.items.shift()!, done: false })
+        if (this.closed) return Promise.resolve({ value: undefined as never, done: true })
+        return new Promise((resolve) => this.waiting.push(resolve))
+      }
+    }
+  }
+}
+
+/** Ordner, in denen CLIs typischerweise liegen. Aus dem Finder gestartete Apps haben nur einen kargen PATH. */
+export function searchPath(): string[] {
+  const home = homedir()
+  const extra = [
+    join(home, '.local/bin'),
+    join(home, '.claude/local'),
+    join(home, '.npm-global/bin'),
+    join(home, '.bun/bin'),
+    join(home, '.opencode/bin'),
+    join(home, '.volta/bin'),
+    join(home, 'Library/pnpm'),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    '/usr/bin',
+    '/bin'
+  ]
+  const fromEnv = (process.env.PATH ?? '').split(delimiter).filter(Boolean)
+  return [...new Set([...fromEnv, ...extra])]
+}
+
+/** PATH-Wert für Kindprozesse (damit z. B. node/git/npx gefunden werden). */
+export function childPathEnv(): string {
+  return searchPath().join(delimiter)
+}
+
+/** Sucht eine ausführbare Datei im erweiterten PATH. */
+export function findBinary(name: string): string | null {
+  for (const dir of searchPath()) {
+    const p = join(dir, name)
+    try {
+      accessSync(p, constants.X_OK)
+      return p
+    } catch {
+      /* weiter */
+    }
+  }
+  return null
+}
+
+/** Führt einen kurzen Befehl aus und liefert stdout (oder null bei Fehler/Timeout). Nur für Erkennung. */
+export function runQuiet(cmd: string, args: string[], timeoutMs = 8000): Promise<{ stdout: string; stderr: string; code: number } | null> {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: timeoutMs, env: { ...process.env, PATH: childPathEnv() }, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err && (err as NodeJS.ErrnoException).code === 'ENOENT') return resolve(null)
+      if (err && err.killed) return resolve(null)
+      const code = err ? (typeof (err as any).code === 'number' ? (err as any).code : 1) : 0
+      resolve({ stdout: String(stdout), stderr: String(stderr), code })
+    })
+  })
+}
+
+/** Erste Versionsnummer aus einer Ausgabe ziehen. */
+export function extractVersion(s: string): string | null {
+  const m = s.match(/\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?/)
+  return m ? m[0] : null
+}
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+
+/** Menschenlesbare Kurzbeschreibung eines Werkzeug-Aufrufs (für Statuszeile und kompakte Nachricht). */
+export function summarizeToolUse(name: string, input: unknown): string {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>
+  const file = (i.file_path ?? i.path ?? i.filePath ?? i.absolute_path ?? i.notebook_path) as string | undefined
+  const n = name.toLowerCase()
+  if (name.startsWith('mcp__leitstand__')) return `Leitstand: ${name.slice('mcp__leitstand__'.length)}`
+  if (name.startsWith('mcp__')) return `MCP: ${name.slice(5).replace('__', ' → ')}`
+  if (n === 'bash' || n === 'shell' || n === 'run_shell_command' || n === 'command_execution') {
+    const cmd = Array.isArray(i.command) ? i.command.join(' ') : String(i.command ?? i.cmd ?? '')
+    return clip(`$ ${cmd.replace(/\s+/g, ' ').trim()}`, 140)
+  }
+  if (n === 'read' || n === 'read_file' || n === 'read_many_files') return file ? `Liest ${basename(file)}` : 'Liest Dateien'
+  if (n === 'write' || n === 'write_file') return file ? `Schreibt ${basename(file)}` : 'Schreibt Datei'
+  if (n === 'edit' || n === 'multiedit' || n === 'replace' || n === 'notebookedit' || n === 'apply_patch' || n === 'patch')
+    return file ? `Ändert ${basename(file)}` : 'Ändert Dateien'
+  if (n === 'grep' || n === 'search_file_content') return clip(`Sucht „${String(i.pattern ?? i.query ?? '')}“`, 120)
+  if (n === 'glob' || n === 'list' || n === 'list_directory' || n === 'ls') return clip(`Listet ${String(i.pattern ?? i.path ?? '')}`.trim(), 120)
+  if (n === 'webfetch' || n === 'web_fetch') return clip(`Ruft ${String(i.url ?? i.prompt ?? '')} ab`, 140)
+  if (n === 'websearch' || n === 'google_web_search' || n === 'web_search') return clip(`Sucht im Web: ${String(i.query ?? '')}`, 140)
+  if (n === 'todowrite' || n === 'todo_list' || n === 'todowrite_tool' || n === 'write_todos') return 'Aktualisiert die Checkliste'
+  if (n === 'task' || n === 'agent') return clip(`Teilaufgabe: ${String(i.description ?? i.prompt ?? '')}`, 120)
+  return name
+}
+
+/** Werkzeuge, die Dateien ändern → Pfad, sonst null. */
+export function changedFileOf(name: string, input: unknown): string | null {
+  const n = name.toLowerCase()
+  if (!['write', 'edit', 'multiedit', 'notebookedit', 'write_file', 'replace', 'edit_file'].includes(n)) return null
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>
+  const p = i.file_path ?? i.path ?? i.filePath ?? i.notebook_path
+  return typeof p === 'string' ? p : null
+}
+
+/** Werkzeug-Ausgabe zu Text machen (String, Array aus Text-Blöcken oder Objekt). */
+export function toolOutputText(content: unknown): string {
+  if (content == null) return ''
+  if (typeof content === 'string') return content
+  if (Array.isArray(content))
+    return content
+      .map((c) => (typeof c === 'string' ? c : c && typeof c === 'object' && 'text' in c ? String((c as any).text) : c?.type === 'image' ? '[Bild]' : ''))
+      .filter(Boolean)
+      .join('\n')
+  try {
+    return JSON.stringify(content)
+  } catch {
+    return String(content)
+  }
+}
+
+export interface JsonlRunOptions {
+  cmd: string
+  args: string[]
+  cwd: string
+  env?: Record<string, string | undefined>
+  /** Wird an stdin geschrieben und dann geschlossen (z. B. der Auftrag). */
+  stdin?: string
+  /** Übersetzt eine JSON-Zeile in Events. Darf Zustand halten. */
+  onJson: (obj: Record<string, any>) => HarnessEvent[]
+  /** Nicht-JSON-Zeilen auf stdout (optional). */
+  onText?: (line: string) => HarnessEvent[]
+  /** Nach Prozessende, vor 'exit' (z. B. um aufzuräumen oder letzte Events zu ergänzen). */
+  onClose?: (code: number | null, stderrTail: string, sawResult: boolean) => HarnessEvent[]
+  /** Etikett für Fehlermeldungen. */
+  label: string
+}
+
+/**
+ * Startet eine CLI, liest stdout zeilenweise als JSON und liefert HarnessEvents.
+ * stop(): SIGINT, nach 3 s SIGTERM, nach weiteren 3 s SIGKILL.
+ */
+export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
+  const q = new AsyncQueue<HarnessEvent>()
+  const splitter = new LineSplitter()
+  let stderrTail = ''
+  let sawResult = false
+  let child: ChildProcess
+  let exited = false
+  const exitWaiters: Array<() => void> = []
+
+  const emit = (evs: HarnessEvent[]) => {
+    for (const e of evs) {
+      if (e.type === 'result') sawResult = true
+      q.push(e)
+    }
+  }
+  const handleLine = (line: string) => {
+    const obj = parseJsonLine(line)
+    try {
+      if (obj) emit(o.onJson(obj))
+      else if (o.onText) emit(o.onText(line))
+    } catch (err) {
+      emit([{ type: 'error', message: `${o.label}: Ausgabe nicht lesbar (${(err as Error).message})` }])
+    }
+  }
+  const finish = (code: number | null) => {
+    if (exited) return
+    exited = true
+    for (const l of splitter.flush()) handleLine(l)
+    if (o.onClose) {
+      try {
+        emit(o.onClose(code, stderrTail, sawResult))
+      } catch {
+        /* egal */
+      }
+    }
+    if (!sawResult && code !== 0 && code !== null) {
+      const tail = stderrTail.trim().split('\n').slice(-6).join('\n')
+      emit([{ type: 'error', message: `${o.label} beendet mit Code ${code}${tail ? `:\n${tail}` : ''}` }])
+    }
+    q.push({ type: 'exit', code })
+    q.close()
+    exitWaiters.splice(0).forEach((w) => w())
+  }
+
+  try {
+    child = spawn(o.cmd, o.args, {
+      cwd: o.cwd,
+      env: { ...process.env, PATH: childPathEnv(), ...o.env } as NodeJS.ProcessEnv,
+      stdio: [o.stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe']
+    })
+  } catch (err) {
+    try {
+      o.onClose?.(null, '', false) // Aufräumen (z. B. Temp-Dateien) auch wenn der Start scheitert
+    } catch {
+      /* egal */
+    }
+    q.push({ type: 'error', message: `${o.label} konnte nicht gestartet werden: ${(err as Error).message}` })
+    q.push({ type: 'exit', code: null })
+    q.close()
+    return { events: q, stop: async () => {} }
+  }
+
+  child.stdout?.setEncoding('utf8')
+  child.stderr?.setEncoding('utf8')
+  child.stdout?.on('data', (d: string) => splitter.push(d).forEach(handleLine))
+  child.stderr?.on('data', (d: string) => {
+    stderrTail = (stderrTail + d).slice(-4000)
+  })
+  child.on('error', (err) => {
+    const msg = (err as NodeJS.ErrnoException).code === 'ENOENT' ? `${o.label} ist nicht installiert (${o.cmd} nicht gefunden)` : `${o.label}: ${err.message}`
+    emit([{ type: 'error', message: msg }])
+    sawResult = true // keine zweite Fehlermeldung über den Exit-Code
+    finish(null)
+  })
+  child.on('close', (code, signal) => finish(code ?? (signal ? null : 0)))
+  if (o.stdin !== undefined && child.stdin) {
+    child.stdin.on('error', () => {})
+    child.stdin.end(o.stdin)
+  }
+
+  const waitExit = (ms: number) =>
+    new Promise<boolean>((resolve) => {
+      if (exited) return resolve(true)
+      const t = setTimeout(() => resolve(false), ms)
+      exitWaiters.push(() => {
+        clearTimeout(t)
+        resolve(true)
+      })
+    })
+
+  return {
+    events: q,
+    pid: child.pid,
+    async stop() {
+      if (exited) return
+      child.kill('SIGINT')
+      if (await waitExit(3000)) return
+      child.kill('SIGTERM')
+      if (await waitExit(3000)) return
+      child.kill('SIGKILL')
+      await waitExit(2000)
+    }
+  }
+}
+
+/** Kontext und Auftrag für CLIs ohne eigene System-Prompt-Option zusammenfügen. */
+export function promptWithContext(prompt: string, systemContext: string, isResume: boolean): string {
+  if (isResume || !systemContext.trim()) return prompt
+  return `<leitstand-kontext>\n${systemContext.trim()}\n</leitstand-kontext>\n\n${prompt}`
+}

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Routing merken und erklären</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<style>
+body{margin:0;background:#FFFFFF}
+.rr{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #ECEAE5;border-radius:12px;width:100%;font-size:13px}
+.rr th[scope=col]{text-align:left;font-weight:400;color:#6B6A66;padding:9px 12px;border-bottom:1px solid #ECEAE5;background:#FCFBF9}
+.rr td,.rr th[scope=row]{text-align:left;padding:10px 12px;border-bottom:1px solid #F0EEEA;font-weight:400;vertical-align:middle}
+.rr th[scope=row]{font-weight:500}
+.rr tbody tr:last-child td,.rr tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; min-height: 980px; padding: 40px 48px; background: #FFFFFF; color: #1F1E1D; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 28px">
+
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 900px">
+<h1 style="margin: 0; font-family: Newsreader, Georgia, serif; font-size: 30px; font-weight: 400">Routing: einmal gesagt, immer so orchestriert</h1>
+<span style="font-size: 14px; color: #6B6A66; line-height: 1.5">Was du festlegst oder was der Koordinator erkennt, wird als Regel gespeichert und bei jedem neuen Thread angewendet. Jede Entscheidung zeigt ihren Grund und lässt sich mit einem Klick ändern.</span>
+</div>
+
+<!-- Ablauf -->
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px">
+<span style="padding: 7px 12px; border-radius: 999px; background: #F3F1EC">Auftrag kommt rein</span><span style="color: #A8A6A0">→</span>
+<span style="padding: 7px 12px; border-radius: 999px; background: #F3F1EC">Aufgabenart erkennen</span><span style="color: #A8A6A0">→</span>
+<span style="padding: 7px 12px; border-radius: 999px; background: #F3F1EC">Regel suchen: Nachricht › Projekt › global › Standard</span><span style="color: #A8A6A0">→</span>
+<span style="padding: 7px 12px; border-radius: 999px; background: #F3F1EC">Limit und Gerät prüfen, sonst Ausweich-Harness</span><span style="color: #A8A6A0">→</span>
+<span style="padding: 7px 12px; border-radius: 999px; background: #1F1E1D; color: #FFFFFF">Thread startet mit Begründung</span>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 24px">
+
+<!-- A: Regel im Chat -->
+<section style="display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 12px; font-weight: 600; letter-spacing: .04em; color: #C96A4A">A · DU SAGST ES IM PROJEKT-CHAT</span>
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 16px; border: 1px solid #ECEAE5; background: #FFFFFF">
+<div style="align-self: flex-end; max-width: 80%; padding: 10px 14px; border-radius: 14px; background: #FBEAE8; font-size: 14px; line-height: 1.5">Nimm für Recherche ab jetzt immer Gemini, das Kontingent ist eh kaum genutzt.</div>
+<div style="font-size: 14px; line-height: 1.55">Gemerkt. Neue Recherche-Threads in diesem Projekt starten ab jetzt mit Gemini CLI. Ist das Tageslimit erreicht, weiche ich auf Claude Code aus und sage es dir.</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; border: 1px solid #ECEAE5; background: #FCFBF9">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="width: 28px; height: 28px; border-radius: 8px; background: #E5ECFB; color: #3559B8; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">GE</span>
+<div style="display: flex; flex-direction: column; gap: 2px"><b style="font-size: 14px; font-weight: 500">Routing gemerkt</b><span style="font-size: 13px; color: #6B6A66">Recherche → Gemini CLI, dann Claude Code</span></div>
+<span style="margin-left: auto; font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #F8E6DF; color: #9A4A2E; font-weight: 500">Von dir</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; color: #4A4945">
+<span style="padding: 3px 8px; border-radius: 6px; background: #F3F1EC">Gilt für: dieses Projekt</span>
+<span style="padding: 3px 8px; border-radius: 6px; background: #F3F1EC">Gespeichert in Memory › Routing</span>
+</div>
+<div style="display: flex; gap: 8px">
+<button style="height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid #DEDBD4; background: #FFFFFF; font: 500 13px Inter, sans-serif; color: #1F1E1D">Rückgängig</button>
+<button style="height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid #DEDBD4; background: #FFFFFF; font: 500 13px Inter, sans-serif; color: #1F1E1D">Für alle Projekte</button>
+<button style="height: 30px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent; font: 500 13px Inter, sans-serif; color: #6B6A66">Ändern</button>
+</div>
+</div>
+</div>
+</section>
+
+<!-- B: Vorschlag -->
+<section style="display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 12px; font-weight: 600; letter-spacing: .04em; color: #C96A4A">B · DER KOORDINATOR ERKENNT EIN MUSTER</span>
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 16px; border: 1px solid #ECEAE5; background: #FFFFFF">
+<div style="font-size: 14px; line-height: 1.55">Mir ist aufgefallen: Bei Reviews hast du dreimal von Claude Code auf Codex umgestellt, und Codex-Reviews hast du seltener nachgebessert.</div>
+<div style="display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; border: 1px solid #E6D3A8; background: #FFFBF0">
+<div style="display: flex; align-items: center; gap: 10px">
+<b style="font-size: 14px; font-weight: 500">Als Regel speichern?</b>
+<span style="margin-left: auto; font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #F6EBCF; color: #7A5B12; font-weight: 500">Vorschlag</span>
+</div>
+<span style="font-size: 14px">Review, zweite Meinung → <b style="font-weight: 500">Codex</b>, dann Gemini CLI</span>
+<div style="display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #6B6A66">
+<span>· 3 von 4 Reviews selbst auf Codex umgestellt (PR 41, 44, 47)</span>
+<span>· Codex-Reviews: 1 Nachbesserung, Claude-Code-Reviews: 4</span>
+</div>
+<div style="display: flex; gap: 8px">
+<button style="height: 30px; padding: 0 12px; border-radius: 8px; border: 0; background: #1F1E1D; color: #FFFFFF; font: 500 13px Inter, sans-serif">Speichern</button>
+<button style="height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid #DEDBD4; background: #FFFFFF; font: 500 13px Inter, sans-serif; color: #1F1E1D">Nur in diesem Projekt</button>
+<button style="height: 30px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent; font: 500 13px Inter, sans-serif; color: #6B6A66">Nein, nicht vorschlagen</button>
+</div>
+</div>
+<span style="font-size: 12px; color: #6B6A66">Ein Vorschlag wird nie still zur Regel. Erst dein Ja speichert ihn mit Herkunft „Erkannt“.</span>
+</div>
+</section>
+
+<!-- C: Thread-Begründung -->
+<section style="display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 12px; font-weight: 600; letter-spacing: .04em; color: #C96A4A">C · JEDER THREAD SAGT, WARUM</span>
+<div style="display: flex; flex-direction: column; gap: 0; border-radius: 16px; border: 1px solid #ECEAE5; overflow: clip">
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-bottom: 1px solid #F0EEEA">
+<div style="display: flex; align-items: center; gap: 8px"><span style="font-size: 13px; color: #6B6A66">‹</span><b style="font-size: 15px; font-weight: 500">Umsatzdaten Q4 auswerten</b><span style="margin-left: auto; font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #E3F1EA; color: #2E6B4C; font-weight: 500">Codex</span></div>
+<div style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #4A4945; padding: 8px 10px; border-radius: 8px; background: #F7F6F3">
+<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#6B6A66" stroke-width="1.4"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 5v.01" stroke-linecap="round"/></svg>
+<span>Codex gewählt, weil Regel <b style="font-weight: 500">„Daten auf dem MacBook“</b> (von dir, 14× angewendet)</span>
+<span style="margin-left: auto; color: #6B6A66; text-decoration: underline">Regel ansehen</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; background: #FCFBF9">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: #7A5B12; padding: 8px 10px; border-radius: 8px; background: #FFFBF0; border: 1px solid #F1E3BE">Codex Wochenlimit erreicht. Ausweich-Harness Claude Code übernimmt, Regel bleibt.</div>
+<div style="align-self: flex-start; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; border: 1px solid #ECEAE5; background: #FFFFFF; box-shadow: 0 6px 18px rgba(0,0,0,.06); width: 340px">
+<span style="font-size: 13px; color: #6B6A66">Du stellst auf <b style="font-weight: 500; color: #1F1E1D">Gemini CLI</b> um. Wie soll ich das merken?</span>
+<span style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: #F3F1EC; font-size: 13px; font-weight: 500">Nur diesmal<span style="margin-left: auto; font-weight: 400; color: #6B6A66">zählt als Signal</span></span>
+<span style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 500">Als Regel merken<span style="margin-left: auto; font-weight: 400; color: #6B6A66">Daten-Auswertung → Gemini</span></span>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid #ECEAE5; background: #FFFFFF; font-size: 13px; color: #6B6A66">Im Thread antworten<span style="margin-left: auto; padding: 3px 9px; border-radius: 6px; background: #F3F1EC; color: #1F1E1D">Codex ⌄</span><span>GPT Codex · Hoch</span></div>
+</div>
+</div>
+</section>
+
+<!-- D: Regel-Tabelle -->
+<section style="display: flex; flex-direction: column; gap: 12px">
+<span style="font-size: 12px; font-weight: 600; letter-spacing: .04em; color: #C96A4A">D · ALLE REGELN AN EINEM ORT (HARNESSES &amp; ABOS)</span>
+<table class="rr">
+<thead><tr><th scope="col">Aufgabe</th><th scope="col">Harness</th><th scope="col">Herkunft</th><th scope="col">Gilt für</th><th scope="col" style="text-align: right">Treffer</th></tr></thead>
+<tbody>
+<tr><th scope="row">Recherche, lange Dokumente</th><td>Gemini CLI <span style="color: #6B6A66">› Claude Code</span></td><td><span style="font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #F8E6DF; color: #9A4A2E; font-weight: 500">Von dir</span></td><td style="color: #4A4945">orchester</td><td style="text-align: right">neu</td></tr>
+<tr><th scope="row">Daten auf dem MacBook</th><td>Codex <span style="color: #6B6A66">› Claude Code</span></td><td><span style="font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #F8E6DF; color: #9A4A2E; font-weight: 500">Von dir</span></td><td style="color: #4A4945">alle Projekte</td><td style="text-align: right">14</td></tr>
+<tr><th scope="row">Code und PRs</th><td>Claude Code <span style="color: #6B6A66">› Codex</span></td><td><span style="font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #E5ECFB; color: #3559B8; font-weight: 500; white-space: nowrap">Erkannt · 92 %</span></td><td style="color: #4A4945">alle Projekte</td><td style="text-align: right; white-space: nowrap">31 <span style="color: #6B6A66">· 2× überstimmt</span></td></tr>
+<tr><th scope="row">Bilder und Videos</th><td>OpenCode <span style="color: #6B6A66">› ATELIER</span></td><td><span style="font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #E5ECFB; color: #3559B8; font-weight: 500; white-space: nowrap">Erkannt · 71 %</span></td><td style="color: #4A4945">ATELIER</td><td style="text-align: right">6</td></tr>
+<tr><th scope="row" style="color: #6B6A66; font-weight: 400">Alles andere</th><td style="color: #6B6A66">Claude Code</td><td style="color: #6B6A66">Standard</td><td style="color: #6B6A66">–</td><td></td></tr>
+</tbody>
+</table>
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid #E6D3A8; background: #FFFBF0; font-size: 13px">
+<b style="font-weight: 500">Vorschläge warten · 1</b><span style="color: #6B6A66">Review, zweite Meinung → Codex</span>
+<span style="margin-left: auto; text-decoration: underline">Ansehen</span>
+</div>
+<span style="font-size: 12px; color: #6B6A66; line-height: 1.5">Erkannte Regeln werden schwächer, wenn du sie oft überstimmst. Dann fragt der Koordinator nach, ob sie noch stimmen. Jede Änderung steht im Verlauf der Regel.</span>
+</section>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

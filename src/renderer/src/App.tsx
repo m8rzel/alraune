@@ -1,0 +1,93 @@
+import { useEffect } from 'react'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { HandoffDialog, NewProjectDialog, NewThreadDialog, SearchDialog } from './components/dialogs'
+import { Sidebar } from './components/Sidebar'
+import { Toasts } from './components/Toasts'
+import { StoreProvider, useStore } from './lib/store'
+import { HarnessView } from './views/HarnessView'
+import { HomeView } from './views/HomeView'
+import { LibraryView } from './views/LibraryView'
+import { ProjectView } from './views/project/ProjectView'
+import { ProjectsView } from './views/ProjectsView'
+
+function Shortcuts() {
+  const s = useStore()
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey && !e.ctrlKey) {
+        if (e.key === 'Escape' && !s.dialog) {
+          const target = e.target as HTMLElement
+          if (target.closest('.xterm')) return
+          if (s.threadId) s.closeThread()
+          else if (s.view === 'project' && s.rightTab === 'context') s.setRightTab('threads')
+        }
+        return
+      }
+      const k = e.key.toLowerCase()
+      if (k === 'k') {
+        e.preventDefault()
+        s.setDialog(s.dialog?.kind === 'search' ? null : { kind: 'search' })
+      } else if (k === 'n') {
+        e.preventDefault()
+        if (s.view === 'project' && s.projectId && !e.shiftKey) s.setDialog({ kind: 'newThread', projectId: s.projectId })
+        else s.setDialog({ kind: 'newProject' })
+      } else if (e.key === '\\') {
+        e.preventDefault()
+        s.toggleSidebar()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [s])
+  return null
+}
+
+function Dialogs() {
+  const s = useStore()
+  const close = () => s.setDialog(null)
+  const d = s.dialog
+  if (!d) return null
+  switch (d.kind) {
+    case 'newProject':
+      return <NewProjectDialog onClose={close} />
+    case 'search':
+      return <SearchDialog onClose={close} />
+    case 'newThread':
+      return <NewThreadDialog projectId={d.projectId} onClose={close} />
+    case 'handoff':
+      return <HandoffDialog projectId={d.projectId} onClose={close} />
+  }
+}
+
+function Shell() {
+  const s = useStore()
+  return (
+    <div className="flex h-full">
+      {!s.sidebarCollapsed && (
+        <ErrorBoundary label="Die Seitenleiste">
+          <Sidebar />
+        </ErrorBoundary>
+      )}
+      <ErrorBoundary label="Diese Ansicht">
+        {s.view === 'home' && <HomeView />}
+        {s.view === 'project' && <ProjectView />}
+        {s.view === 'projects' && <ProjectsView />}
+        {s.view === 'library' && <LibraryView />}
+        {s.view === 'harness' && <HarnessView />}
+      </ErrorBoundary>
+      <ErrorBoundary label="Der Dialog">
+        <Dialogs />
+      </ErrorBoundary>
+      <Toasts />
+      <Shortcuts />
+    </div>
+  )
+}
+
+export function App() {
+  return (
+    <StoreProvider>
+      <Shell />
+    </StoreProvider>
+  )
+}

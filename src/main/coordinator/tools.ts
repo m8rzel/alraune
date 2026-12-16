@@ -1,0 +1,254 @@
+// Werkzeuge des Koordinators als In-Process-MCP-Server (Agent SDK).
+import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import { z } from 'zod'
+import type { HarnessId } from '@shared/types'
+import { HARNESS_IDS, HARNESS_LABELS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
+import { getRepo } from '../context'
+import { startHandoff } from '../handoff/service'
+import { readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, writeMemory } from '../mcp/tools'
+import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule, suggestRule } from '../routing/service'
+import { ruleLabel } from '../routing/router'
+import { sendToThread, startThread } from '../threads/manager'
+import { postMessage } from './chat'
+
+export const COORDINATOR_MCP_NAME = 'leitstand'
+
+const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] })
+async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<CallToolResult> {
+  try {
+    return await fn()
+  } catch (err) {
+    if (!(err instanceof ToolError)) console.error('[koordinator] Werkzeugfehler:', err)
+    return { content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }], isError: true }
+  }
+}
+
+function threadOfProject(projectId: string, threadId: string) {
+  const t = getRepo().getThread(threadId)
+  if (!t || t.projectId !== projectId) throw new ToolError(`Thread ${threadId} gehört nicht zu diesem Projekt. thread_list zeigt alle.`)
+  return t
+}
+
+export function buildCoordinatorTools(projectId: string, signal: () => AbortSignal | undefined) {
+  const tools = [
+    tool(
+      'thread_start',
+      'Startet einen Thread (eine Aufgabe für eine Harness). Der Router wählt die Harness nach den Routing-Regeln, außer du gibst harness ausdrücklich vor (nur wenn der Nutzer es in dieser Nachricht verlangt). Der prompt muss für sich allein verständlich sein.',
+      {
+        title: z.string().min(1).describe('Kurzer Titel, z. B. "Login-Bug beheben"'),
+        prompt: z.string().min(1).describe('Vollständiger Auftrag an den Thread'),
+        task_kind: z.string().optional().describe(`Aufgabenart: ${Object.keys(TASK_KIND_LABELS).join(', ')}`),
+        harness: z.enum(HARNESS_IDS).optional(),
+        model: z.string().optional()
+      },
+      async (a) =>
+        run(async () => {
+          const res = await resolveRouting({ projectId, prompt: a.prompt, taskKind: a.task_kind, explicitHarness: a.harness, explicitModel: a.model })
+          const thread = await startThread({
+            projectId,
+            title: a.title,
+            prompt: a.prompt,
+            harness: res.harness,
+            model: res.model ?? undefined,
+            taskKind: res.taskKind,
+            routing: res,
+            startedBy: 'coordinator'
+          })
+          // Falls der Thread-Manager die Entscheidung nicht selbst gespeichert hat
+          if (!getRepo().latestRoutingDecision(thread.id)) recordRoutingDecision(thread.id, projectId, res)
+          postMessage({
+            projectId,
+            role: 'coordinator',
+            kind: 'thread_card',
+            content: thread.title,
+            meta: { threadId: thread.id, harness: thread.harness, reason: res.reason }
+          })
+          return text(`Thread gestartet: ${thread.id} „${thread.title}“ mit ${HARNESS_LABELS[thread.harness]}. ${res.reason}.`)
+        })
+    ),
+    tool(
+      'thread_message',
+      'Schickt eine Nachricht an einen laufenden oder fertigen Thread (Folgeauftrag, Antwort, Korrektur).',
+      { thread_id: z.string(), text: z.string().min(1) },
+      async (a) =>
+        run(async () => {
+          threadOfProject(projectId, a.thread_id)
+          await sendToThread(a.thread_id, a.text, { from: 'coordinator' })
+          return text('Nachricht zugestellt.')
+        })
+    ),
+    tool('thread_list', 'Listet alle Threads dieses Projekts mit Status, Harness und aktuellem Schritt.', {}, async () =>
+      run(() => {
+        const list = getRepo().listThreads(projectId)
+        if (!list.length) return text('Noch keine Threads.')
+        return text(
+          list
+            .map((t) => `- ${t.id} „${t.title}“ · ${THREAD_STATUS_LABELS[t.status]} · ${HARNESS_LABELS[t.harness]}${t.stepText ? ` · Schritt: ${t.stepText}` : ''}`)
+            .join('\n')
+        )
+      })
+    ),
+    tool(
+      'decision_request',
+      'Fragt den Nutzer mit einer Entscheidungs-Karte im Projekt-Chat und wartet auf die Antwort. Nur für echte Weichenstellungen; einfache Rückfragen stellst du direkt im Text.',
+      { question: z.string().min(1), options: z.array(z.string().min(1)).min(1), recommendation: z.string().optional() },
+      async (a) =>
+        run(async () => {
+          const r = await requestDecisionAndWait({ projectId, question: a.question, options: a.options, recommendation: a.recommendation }, signal())
+          return text(`Antwort des Nutzers: ${r.label}`)
+        })
+    ),
+    tool(
+      'memory_read',
+      'Liest Projekt-Memory. Ohne slug: Kontext und Liste aller Dokumente; mit slug: genau dieses Dokument.',
+      { slug: z.string().optional() },
+      async (a) => run(() => text(readMemory(projectId, a.slug || undefined)))
+    ),
+    tool(
+      'memory_write',
+      'Schreibt ein Memory-Dokument (ganzer neuer Inhalt, Markdown, versioniert). Für Zielbild slug "zielbild", für allgemeines Wissen "memory".',
+      { slug: z.string().min(1), content: z.string(), title: z.string().optional() },
+      async (a) =>
+        run(() => {
+          const d = writeMemory(projectId, a.slug, a.content, 'coordinator', a.title)
+          return text(`Gespeichert: ${d.slug}, Version ${d.version}.`)
+        })
+    ),
+    tool(
+      'checklist_set',
+      'Setzt die Checkliste eines Threads (ersetzt sie ganz).',
+      { thread_id: z.string(), items: z.array(z.object({ text: z.string().min(1), state: z.enum(['todo', 'doing', 'done']) })) },
+      async (a) =>
+        run(() => {
+          threadOfProject(projectId, a.thread_id)
+          const l = setThreadChecklist(a.thread_id, a.items)
+          return text(`Checkliste gespeichert (${l.length} Punkte).`)
+        })
+    ),
+    tool(
+      'routing_resolve',
+      'Zeigt, welche Harness der Router für einen Auftrag wählen würde (Harness, Modell, Ausweich-Reihenfolge, Begründung). Speichert nichts.',
+      { prompt: z.string().min(1), task_kind: z.string().optional() },
+      async (a) =>
+        run(async () => {
+          const r = await resolveRouting({ projectId, prompt: a.prompt, taskKind: a.task_kind })
+          return text(JSON.stringify(r, null, 2))
+        })
+    ),
+    tool(
+      'routing_rule_save',
+      'Speichert eine Routing-Regel „Von dir“, wenn der Nutzer sagt, welche Harness wofür genommen werden soll (z. B. „Nimm für Recherche immer Gemini“). Gilt ab dem nächsten Thread.',
+      {
+        task_kind: z.string().min(1).describe(`Aufgabenart: ${Object.keys(TASK_KIND_LABELS).join(', ')}`),
+        harness: z.enum(HARNESS_IDS),
+        fallback: z.array(z.enum(HARNESS_IDS)).optional().describe('Ausweich-Reihenfolge'),
+        scope: z.enum(['project', 'global']).default('project'),
+        keywords: z.array(z.string()).optional().describe('Nur, wenn der Nutzer die Regel auf bestimmte Stichwörter einschränkt'),
+        label: z.string().optional().describe('Nur bei eingeschränkten Regeln ein kurzer Name, z. B. "Daten auf dem MacBook"; sonst weglassen')
+      },
+      async (a) =>
+        run(() => {
+          const rule = saveRule(
+            {
+              projectId: a.scope === 'global' ? null : projectId,
+              taskKind: a.task_kind,
+              harness: a.harness as HarnessId,
+              fallback: (a.fallback ?? []) as HarnessId[],
+              match: a.keywords?.length ? { keywords: a.keywords } : {},
+              label: a.label ?? TASK_KIND_LABELS[a.task_kind] ?? a.task_kind,
+              source: 'user',
+              confidence: 1,
+              enabled: true,
+              createdBy: 'user'
+            },
+            'coordinator'
+          )
+          postMessage({
+            projectId,
+            role: 'coordinator',
+            kind: 'routing_card',
+            content: `Routing gemerkt: ${TASK_KIND_LABELS[rule.taskKind] ?? rule.taskKind}${rule.match.keywords?.length ? ` (${rule.match.keywords.join(', ')})` : ''} → ${HARNESS_LABELS[rule.harness]}`,
+            meta: { ruleId: rule.id, variant: 'saved' }
+          })
+          return text(`Regel gespeichert (${rule.id}): ${ruleLabel(rule)} → ${HARNESS_LABELS[rule.harness]}, ${rule.projectId ? 'dieses Projekt' : 'alle Projekte'}.`)
+        })
+    ),
+    tool(
+      'routing_suggest',
+      'Schlägt eine Routing-Regel vor, wenn dir ein Muster auffällt (z. B. Recherchen mit Gemini werden seltener nachgebessert). Der Nutzer muss zustimmen; ein Vorschlag wird nie still zur Regel.',
+      {
+        rule: z.object({
+          task_kind: z.string().min(1),
+          harness: z.enum(HARNESS_IDS),
+          fallback: z.array(z.enum(HARNESS_IDS)).optional(),
+          scope: z.enum(['project', 'global']).default('project'),
+          keywords: z.array(z.string()).optional(),
+          label: z.string().optional()
+        }),
+        evidence: z.string().min(1).describe('Belege in einem Satz, z. B. "Die letzten 4 Recherchen mit Gemini wurden ohne Nachbesserung übernommen."')
+      },
+      async (a) =>
+        run(() => {
+          const pid = a.rule.scope === 'global' ? null : projectId
+          const s = suggestRule(
+            pid,
+            {
+              taskKind: a.rule.task_kind,
+              harness: a.rule.harness as HarnessId,
+              fallback: (a.rule.fallback ?? []) as HarnessId[],
+              match: a.rule.keywords?.length ? { keywords: a.rule.keywords } : {},
+              model: null,
+              projectId: pid,
+              label: a.rule.label ?? TASK_KIND_LABELS[a.rule.task_kind] ?? a.rule.task_kind
+            },
+            a.evidence,
+            projectId
+          )
+          return text(`Vorschlag angelegt (${s.id}); er wartet auf das Ja des Nutzers.`)
+        })
+    ),
+    tool(
+      'routing_feedback',
+      'Meldet ein Signal zu einem Thread: success (Ergebnis ohne Nachbesserung übernommen), rework (musste nachgebessert werden), limit (Harness im Limit), switch (auf andere Harness gewechselt, harness angeben).',
+      { thread_id: z.string(), signal: z.enum(['success', 'rework', 'limit', 'switch']), harness: z.enum(HARNESS_IDS).optional(), note: z.string().optional() },
+      async (a) =>
+        run(() => {
+          threadOfProject(projectId, a.thread_id)
+          return text(recordRoutingFeedback(a.thread_id, a.signal, { harness: a.harness as HarnessId | undefined, note: a.note }))
+        })
+    ),
+    tool(
+      'handoff_start',
+      'Zieht dieses Projekt auf ein anderes Gerät um (Gerätewechsel). device = Name oder ID des Geräts. Nur auf ausdrücklichen Wunsch des Nutzers.',
+      { device: z.string().min(1) },
+      async (a) =>
+        run(async () => {
+          const q = a.device.trim().toLowerCase()
+          const dev = getRepo()
+            .listDevices()
+            .find((d) => d.id === a.device || d.name.toLowerCase() === q || d.hostname.toLowerCase() === q)
+          if (!dev) throw new ToolError(`Gerät „${a.device}“ nicht gefunden.`)
+          if (dev.isSelf) throw new ToolError('Das ist dieses Gerät.')
+          await startHandoff(projectId, dev.id)
+          return text(`Gerätewechsel zu ${dev.name} gestartet.`)
+        })
+    )
+  ]
+  return createSdkMcpServer({ name: COORDINATOR_MCP_NAME, version: '0.1.0', tools })
+}
+
+export const COORDINATOR_TOOL_NAMES = [
+  'thread_start',
+  'thread_message',
+  'thread_list',
+  'decision_request',
+  'memory_read',
+  'memory_write',
+  'checklist_set',
+  'routing_resolve',
+  'routing_rule_save',
+  'routing_suggest',
+  'routing_feedback',
+  'handoff_start'
+].map((n) => `mcp__${COORDINATOR_MCP_NAME}__${n}`)

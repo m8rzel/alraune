@@ -1,0 +1,52 @@
+// IPC des Thread-Moduls: threads.*, pty.*, harness.*
+import type { ThreadDetail } from '@shared/ipc'
+import { emitUi } from '../bus'
+import { getRepo } from '../context'
+import { listHarnesses, refreshHarnesses } from '../harness/registry'
+import { handle } from '../ipc/handle'
+import { resumeThread, sendToThread, startThread, stopThread } from './manager'
+import { closePty, openPty, resizePty, writePty } from './pty'
+
+export function registerThreadIpc(): void {
+  handle('threads.list', (projectId) => getRepo().listThreads(projectId))
+  handle('threads.get', (threadId): ThreadDetail => {
+    const repo = getRepo()
+    const thread = repo.getThread(threadId)
+    if (!thread) throw new Error('Thread nicht gefunden')
+    return {
+      thread,
+      messages: repo.listMessages(thread.projectId, threadId, 5000),
+      checklist: repo.getChecklist(threadId),
+      decisions: repo.listThreadDecisions(threadId),
+      routing: repo.latestRoutingDecision(threadId)
+    }
+  })
+  handle('threads.start', (input) => startThread({ ...input, startedBy: 'user' }))
+  handle('threads.send', (threadId, text, opts) => sendToThread(threadId, text, { ...opts, from: 'user' }))
+  handle('threads.stop', (threadId) => stopThread(threadId))
+  handle('threads.resume', (threadId) => resumeThread(threadId))
+  handle('threads.setStatus', (threadId, status) => {
+    const t = getRepo().updateThread(threadId, { status })
+    getRepo().addEvent('thread.status', { status, by: 'user' }, t.projectId, threadId)
+    emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
+  })
+  handle('threads.setReminder', (threadId, at) => {
+    const repo = getRepo()
+    const cur = repo.getThread(threadId)
+    if (!cur) throw new Error('Thread nicht gefunden')
+    const t = repo.updateThread(threadId, at ? { reminderAt: at, status: 'reminder' } : { reminderAt: null, status: cur.status === 'reminder' ? 'review' : cur.status })
+    emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
+  })
+  handle('threads.markRead', (threadId) => {
+    const t = getRepo().updateThread(threadId, { unread: false })
+    emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
+  })
+
+  handle('pty.open', (threadId) => openPty(threadId))
+  handle('pty.write', (ptyId, data) => writePty(ptyId, data))
+  handle('pty.resize', (ptyId, cols, rows) => resizePty(ptyId, cols, rows))
+  handle('pty.close', (ptyId) => closePty(ptyId))
+
+  handle('harness.list', () => listHarnesses())
+  handle('harness.refresh', () => refreshHarnesses())
+}

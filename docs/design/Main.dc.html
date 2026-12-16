@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Projekt-Chat</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#1F1E1D}a:hover{color:#000000}
+</style>
+</helmet>
+<div style="box-sizing: border-box; width: 100%; min-height: 960px; display: flex; flex-wrap: wrap; background: #FFFFFF; color: #1F1E1D; font-family: Inter, system-ui, sans-serif">
+<div style="flex: 1 1 240px; max-width: 100%">
+<dc-import name="Sidebar" min-h="{{sbh}}" project="{{zero}}" hint-size="100%,960px"></dc-import>
+</div>
+<main style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column">
+<header style="display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; border-bottom: 1px solid #F0EEEA">
+<span style="width: 24px; height: 24px; border-radius: 6px; background: #FBE3E1; color: #B8433A; font-size: 10px; font-weight: 600; display: flex; align-items: center; justify-content: center">CP</span>
+<h1 style="margin: 0; font-size: 14px; font-weight: 500">orchester</h1>
+<span style="color: #6B6A66">···</span>
+<span style="margin-left: auto; display: flex; gap: 6px">
+<button aria-label="Ankündigungen" style="width: 32px; height: 32px; border-radius: 8px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4A4945" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4h3l7 4V6L7 10zM18 9a4 4 0 0 1 0 6"></path></svg></button>
+<a href="Harness.dc.html" aria-label="Projekt-Einstellungen" style="width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4A4945" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"></path></svg></a>
+</span>
+</header>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 22px; padding: 22px 44px 18px; max-width: 760px; width: 100%; box-sizing: border-box; margin: 0 auto">
+<div style="text-align: center; font-size: 12px; color: #8A8985">Heute um 15:34</div>
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="font-size: 15px; line-height: 1.6">Hi Marcel, ich freue mich darauf, mit orchester loszulegen. Hier sind ein paar Möglichkeiten für den Einstieg.</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<span style="padding: 7px 12px; border-radius: 999px; border: 1px solid #E8E6E1; font-size: 13px; color: #33322F">Letzte Arbeit wieder aufnehmen</span>
+<span style="padding: 7px 12px; border-radius: 999px; border: 1px solid #E8E6E1; font-size: 13px; color: #33322F">Plan erstellen</span>
+<span style="padding: 7px 12px; border-radius: 999px; border: 1px solid #E8E6E1; font-size: 13px; color: #33322F">Abos und Harnesses verbinden</span>
+</div>
+</div>
+<div style="align-self: flex-end; max-width: 520px; padding: 11px 16px; border-radius: 18px; background: #FBEAE8; font-size: 15px; line-height: 1.55">Plan mir eine eigene Orchestrator-App wie diese hier, mit mehreren Harnesses und Abos.</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #8A8985"><svg width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="#C9C7C1" stroke-width="1.4" aria-hidden="true"><path d="M1 10V6a5 5 0 0 1 5-5h8"></path></svg>Plan eigenständige Orchestrator-App</div>
+<div style="font-size: 15px; line-height: 1.6">Ich mache einen Plan und einen Design-Entwurf. Der Thread läuft auf Claude Code in der Cloud.</div>
+<a href="Thread.dc.html" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid #ECEAE5; background: #FCFBF9; text-decoration: none; max-width: 560px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="#ECEAE5"></circle><path d="M12 3a9 9 0 0 1 9 9" stroke="#C96A4A"></path></svg>
+<span style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1"><span style="font-size: 14px; font-weight: 500">Plan eigenständige Orchestrator-App</span><span style="font-size: 12px; color: #6B6A66">Schritt 3 von 5: Screens eng am Vorbild bauen</span></span>
+<span style="font-size: 11px; padding: 2px 7px; border-radius: 6px; background: #F3F1EC; color: #4A4945">Claude Code</span>
+<span style="font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: #FBE3E1; color: #A33A31">Neue Nachrichten</span>
+</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #8A8985"><svg width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="#C9C7C1" stroke-width="1.4" aria-hidden="true"><path d="M1 10V6a5 5 0 0 1 5-5h8"></path></svg>Plan eigenständige Orchestrator-App<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8985" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg></div>
+<div style="font-size: 15px; line-height: 1.6">Plan und Design-Entwurf sind fertig. Offen ist nur, ob es zuerst eine Web-App oder eine Desktop-App wird. Den Code dazu findest du in <span style="display: inline-flex; align-items: center; gap: 3px; text-decoration: underline; text-decoration-color: #C9C7C1"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7A5BD6" stroke-width="2" aria-hidden="true"><circle cx="6" cy="6" r="2"></circle><circle cx="6" cy="18" r="2"></circle><circle cx="18" cy="18" r="2"></circle><path d="M6 8v8M18 16V9a3 3 0 0 0-3-3h-3"></path></svg>PR 3</span>.</div>
+<div style="display: flex; gap: 10px">
+<a href="Library.dc.html" style="position: relative; width: 112px; height: 112px; border-radius: 12px; overflow: hidden; background: #F3F1EC; border: 1px solid #ECEAE5; text-decoration: none"><span style="position: absolute; left: 10px; top: 12px; right: 10px; height: 52px; border-radius: 5px; background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,0.08)"></span><span style="position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 8px 7px; background: linear-gradient(rgba(30,29,27,0.35), rgba(30,29,27,0.92)); color: #FFFFFF; font-size: 11px; line-height: 1.3">Orchestrator-App – Design-Entwurf</span></a>
+<a href="Library.dc.html" style="position: relative; width: 112px; height: 112px; border-radius: 12px; overflow: hidden; background: #FFFFFF; border: 1px solid #ECEAE5; text-decoration: none"><span style="position: absolute; left: 10px; top: 10px; font-family: Newsreader, serif; font-size: 12px; line-height: 1.15; color: #1F1E1D">Leitstand: Plan für die Orchestrator-App</span><span style="position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 8px 7px; background: linear-gradient(rgba(30,29,27,0.35), rgba(30,29,27,0.92)); color: #FFFFFF; font-size: 11px; line-height: 1.3">Leitstand: Plan</span></a>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: #C9543F"><svg width="100%" height="6" viewBox="0 0 200 6" preserveAspectRatio="none" style="flex: 1" aria-hidden="true"><path d="M0 3 Q5 0 10 3 T20 3 T30 3 T40 3 T50 3 T60 3 T70 3 T80 3 T90 3 T100 3 T110 3 T120 3 T130 3 T140 3 T150 3 T160 3 T170 3 T180 3 T190 3 T200 3" fill="none" stroke="#E7A398" stroke-width="1"></path></svg>Neu<svg width="100%" height="6" viewBox="0 0 200 6" preserveAspectRatio="none" style="flex: 1" aria-hidden="true"><path d="M0 3 Q5 0 10 3 T20 3 T30 3 T40 3 T50 3 T60 3 T70 3 T80 3 T90 3 T100 3 T110 3 T120 3 T130 3 T140 3 T150 3 T160 3 T170 3 T180 3 T190 3 T200 3" fill="none" stroke="#E7A398" stroke-width="1"></path></svg></div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #8A8985"><svg width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="#C9C7C1" stroke-width="1.4" aria-hidden="true"><path d="M1 10V6a5 5 0 0 1 5-5h8"></path></svg>Wochenbericht an Alex</div>
+<div style="font-size: 15px; line-height: 1.6">Der Bericht liegt als E-Mail-Entwurf bereit. Codex hat ihn auf deinem MacBook gebaut, weil die Zahlen dort liegen. Er geht erst raus, wenn du auf Senden drückst.</div>
+</div>
+<div style="margin-top: auto; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 12px; border-radius: 16px; border: 1px solid #E3E1DB; background: #FFFFFF; box-shadow: 0 2px 8px rgba(0,0,0,0.04)">
+<span style="font-size: 20px; color: #4A4945; width: 24px; text-align: center">+</span>
+<input aria-label="Nachricht an den Koordinator" placeholder="Stelle dem Koordinator eine Frage oder starte eine Aufgabe …" style="flex: 1; min-width: 0; height: 32px; border: 0; outline: none; font: 15px Inter, sans-serif; color: #1F1E1D; background: transparent">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4A4945" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg>
+<button aria-label="Senden" style="width: 32px; height: 32px; border-radius: 9px; border: 0; background: #1F1E1D; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg></button>
+</div>
+<div style="display: flex; justify-content: flex-end; gap: 12px; font-size: 12px; color: #6B6A66"><span>Koordinator: <b style="font-weight: 500; color: #1F1E1D">Claude Code · Opus 5.5</b> ⌄</span><span>Threads: <b style="font-weight: 500; color: #1F1E1D">automatisch</b> ⌄</span></div>
+</div>
+</div>
+</main>
+<aside aria-label="Threads" style="flex: 1 1 420px; min-width: 0; box-sizing: border-box; border-left: 1px solid #ECEAE5; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 10px; border-bottom: 1px solid #F0EEEA">
+<span style="display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; background: #F3F1EC; font-size: 13px; font-weight: 500">Threads</span>
+<a href="Kontext.dc.html" style="display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; font-size: 13px; color: #6B6A66; text-decoration: none">Kontext</a>
+<span style="padding: 6px 8px; font-size: 16px; color: #6B6A66">+</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 16px; padding: 12px 14px">
+<label style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid #ECEAE5; font-size: 13px; color: #8A8985"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A8985" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg><input aria-label="Threads durchsuchen" placeholder="Threads durchsuchen" style="flex: 1; border: 0; outline: none; font: inherit; background: transparent"></label>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 13px; color: #6B6A66">Artefakte ⌄</div>
+<div style="display: flex; gap: 8px">
+<div style="flex: 1; height: 84px; border-radius: 10px; border: 1px solid #ECEAE5; background: #F3F1EC; display: flex; flex-direction: column; justify-content: flex-end"><span style="display: flex; padding: 6px 8px; background: #FFFFFF; border-radius: 0 0 10px 10px; font-size: 12px">Design-Entwurf<span style="margin-left: auto; color: #8A8985">1 Min.</span></span></div>
+<div style="flex: 1; height: 84px; border-radius: 10px; border: 1px solid #ECEAE5; background: #EAF0FB; display: flex; flex-direction: column; justify-content: flex-end"><span style="display: flex; padding: 6px 8px; background: #FFFFFF; border-radius: 0 0 10px 10px; font-size: 12px">Wochenbericht<span style="margin-left: auto; color: #8A8985">4 Min.</span></span></div>
+<div style="flex: 1; height: 84px; border-radius: 10px; border: 1px solid #ECEAE5; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #4A4945">Alle anzeigen</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 13px; color: #A3561E">Braucht dich · 2 ⌄</div>
+<div style="display: flex; gap: 10px">
+<span style="width: 16px; height: 16px; margin-top: 2px; flex: none; border-radius: 8px; border: 2px solid #D97706; box-sizing: border-box"></span>
+<div style="display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0">
+<div style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 14px; font-weight: 500">Landingpage überarbeiten</span><span style="margin-left: auto; font-size: 12px; color: #8A8985">8 Min.</span></div>
+<span style="font-size: 13px; color: #4A4945">Welche Hero-Variante soll live gehen?</span>
+<div style="display: flex; gap: 6px; flex-wrap: wrap"><button style="height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #1F1E1D; background: #FFFFFF; font: 500 12px Inter, sans-serif">Video-Hero · empfohlen</button><button style="height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #E3E1DB; background: #FFFFFF; font: 500 12px Inter, sans-serif; color: #4A4945">Standbild</button></div>
+</div>
+</div>
+<a href="Thread.dc.html" style="display: flex; gap: 10px; text-decoration: none"><span style="width: 16px; height: 16px; margin-top: 2px; flex: none; border-radius: 8px; border: 2px solid #D97706; box-sizing: border-box"></span><span style="display: flex; flex-direction: column; gap: 3px; flex: 1"><span style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 14px; font-weight: 500">Wochenbericht an Alex</span><span style="font-size: 11px; padding: 1px 6px; border-radius: 5px; background: #E3F1EA; color: #2E6B4C">Codex</span><span style="margin-left: auto; font-size: 12px; color: #8A8985">1 Min.</span></span><span style="font-size: 13px; color: #4A4945">E-Mail-Entwurf zur Freigabe</span></span></a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 13px; color: #6B6A66">In Bearbeitung · 2 ⌄</div>
+<sc-for list="{{running}}" as="r" hint-placeholder-count="2">
+<a href="Thread.dc.html" style="display: flex; gap: 10px; text-decoration: none">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" style="flex: none; margin-top: 2px" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="#ECEAE5"></circle><path d="M12 3a9 9 0 0 1 9 9" stroke="#6B6A66"></path></svg>
+<span style="display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0"><span style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 14px; font-weight: 500">{{r.title}}</span><span style="{{r.badge}}">{{r.harness}}</span><span style="margin-left: auto; font-size: 12px; color: #8A8985">{{r.when}}</span></span><span style="font-size: 13px; color: #4A4945">{{r.step}}</span></span>
+</a>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 13px; color: #6B6A66">Review bereit · 1 ⌄</div>
+<div style="display: flex; gap: 10px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7A5BD6" stroke-width="2.2" style="flex: none; margin-top: 2px" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8 12l3 3 5-6"></path></svg><span style="display: flex; flex-direction: column; gap: 3px; flex: 1"><span style="display: flex"><span style="font-size: 14px; font-weight: 500">Rechnungsexport fixen</span><span style="margin-left: auto; font-size: 12px; color: #8A8985">32 Min.</span></span><span style="font-size: 13px; color: #4A4945">PR 42 wartet auf deinen Review · Checks grün</span></span></div>
+</div>
+<div style="font-size: 13px; color: #6B6A66">Erinnerung gesetzt · 1 ›</div>
+<div style="font-size: 13px; color: #6B6A66">Gelöst · 8 ›</div>
+</div>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const b = (bg, fg) => 'font-size: 11px; padding: 1px 6px; border-radius: 5px; background: ' + bg + '; color: ' + fg;
+    return {
+      sbh: 960,
+      zero: 0,
+      running: [
+        { title: 'Plan Orchestrator-App', harness: 'Claude Code', badge: b('#F8E6DF', '#9A4A2E'), when: 'jetzt', step: 'Screens eng am Vorbild bauen' },
+        { title: 'ATELIER Upload-Flow testen', harness: 'Gemini CLI', badge: b('#E5ECFB', '#3559B8'), when: '4 Min.', step: 'Testet Upload mit 3 Bildgrößen' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
