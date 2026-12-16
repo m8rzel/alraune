@@ -16,12 +16,22 @@ function untilText(iso: string | null): string | null {
   return `setzt in ${rel} zurück (${at})`
 }
 
+/** Höchster gemeldeter Füllstand in Prozent; null = unbekannt (nichts geschätzt). */
+export function quotaPercent(quota: HarnessQuota | undefined): number | null {
+  const known = (quota?.windows ?? []).filter((w) => typeof w.usedPercent === 'number')
+  return quota?.status === 'limited' ? 100 : known.length ? Math.max(...known.map((w) => w.usedPercent as number)) : null
+}
+
+/** Farbe zum Füllstand; fallback für „unbekannt“. */
+export function quotaColor(pct: number | null, fallback = 'var(--c-faint)'): string {
+  return pct === null ? fallback : pct >= 90 ? '#C0392B' : pct >= 70 ? '#D97706' : 'var(--c-accent)'
+}
+
 export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota: HarnessQuota | undefined; plan?: string | null }) {
   const ref = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const known = (quota?.windows ?? []).filter((w) => typeof w.usedPercent === 'number')
-  const pct = quota?.status === 'limited' ? 100 : known.length ? Math.max(...known.map((w) => w.usedPercent as number)) : null
-  const color = pct === null ? 'var(--c-faint)' : pct >= 90 ? '#C0392B' : pct >= 70 ? '#D97706' : 'var(--c-accent)'
+  const pct = quotaPercent(quota)
+  const color = quotaColor(pct)
   const r = 8
   const c = 2 * Math.PI * r
   const summary = pct === null ? 'Füllstand unbekannt' : `${Math.round(pct)} % genutzt`
@@ -50,7 +60,7 @@ export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota:
               <span className="text-xs text-muted">{plan ?? quota?.plan ?? ''}</span>
             </div>
             {quota?.status === 'limited' && <div className="text-xs text-danger">Im Limit{quota.limitedUntil ? ` – ${untilText(quota.limitedUntil)}` : ''}</div>}
-            {known.length === 0 && quota?.status !== 'limited' && <div className="text-xs text-muted">Die CLI meldet keine Füllstände. Läufe diese Woche: {quota?.week.runs ?? 0}.</div>}
+            {pct === null && <div className="text-xs text-muted">Die CLI meldet keine Füllstände. Läufe diese Woche: {quota?.week.runs ?? 0}.</div>}
             {(quota?.windows ?? []).map((w) => (
               <div key={w.label} className="flex flex-col gap-1">
                 <div className="flex text-xs">

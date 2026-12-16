@@ -1,0 +1,47 @@
+// Zentrale Kürzel-Tabelle: Zuordnung der Tasten, Terminal-Regel, Anzeige.
+import { describe, expect, it } from 'vitest'
+import { keysOf, matchShortcut, SHORTCUTS, withKeys } from '../src/renderer/src/lib/shortcuts'
+
+const key = (k: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; code: string }> = {}) => ({
+  key: k,
+  code: mods.code ?? '',
+  metaKey: !!mods.metaKey,
+  ctrlKey: !!mods.ctrlKey,
+  altKey: !!mods.altKey,
+  shiftKey: !!mods.shiftKey
+})
+
+describe('Kürzel', () => {
+  it('ordnet ⌘-Kombinationen zu', () => {
+    expect(matchShortcut(key('k', { metaKey: true }))).toEqual({ id: 'search' })
+    expect(matchShortcut(key('n', { metaKey: true }))).toEqual({ id: 'new' })
+    expect(matchShortcut(key('N', { metaKey: true, shiftKey: true }))).toEqual({ id: 'newProject' })
+    expect(matchShortcut(key(',', { metaKey: true }))).toEqual({ id: 'settings' })
+    expect(matchShortcut(key('.', { metaKey: true }))).toEqual({ id: 'toggleRight' })
+    // Deutsche Tastatur: „/“ = ⇧7, „\“ = ⌥⇧7
+    expect(matchShortcut(key('/', { metaKey: true, shiftKey: true }))).toEqual({ id: 'help' })
+    expect(matchShortcut(key('\\', { metaKey: true, altKey: true, shiftKey: true }))).toEqual({ id: 'toggleSidebar' })
+    expect(matchShortcut(key('3', { metaKey: true, code: 'Digit3' }))).toEqual({ id: 'pinnedProject', index: 2 })
+    expect(matchShortcut(key('Escape'))).toEqual({ id: 'escape' })
+  })
+
+  it('lässt Strg, ⌥ und Tasten ohne ⌘ in Ruhe', () => {
+    expect(matchShortcut(key('k', { ctrlKey: true }))).toBeNull()
+    expect(matchShortcut(key('n', { ctrlKey: true }))).toBeNull()
+    expect(matchShortcut(key('k', { metaKey: true, altKey: true }))).toBeNull()
+    expect(matchShortcut(key('k'))).toBeNull()
+    expect(matchShortcut(key('-', { metaKey: true, code: 'Slash' }))).toBeNull()
+    expect(matchShortcut(key('0', { metaKey: true, code: 'Digit0' }))).toBeNull()
+  })
+
+  it('Terminal behält Esc, ⌘K und ⌘N; Anzeige kommt aus derselben Tabelle', () => {
+    const term = Object.fromEntries(SHORTCUTS.map((s) => [s.id, s.inTerminal]))
+    expect(term.escape).toBe(false)
+    expect(term.search).toBe(false)
+    expect(term.new).toBe(false)
+    expect(term.toggleSidebar).toBe(true)
+    expect(keysOf('search')).toBe('⌘K')
+    expect(withKeys('Suchen', 'search')).toBe('Suchen (⌘K)')
+    expect(new Set(SHORTCUTS.map((s) => s.id)).size).toBe(SHORTCUTS.length)
+  })
+})

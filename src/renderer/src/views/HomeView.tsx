@@ -27,6 +27,9 @@ export function HomeView() {
   const project = active.find((p) => p.id === pid)
   const { rows } = useAllArtifacts(active)
   const [preview, setPreview] = useState<ArtifactRow | null>(null)
+  // Wie im Entwurf: „Guten Tag, Marcel“ – Vorname aus dem macOS-Konto
+  const account = useApi('ui.account', [])
+  const firstName = (account.data?.fullName ?? '').trim().split(/\s+/)[0] ?? ''
 
   const send = async (text: string) => {
     if (!project) {
@@ -49,6 +52,7 @@ export function HomeView() {
             <ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(120 12 12)" />
           </svg>
           {greeting()}
+          {firstName ? `, ${firstName}` : ''}
         </h1>
         <div className="flex w-full max-w-[640px] flex-col gap-2">
           <Composer

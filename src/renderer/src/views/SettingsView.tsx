@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react'
 import { ArchiveRestore, FolderOpen, Gauge, Keyboard, Database, Monitor, Moon, Settings2, Sun, User } from 'lucide-react'
 import type { ThemeSource } from '@shared/api/ui'
-import { SHORTCUTS } from '../components/appDialogs'
+import { ShortcutList } from '../components/ShortcutList'
 import { QuotaPanel } from '../components/phase2/QuotaPanel'
 import { Button, ProjectIcon } from '../components/ui'
 import { act, invoke, useApi } from '../lib/api'
@@ -176,16 +176,7 @@ export function SettingsView() {
               {sec === 'general' && <General />}
               {sec === 'account' && <Account />}
               {sec === 'usage' && <QuotaPanel />}
-              {sec === 'shortcuts' && (
-                <div className="flex flex-col">
-                  {SHORTCUTS.map(([k, label]) => (
-                    <div key={k} className="flex items-center gap-3 border-b border-line-soft py-2.5 text-[14px] last:border-0">
-                      <span className="flex-1 text-text2">{label}</span>
-                      <kbd className="rounded-md border border-line2 bg-raised px-1.5 py-0.5 font-sans text-xs">{k}</kbd>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {sec === 'shortcuts' && <ShortcutList />}
               {sec === 'data' && <Data />}
             </section>
           </div>

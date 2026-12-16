@@ -39,14 +39,23 @@ export function LibraryView() {
   const rows = arts.data ?? []
   const [src, setSrc] = useState<ArtifactSource | 'all'>('all')
   const [projectId, setProjectId] = useState<string>('all')
+  const [kind, setKind] = useState<string>('all')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<HubArtifact | null>(null)
   const [importing, setImporting] = useState(false)
 
   const sources = useMemo(() => [...new Set(rows.map((a) => a.source))], [rows])
+  // Aus der Suche (⌘K): Artefakt direkt öffnen
+  const { focus, clearFocus } = s
+  useEffect(() => {
+    if (focus?.kind !== 'artifact' || !arts.data) return
+    const hit = arts.data.find((a) => a.id === focus.id)
+    if (hit) setOpen(hit)
+    clearFocus()
+  }, [focus, arts.data, clearFocus])
   const projectName = (id: string) => s.projects.find((p) => p.id === id)?.name ?? ''
   const list = rows.filter(
-    (a) => (src === 'all' || a.source === src) && (projectId === 'all' || a.projectId === projectId) && (!q.trim() || a.title.toLowerCase().includes(q.trim().toLowerCase()))
+    (a) => (src === 'all' || a.source === src) && (kind === 'all' || a.kind === kind) && (projectId === 'all' || a.projectId === projectId) && (!q.trim() || a.title.toLowerCase().includes(q.trim().toLowerCase()))
   )
   const badge = (a: HubArtifact) => {
     const t = a.threadId ? threads.get(a.threadId) : undefined
@@ -86,7 +95,15 @@ export function LibraryView() {
                 </button>
               ))}
             </div>
-            <select aria-label="Projekt" className={cx(selectCls, 'ml-auto h-[30px] w-[200px] rounded-full text-xs')} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <select aria-label="Typ" className={cx(selectCls, 'ml-auto h-[30px] w-[130px] rounded-full text-xs')} value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="all">Alle Typen</option>
+              {Object.entries(KIND_TINT).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+            <select aria-label="Projekt" className={cx(selectCls, 'h-[30px] w-[200px] rounded-full text-xs')} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
               <option value="all">Alle Projekte</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>

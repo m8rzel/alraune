@@ -53,6 +53,8 @@ interface Store {
   recents: Recent[]
   projects: Project[]
   projectsMissing: boolean
+  /** true, sobald projects.list einmal geantwortet hat. */
+  projectsLoaded: boolean
   reloadProjects: () => void
   info: AppInfo | undefined
   go: (view: View) => void
@@ -63,7 +65,14 @@ interface Store {
   setRightOpen: (v: boolean) => void
   toggleSidebar: () => void
   setDialog: (d: DialogState) => void
+  /** Ziel aus der Suche: DocsView/LibraryView öffnen es einmal und rufen dann clearFocus. */
+  focus: FocusTarget | null
+  openDoc: (projectId: string, docId: string) => void
+  openArtifact: (artifactId: string) => void
+  clearFocus: () => void
 }
+
+export type FocusTarget = { kind: 'doc'; projectId: string; id: string } | { kind: 'artifact'; id: string }
 
 const Ctx = createContext<Store | null>(null)
 
@@ -86,6 +95,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [dialog, setDialog] = useState<DialogState>(null)
   const [recents, setRecents] = useState<Recent[]>(loadRecents)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
+  const [focus, setFocus] = useState<FocusTarget | null>(null)
 
   const projectsApi = useApi('projects.list', [], (e) => e.type === 'projects.changed' || e.type === 'project.updated')
   const infoApi = useApi('app.info', [])
@@ -118,6 +128,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       recents,
       projects,
       projectsMissing: projectsApi.missing,
+      projectsLoaded: projectsApi.data !== undefined,
       reloadProjects: projectsApi.reload,
       info: infoApi.data,
       go: (v) => {
@@ -152,9 +163,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           localStorage.setItem('leitstand.sidebar', v ? '0' : '1')
           return !v
         }),
-      setDialog
+      setDialog,
+      focus,
+      openDoc: (pid, id) => {
+        setProjectId(pid)
+        setFocus({ kind: 'doc', projectId: pid, id })
+        setView('docs')
+        setDialog(null)
+      },
+      openArtifact: (id) => {
+        setFocus({ kind: 'artifact', id })
+        setView('library')
+        setDialog(null)
+      },
+      clearFocus: () => setFocus(null)
     }),
-    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settingsSection, recents, projects, projectsApi.missing, projectsApi.reload, infoApi.data, remember]
+    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settingsSection, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, remember]
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

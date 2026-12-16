@@ -55,7 +55,9 @@ export const PREF = {
   projectSort: 'projectsSort',
   projectGroupByType: 'projectsGroupByType',
   sidebarGroups: 'sidebarGroups',
-  reactions: 'reactions'
+  reactions: 'reactions',
+  /** Einrichtung beim ersten Start: true = erledigt/übersprungen, false = erneut zeigen. */
+  onboardingDone: 'onboardingDone'
 } as const
 
 export type ProjectSort = 'updated' | 'created' | 'alpha'

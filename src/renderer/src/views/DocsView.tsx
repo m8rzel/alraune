@@ -10,6 +10,7 @@ import { act, useApi } from '../lib/api'
 import { agoShort, cx } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
+import { keysOf } from '../lib/shortcuts'
 
 type Side = 'comments' | 'versions'
 type Mode = 'split' | 'edit' | 'preview'
@@ -197,7 +198,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
         </div>
         <div className="text-xs text-muted">
           Version {doc.version} · {agoShort(doc.updatedAt)}
-          {dirty && ' · ungespeichert (⌘S)'}
+          {dirty && ` · ungespeichert (${keysOf('saveDoc')})`}
         </div>
         {shownVersion ? (
           <div className="flex min-h-0 flex-1 flex-col gap-2 rounded-xl border border-line bg-[#FCFBF9] p-4">
@@ -319,6 +320,18 @@ export function DocsView() {
   useEffect(() => {
     if (!docId && list[0]) setDocId(list[0].id)
   }, [docId, list])
+  // Aus der Suche (⌘K): Projekt wechseln, dann das Doc wählen, sobald die Liste da ist
+  const { focus, clearFocus } = s
+  useEffect(() => {
+    if (focus?.kind === 'doc' && focus.projectId !== projectId) setProjectId(focus.projectId)
+  }, [focus, projectId])
+  useEffect(() => {
+    if (focus?.kind !== 'doc' || focus.projectId !== projectId || !docs.data || docs.loading) return
+    // Liste noch vom vorigen Projekt: warten
+    if (docs.data.some((d) => d.projectId !== projectId)) return
+    if (list.some((d) => d.id === focus.id)) setDocId(focus.id)
+    clearFocus()
+  }, [focus, projectId, docs.data, docs.loading, list, clearFocus])
 
   const create = async () => {
     const d = await act('hub.docs.create', projectId, 'Neues Doc')

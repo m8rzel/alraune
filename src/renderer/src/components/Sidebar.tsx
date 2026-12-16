@@ -28,11 +28,13 @@ import { act, invoke, useApi } from '../lib/api'
 import { activityOf, useProjectActivity, type ProjectActivity } from '../lib/activity'
 import { cx, initials } from '../lib/format'
 import { PREF, usePref } from '../lib/prefs'
+import { keysOf, pinnedKey, pinnedOrder, withKeys } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { DOC_TEMPLATES } from './docTemplates'
 import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from './Menu'
 import { projectMenuItems } from './projectMenu'
+import { quotaColor, quotaPercent } from './composer/UsageRing'
 import { ProjectIcon } from './ui'
 
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left text-[14px] text-ink transition-colors hover:bg-hover'
@@ -65,7 +67,7 @@ function StatusDot({ p, a }: { p: Project; a: ProjectActivity }) {
   return null
 }
 
-function ProjectRow({ p, a }: { p: Project; a: ProjectActivity }) {
+function ProjectRow({ p, a, hotkey }: { p: Project; a: ProjectActivity; hotkey?: string }) {
   const s = useStore()
   const [unreadPrefs] = usePref<Record<string, boolean>>(PREF.projectUnread, {})
   const unread = !!unreadPrefs[p.id] || a.unread
@@ -79,6 +81,7 @@ function ProjectRow({ p, a }: { p: Project; a: ProjectActivity }) {
       role="button"
       tabIndex={0}
       aria-label={`Projekt ${p.name}`}
+      title={hotkey ? `${p.name} (${hotkey})` : undefined}
       onClick={() => s.openProject(p.id)}
       onKeyDown={(e) => e.key === 'Enter' && s.openProject(p.id)}
       onContextMenu={ctx.onContextMenu}
@@ -156,13 +159,13 @@ function AccountRow({ collapsed }: { collapsed?: boolean }) {
   const plan = connected.length === 1 ? (connected[0].plan ?? connected[0].label) : `${connected.length} Abos`
   const items: MenuEntry[] = [
     { kind: 'label', label: account.data ? `${name} · ${s.info?.deviceName ?? ''}` : name },
-    { label: 'Einstellungen', icon: <Settings size={15} />, shortcut: '⌘,', onSelect: () => s.openSettings('general') },
+    { label: 'Einstellungen', icon: <Settings size={15} />, shortcut: keysOf('settings'), onSelect: () => s.openSettings('general') },
     { label: 'Nutzung', description: 'Abos und Füllstände', icon: <Gauge size={15} />, onSelect: () => s.openSettings('usage') },
     {
       label: 'Hilfe',
       icon: <CircleHelp size={15} />,
       submenu: [
-        { label: 'Tastaturkürzel', icon: <Keyboard size={15} />, shortcut: '⌘/', onSelect: () => s.setDialog({ kind: 'shortcuts' }) },
+        { label: 'Tastaturkürzel', icon: <Keyboard size={15} />, shortcut: keysOf('help'), onSelect: () => s.setDialog({ kind: 'shortcuts' }) },
         {
           label: 'Datenordner im Finder',
           icon: <FolderOpen size={15} />,
@@ -206,6 +209,42 @@ function AccountRow({ collapsed }: { collapsed?: boolean }) {
   )
 }
 
+/** Karte „Abos heute“ wie im Entwurf: angemeldete Abos mit echtem Füllstand (nur was die CLI meldet). */
+function SubscriptionsToday() {
+  const s = useStore()
+  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+  const connected = (harness.data ?? []).filter((h) => h.status === 'connected')
+  if (!connected.length) return null
+  return (
+    <div className="flex-none px-3 pt-2 pb-1">
+      <button
+        onClick={() => s.go('harness')}
+        aria-label="Abos heute – Harnesses & Abos öffnen"
+        data-testid="subscriptions-today"
+        className="flex w-full flex-col gap-1.5 rounded-[10px] border border-line bg-surface px-2.5 py-2 text-left hover:bg-hover"
+      >
+        <span className="flex text-xs font-semibold text-ink">
+          Abos heute<span className="ml-auto font-normal text-muted">{connected.length} aktiv</span>
+        </span>
+        {connected.slice(0, 4).map((h) => {
+          const q = quotas.data?.find((x) => x.harness === h.id)
+          const pct = quotaPercent(q)
+          const color = quotaColor(pct, 'var(--c-line3)')
+          return (
+            <span key={h.id} className="flex items-center gap-1.5 text-xs text-text2" title={pct === null ? 'Füllstand unbekannt' : `${Math.round(pct)} % genutzt`}>
+              <span className="w-[86px] truncate">{h.plan ?? h.label}</span>
+              <span className="h-1 flex-1 overflow-hidden rounded-sm bg-line">
+                <span className="block h-full rounded-sm" style={{ width: pct === null ? '0%' : `${Math.max(3, Math.round(pct))}%`, background: color }} />
+              </span>
+            </span>
+          )
+        })}
+      </button>
+    </div>
+  )
+}
+
 /** Eingeklappte Seitenleiste: schmale Symbolleiste. */
 function Rail() {
   const s = useStore()
@@ -218,9 +257,9 @@ function Rail() {
     <nav aria-label="Navigation" className="flex h-full w-[64px] flex-none flex-col items-center border-r border-line bg-sidebar">
       <div className="drag h-[44px] w-full flex-none" />
       <div className="flex flex-col items-center gap-1">
-        {item('Seitenleiste einblenden (⌘\\)', <PanelLeft size={17} strokeWidth={1.8} />, s.toggleSidebar)}
-        {item('Neu (⌘N)', <Plus size={17} strokeWidth={1.8} />, () => s.go('home'), s.view === 'home')}
-        {item('Suchen (⌘K)', <Search size={17} strokeWidth={1.8} />, () => s.setDialog({ kind: 'search' }))}
+        {item(withKeys('Seitenleiste einblenden', 'toggleSidebar'), <PanelLeft size={17} strokeWidth={1.8} />, s.toggleSidebar)}
+        {item(withKeys('Neu', 'new'), <Plus size={17} strokeWidth={1.8} />, () => s.go('home'), s.view === 'home')}
+        {item(withKeys('Suchen', 'search'), <Search size={17} strokeWidth={1.8} />, () => s.setDialog({ kind: 'search' }))}
         {item('Projekte', <SquareStack size={17} strokeWidth={1.8} />, () => s.go('projects'), s.view === 'projects')}
         {item('Deine Bibliothek', <Library size={17} strokeWidth={1.8} />, () => s.go('library'), s.view === 'library')}
         {item('Harnesses & Abos', <Server size={17} strokeWidth={1.8} />, () => s.go('harness'), s.view === 'harness')}
@@ -235,17 +274,16 @@ function Rail() {
 
 export function Sidebar() {
   const s = useStore()
-  const [order] = usePref<string[]>(PREF.projectOrder, [])
+  // Neu zeichnen, wenn die Reihenfolge der angepinnten Projekte geändert wird
+  usePref<string[]>(PREF.projectOrder, [])
   usePref<Record<string, boolean>>(PREF.projectUnread, {})
   const live = s.projects.filter((p) => !p.archived)
   const activity = useProjectActivity(live)
   if (s.sidebarCollapsed) return <Rail />
 
-  const rank = (id: string) => {
-    const i = order.indexOf(id)
-    return i === -1 ? Number.MAX_SAFE_INTEGER : i
-  }
-  const pinned = live.filter((p) => p.pinned).sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name))
+  // Gleiche Reihenfolge wie ⌘1–⌘9 (lib/shortcuts)
+  const pinnedIds = pinnedOrder(live)
+  const pinned = pinnedIds.map((id) => live.find((p) => p.id === id)!).filter(Boolean)
   const recent = live.filter((p) => !p.pinned).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   const libItems = () => templateItems(s)
 
@@ -253,13 +291,13 @@ export function Sidebar() {
     <nav aria-label="Navigation" className="flex h-full w-[264px] flex-none flex-col border-r border-line bg-sidebar">
       <div className="drag flex h-[48px] flex-none items-center gap-2 pr-2 pl-[84px]">
         <span className="font-serif text-[21px] font-medium tracking-[-0.01em]">Leitstand</span>
-        <button aria-label="Seitenleiste ausblenden" title="Seitenleiste ausblenden (⌘\)" className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink" onClick={s.toggleSidebar}>
+        <button aria-label="Seitenleiste ausblenden" title={withKeys('Seitenleiste ausblenden', 'toggleSidebar')} className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink" onClick={s.toggleSidebar}>
           <PanelLeft size={16} strokeWidth={1.8} />
         </button>
       </div>
       <div className="flex flex-col gap-px px-2 py-1">
-        <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label="Neu" active={s.view === 'home'} onClick={() => s.go('home')} kbd="⌘N" />
-        <NavItem icon={<Search size={16} strokeWidth={1.8} />} label="Suchen" onClick={() => s.setDialog({ kind: 'search' })} kbd="⌘K" />
+        <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label="Neu" active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
+        <NavItem icon={<Search size={16} strokeWidth={1.8} />} label="Suchen" onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
         <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label="Projekte" active={s.view === 'projects'} onClick={() => s.go('projects')} />
         <NavItem
           icon={<Library size={16} strokeWidth={1.8} />}
@@ -282,8 +320,8 @@ export function Sidebar() {
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         <Group id="pinned" label="Angepinnt" count={pinned.length}>
-          {pinned.map((p) => (
-            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} />
+          {pinned.map((p, i) => (
+            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} />
           ))}
         </Group>
         <Group id="recent" label="Letzte Elemente" count={recent.length}>
@@ -306,6 +344,7 @@ export function Sidebar() {
           </div>
         )}
       </div>
+      <SubscriptionsToday />
       <AccountRow />
     </nav>
   )

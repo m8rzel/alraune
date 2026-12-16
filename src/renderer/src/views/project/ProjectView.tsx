@@ -8,6 +8,7 @@ import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { HeaderLead } from '../../components/HeaderLead'
 import { Button, IconButton, ProjectIcon } from '../../components/ui'
 import { act, run } from '../../lib/api'
+import { keysOf, withKeys } from '../../lib/shortcuts'
 import { useCurrentProject, useStore } from '../../lib/store'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
@@ -32,7 +33,7 @@ function ProjectHeader() {
     if (await act('projects.update', project.id, { name: n })) s.reloadProjects()
   }
   const menuItems = (): MenuEntry[] => [
-    { label: 'Neuer Thread', icon: <Plus size={15} />, shortcut: '⌘N', onSelect: () => s.setDialog({ kind: 'newThread', projectId: project.id }) },
+    { label: 'Neuer Thread', icon: <Plus size={15} />, shortcut: keysOf('new'), onSelect: () => s.setDialog({ kind: 'newThread', projectId: project.id }) },
     {
       label: 'Auf anderem Gerät weitermachen',
       icon: <Laptop size={15} />,
@@ -87,7 +88,7 @@ function ProjectHeader() {
           <Settings size={16} strokeWidth={1.8} />
         </IconButton>
         {!s.rightOpen && (
-          <IconButton label="Seitenpanel einblenden (⌘.)" onClick={() => s.setRightOpen(true)}>
+          <IconButton label={withKeys('Seitenpanel einblenden', 'toggleRight')} onClick={() => s.setRightOpen(true)}>
             <PanelRight size={16} strokeWidth={1.8} />
           </IconButton>
         )}
@@ -141,13 +142,13 @@ function RightPanel() {
         {tab('threads', 'Threads', <ListTodo size={14} />)}
         {tab('context', 'Kontext', <BookText size={14} />)}
         <span className="ml-auto flex items-center gap-0.5">
-          <IconButton label="Neuer Thread (⌘N)" className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
+          <IconButton label={withKeys('Neuer Thread', 'new')} className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
             <Plus size={16} />
           </IconButton>
           <IconButton label={expanded ? 'Verkleinern' : 'Erweitern'} className="h-7 w-7 text-muted" onClick={() => setExpanded(!expanded)}>
             {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </IconButton>
-          <IconButton label="Seitenpanel ausblenden (⌘.)" className="h-7 w-7 text-muted" onClick={() => s.setRightOpen(false)}>
+          <IconButton label={withKeys('Seitenpanel ausblenden', 'toggleRight')} className="h-7 w-7 text-muted" onClick={() => s.setRightOpen(false)}>
             <PanelRightClose size={16} />
           </IconButton>
         </span>

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, CircleCheck, FolderOpen, Laptop, MessageSquare, Search } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { CircleCheck, FolderOpen, Laptop } from 'lucide-react'
 import type { HarnessId, RoutingResolution, Thread } from '@shared/types'
 import { HARNESS_LABELS, TASK_KINDS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
 import { act, invoke, onUiEvent, useApi } from '../lib/api'
@@ -90,88 +90,6 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
         </Field>
         <button type="submit" hidden />
       </form>
-    </Modal>
-  )
-}
-
-export function SearchDialog({ onClose }: { onClose: () => void }) {
-  const s = useStore()
-  const [q, setQ] = useState('')
-  const [threads, setThreads] = useState<Thread[]>([])
-  const [sel, setSel] = useState(0)
-
-  useEffect(() => {
-    let alive = true
-    Promise.all(s.projects.map((p) => invoke('threads.list', p.id).catch(() => [] as Thread[]))).then((all) => {
-      if (alive) setThreads(all.flat())
-    })
-    return () => {
-      alive = false
-    }
-  }, [s.projects])
-
-  const results = useMemo(() => {
-    const needle = q.trim().toLowerCase()
-    const pr = s.projects
-      .filter((p) => !needle || p.name.toLowerCase().includes(needle))
-      .map((p) => ({ kind: 'project' as const, id: p.id, title: p.name, sub: p.path, project: p }))
-    const th = threads
-      .filter((t) => !needle || t.title.toLowerCase().includes(needle) || (t.stepText ?? '').toLowerCase().includes(needle))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, 20)
-      .map((t) => ({ kind: 'thread' as const, id: t.id, title: t.title, sub: s.projects.find((p) => p.id === t.projectId)?.name ?? '', thread: t }))
-    return [...pr, ...th]
-  }, [q, s.projects, threads])
-
-  useEffect(() => setSel(0), [q])
-  const open = (i: number) => {
-    const r = results[i]
-    if (!r) return
-    onClose()
-    if (r.kind === 'project') s.openProject(r.id)
-    else s.openThread(r.thread.projectId, r.id, r.title)
-  }
-
-  return (
-    <Modal title="Suchen" onClose={onClose} width={560}>
-      <div className="flex flex-col gap-2 pt-1">
-        <label className="flex h-10 items-center gap-2 rounded-[10px] border border-[#E3E1DB] px-3 focus-within:shadow-[0_0_0_3px_rgba(201,106,74,0.14)]">
-          <Search size={15} className="text-faint" />
-          <input
-            className="flex-1 border-0 bg-transparent text-[15px] outline-none placeholder:text-faint"
-            placeholder="Projekte und Threads durchsuchen"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault()
-                setSel((v) => Math.min(results.length - 1, v + 1))
-              } else if (e.key === 'ArrowUp') {
-                e.preventDefault()
-                setSel((v) => Math.max(0, v - 1))
-              } else if (e.key === 'Enter') open(sel)
-            }}
-          />
-        </label>
-        <div className="flex max-h-[46vh] flex-col overflow-y-auto">
-          {results.length === 0 && <div className="py-8 text-center text-[13px] text-muted">Nichts gefunden.</div>}
-          {results.map((r, i) => (
-            <button
-              key={r.kind + r.id}
-              onMouseEnter={() => setSel(i)}
-              onClick={() => open(i)}
-              className={cx('flex items-center gap-3 rounded-lg px-2.5 py-2 text-left', i === sel && 'bg-[#F3F1EC]')}
-            >
-              {r.kind === 'project' ? <ProjectIcon name={r.title} color={r.project.color} size={22} /> : <MessageSquare size={16} className="mx-[3px] text-faint" />}
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-[14px]">{r.title}</span>
-                <span className="truncate text-xs text-muted">{r.kind === 'project' ? 'Projekt · ' + r.sub : 'Thread · ' + r.sub}</span>
-              </span>
-              {i === sel && <ArrowRight size={14} className="text-faint" />}
-            </button>
-          ))}
-        </div>
-      </div>
     </Modal>
   )
 }

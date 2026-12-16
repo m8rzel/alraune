@@ -25,6 +25,7 @@ import type { HubApi } from './api/hub'
 import type { HarnessLoginApi } from './api/harness-login'
 import type { LocationsApi } from './api/locations'
 import type { Phase2Api } from './api/phase2'
+import type { SearchApi } from './api/search'
 import type { UiApi } from './api/ui'
 
 export interface ThreadDetail {
@@ -67,7 +68,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, UiApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, UiApi, SearchApi {
   'app.info': () => AppInfo
 
   'projects.list': () => Project[]

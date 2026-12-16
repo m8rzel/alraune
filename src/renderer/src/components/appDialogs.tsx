@@ -9,6 +9,7 @@ import { PREF, usePref } from '../lib/prefs'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { PROJECT_SYMBOLS } from './project-symbols'
+import { ShortcutList } from './ShortcutList'
 import { Button, Field, inputCls, Modal, ProjectIcon, Spinner, textareaCls } from './ui'
 
 function useProject(id: string): Project | undefined {
@@ -345,30 +346,11 @@ export function DevicesDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
-export const SHORTCUTS: [string, string][] = [
-  ['⌘N', 'Neu (im Projekt: neuer Thread)'],
-  ['⇧⌘N', 'Neues Projekt'],
-  ['⌘K', 'Suchen'],
-  ['⌘\\', 'Seitenleiste ein-/ausblenden'],
-  ['⌘.', 'Seitenpanel ein-/ausblenden'],
-  ['⌘,', 'Einstellungen'],
-  ['⌘/', 'Tastaturkürzel'],
-  ['Esc', 'Thread schließen bzw. Menü schließen'],
-  ['Enter', 'Senden'],
-  ['⇧Enter', 'Neue Zeile'],
-  ['P · U · R · S · A', 'Im Projektmenü: Anheften, Ungelesen, Umbenennen, Einstellungen, Archivieren']
-]
-
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   return (
-    <Modal title="Tastaturkürzel" onClose={onClose} width={480}>
-      <div className="flex flex-col pt-1">
-        {SHORTCUTS.map(([k, label]) => (
-          <div key={k} className="flex items-center gap-3 border-b border-line-soft py-2 text-[14px] last:border-0">
-            <span className="flex-1 text-text2">{label}</span>
-            <kbd className="rounded-md border border-line2 bg-raised px-1.5 py-0.5 font-sans text-xs text-ink">{k}</kbd>
-          </div>
-        ))}
+    <Modal title="Tastaturkürzel" onClose={onClose} width={520}>
+      <div className="pt-1">
+        <ShortcutList />
       </div>
     </Modal>
   )

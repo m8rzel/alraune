@@ -1,9 +1,12 @@
 import { useEffect } from 'react'
 import { AboutDialog, DeleteProjectDialog, DevicesDialog, FeedbackDialog, ProjectSettingsDialog, RenameProjectDialog, ReorderProjectsDialog, ShortcutsDialog } from './components/appDialogs'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { HandoffDialog, NewProjectDialog, NewThreadDialog, SearchDialog } from './components/dialogs'
+import { CommandPalette } from './components/CommandPalette'
+import { HandoffDialog, NewProjectDialog, NewThreadDialog } from './components/dialogs'
+import { OnboardingGate } from './components/Onboarding'
 import { Sidebar } from './components/Sidebar'
 import { Toasts } from './components/Toasts'
+import { inTerminal, matchShortcut, pinnedOrder, SHORTCUTS } from './lib/shortcuts'
 import { StoreProvider, useStore } from './lib/store'
 import { ConnectorsView } from './views/ConnectorsView'
 import { DocsView } from './views/DocsView'
@@ -19,37 +22,62 @@ function Shortcuts() {
   const s = useStore()
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey && !e.ctrlKey) {
-        if (e.key === 'Escape' && !s.dialog) {
-          const target = e.target as HTMLElement
-          if (target.closest('.xterm') || document.querySelector('[data-popover-layer]')) return
+      const hit = matchShortcut(e)
+      if (!hit || e.defaultPrevented) return
+      const def = SHORTCUTS.find((x) => x.id === hit.id)
+      // Terminal behält seine Tasten (Esc, ⌘K = Löschen, ⌘N …)
+      if (inTerminal(e.target) && !def?.inTerminal) return
+      // Während der Einrichtung nur Suche und Hilfe, sonst wirkt alles unsichtbar darunter
+      if (document.querySelector('[data-testid="onboarding"]') && hit.id !== 'search' && hit.id !== 'help' && hit.id !== 'escape') return
+      switch (hit.id) {
+        case 'escape': {
+          // Dialoge und Popover schließen sich selbst; sonst Thread bzw. Kontext schließen
+          if (s.dialog || document.querySelector('[data-popover-layer]') || document.querySelector('[data-testid="onboarding"]')) return
           if (s.threadId) s.closeThread()
           else if (s.view === 'project' && s.rightTab === 'context') s.setRightTab('threads')
+          return
         }
-        return
-      }
-      const k = e.key.toLowerCase()
-      if (k === 'k') {
-        e.preventDefault()
-        s.setDialog(s.dialog?.kind === 'search' ? null : { kind: 'search' })
-      } else if (k === 'n') {
-        e.preventDefault()
-        if (s.view === 'project' && s.projectId && !e.shiftKey) s.setDialog({ kind: 'newThread', projectId: s.projectId })
-        else s.setDialog({ kind: 'newProject' })
-      } else if (e.key === '\\') {
-        e.preventDefault()
-        s.toggleSidebar()
-      } else if (e.key === '.') {
-        if (s.view === 'project') {
+        case 'search':
           e.preventDefault()
-          s.setRightOpen(!s.rightOpen)
+          s.setDialog(s.dialog?.kind === 'search' ? null : { kind: 'search' })
+          return
+        case 'new':
+          e.preventDefault()
+          if (s.view === 'project' && s.projectId) s.setDialog({ kind: 'newThread', projectId: s.projectId })
+          else s.setDialog({ kind: 'newProject' })
+          return
+        case 'newProject':
+          e.preventDefault()
+          s.setDialog({ kind: 'newProject' })
+          return
+        case 'toggleSidebar':
+          e.preventDefault()
+          s.toggleSidebar()
+          return
+        case 'toggleRight':
+          if (s.view === 'project') {
+            e.preventDefault()
+            s.setRightOpen(!s.rightOpen)
+          }
+          return
+        case 'settings':
+          e.preventDefault()
+          s.openSettings('general')
+          return
+        case 'help':
+          e.preventDefault()
+          s.setDialog(s.dialog?.kind === 'shortcuts' ? null : { kind: 'shortcuts' })
+          return
+        case 'pinnedProject': {
+          const id = pinnedOrder(s.projects)[hit.index ?? 0]
+          if (id) {
+            e.preventDefault()
+            s.openProject(id)
+          }
+          return
         }
-      } else if (e.key === ',') {
-        e.preventDefault()
-        s.openSettings('general')
-      } else if (e.key === '/') {
-        e.preventDefault()
-        s.setDialog({ kind: 'shortcuts' })
+        default:
+          return
       }
     }
     window.addEventListener('keydown', onKey)
@@ -67,7 +95,7 @@ function Dialogs() {
     case 'newProject':
       return <NewProjectDialog onClose={close} initialPath={d.path} />
     case 'search':
-      return <SearchDialog onClose={close} />
+      return <CommandPalette onClose={close} />
     case 'newThread':
       return <NewThreadDialog projectId={d.projectId} onClose={close} />
     case 'handoff':
@@ -111,6 +139,9 @@ function Shell() {
       </ErrorBoundary>
       <ErrorBoundary label="Der Dialog">
         <Dialogs />
+      </ErrorBoundary>
+      <ErrorBoundary label="Die Einrichtung">
+        <OnboardingGate />
       </ErrorBoundary>
       <Toasts />
       <Shortcuts />

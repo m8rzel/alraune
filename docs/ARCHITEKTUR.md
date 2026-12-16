@@ -95,3 +95,7 @@ Senden: `internal.emit('thread.finished', { projectId, threadId, status, summary
   Bearer-Token. Rechte-Abfrage: `--permission-prompt-tool mcp__leitstand__permission_request`; Antwort ist Text-JSON
   `{"behavior":"allow","updatedInput":…}` bzw. `{"behavior":"deny","message":…}`. Lange Werkzeugaufrufe (Entscheidungen)
   blockieren, bis du antwortest – für Claude Code ggf. `MCP_TOOL_TIMEOUT` hoch setzen.
+
+## Offene Aufräumpunkte
+
+- `src/renderer/src/components/phase2/ModelEffortPicker.tsx` ist seit f0f38e9 unbenutzt (ersetzt durch `components/composer/HarnessPicker.tsx`). Löschung offen, wartet auf Marcels Ja.
