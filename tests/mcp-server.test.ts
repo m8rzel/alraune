@@ -130,9 +130,9 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
-  it('permission_request antwortet im Format von --permission-prompt-tool und merkt sich „Immer“', async () => {
+  it('permission_request antwortet im Format von --permission-prompt-tool und merkt sich „Immer“ in den Projekt-Rechten', async () => {
     const c = await connect()
-    const ask = () => c.callTool({ name: 'permission_request', arguments: { tool_name: 'Bash', input: { command: 'npm test' }, tool_use_id: 'tu_1' } })
+    const ask = () => c.callTool({ name: 'permission_request', arguments: { tool_name: 'Bash', input: { command: 'make deploy' }, tool_use_id: 'tu_1' } })
     const waitOpen = async () => {
       for (let i = 0; i < 100; i++) {
         const open = getRepo().listThreadDecisions(threadId).filter((d) => d.status === 'open' && d.kind === 'permission')
@@ -144,18 +144,18 @@ describe('Leitstand-MCP-Server', () => {
     // Ablehnen
     let p = ask()
     let d = await waitOpen()
-    expect(d.options.map((o) => o.label)).toEqual(['Erlauben', 'Alle Shell-Befehle in diesem Thread erlauben', 'Ablehnen'])
-    expect(d.question).toContain('npm test')
+    expect(d.options.map((o) => o.label)).toEqual(['Erlauben', '„make deploy“ in diesem Projekt immer erlauben', 'Ablehnen'])
+    expect(d.question).toContain('make deploy')
     answerDecision(d.id, d.options[2].id)
     expect(JSON.parse(textOf(await p))).toEqual({ behavior: 'deny', message: 'Vom Nutzer abgelehnt.' })
     // Immer erlauben
     p = ask()
     d = await waitOpen()
     answerDecision(d.id, d.options[1].id)
-    expect(JSON.parse(textOf(await p))).toEqual({ behavior: 'allow', updatedInput: { command: 'npm test' } })
+    expect(JSON.parse(textOf(await p))).toEqual({ behavior: 'allow', updatedInput: { command: 'make deploy' } })
     // jetzt ohne Rückfrage
     const before = getRepo().listThreadDecisions(threadId).length
-    expect(JSON.parse(textOf(await ask()))).toEqual({ behavior: 'allow', updatedInput: { command: 'npm test' } })
+    expect(JSON.parse(textOf(await ask()))).toEqual({ behavior: 'allow', updatedInput: { command: 'make deploy' } })
     expect(getRepo().listThreadDecisions(threadId).length).toBe(before)
     await c.close()
   })

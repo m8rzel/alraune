@@ -7,7 +7,7 @@ import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { postMessage } from '../coordinator/chat'
 import { syncRoutingDoc } from '../services/memory'
-import { getHarnessAvailability, markHarnessLimited } from './availability'
+import { availabilityForLocation, getHarnessAvailability, markHarnessLimited } from './availability'
 import { classifyTask } from './classify'
 import { MIN_DETECTED_CONFIDENCE, resolve, ruleLabel } from './router'
 
@@ -32,7 +32,7 @@ export async function resolveRouting(input: ResolveInput): Promise<RoutingResolu
   const repo = getRepo()
   const project = repo.getProject(input.projectId)
   const taskKind = input.taskKind?.trim() || classifyTask(input.prompt).taskKind
-  const availability = await getHarnessAvailability()
+  const availability = availabilityForLocation(await getHarnessAvailability(), project?.location)
   let device: string | undefined
   try {
     device = getCtx().deviceName

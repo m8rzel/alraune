@@ -1,4 +1,4 @@
-import { Library, MessageSquare, PanelLeft, Pin, PinOff, Plus, Search, Server, SquareStack, Monitor } from 'lucide-react'
+import { CalendarClock, FileText, Library, MessageSquare, PanelLeft, Pin, PinOff, Plug, Plus, Search, Server, SquareStack, Monitor } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useStore } from '../lib/store'
 import { act, useApi } from '../lib/api'
@@ -22,6 +22,14 @@ export function Sidebar() {
   const s = useStore()
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const connected = (harness.data ?? []).filter((h) => h.status === 'connected')
+  const quota = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+  /** Höchster echter Füllstand je Harness; null = unbekannt (dann kein Balken, nichts geschätzt). */
+  const usedPercent = (id: string): number | null => {
+    const q = quota.data?.find((x) => x.harness === id)
+    if (q?.status === 'limited') return 100
+    const w = (q?.windows ?? []).map((x) => x.usedPercent).filter((x): x is number => typeof x === 'number')
+    return w.length ? Math.max(...w) : null
+  }
   const pinned = s.projects.filter((p) => p.pinned && !p.archived)
   const others = s.projects.filter((p) => !p.pinned && !p.archived)
   const recents = s.recents.filter((r) => r.type === 'thread' || !pinned.some((p) => p.id === r.id)).slice(0, 6)
@@ -62,7 +70,10 @@ export function Sidebar() {
         <NavItem icon={<Search size={16} strokeWidth={1.8} />} label="Suchen" onClick={() => s.setDialog({ kind: 'search' })} kbd="⌘K" />
         <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label="Projekte" active={s.view === 'projects'} onClick={() => s.go('projects')} />
         <NavItem icon={<Library size={16} strokeWidth={1.8} />} label="Deine Bibliothek" active={s.view === 'library'} onClick={() => s.go('library')} />
+        <NavItem icon={<FileText size={16} strokeWidth={1.8} />} label="Docs" active={s.view === 'docs'} onClick={() => s.go('docs')} />
+        <NavItem icon={<CalendarClock size={16} strokeWidth={1.8} />} label="Geplante Aufgaben" active={s.view === 'schedule'} onClick={() => s.go('schedule')} />
         <NavItem icon={<Server size={16} strokeWidth={1.8} />} label="Harnesses & Abos" active={s.view === 'harness'} onClick={() => s.go('harness')} />
+        <NavItem icon={<Plug size={16} strokeWidth={1.8} />} label="Connectors" active={s.view === 'connectors'} onClick={() => s.go('connectors')} />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -112,9 +123,13 @@ export function Sidebar() {
           {connected.slice(0, 3).map((h) => (
             <span key={h.id} className="flex items-center gap-1.5 text-xs text-[#4A4945]">
               <span className="w-[96px] truncate" title={h.label}>{h.plan ?? h.label}</span>
-              <span className="h-1 flex-1 rounded-sm bg-line">
-                <span className="block h-1 rounded-sm" style={{ width: '100%', background: harnessStyle(h.id).bar, opacity: 0.55 }} />
-              </span>
+              {usedPercent(h.id) === null ? (
+                <span className="flex-1 text-right text-[11px] text-faint">unbekannt</span>
+              ) : (
+                <span className="h-1 flex-1 rounded-sm bg-line" title={`${Math.round(usedPercent(h.id)!)} % genutzt`}>
+                  <span className="block h-1 rounded-sm" style={{ width: `${Math.max(2, usedPercent(h.id)!)}%`, background: harnessStyle(h.id).bar }} />
+                </span>
+              )}
             </span>
           ))}
           {harness.data && connected.length === 0 && <span className="text-xs text-muted">Noch keine Harness verbunden</span>}

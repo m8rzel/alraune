@@ -1,14 +1,18 @@
 // Einheitliche Schnittstelle für alle Harnesses (Claude Code, Codex, Gemini CLI, OpenCode).
 // Ein Adapter startet die offizielle CLI ohne Oberfläche im Arbeitsordner und übersetzt
 // ihre Ausgabe in HarnessEvents. Der ThreadManager macht daraus Nachrichten, Status und Checklisten.
+import type { McpServerSpec } from '@shared/api/hub'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 
-/** Wo ein Thread läuft. Heute nur lokal; ssh/cloud kommen später ohne Umbau dazu. */
+/**
+ * Wo ein Thread läuft: lokal, in einem Docker-Container auf diesem Mac oder per SSH (z. B. über Tailscale)
+ * auf einem anderen Rechner. 'cloud' ist reserviert und wird abgelehnt.
+ */
 export interface WorkLocation {
-  kind: 'local' | 'ssh' | 'cloud'
-  /** Arbeitsordner auf dem Ort (lokal: absoluter Pfad). */
+  kind: 'local' | 'docker' | 'ssh' | 'cloud'
+  /** Arbeitsordner auf dem Ort (lokal und Docker: absoluter Pfad auf diesem Mac, per Bind-Mount gleich im Container; ssh: Pfad auf dem Ziel). */
   cwd: string
-  /** ssh: Hostname, cloud: Umgebungs-ID. */
+  /** ssh: Host (Alias aus ~/.ssh/config oder Tailscale-Name), docker: Container-Name, cloud: Umgebungs-ID. */
   host?: string
 }
 
@@ -26,6 +30,8 @@ export interface HarnessRunInput {
   resumeSessionId?: string | null
   /** MCP-Anbindung an den Leitstand (gemeinsame Werkzeuge). */
   mcp: { url: string; token: string }
+  /** Eigene MCP-Server des Nutzers (Connectors), gelten für alle Harnesses. Jeder Adapter bildet sie auf seine Konfiguration ab. */
+  extraMcp?: McpServerSpec[]
   /** Für Gerätewechsel/Tests: andere Umgebungsvariablen. */
   env?: Record<string, string>
 }
@@ -64,19 +70,37 @@ export interface HarnessAdapter {
   start(input: HarnessRunInput): HarnessRun
 }
 
+/** Erlaubte Zeichen für SSH-Hosts und Container-Namen (kein führendes „-“, damit nichts als Option gelesen wird). */
+const HOST_RE = /^[A-Za-z0-9_][A-Za-z0-9_.@:%+-]*$/
+
 /**
- * Arbeitsort aus Project.location ('local' | 'ssh:<host>' | 'cloud:<umgebung>').
- * Heute läuft nur 'local'; entfernte Orte werden hier ergänzt, ohne dass Adapter oder Manager umgebaut werden.
+ * Arbeitsort aus Project.location ('local' | 'docker:<container>' | 'ssh:<host>' | 'cloud:<umgebung>').
  */
 export function workLocationFor(location: string, cwd: string): WorkLocation {
-  const [kind, ...rest] = location.split(':')
-  if (kind === 'local' || !kind) return { kind: 'local', cwd }
-  if (kind === 'ssh' || kind === 'cloud') return { kind, cwd, host: rest.join(':') }
-  throw new Error(`Unbekannter Arbeitsort „${location}“`)
+  const [kind, ...rest] = (location || 'local').split(':')
+  const host = rest.join(':').trim()
+  let loc: WorkLocation
+  if (kind === 'local' || !kind) loc = { kind: 'local', cwd }
+  else if (kind === 'ssh' || kind === 'docker') {
+    if (!HOST_RE.test(host)) throw new Error(`Ungültiger Arbeitsort „${location}“`)
+    loc = { kind, cwd, host }
+  } else if (kind === 'cloud') loc = { kind, cwd, host }
+  else throw new Error(`Unbekannter Arbeitsort „${location}“`)
+  return loc
+}
+
+/** Läuft dieser Ort? Lokal, Docker und SSH ja; Cloud noch nicht. */
+export function isLocationSupported(loc: WorkLocation): boolean {
+  return loc.kind === 'local' || loc.kind === 'docker' || loc.kind === 'ssh'
+}
+
+/** Wirft UnsupportedLocationError für Orte, die (noch) nicht laufen. */
+export function assertLocationSupported(loc: WorkLocation): void {
+  if (!isLocationSupported(loc)) throw new UnsupportedLocationError(loc)
 }
 
 export class UnsupportedLocationError extends Error {
   constructor(loc: WorkLocation) {
-    super(`Arbeitsort „${loc.kind}${loc.host ? ':' + loc.host : ''}“ wird noch nicht unterstützt – bisher laufen Threads nur lokal.`)
+    super(`Arbeitsort „${loc.kind}${loc.host ? ':' + loc.host : ''}“ wird noch nicht unterstützt – Threads laufen lokal, in Docker oder per SSH.`)
   }
 }

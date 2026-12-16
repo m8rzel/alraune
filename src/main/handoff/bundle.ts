@@ -18,7 +18,7 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import { basename, dirname, join, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import { fileMatches, toManifestEntry, walkTree } from './files'
@@ -35,6 +35,7 @@ import {
   type PathRule
 } from './paths'
 import {
+  BUNDLE_ROOT_KINDS,
   DEFAULT_EXCLUDE_DIRS,
   TABLE_ORDER,
   type BundleData,
@@ -92,6 +93,7 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
   }
   const artifactsDir = join(opts.dataDir, 'artifacts', opts.projectId)
   if (existsSync(artifactsDir)) roots.push({ key: 'artifacts', kind: 'artifacts', sourcePath: artifactsDir, partial: false })
+  const artifactFileRoots = collectArtifactFileRoots(tables, opts.dataDir, roots)
 
   // Claude-Code-Transkripte für --resume (Koordinator + jede Thread-Sitzung)
   const sessions: { sid: string; cwd: string }[] = []
@@ -130,11 +132,11 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
       if (w.type === 'file' && SENSITIVE_RE.test(w.rel) && !w.rel.startsWith('.git/')) sensitiveFiles.push(`${root.key}/${w.rel}`)
     }
   }
-  for (const root of claudeRoots.values()) {
+  for (const root of [...artifactFileRoots, ...claudeRoots.values()]) {
     const { only, ...plain } = root
     roots.push(plain)
     manifest.push({ path: root.key, type: 'dir', size: 0, sha256: '', mode: 0o755 })
-    for (const w of walkTree(root.sourcePath, { excludeDirs: [], only })) {
+    for (const w of walkTree(root.sourcePath, { excludeDirs: root.kind === 'claude' ? [] : excludeDirs, only })) {
       const e = await toManifestEntry(root.key, w)
       manifest.push(e)
       sourceByPath.set(e.path, w.abs)
@@ -174,23 +176,73 @@ function keySafe(s: string): string {
 export function readTables(repo: Repo, projectId: string): Record<TableName, Row[]> {
   const db = repo.db
   const all = (sql: string, ...args: unknown[]) => db.prepare(sql).all(...args) as Row[]
+  const idsOf = (rows: Row[], col = 'id') => JSON.stringify(rows.map((r) => r[col]))
   const threads = all('SELECT * FROM threads WHERE project_id = ?', projectId)
-  const threadIds = JSON.stringify(threads.map((t) => t.id))
+  const threadIds = idsOf(threads)
   const docs = all('SELECT * FROM memory_docs WHERE project_id = ? OR project_id IS NULL', projectId)
+  const artifacts = all('SELECT * FROM artifacts WHERE project_id = ?', projectId)
+  const artifactIds = idsOf(artifacts)
+  const hubDocs = all('SELECT * FROM hub_docs WHERE project_id = ?', projectId)
+  const hubDocIds = idsOf(hubDocs)
   return {
     projects: all('SELECT * FROM projects WHERE id = ?', projectId),
+    project_permissions: all('SELECT * FROM project_permissions WHERE project_id = ?', projectId),
+    browser_origin_grants: all('SELECT * FROM browser_origin_grants WHERE project_id = ?', projectId),
     threads,
+    thread_sessions: all('SELECT * FROM thread_sessions WHERE thread_id IN (SELECT value FROM json_each(?))', threadIds),
     messages: all('SELECT * FROM messages WHERE project_id = ?', projectId),
     checklist_items: all('SELECT * FROM checklist_items WHERE thread_id IN (SELECT value FROM json_each(?))', threadIds),
     decisions: all('SELECT * FROM decisions WHERE project_id = ?', projectId),
     memory_docs: docs,
-    memory_versions: all('SELECT * FROM memory_versions WHERE doc_id IN (SELECT value FROM json_each(?))', JSON.stringify(docs.map((d) => d.id))),
+    memory_versions: all('SELECT * FROM memory_versions WHERE doc_id IN (SELECT value FROM json_each(?))', idsOf(docs)),
     routing_rules: all('SELECT * FROM routing_rules WHERE project_id = ? OR project_id IS NULL', projectId),
     routing_suggestions: all('SELECT * FROM routing_suggestions WHERE project_id = ?', projectId),
     routing_decisions: all('SELECT * FROM routing_decisions WHERE project_id = ?', projectId),
     events: all('SELECT * FROM events WHERE project_id = ?', projectId),
-    artifacts: all('SELECT * FROM artifacts WHERE project_id = ?', projectId)
+    artifacts,
+    hub_artifact_meta: all('SELECT * FROM hub_artifact_meta WHERE artifact_id IN (SELECT value FROM json_each(?))', artifactIds),
+    hub_artifact_versions: all('SELECT * FROM hub_artifact_versions WHERE artifact_id IN (SELECT value FROM json_each(?))', artifactIds),
+    hub_artifact_comments: all('SELECT * FROM hub_artifact_comments WHERE artifact_id IN (SELECT value FROM json_each(?))', artifactIds),
+    hub_docs: hubDocs,
+    hub_doc_versions: all('SELECT * FROM hub_doc_versions WHERE doc_id IN (SELECT value FROM json_each(?))', hubDocIds),
+    hub_doc_comments: all('SELECT * FROM hub_doc_comments WHERE doc_id IN (SELECT value FROM json_each(?))', hubDocIds),
+    hub_schedules: all('SELECT * FROM hub_schedules WHERE project_id = ?', projectId),
+    settings: all(
+      `SELECT * FROM settings WHERE key IN (SELECT 'threads.fallback.' || value FROM json_each(@ids) UNION SELECT 'threads.nextModel.' || value FROM json_each(@ids))`,
+      { ids: threadIds }
+    )
   }
+}
+
+/**
+ * Dateien von Artefakt-Versionen, die nicht schon in einer anderen Wurzel liegen (z. B. alte Artefakte direkt
+ * unter <dataDir>/artifacts oder absolute Pfade). Ein Versionsordner (v<n>) geht ganz mit, sonst nur die Datei.
+ * Immer partial: am Ziel wird daneben nichts gelöscht.
+ */
+function collectArtifactFileRoots(tables: Record<TableName, Row[]>, dataDir: string, roots: BundleRoot[]): (BundleRoot & { only?: string[] })[] {
+  const artifactsRoot = join(dataDir, 'artifacts')
+  const out: (BundleRoot & { only?: string[] })[] = []
+  const covered = (abs: string) => [...roots, ...out].some((r) => isInside(abs, r.sourcePath))
+  const rows = [
+    ...tables.artifacts.map((a) => ({ kind: a.kind, path: a.path })),
+    ...tables.hub_artifact_versions.map((v) => ({ kind: v.kind, path: v.path }))
+  ]
+  for (const r of rows) {
+    if (r.kind === 'link' || typeof r.path !== 'string' || !r.path) continue
+    const file = isAbsolute(r.path) ? normalizeDir(r.path) : resolve(artifactsRoot, r.path)
+    if (covered(file) || !safeLstat(file)?.isFile()) continue
+    const dir = dirname(file)
+    const whole = /^v\d+$/.test(basename(dir)) && dir !== artifactsRoot
+    if (whole && !covered(dir)) {
+      out.push({ key: `art-${out.length + 1}`, kind: 'artifact-file', sourcePath: dir, partial: true })
+      continue
+    }
+    const same = out.find((o) => o.sourcePath === dir && o.only)
+    if (same) {
+      if (!same.only!.includes(basename(file))) same.only!.push(basename(file))
+    } else out.push({ key: `art-${out.length + 1}`, kind: 'artifact-file', sourcePath: dir, partial: true, only: [basename(file)] })
+  }
+  return out
 }
 
 /** Sucht <home>/.claude/projects/<kodierter cwd>/<sid>.jsonl, notfalls in allen Projektordnern. */
@@ -241,6 +293,10 @@ export function planImport(data: BundleData, target: TargetRoots, repo: Repo): I
   for (const r of data.roots) {
     if (r.kind === 'project') rootTargets[r.key] = projectPath
     else if (r.kind === 'artifacts') rootTargets[r.key] = join(dataDir, 'artifacts', data.projectId)
+    else if (r.kind === 'artifact-file')
+      rootTargets[r.key] = isInside(r.sourcePath, src.dataDir)
+        ? join(dataDir, relative(src.dataDir, r.sourcePath))
+        : homeRelative(r.sourcePath, join(dataDir, 'artifacts', data.projectId, '_extern', r.key))
     else if (r.kind === 'worktree') {
       const known = r.threadId ? repo.getThread(r.threadId)?.worktreePath : null
       const t = known && existing
@@ -276,7 +332,7 @@ function validateData(data: BundleData): void {
   const keys = new Set<string>()
   for (const r of data.roots) {
     if (!/^[A-Za-z0-9_-]{1,120}$/.test(r.key) || keys.has(r.key)) throw new Error(`Ungültige Wurzel: ${r.key}`)
-    if (!['project', 'worktree', 'artifacts', 'claude'].includes(r.kind)) throw new Error(`Ungültige Wurzelart: ${r.kind}`)
+    if (!BUNDLE_ROOT_KINDS.includes(r.kind)) throw new Error(`Ungültige Wurzelart: ${r.kind}`)
     keys.add(r.key)
   }
   if (data.roots.filter((r) => r.kind === 'project').length !== 1) throw new Error('Arbeitsstand ohne Projektordner')
@@ -464,53 +520,86 @@ function safeLstat(p: string) {
   }
 }
 
-/** Tabellen, deren Zeilen ganz zum Projekt gehören (veraltete Zeilen am Ziel werden gelöscht). */
+/**
+ * Tabellen, deren Zeilen ganz zum Projekt gehören: veraltete Zeilen am Ziel werden gelöscht.
+ * Fehlt eine Tabelle im Arbeitsstand (älteres Quellgerät), bleibt das Ziel unangetastet.
+ */
+const THREAD_IDS = 'SELECT id FROM threads WHERE project_id = @pid'
+const ARTIFACT_IDS = 'SELECT id FROM artifacts WHERE project_id = @pid'
+const HUB_DOC_IDS = 'SELECT id FROM hub_docs WHERE project_id = @pid'
 const PROJECT_SCOPED: Partial<Record<TableName, string>> = {
+  project_permissions: 'project_id = @pid',
+  browser_origin_grants: 'project_id = @pid',
   threads: 'project_id = @pid',
+  thread_sessions: `thread_id IN (${THREAD_IDS})`,
   messages: 'project_id = @pid',
-  checklist_items: 'thread_id IN (SELECT id FROM threads WHERE project_id = @pid)',
+  checklist_items: `thread_id IN (${THREAD_IDS})`,
   decisions: 'project_id = @pid',
   memory_docs: 'project_id = @pid',
   routing_rules: 'project_id = @pid',
   routing_suggestions: 'project_id = @pid',
   routing_decisions: 'project_id = @pid',
   events: 'project_id = @pid',
-  artifacts: 'project_id = @pid'
+  artifacts: 'project_id = @pid',
+  hub_artifact_meta: `artifact_id IN (${ARTIFACT_IDS})`,
+  hub_artifact_versions: `artifact_id IN (${ARTIFACT_IDS})`,
+  hub_artifact_comments: `artifact_id IN (${ARTIFACT_IDS})`,
+  hub_docs: 'project_id = @pid',
+  hub_doc_versions: `doc_id IN (${HUB_DOC_IDS})`,
+  hub_doc_comments: `doc_id IN (${HUB_DOC_IDS})`,
+  hub_schedules: 'project_id = @pid',
+  settings: `key IN (SELECT 'threads.fallback.' || id FROM threads WHERE project_id = @pid UNION SELECT 'threads.nextModel.' || id FROM threads WHERE project_id = @pid)`
 }
-const JSON_COLUMNS: Partial<Record<TableName, string[]>> = { messages: ['meta'], decisions: ['meta'], events: ['payload'] }
+/** Primärschlüssel, falls nicht `id`. */
+const KEY_COLUMNS: Partial<Record<TableName, string[]>> = {
+  project_permissions: ['project_id'],
+  browser_origin_grants: ['project_id', 'site'],
+  thread_sessions: ['thread_id', 'harness'],
+  hub_artifact_meta: ['artifact_id'],
+  settings: ['key']
+}
+const keyColumnsOf = (t: TableName) => KEY_COLUMNS[t] ?? ['id']
+const JSON_COLUMNS: Partial<Record<TableName, string[]>> = { messages: ['meta'], decisions: ['meta'], events: ['payload'], project_permissions: ['data'] }
+/** Spalten mit einem einzelnen Pfad (absolut oder relativ zu <dataDir>/artifacts; relative bleiben unverändert). */
+const PATH_COLUMNS: Partial<Record<TableName, string[]>> = { threads: ['worktree_path'], artifacts: ['path'], hub_artifact_versions: ['path'] }
 
 function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
   const db = repo.db
   const columnsOf = (t: string) => new Set((db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name))
   const pid = data.projectId
+  const rowKey = (t: TableName, r: Row) => JSON.stringify(keyColumnsOf(t).map((k) => r[k] ?? null))
   db.transaction(() => {
     const [projectRow] = data.tables.projects
     if (!projectRow || projectRow.id !== pid) throw new Error('Projektzeile fehlt im Arbeitsstand')
     upsert('projects', { ...projectRow, path: plan.projectPath, locked_by_device: null, locked_at: null })
     for (const t of TABLE_ORDER) {
       if (t === 'projects') continue
-      const rows = data.tables[t] ?? []
+      if (!columnsOf(t).size) continue // Tabelle gibt es auf diesem Gerät (noch) nicht
+      if (!Array.isArray(data.tables[t])) continue // älteres Quellgerät kennt die Tabelle nicht → Ziel bleibt
+      const rows = data.tables[t]
       const where = PROJECT_SCOPED[t]
       if (where) {
-        const ids = JSON.stringify(rows.map((r) => r.id))
-        db.prepare(`DELETE FROM ${t} WHERE ${where} AND id NOT IN (SELECT value FROM json_each(@ids))`).run({ pid, ids })
+        const keep = new Set(rows.map((r) => rowKey(t, r)))
+        const existing = db.prepare(`SELECT rowid AS _rid, ${keyColumnsOf(t).join(', ')} FROM ${t} WHERE ${where}`).all({ pid }) as Row[]
+        const del = db.prepare(`DELETE FROM ${t} WHERE rowid = ?`)
+        for (const e of existing) if (!keep.has(rowKey(t, e))) del.run(e._rid)
       }
       for (const raw of rows) {
         const row = transformRow(t, raw, plan)
         if (t === 'memory_docs' && !mergeDocSlug(row)) continue
         if (t === 'memory_versions' && !db.prepare('SELECT 1 FROM memory_docs WHERE id = ?').get(row.doc_id)) continue
-        upsert(t, row)
+        upsert(t, row, keyColumnsOf(t))
       }
     }
   })()
 
-  function upsert(table: string, row: Row): void {
+  function upsert(table: string, row: Row, conflict: string[] = ['id']): void {
     const cols = columnsOf(table)
     const keys = Object.keys(row).filter((k) => cols.has(k))
-    const updates = keys.filter((k) => k !== 'id').map((k) => `${k} = excluded.${k}`)
+    const updates = keys.filter((k) => !conflict.includes(k)).map((k) => `${k} = excluded.${k}`)
     db.prepare(
       `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map((k) => '@' + k).join(', ')})
-       ON CONFLICT(id) DO ${updates.length ? 'UPDATE SET ' + updates.join(', ') : 'NOTHING'}`
+       ON CONFLICT(${conflict.join(', ')}) DO ${updates.length ? 'UPDATE SET ' + updates.join(', ') : 'NOTHING'}`
     ).run(Object.fromEntries(keys.map((k) => [k, row[k] as unknown])))
   }
 
@@ -545,8 +634,9 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
 
 function transformRow(t: TableName, raw: Row, plan: ImportPlan): Row {
   const row: Row = { ...raw }
-  if (t === 'threads' && typeof row.worktree_path === 'string') row.worktree_path = rewritePath(row.worktree_path, plan.rules)
-  if (t === 'artifacts' && typeof row.path === 'string') row.path = rewritePath(row.path, plan.rules)
+  for (const c of PATH_COLUMNS[t] ?? []) if (typeof row[c] === 'string') row[c] = rewritePath(row[c] as string, plan.rules)
+  // Zeitpläne am Ziel ab jetzt neu rechnen (der Takt füllt next_run_at nach) – kein Nachholen verpasster Läufe
+  if (t === 'hub_schedules') row.next_run_at = null
   for (const c of JSON_COLUMNS[t] ?? []) {
     if (typeof row[c] !== 'string') continue
     try {

@@ -5,7 +5,8 @@ import { type ChildProcess, execFile, spawn } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
-import type { HarnessEvent, HarnessRun } from './types'
+import { planRemoteRun, type RemoteRunPlan, targetOf } from '../locations/remote'
+import type { HarnessEvent, HarnessRun, WorkLocation } from './types'
 
 /** Zerlegt einen Byte-/Text-Strom in vollständige Zeilen; unvollständige Reste bleiben bis zum nächsten Stück liegen. */
 export class LineSplitter {
@@ -77,6 +78,8 @@ export function searchPath(): string[] {
     join(home, '.opencode/bin'),
     join(home, '.volta/bin'),
     join(home, 'Library/pnpm'),
+    join(home, '.orbstack/bin'),
+    '/Applications/Docker.app/Contents/Resources/bin',
     '/opt/homebrew/bin',
     '/usr/local/bin',
     '/usr/bin',
@@ -178,6 +181,11 @@ export interface JsonlRunOptions {
   cmd: string
   args: string[]
   cwd: string
+  /**
+   * Arbeitsort. Fehlt er, läuft der Befehl lokal im cwd.
+   * Docker/SSH: Start über `docker exec`/`ssh`, cwd ist der Pfad am Ziel.
+   */
+  location?: WorkLocation
   env?: Record<string, string | undefined>
   /** Wird an stdin geschrieben und dann geschlossen (z. B. der Auftrag). */
   stdin?: string
@@ -193,7 +201,8 @@ export interface JsonlRunOptions {
 
 /**
  * Startet eine CLI, liest stdout zeilenweise als JSON und liefert HarnessEvents.
- * stop(): SIGINT, nach 3 s SIGTERM, nach weiteren 3 s SIGKILL.
+ * stop(): SIGINT, nach 3 s SIGTERM, nach weiteren 3 s SIGKILL. An entfernten Orten gehen die Signale über eine
+ * zweite Verbindung an die CLI am Ziel; danach wird die lokale ssh/docker-Verbindung beendet.
  */
 export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
   const q = new AsyncQueue<HarnessEvent>()
@@ -203,6 +212,21 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
   let child: ChildProcess
   let exited = false
   const exitWaiters: Array<() => void> = []
+  // Ohne ausdrücklichen Ort lokal – Adapter geben den Ort immer mit (kein globaler Ortsspeicher).
+  const loc: WorkLocation = o.location ?? { kind: 'local', cwd: o.cwd }
+  if (loc.kind === 'cloud') {
+    q.push({ type: 'error', message: `${o.label}: Arbeitsort „cloud“ wird noch nicht unterstützt.` })
+    q.push({ type: 'exit', code: null })
+    q.close()
+    try {
+      o.onClose?.(null, '', false)
+    } catch {
+      /* egal */
+    }
+    return { events: q, stop: async () => {} }
+  }
+  const target = targetOf(loc)
+  let remote: RemoteRunPlan | null = null
 
   const emit = (evs: HarnessEvent[]) => {
     for (const e of evs) {
@@ -222,6 +246,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
   const finish = (code: number | null) => {
     if (exited) return
     exited = true
+    if (remote) void remote.cleanup().catch(() => {})
     for (const l of splitter.flush()) handleLine(l)
     if (o.onClose) {
       try {
@@ -240,11 +265,21 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
   }
 
   try {
-    child = spawn(o.cmd, o.args, {
-      cwd: o.cwd,
-      env: { ...process.env, PATH: childPathEnv(), ...o.env } as NodeJS.ProcessEnv,
-      stdio: [o.stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe']
-    })
+    if (target) {
+      // Entfernt: lokale Temp-Dateien (z. B. MCP-Konfiguration) gehen über die Boot-Präambel mit ans Ziel
+      remote = planRemoteRun(target, { cmd: o.cmd, args: o.args, cwd: o.cwd, env: o.env })
+      child = spawn(remote.cmd, remote.args, {
+        cwd: homedir(),
+        env: { ...process.env, PATH: childPathEnv() } as NodeJS.ProcessEnv,
+        stdio: ['pipe', 'pipe', 'pipe']
+      })
+    } else {
+      child = spawn(o.cmd, o.args, {
+        cwd: o.cwd,
+        env: { ...process.env, PATH: childPathEnv(), ...o.env } as NodeJS.ProcessEnv,
+        stdio: [o.stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe']
+      })
+    }
   } catch (err) {
     try {
       o.onClose?.(null, '', false) // Aufräumen (z. B. Temp-Dateien) auch wenn der Start scheitert
@@ -264,13 +299,22 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
     stderrTail = (stderrTail + d).slice(-4000)
   })
   child.on('error', (err) => {
-    const msg = (err as NodeJS.ErrnoException).code === 'ENOENT' ? `${o.label} ist nicht installiert (${o.cmd} nicht gefunden)` : `${o.label}: ${err.message}`
+    const missing = (err as NodeJS.ErrnoException).code === 'ENOENT'
+    const msg = missing
+      ? remote
+        ? `${o.label}: ${loc.kind === 'ssh' ? 'ssh' : 'docker'} nicht gefunden`
+        : `${o.label} ist nicht installiert (${o.cmd} nicht gefunden)`
+      : `${o.label}: ${err.message}`
     emit([{ type: 'error', message: msg }])
     sawResult = true // keine zweite Fehlermeldung über den Exit-Code
     finish(null)
   })
   child.on('close', (code, signal) => finish(code ?? (signal ? null : 0)))
-  if (o.stdin !== undefined && child.stdin) {
+  if (remote && child.stdin) {
+    child.stdin.on('error', () => {})
+    child.stdin.write(remote.preamble)
+    child.stdin.end(o.stdin ?? '')
+  } else if (o.stdin !== undefined && child.stdin) {
     child.stdin.on('error', () => {})
     child.stdin.end(o.stdin)
   }
@@ -290,6 +334,19 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
     pid: child.pid,
     async stop() {
       if (exited) return
+      if (remote) {
+        // Erst die CLI am Ziel beenden, dann die Verbindung
+        await remote.signal('INT')
+        if (await waitExit(3000)) return
+        await remote.signal('TERM')
+        if (await waitExit(3000)) return
+        await remote.signal('KILL')
+        child.kill('SIGTERM')
+        if (await waitExit(3000)) return
+        child.kill('SIGKILL')
+        await waitExit(2000)
+        return
+      }
       child.kill('SIGINT')
       if (await waitExit(3000)) return
       child.kill('SIGTERM')

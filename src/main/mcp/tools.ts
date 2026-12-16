@@ -10,6 +10,9 @@ import { newId } from '../db/db'
 import { slugify } from '../db/repo'
 import { createDecision, waitForDecision } from '../services/decisions'
 import { buildProjectContext, saveMemoryDoc } from '../services/memory'
+import type { PermissionCheck } from '@shared/api/phase2'
+import { evaluatePermission } from '../permissions/rules'
+import { getPermissions, permissionContext, rememberPermission } from '../permissions/store'
 
 export class ToolError extends Error {}
 
@@ -118,24 +121,40 @@ export async function requestDecisionAndWait(input: DecisionInput, signal?: Abor
   return { decision: fresh, answer, label: answerLabel(fresh, answer) }
 }
 
-// ---------- Rechte-Anfragen (claude --permission-prompt-tool) ----------
+// ---------- Rechte-Anfragen (claude --permission-prompt-tool, OpenCode permission.asked) ----------
+// Erst gegen die Projekt-Rechte prüfen (src/main/permissions): erlaubt → ohne Karte, abgelehnt → ohne Karte,
+// sonst Entscheidungskarte. „Immer erlauben“ schreibt in die Projekt-Rechte.
 export const PERMISSION_OPTIONS: DecisionOption[] = [
   { id: 'allow', label: 'Erlauben' },
-  { id: 'allow_always', label: 'Immer erlauben in diesem Thread' },
+  { id: 'allow_always', label: 'Immer erlauben in diesem Projekt' },
   { id: 'deny', label: 'Ablehnen' }
 ]
 
-/** Beschriftung je Werkzeug: Bei Bash gilt "immer" für JEDEN Shell-Befehl – das soll die Karte klar sagen. */
-export function permissionOptionLabels(toolName: string): string[] {
-  return PERMISSION_OPTIONS.map((o) =>
-    o.id === 'allow_always' && toolName === 'Bash' ? 'Alle Shell-Befehle in diesem Thread erlauben' : o.id === 'allow_always' ? `„${toolName}“ in diesem Thread immer erlauben` : o.label
-  )
+/** Beschriftung der „Immer“-Option: sagt genau, was in die Projekt-Rechte geschrieben wird. */
+export function rememberLabel(remember: NonNullable<PermissionCheck['remember']>): string {
+  switch (remember.kind) {
+    case 'command':
+      return `„${remember.value}“ in diesem Projekt immer erlauben`
+    case 'dir':
+      return `Ordner ${remember.value} in diesem Projekt erlauben`
+    case 'tool':
+      return `„${remember.value}“ in diesem Projekt immer erlauben`
+    case 'network':
+      return 'Netzwerk in diesem Projekt erlauben'
+  }
 }
 
-const alwaysKey = (threadId: string) => `mcp.alwaysAllow.${threadId}`
+/** Optionen der Rechtekarte: ohne „Immer“, wenn die Regel „immer fragen“ greift oder nichts Eindeutiges zu merken ist. */
+export function permissionCardOptions(check: PermissionCheck): DecisionOption[] {
+  const out: DecisionOption[] = [PERMISSION_OPTIONS[0]]
+  if (check.canRemember && check.remember) out.push({ id: 'allow_always', label: rememberLabel(check.remember) })
+  out.push(PERMISSION_OPTIONS[2])
+  return out
+}
 
+/** @deprecated Früher „immer“ je Thread; gilt nicht mehr (Projekt-Rechte ersetzen das). Nur noch lesend für Altdaten. */
 export function alwaysAllowedTools(threadId: string): string[] {
-  return getRepo().getSetting<string[]>(alwaysKey(threadId), [])
+  return getRepo().getSetting<string[]>(`mcp.alwaysAllow.${threadId}`, [])
 }
 
 function summarizeToolInput(toolName: string, input: unknown): string {
@@ -161,32 +180,43 @@ export async function requestPermission(
   signal?: AbortSignal
 ): Promise<PermissionAnswer> {
   const repo = getRepo()
-  if (scope.threadId && alwaysAllowedTools(scope.threadId).includes(toolName)) {
+  const check = evaluatePermission(getPermissions(scope.projectId), permissionContext(scope.projectId, scope.threadId), toolName, input)
+  const what = summarizeToolInput(toolName, input)
+  if (check.verdict === 'allow') {
+    repo.addEvent('permission.auto', { toolName, verdict: 'allow', reason: check.reason, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
     return { behavior: 'allow', updatedInput: input }
+  }
+  if (check.verdict === 'deny') {
+    repo.addEvent('permission.auto', { toolName, verdict: 'deny', reason: check.reason, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
+    return { behavior: 'deny', message: `${check.reason}. (Projekt-Rechte im Leitstand)` }
   }
   const thread = scope.threadId ? repo.getThread(scope.threadId) : null
   const who = thread ? `Thread „${thread.title}“` : 'Der Agent'
+  const options = permissionCardOptions(check)
   const d = openDecision({
     projectId: scope.projectId,
     threadId: scope.threadId,
     kind: 'permission',
-    question: `${who} möchte „${toolName}“ ausführen: ${summarizeToolInput(toolName, input)}`,
-    options: permissionOptionLabels(toolName),
-    meta: { toolName, input }
+    question: `${who} möchte „${toolName}“ ausführen: ${what}`,
+    options: options.map((o) => o.label),
+    recommendation: null,
+    meta: { toolName, input, reason: check.reason, remember: check.remember }
   })
-  // openDecision vergibt o1..o3 → auf sprechende IDs abbilden
+  // openDecision vergibt o1..oN → über die Position auf sprechende IDs abbilden
   const answer = await waitForDecision(d.id, signal)
   const fresh = repo.getDecision(d.id) ?? d
   resumeThreadStatus(fresh)
-  const label = answerLabel(fresh, answer)
-  const labels = permissionOptionLabels(toolName)
-  const idx = labels.indexOf(label)
-  const chosen = idx >= 0 ? PERMISSION_OPTIONS[idx].id : PERMISSION_OPTIONS.find((o) => o.label === label || o.id === answer)?.id
-  if (chosen === 'allow_always' && scope.threadId) {
-    const list = alwaysAllowedTools(scope.threadId)
-    if (!list.includes(toolName)) repo.setSetting(alwaysKey(scope.threadId), [...list, toolName])
+  const idx = fresh.options.findIndex((o) => o.id === answer)
+  const chosen = idx >= 0 ? options[idx]?.id : options.find((o) => o.label === answer || o.id === answer)?.id
+  if (chosen === 'allow_always' && check.remember) {
+    try {
+      rememberPermission(scope.projectId, check.remember)
+    } catch (err) {
+      console.error('[rechte] Konnte „immer erlauben“ nicht speichern:', err)
+    }
   }
   if (chosen === 'allow' || chosen === 'allow_always') return { behavior: 'allow', updatedInput: input }
+  const label = answerLabel(fresh, answer)
   return { behavior: 'deny', message: chosen === 'deny' ? 'Vom Nutzer abgelehnt.' : `Vom Nutzer abgelehnt: ${label}` }
 }
 

@@ -7,6 +7,7 @@ import { randomBytes, timingSafeEqual, createHmac } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { z } from 'zod'
+import { registerBrowserMcpTools } from '../browser/mcp-tools'
 import { getRepo } from '../context'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES, setMcpEndpointResolver, type McpEndpoint } from './endpoint'
 import {
@@ -163,6 +164,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
       })
   )
 
+  registerBrowserMcpTools(server, scope)
   return server
 }
 

@@ -1,11 +1,14 @@
 // Terminal je Thread: Login-Shell ($SHELL -l) im Arbeitsordner des Threads (node-pty).
+// Docker-Ort: `docker exec -it <container>` (bash oder sh), SSH-Ort: `ssh -t <host>` mit cd in den Arbeitsordner am Ziel.
 // Ausgabe geht an alle Fenster über PTY_DATA_CHANNEL; ein Backlog (~200 KB) liefert pty.open beim erneuten Öffnen.
 import { BrowserWindow } from 'electron'
 import type { IPty } from 'node-pty'
 import { PTY_DATA_CHANNEL, type PtyDataEvent } from '@shared/ipc'
 import { newId } from '../db/db'
 import { getRepo } from '../context'
+import { workLocationFor } from '../harness/types'
 import { childPathEnv } from '../harness/util'
+import { terminalCommand } from '../locations/remote'
 
 const BACKLOG_MAX = 200 * 1024
 
@@ -35,11 +38,14 @@ export async function openPty(threadId: string): Promise<{ ptyId: string; backlo
   const repo = getRepo()
   const t = repo.getThread(threadId)
   if (!t) throw new Error('Thread nicht gefunden')
-  const cwd = t.worktreePath ?? repo.getProject(t.projectId)?.path ?? process.env.HOME ?? '/'
+  const project = repo.getProject(t.projectId)
+  const cwd = t.worktreePath ?? project?.path ?? process.env.HOME ?? '/'
   const { spawn } = await import('node-pty')
-  const shell = process.env.SHELL || '/bin/zsh'
   const env = { ...process.env, PATH: childPathEnv(), TERM: 'xterm-256color', COLORTERM: 'truecolor', LEITSTAND_THREAD_ID: threadId } as Record<string, string>
-  const proc = spawn(shell, ['-l'], { name: 'xterm-256color', cols: 100, rows: 30, cwd, env })
+  const remote = terminalCommand(workLocationFor(project?.location ?? 'local', cwd))
+  const proc = remote
+    ? spawn(remote.cmd, remote.args, { name: 'xterm-256color', cols: 100, rows: 30, cwd: process.env.HOME ?? '/', env })
+    : spawn(process.env.SHELL || '/bin/zsh', ['-l'], { name: 'xterm-256color', cols: 100, rows: 30, cwd, env })
   const s: PtySession = { id: newId('pty'), threadId, proc, backlog: '', exited: false }
   sessions.set(s.id, s)
   byThread.set(threadId, s.id)

@@ -1,0 +1,239 @@
+// Connectors: eigene MCP-Server (http oder stdio), gelten für alle Harnesses. Werte nur maskiert, nie zurückgelesen.
+import { useState } from 'react'
+import { Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
+import type { ConnectorInput, ConnectorView as Connector } from '@shared/api/hub'
+import { HeaderLead } from '../components/HeaderLead'
+import { selectCls } from '../components/hub/ImportDialog'
+import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch } from '../components/ui'
+import { act, useApi } from '../lib/api'
+import { cx, relTime } from '../lib/format'
+import { toast } from '../lib/toast'
+
+interface EntryDraft {
+  key: string
+  /** leer + hasValue = alten Wert behalten */
+  value: string
+  hasValue: boolean
+}
+
+function splitArgs(line: string): string[] {
+  const out: string[] = []
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(line))) out.push(m[1] ?? m[2] ?? m[3])
+  return out
+}
+const joinArgs = (args: string[]) => args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')
+
+function EntryEditor({ label, keyPlaceholder, entries, onChange }: { label: string; keyPlaceholder: string; entries: EntryDraft[]; onChange: (e: EntryDraft[]) => void }) {
+  const update = (i: number, patch: Partial<EntryDraft>) => onChange(entries.map((e, j) => (j === i ? { ...e, ...patch } : e)))
+  return (
+    <div className="flex flex-col gap-1.5 text-[13px]">
+      <span className="font-medium text-[#33322F]">{label}</span>
+      {entries.map((e, i) => (
+        <div key={i} className="flex gap-2">
+          <input aria-label="Name" className={cx(inputCls, 'w-[40%]')} placeholder={keyPlaceholder} value={e.key} onChange={(ev) => update(i, { key: ev.target.value })} />
+          <input
+            aria-label="Wert"
+            type="password"
+            autoComplete="off"
+            className={inputCls}
+            placeholder={e.hasValue ? '•••••• (unverändert)' : 'Wert'}
+            value={e.value}
+            onChange={(ev) => update(i, { value: ev.target.value })}
+          />
+          <IconButton label="Entfernen" className="h-9 w-9 flex-none" onClick={() => onChange(entries.filter((_, j) => j !== i))}>
+            <X size={14} />
+          </IconButton>
+        </div>
+      ))}
+      <button className="self-start text-xs text-muted underline decoration-[#C9C7C1] underline-offset-2 hover:text-ink" onClick={() => onChange([...entries, { key: '', value: '', hasValue: false }])}>
+        + Eintrag
+      </button>
+      <span className="text-xs text-muted">Werte werden verschlüsselt im Schlüsselbund-Schutz gespeichert und nie angezeigt.</span>
+    </div>
+  )
+}
+
+function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | null; onClose: () => void; onSaved: (c: Connector) => void }) {
+  const [name, setName] = useState(initial?.name ?? '')
+  const [transport, setTransport] = useState<'http' | 'stdio'>(initial?.transport ?? 'http')
+  const [url, setUrl] = useState(initial?.url ?? '')
+  const [command, setCommand] = useState(initial?.command ?? '')
+  const [args, setArgs] = useState(joinArgs(initial?.args ?? []))
+  const [headers, setHeaders] = useState<EntryDraft[]>((initial?.headers ?? []).map((h) => ({ key: h.key, value: '', hasValue: h.hasValue })))
+  const [env, setEnv] = useState<EntryDraft[]>((initial?.env ?? []).map((h) => ({ key: h.key, value: '', hasValue: h.hasValue })))
+  const [busy, setBusy] = useState(false)
+  const toInput = (list: EntryDraft[]) => list.filter((e) => e.key.trim()).map((e) => ({ key: e.key.trim(), value: e.value ? e.value : null }))
+  const submit = async () => {
+    const input: ConnectorInput = {
+      id: initial?.id,
+      name: name.trim(),
+      transport,
+      url: transport === 'http' ? url : null,
+      command: transport === 'stdio' ? command : null,
+      args: transport === 'stdio' ? splitArgs(args) : [],
+      headers: transport === 'http' ? toInput(headers) : [],
+      env: transport === 'stdio' ? toInput(env) : []
+    }
+    setBusy(true)
+    const saved = await act('hub.connectors.save', input)
+    if (!saved) return setBusy(false)
+    // gleich prüfen, damit der Status stimmt
+    const checked = await act('hub.connectors.check', saved.id)
+    setBusy(false)
+    onSaved(checked ?? saved)
+  }
+  return (
+    <Modal
+      title={initial ? `Connector „${initial.name}“ bearbeiten` : 'Connector hinzufügen'}
+      onClose={onClose}
+      width={580}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Abbrechen
+          </Button>
+          <Button variant="primary" disabled={busy || !name.trim() || (transport === 'http' ? !url.trim() : !command.trim())} onClick={() => void submit()}>
+            {busy ? <Spinner /> : null} Speichern und prüfen
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3.5">
+        <div className="flex gap-3">
+          <Field label="Name" hint="Kleinbuchstaben, Ziffern, - und _">
+            <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. linear" />
+          </Field>
+          <Field label="Verbindung">
+            <select className={selectCls} value={transport} onChange={(e) => setTransport(e.target.value as 'http' | 'stdio')}>
+              <option value="http">HTTP (URL)</option>
+              <option value="stdio">Lokaler Befehl (stdio)</option>
+            </select>
+          </Field>
+        </div>
+        {transport === 'http' ? (
+          <>
+            <Field label="URL">
+              <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://mcp.example.com/mcp" />
+            </Field>
+            <EntryEditor label="Kopfzeilen" keyPlaceholder="Authorization" entries={headers} onChange={setHeaders} />
+          </>
+        ) : (
+          <>
+            <div className="flex gap-3">
+              <Field label="Befehl">
+                <input className={inputCls} value={command} onChange={(e) => setCommand(e.target.value)} placeholder="npx" />
+              </Field>
+              <Field label="Argumente" hint='Leerzeichen trennen, "…" fasst zusammen'>
+                <input className={inputCls} value={args} onChange={(e) => setArgs(e.target.value)} placeholder="-y @modelcontextprotocol/server-everything" />
+              </Field>
+            </div>
+            <EntryEditor label="Umgebungsvariablen" keyPlaceholder="API_KEY" entries={env} onChange={setEnv} />
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+export function ConnectorsView() {
+  const list = useApi('hub.connectors.list', [])
+  const [edit, setEdit] = useState<Connector | null | 'new'>(null)
+  const [checking, setChecking] = useState<string | null>(null)
+  const items = list.data ?? []
+
+  const check = async (c: Connector) => {
+    setChecking(c.id)
+    const r = await act('hub.connectors.check', c.id)
+    setChecking(null)
+    list.reload()
+    if (r?.status === 'ok') toast.success(`„${c.name}“ verbunden · ${r.statusDetail}`)
+    else if (r) toast.error(`„${c.name}“: ${r.statusDetail ?? 'nicht erreichbar'}`)
+  }
+  const remove = async (c: Connector) => {
+    if (!window.confirm(`Connector „${c.name}“ entfernen? Gespeicherte Werte werden gelöscht.`)) return
+    await act('hub.connectors.delete', c.id)
+    list.reload()
+  }
+
+  return (
+    <main className="flex min-w-0 flex-1 flex-col">
+      <div className="drag flex h-12 flex-none items-center px-4">
+        <HeaderLead />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
+          <div className="flex items-center gap-3">
+            <h1 className="m-0 font-serif text-[30px] font-normal">Connectors</h1>
+            <Button variant="primary" className="ml-auto" onClick={() => setEdit('new')}>
+              <Plus size={14} /> Connector hinzufügen
+            </Button>
+          </div>
+          <p className="m-0 -mt-2 text-[13px] leading-normal text-muted">Eigene MCP-Server stehen jedem Thread zur Verfügung, egal mit welcher Harness er läuft.</p>
+          {list.loading && !list.data && <Spinner />}
+          {list.data && items.length === 0 && (
+            <Empty title="Noch keine Connectors" icon={<Plug size={18} />}>
+              Trage einen MCP-Server per URL oder als lokalen Befehl ein. Zugangsdaten gibst du selbst ein; sie bleiben verschlüsselt auf diesem Gerät.
+            </Empty>
+          )}
+          <div className="flex flex-col">
+            {items.map((c) => (
+              <div key={c.id} className="flex items-start gap-3 border-b border-[#F0EEEA] py-3.5">
+                <div className="pt-0.5">
+                  <Switch checked={c.enabled} label={c.enabled ? 'Ausschalten' : 'Einschalten'} onChange={(on) => void act('hub.connectors.setEnabled', c.id, on).then(list.reload)} />
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cx('h-[7px] w-[7px] flex-none rounded-full', c.status === 'ok' ? 'bg-[#2E7D57]' : c.status === 'error' ? 'bg-[#C0392B]' : 'bg-[#B5B2AA]')}
+                      title={c.status === 'ok' ? 'Verbunden' : c.status === 'error' ? 'Fehler' : 'Nicht geprüft'}
+                    />
+                    <span className="text-[14px] font-medium">{c.name}</span>
+                    <span className="rounded-md bg-[#F3F1EC] px-1.5 text-[11px] text-[#4A4945]">{c.transport === 'http' ? 'HTTP' : 'stdio'}</span>
+                  </div>
+                  <div className="truncate font-mono text-xs text-[#4A4945]" title={c.transport === 'http' ? (c.url ?? '') : `${c.command} ${joinArgs(c.args)}`}>
+                    {c.transport === 'http' ? c.url : `${c.command} ${joinArgs(c.args)}`}
+                  </div>
+                  {(c.headers.length > 0 || c.env.length > 0) && (
+                    <div className="text-xs text-muted">
+                      {[...c.headers, ...c.env].map((e) => `${e.key}: ${e.hasValue ? '••••••' : 'leer'}`).join(' · ')}
+                    </div>
+                  )}
+                  <div className={cx('text-xs', c.status === 'error' ? 'text-[#A33A31]' : 'text-muted')}>
+                    {c.status === 'unknown' ? 'Noch nicht geprüft' : c.statusDetail}
+                    {c.checkedAt && <span className="text-muted"> · geprüft {relTime(c.checkedAt)}</span>}
+                  </div>
+                  {c.status === 'ok' && c.tools.length > 0 && <div className="truncate text-xs text-faint" title={c.tools.join(', ')}>{c.tools.join(', ')}</div>}
+                </div>
+                <div className="flex flex-none items-center gap-1">
+                  <Button size="sm" onClick={() => void check(c)} disabled={checking === c.id}>
+                    {checking === c.id ? <Spinner /> : <RefreshCw size={12} />} {c.status === 'unknown' ? 'Prüfen' : 'Neu verbinden'}
+                  </Button>
+                  <IconButton label="Bearbeiten" onClick={() => setEdit(c)}>
+                    <Pencil size={14} />
+                  </IconButton>
+                  <IconButton label="Entfernen" onClick={() => void remove(c)}>
+                    <X size={15} />
+                  </IconButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {edit && (
+        <ConnectorDialog
+          initial={edit === 'new' ? null : edit}
+          onClose={() => setEdit(null)}
+          onSaved={(c) => {
+            setEdit(null)
+            list.reload()
+            if (c.status === 'error') toast.error(`Gespeichert, aber nicht erreichbar: ${c.statusDetail ?? ''}`)
+            else toast.success(`„${c.name}“ gespeichert`)
+          }}
+        />
+      )}
+    </main>
+  )
+}

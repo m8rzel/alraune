@@ -1,0 +1,228 @@
+// IPC-Kanäle und Typen für Phase 4: Bibliothek, Docs, geplante Aufgaben, Connectors.
+// Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+import type { Artifact, HarnessId } from '../types'
+
+/** Eigener MCP-Server (Connector), der für alle Harnesses gilt. Zugangsdaten trägt nur der Nutzer selbst ein. */
+export interface McpServerSpec {
+  /** Eindeutiger Name, nur [a-z0-9_-]. */
+  name: string
+  transport: 'http' | 'stdio'
+  /** http: URL */
+  url?: string
+  /** stdio: Befehl und Argumente */
+  command?: string
+  args?: string[]
+  /** Kopfzeilen (http) bzw. Umgebungsvariablen (stdio); Werte kommen aus dem Connector-Speicher. */
+  headers?: Record<string, string>
+  env?: Record<string, string>
+}
+
+// ---------- Bibliothek ----------
+
+/** Herkunft eines Artefakts. thread/coordinator = in Leitstand erzeugt, der Rest importiert. */
+export type ArtifactSource = 'thread' | 'coordinator' | 'upload' | 'link' | 'chatgpt' | 'gemini' | 'v0'
+export const ARTIFACT_SOURCE_LABELS: Record<ArtifactSource, string> = {
+  thread: 'Thread',
+  coordinator: 'Koordinator',
+  upload: 'Upload',
+  link: 'Link',
+  chatgpt: 'ChatGPT',
+  gemini: 'Gemini',
+  v0: 'v0'
+}
+/** Quellen, die man beim Import wählen kann. */
+export const IMPORT_SOURCES: ArtifactSource[] = ['upload', 'link', 'chatgpt', 'gemini', 'v0']
+
+export interface HubArtifact extends Artifact {
+  source: ArtifactSource
+  /** Ursprungs-URL bei Link-Importen (sonst null). */
+  originUrl: string | null
+  commentCount: number
+}
+
+export interface ArtifactVersion {
+  id: string
+  artifactId: string
+  version: number
+  kind: Artifact['kind']
+  /** Pfad relativ zum Artefakt-Ordner bzw. URL bei kind=link. */
+  path: string
+  note: string | null
+  createdAt: string
+}
+
+/** Inhalt einer (älteren) Version für die Vorschau. */
+export interface ArtifactVersionPreview {
+  kind: Artifact['kind']
+  /** html/markdown: fertiges HTML für ein abgeschottetes iframe (srcdoc). */
+  html?: string
+  /** image: data-URL. */
+  dataUrl?: string
+  /** link: URL. */
+  url?: string
+  /** Dateiname bei kind=file ohne Vorschau. */
+  fileName?: string
+}
+
+export interface ArtifactComment {
+  id: string
+  artifactId: string
+  version: number
+  body: string
+  /** Wohin der Kommentar ging: an den erzeugenden Thread oder in den Projekt-Chat. */
+  deliveredTo: 'thread' | 'chat' | null
+  threadId: string | null
+  error: string | null
+  createdAt: string
+}
+
+// ---------- Docs ----------
+
+export interface HubDoc {
+  id: string
+  projectId: string
+  title: string
+  content: string
+  version: number
+  openComments: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface HubDocVersion {
+  id: string
+  docId: string
+  version: number
+  title: string
+  content: string
+  author: string
+  createdAt: string
+}
+
+export interface HubDocComment {
+  id: string
+  docId: string
+  /** Version des Docs beim Kommentieren. */
+  version: number
+  /** Anker: zitierte Textstelle. Leer = Kommentar zum ganzen Doc. */
+  quote: string
+  body: string
+  resolved: boolean
+  /** An diesen Thread geschickt (oder null). */
+  threadId: string | null
+  sentAt: string | null
+  createdAt: string
+}
+
+// ---------- Geplante Aufgaben ----------
+
+export type ScheduleFrequency = 'daily' | 'weekly'
+export type ScheduleMode = 'coordinator' | 'thread'
+
+export interface ScheduleInput {
+  id?: string
+  projectId: string
+  title: string
+  frequency: ScheduleFrequency
+  /** Lokale Uhrzeit HH:MM. */
+  time: string
+  /** Wochentage 0 = Sonntag … 6 = Samstag; nur bei weekly. */
+  weekdays: number[]
+  mode: ScheduleMode
+  prompt: string
+  /** Nur mode=thread; leer = Router entscheidet. */
+  harness?: HarnessId | null
+  model?: string | null
+  enabled?: boolean
+}
+
+export interface ScheduledTask extends Required<Omit<ScheduleInput, 'id' | 'harness' | 'model'>> {
+  id: string
+  harness: HarnessId | null
+  model: string | null
+  nextRunAt: string | null
+  lastRunAt: string | null
+  /** Bei mode=thread: der zuletzt gestartete Thread. */
+  lastThreadId: string | null
+  lastStatus: 'ok' | 'error' | null
+  lastError: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+// ---------- Connectors ----------
+
+/** Kopfzeile/Umgebungsvariable in der Oberfläche: der Wert wird nie zurückgegeben, nur ob einer gesetzt ist. */
+export interface MaskedEntry {
+  key: string
+  hasValue: boolean
+}
+
+export interface ConnectorView {
+  id: string
+  name: string
+  transport: 'http' | 'stdio'
+  url: string | null
+  command: string | null
+  args: string[]
+  enabled: boolean
+  headers: MaskedEntry[]
+  env: MaskedEntry[]
+  status: 'unknown' | 'ok' | 'error'
+  statusDetail: string | null
+  tools: string[]
+  checkedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ConnectorInput {
+  id?: string
+  name: string
+  transport: 'http' | 'stdio'
+  url?: string | null
+  command?: string | null
+  args?: string[]
+  enabled?: boolean
+  /** value undefined/null = vorhandenen Wert behalten; Einträge, die fehlen, werden gelöscht. */
+  headers?: { key: string; value?: string | null }[]
+  env?: { key: string; value?: string | null }[]
+}
+
+export interface HubApi {
+  'hub.artifacts.list': (projectId: string | null) => HubArtifact[]
+  /** Datei-Dialog; htmlOnly beschränkt auf .html/.htm. */
+  'hub.artifacts.pickFile': (opts?: { htmlOnly?: boolean }) => string | null
+  'hub.artifacts.importFile': (input: { projectId: string; filePath: string; title?: string; source?: ArtifactSource }) => HubArtifact
+  'hub.artifacts.importLink': (input: { projectId: string; url: string; title?: string; source?: ArtifactSource }) => HubArtifact
+  'hub.artifacts.setSource': (artifactId: string, source: ArtifactSource) => HubArtifact
+  'hub.artifacts.versions': (artifactId: string) => ArtifactVersion[]
+  'hub.artifacts.uploadVersion': (artifactId: string, filePath: string, note?: string) => HubArtifact
+  'hub.artifacts.restoreVersion': (artifactId: string, version: number) => HubArtifact
+  'hub.artifacts.versionPreview': (artifactId: string, version: number) => ArtifactVersionPreview
+  'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
+  'hub.artifacts.comment': (artifactId: string, body: string) => ArtifactComment
+
+  'hub.docs.list': (projectId: string) => HubDoc[]
+  'hub.docs.create': (projectId: string, title: string) => HubDoc
+  'hub.docs.save': (docId: string, patch: { content?: string; title?: string }) => HubDoc
+  'hub.docs.versions': (docId: string) => HubDocVersion[]
+  'hub.docs.restore': (docId: string, version: number) => HubDoc
+  'hub.docs.comments': (docId: string) => HubDocComment[]
+  'hub.docs.comment': (input: { docId: string; quote: string; body: string; threadId?: string | null }) => HubDocComment
+  'hub.docs.resolveComment': (commentId: string, resolved: boolean) => HubDocComment
+  'hub.docs.sendComment': (commentId: string, threadId: string) => HubDocComment
+
+  'hub.schedules.list': (projectId?: string | null) => ScheduledTask[]
+  'hub.schedules.save': (input: ScheduleInput) => ScheduledTask
+  'hub.schedules.setEnabled': (id: string, enabled: boolean) => ScheduledTask
+  'hub.schedules.runNow': (id: string) => ScheduledTask
+  'hub.schedules.delete': (id: string) => void
+
+  'hub.connectors.list': () => ConnectorView[]
+  'hub.connectors.save': (input: ConnectorInput) => ConnectorView
+  'hub.connectors.setEnabled': (id: string, enabled: boolean) => ConnectorView
+  /** Status prüfen bzw. „Neu verbinden“: initialize + tools/list. */
+  'hub.connectors.check': (id: string) => ConnectorView
+  'hub.connectors.delete': (id: string) => void
+}

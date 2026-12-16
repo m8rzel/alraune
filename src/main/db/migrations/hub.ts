@@ -1,0 +1,120 @@
+// Eigene Migrationen für Phase 4: Bibliothek, Docs, geplante Aufgaben, Connectors.
+// Nur anhängen, nie einen Eintrag ändern; name ist eindeutig und dauerhaft.
+import type { FeatureMigration } from './types'
+
+export const migrations: FeatureMigration[] = [
+  {
+    name: 'hub-1-library-docs-schedules-connectors',
+    sql: `
+  CREATE TABLE hub_artifact_meta (
+    artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    origin_url TEXT
+  );
+
+  CREATE TABLE hub_artifact_versions (
+    id TEXT PRIMARY KEY,
+    artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    path TEXT NOT NULL,
+    note TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX hub_artifact_versions_nr ON hub_artifact_versions(artifact_id, version);
+
+  CREATE TABLE hub_artifact_comments (
+    id TEXT PRIMARY KEY,
+    artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    delivered_to TEXT,
+    thread_id TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX hub_artifact_comments_art ON hub_artifact_comments(artifact_id, created_at);
+
+  CREATE TABLE hub_docs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX hub_docs_project ON hub_docs(project_id, updated_at);
+
+  CREATE TABLE hub_doc_versions (
+    id TEXT PRIMARY KEY,
+    doc_id TEXT NOT NULL REFERENCES hub_docs(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    author TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX hub_doc_versions_nr ON hub_doc_versions(doc_id, version);
+
+  CREATE TABLE hub_doc_comments (
+    id TEXT PRIMARY KEY,
+    doc_id TEXT NOT NULL REFERENCES hub_docs(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    quote TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    resolved INTEGER NOT NULL DEFAULT 0,
+    thread_id TEXT,
+    sent_at TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX hub_doc_comments_doc ON hub_doc_comments(doc_id, created_at);
+
+  CREATE TABLE hub_schedules (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    frequency TEXT NOT NULL,
+    time TEXT NOT NULL,
+    weekdays TEXT NOT NULL DEFAULT '[]',
+    mode TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    harness TEXT,
+    model TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    next_run_at TEXT,
+    last_run_at TEXT,
+    last_thread_id TEXT,
+    last_status TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE hub_connectors (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    transport TEXT NOT NULL,
+    url TEXT,
+    command TEXT,
+    args TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'unknown',
+    status_detail TEXT,
+    tools TEXT NOT NULL DEFAULT '[]',
+    checked_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  -- Werte von Kopfzeilen/Umgebung getrennt von der Konfiguration, verschlüsselt (Schlüsselbund über safeStorage).
+  CREATE TABLE hub_connector_secrets (
+    connector_id TEXT NOT NULL REFERENCES hub_connectors(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value_enc TEXT NOT NULL,
+    PRIMARY KEY (connector_id, kind, key)
+  );
+  `
+  }
+]

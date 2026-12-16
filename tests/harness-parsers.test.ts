@@ -2,12 +2,12 @@
 // Claude-Code-Zeilen sind gekürzte echte Ausgaben von claude 2.1.348; Codex, Gemini und OpenCode nach offizieller Doku.
 import { describe, expect, it } from 'vitest'
 import { CLAUDE_MCP_TOOL_TIMEOUT, ClaudeStreamParser, buildClaudeArgs, claudeAllowedTools, claudeMcpConfig } from '../src/main/harness/claude-code'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CodexJsonParser, buildCodexArgs, codexFallbackModel } from '../src/main/harness/codex'
+import { CodexJsonParser, buildCodexArgs, codexExtraMcp, codexFallbackModel, isCodexNotice } from '../src/main/harness/codex'
 import { GeminiStreamParser, buildGeminiArgs, geminiSettings } from '../src/main/harness/gemini'
-import { OpenCodeEventParser, SseParser, splitModel } from '../src/main/harness/opencode'
+import { OpenCodeEventParser, OpenCodeSecretFiles, SseParser, opencodeConfig, splitModel } from '../src/main/harness/opencode'
 import type { HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
 import { LineSplitter, parseJsonLine, summarizeToolUse } from '../src/main/harness/util'
 
@@ -225,6 +225,49 @@ describe('OpenCode', () => {
   })
 })
 
+describe('Connector-Geheimnisse nicht für Shell-Befehle der Harness sichtbar', () => {
+  const secretInput: HarnessRunInput = {
+    ...baseInput,
+    extraMcp: [
+      { name: 'github', transport: 'http', url: 'https://mcp.example/gh', headers: { Authorization: 'Bearer GEHEIM1', 'X-Api': 'GEHEIM3' } },
+      { name: 'files', transport: 'stdio', command: 'npx', args: ['-y', 'files-mcp'], env: { FILES_TOKEN: 'GEHEIM2' } }
+    ]
+  }
+
+  it('Codex: Werte nur in der Umgebung, Namen fallen unter Codex-Ausschluss und werden für die Shell geleert', () => {
+    const args = buildCodexArgs(secretInput)
+    expect(args.join(' ')).not.toMatch(/GEHEIM|geheim/)
+    const env = { ...codexExtraMcp(secretInput.extraMcp).env, LEITSTAND_MCP_TOKEN: 'geheim' }
+    for (const name of Object.keys(env)) {
+      // Codex' Standard-Ausschluss (*KEY*/*SECRET*/*TOKEN*) greift …
+      expect(name, name).toMatch(/KEY|SECRET|TOKEN/i)
+      // … und zusätzlich leert shell_environment_policy.set den Wert für Shell-Befehle
+      expect(args).toContain(`shell_environment_policy.set.${name}=""`)
+    }
+    expect(args).not.toContain('shell_environment_policy.exclude') // würde eine eigene exclude-/filters-Konfiguration überschreiben
+  })
+
+  it('OpenCode: Konfiguration enthält nur {file:…}-Verweise auf 0600-Dateien, die nach dem Lauf gelöscht werden', () => {
+    const s = new OpenCodeSecretFiles()
+    const text = JSON.stringify(opencodeConfig(secretInput, {}, s.ref))
+    expect(text).not.toMatch(/GEHEIM|geheim/)
+    const refs = [...text.matchAll(/\{file:([^}]+)\}/g)].map((m) => m[1])
+    expect(refs).toHaveLength(4) // 2 Kopfzeilen, 1 Umgebungswert, Leitstand-Token
+    expect(statSync(s.path!).mode & 0o777).toBe(0o700)
+    for (const f of refs) expect(statSync(f).mode & 0o777).toBe(0o600)
+    expect(refs.map((f) => readFileSync(f, 'utf8')).sort()).toEqual(['Bearer GEHEIM1', 'Bearer geheim', 'GEHEIM2', 'GEHEIM3'])
+    const cfg = JSON.parse(text)
+    expect(cfg.mcp.files.environment.FILES_TOKEN).toMatch(/^\{file:\/.+\}$/)
+    s.cleanup()
+    for (const f of refs) expect(existsSync(f)).toBe(false)
+  })
+
+  it('Claude Code und Gemini: Werte nur in der Konfigurationsdatei, nicht in Argumenten', () => {
+    expect(buildClaudeArgs(secretInput, [], '/tmp/x.json').join(' ')).not.toMatch(/GEHEIM|geheim/)
+    expect(buildGeminiArgs(secretInput).join(' ')).not.toMatch(/GEHEIM|geheim/)
+  })
+})
+
 describe('Werkzeug-Zusammenfassung', () => {
   it('kurze deutsche Beschreibungen', () => {
     expect(summarizeToolUse('Read', { file_path: '/a/b/c.ts' })).toBe('Liest c.ts')
@@ -246,4 +289,11 @@ describe('codexFallbackModel', () => {
   it('weicht bei gesperrtem Modell auf das erste freigegebene aus', () => expect(codexFallbackModel(home('model = "m-hidden"\n'))).toBe('m-a'))
   it('ohne Modell in config.toml bleibt Codex-Standard', () => expect(codexFallbackModel(home('approval_policy = "never"\n'))).toBeNull())
   it('ohne Modell-Cache kein Ausweichen', () => expect(codexFallbackModel(home('model = "x"\n', false))).toBeNull())
+})
+
+describe('isCodexNotice', () => {
+  it('erkennt Hinweise, die keine Fehler sind', () => {
+    expect(isCodexNotice('clamping SessionEnd hook timeout to 3s in /x/hooks.json')).toBe(true)
+    expect(isCodexNotice('stream disconnected before completion')).toBe(false)
+  })
 })

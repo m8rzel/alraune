@@ -4,6 +4,7 @@ import type { HarnessInfo, RoutingRule } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { RuleDialog } from '../components/RuleDialog'
+import { QuotaPanel } from '../components/phase2/QuotaPanel'
 import { Button, Empty, HarnessTile, IconButton, Pill, Spinner, Switch } from '../components/ui'
 import { act, run, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
@@ -64,6 +65,7 @@ export function HarnessView() {
   const refresh = async () => {
     setRefreshing(true)
     const res = await act('harness.refresh')
+    await act('quota.refresh')
     setRefreshing(false)
     if (res) harness.reload()
   }
@@ -102,6 +104,8 @@ export function HarnessView() {
             )}
             {harness.data?.map((h, i) => <HarnessRow key={h.id} h={h} first={i === 0} />)}
           </section>
+
+          <QuotaPanel />
 
           <section className="flex flex-col gap-2.5">
             <div className="flex items-baseline gap-2">

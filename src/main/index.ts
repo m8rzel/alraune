@@ -1,13 +1,19 @@
 import { app, BrowserWindow, nativeTheme, shell } from 'electron'
+import { execFileSync } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { UI_EVENT_CHANNEL } from '@shared/ipc'
 import { handleArtifactProtocol, registerArtifactScheme } from './artifact-protocol'
 import { addUiSink } from './bus'
 import { initContext } from './context'
+import { registerBrowserIpc } from './browser/ipc'
 import { registerCoordinatorIpc } from './coordinator/ipc'
 import { registerHandoffIpc } from './handoff/ipc'
+import { registerHubIpc } from './hub/ipc'
+import { stopScheduler } from './hub/scheduler'
 import { registerCoreIpc } from './ipc/core'
+import { registerLocationsIpc } from './locations/ipc'
+import { registerPhase2Ipc } from './permissions/ipc'
 import { registerThreadIpc } from './threads/ipc'
 import { runningCount, stopAllThreads } from './threads/manager'
 import { closeAllPtys } from './threads/pty'
@@ -17,6 +23,23 @@ const dataDir = process.env.LEITSTAND_DATA_DIR || join(app.getPath('userData'), 
 if (process.env.LEITSTAND_DATA_DIR) app.setPath('userData', join(process.env.LEITSTAND_DATA_DIR, 'electron'))
 
 registerArtifactScheme()
+adoptLoginShellPath()
+
+/**
+ * Aus dem Finder gestartet erbt die App nur einen kargen PATH; die CLIs (claude, codex, gemini, opencode)
+ * liegen aber oft in Ordnern, die erst die Login-Shell setzt. Deshalb deren PATH einmal übernehmen.
+ */
+function adoptLoginShellPath(): void {
+  if (process.platform !== 'darwin' || !app.isPackaged) return
+  try {
+    const shellBin = process.env.SHELL || '/bin/zsh'
+    const out = execFileSync(shellBin, ['-ilc', 'printf "__PATH__%s" "$PATH"'], { encoding: 'utf8', timeout: 5000 })
+    const p = out.split('__PATH__').pop()?.trim()
+    if (p) process.env.PATH = [...new Set([...p.split(':'), ...(process.env.PATH ?? '').split(':')])].filter(Boolean).join(':')
+  } catch (err) {
+    console.warn('[start] PATH der Login-Shell nicht lesbar:', err)
+  }
+}
 
 function deviceName(): string {
   return process.env.LEITSTAND_DEVICE_NAME || hostname().replace(/\.local$/, '')
@@ -62,6 +85,10 @@ app.whenReady().then(async () => {
   registerThreadIpc()
   registerCoordinatorIpc()
   registerHandoffIpc()
+  registerPhase2Ipc()
+  registerBrowserIpc()
+  registerLocationsIpc()
+  registerHubIpc()
   // Module mit Hintergrunddiensten hängen sich über startServices ein (siehe services/startup.ts)
   const { startServices } = await import('./services/startup')
   await startServices()
@@ -77,6 +104,7 @@ function installQuitHook(): void {
   let quitting = false
   app.on('before-quit', (e) => {
     closeAllPtys()
+    stopScheduler()
     if (quitting || runningCount() === 0) return
     quitting = true
     e.preventDefault()

@@ -1,0 +1,244 @@
+// Geplante Aufgaben: Übersicht (nächster/letzter Lauf, an/aus, jetzt ausführen) und Anlegen/Bearbeiten.
+import { useEffect, useState } from 'react'
+import { CalendarClock, Pencil, Play, Plus, X } from 'lucide-react'
+import type { ScheduledTask, ScheduleInput } from '@shared/api/hub'
+import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
+import { HeaderLead } from '../components/HeaderLead'
+import { ProjectSelect, selectCls } from '../components/hub/ImportDialog'
+import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch, textareaCls } from '../components/ui'
+import { act, useApi } from '../lib/api'
+import { cx, relTime } from '../lib/format'
+import { useStore } from '../lib/store'
+import { toast } from '../lib/toast'
+
+const DAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
+
+function rhythm(t: Pick<ScheduledTask, 'frequency' | 'time' | 'weekdays'>): string {
+  if (t.frequency === 'daily') return `Täglich um ${t.time}`
+  const days = DAY_ORDER.filter((d) => t.weekdays.includes(d)).map((d) => DAYS[d])
+  return `${days.join(', ')} um ${t.time}`
+}
+
+function when(iso: string | null): string {
+  if (!iso) return '–'
+  return new Date(iso).toLocaleString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput; onClose: () => void; onSaved: () => void }) {
+  const s = useStore()
+  const projects = s.projects.filter((p) => !p.archived)
+  const [v, setV] = useState<ScheduleInput>(initial)
+  const set = (patch: Partial<ScheduleInput>) => setV((x) => ({ ...x, ...patch }))
+  const toggleDay = (d: number) => set({ weekdays: v.weekdays.includes(d) ? v.weekdays.filter((x) => x !== d) : [...v.weekdays, d] })
+  const ready = v.projectId && v.title.trim() && v.prompt.trim() && /^\d{2}:\d{2}$/.test(v.time) && (v.frequency === 'daily' || v.weekdays.length > 0)
+  const submit = async () => {
+    if (!ready) return
+    const r = await act('hub.schedules.save', v)
+    if (r) onSaved()
+  }
+  return (
+    <Modal
+      title={v.id ? 'Geplante Aufgabe bearbeiten' : 'Neue geplante Aufgabe'}
+      onClose={onClose}
+      width={560}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Abbrechen
+          </Button>
+          <Button variant="primary" disabled={!ready} onClick={() => void submit()}>
+            Speichern
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3.5">
+        <div className="flex gap-3">
+          <Field label="Titel">
+            <input className={inputCls} value={v.title} onChange={(e) => set({ title: e.target.value })} placeholder="z. B. Morgenbericht" />
+          </Field>
+          <ProjectSelect projects={projects} value={v.projectId} onChange={(projectId) => set({ projectId })} />
+        </div>
+        <div className="flex gap-3">
+          <Field label="Rhythmus">
+            <select className={selectCls} value={v.frequency} onChange={(e) => set({ frequency: e.target.value as ScheduleInput['frequency'] })}>
+              <option value="daily">Täglich</option>
+              <option value="weekly">Wöchentlich</option>
+            </select>
+          </Field>
+          <Field label="Uhrzeit">
+            <input type="time" className={inputCls} value={v.time} onChange={(e) => set({ time: e.target.value })} />
+          </Field>
+        </div>
+        {v.frequency === 'weekly' && (
+          <div role="group" aria-label="Wochentage" className="flex gap-1.5">
+            {DAY_ORDER.map((d) => (
+              <button
+                key={d}
+                onClick={() => toggleDay(d)}
+                className={cx('h-[30px] w-10 rounded-full border text-xs font-medium', v.weekdays.includes(d) ? 'border-ink bg-ink text-white' : 'border-[#E3E1DB] bg-white text-[#33322F] hover:bg-[#F7F6F3]')}
+              >
+                {DAYS[d]}
+              </button>
+            ))}
+          </div>
+        )}
+        <Field label="Ausführen als">
+          <select className={selectCls} value={v.mode} onChange={(e) => set({ mode: e.target.value as ScheduleInput['mode'] })}>
+            <option value="coordinator">Auftrag an den Koordinator (Projekt-Chat)</option>
+            <option value="thread">Direkt einen Thread starten</option>
+          </select>
+        </Field>
+        {v.mode === 'thread' && (
+          <div className="flex gap-3">
+            <Field label="Harness" hint="Leer = Routing entscheidet">
+              <select className={selectCls} value={v.harness ?? ''} onChange={(e) => set({ harness: (e.target.value || null) as HarnessId | null })}>
+                <option value="">Automatisch</option>
+                {HARNESS_IDS.map((h) => (
+                  <option key={h} value={h}>
+                    {HARNESS_LABELS[h]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Modell" hint="Optional">
+              <input className={inputCls} value={v.model ?? ''} onChange={(e) => set({ model: e.target.value })} />
+            </Field>
+          </div>
+        )}
+        <Field label="Auftrag">
+          <textarea rows={5} className={textareaCls} value={v.prompt} onChange={(e) => set({ prompt: e.target.value })} placeholder="Was soll jedes Mal passieren?" />
+        </Field>
+      </div>
+    </Modal>
+  )
+}
+
+export function ScheduleView() {
+  const s = useStore()
+  const list = useApi('hub.schedules.list', [null], (e) => e.type === 'thread.updated')
+  const [edit, setEdit] = useState<ScheduleInput | null>(null)
+  const [running, setRunning] = useState<string | null>(null)
+  const tasks = list.data ?? []
+  const projectName = (id: string) => s.projects.find((p) => p.id === id)?.name ?? ''
+
+  // Nächster/letzter Lauf ändern sich durch den Takt im Hauptprozess
+  useEffect(() => {
+    const t = setInterval(list.reload, 30_000)
+    return () => clearInterval(t)
+  }, [list.reload])
+
+  const blank = (): ScheduleInput => ({
+    projectId: s.projectId ?? s.projects.find((p) => !p.archived)?.id ?? '',
+    title: '',
+    frequency: 'daily',
+    time: '08:00',
+    weekdays: [1],
+    mode: 'coordinator',
+    prompt: '',
+    harness: null,
+    model: null,
+    enabled: true
+  })
+  const runNow = async (t: ScheduledTask) => {
+    setRunning(t.id)
+    const r = await act('hub.schedules.runNow', t.id)
+    setRunning(null)
+    list.reload()
+    if (r?.lastStatus === 'error') toast.error(r.lastError ?? 'Fehlgeschlagen')
+    else if (r) toast.success(t.mode === 'thread' ? 'Thread gestartet' : 'An den Koordinator geschickt')
+  }
+  const remove = async (t: ScheduledTask) => {
+    if (!window.confirm(`„${t.title}“ wirklich löschen?`)) return
+    await act('hub.schedules.delete', t.id)
+    list.reload()
+  }
+
+  return (
+    <main className="flex min-w-0 flex-1 flex-col">
+      <div className="drag flex h-12 flex-none items-center px-4">
+        <HeaderLead />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
+          <div className="flex items-center gap-3">
+            <h1 className="m-0 font-serif text-[30px] font-normal">Geplante Aufgaben</h1>
+            <Button variant="primary" className="ml-auto" onClick={() => setEdit(blank())} disabled={s.projects.length === 0}>
+              <Plus size={14} /> Neue Aufgabe
+            </Button>
+          </div>
+          {list.loading && !list.data && <Spinner />}
+          {list.data && tasks.length === 0 && (
+            <Empty title="Noch nichts geplant" icon={<CalendarClock size={18} />}>
+              Wiederkehrende Aufträge, z. B. jeden Morgen einen Statusbericht oder freitags ein Abhängigkeits-Update. Verpasste Läufe holt Leitstand beim nächsten Start einmal nach.
+            </Empty>
+          )}
+          <div className="flex flex-col">
+            {tasks.map((t) => (
+              <div key={t.id} className="flex items-start gap-3 border-b border-[#F0EEEA] py-3.5">
+                <div className="pt-0.5">
+                  <Switch checked={t.enabled} label={t.enabled ? 'Ausschalten' : 'Einschalten'} onChange={(on) => void act('hub.schedules.setEnabled', t.id, on).then(list.reload)} />
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <div className="flex items-baseline gap-2">
+                    <span className="truncate text-[14px] font-medium">{t.title}</span>
+                    <span className="text-xs text-muted">{projectName(t.projectId)}</span>
+                  </div>
+                  <div className="text-[13px] text-[#4A4945]">
+                    {rhythm(t)} · {t.mode === 'coordinator' ? 'an den Koordinator' : `Thread${t.harness ? ` mit ${HARNESS_LABELS[t.harness]}` : ''}`}
+                  </div>
+                  <div className="flex flex-wrap gap-x-4 text-xs text-muted">
+                    <span>Nächster Lauf: {t.enabled ? when(t.nextRunAt) : 'aus'}</span>
+                    <span>
+                      Letzter Lauf: {t.lastRunAt ? relTime(t.lastRunAt) : '–'}
+                      {t.lastStatus === 'error' && <span className="text-[#A33A31]" title={t.lastError ?? ''}> · fehlgeschlagen</span>}
+                      {t.lastThreadId && (
+                        <>
+                          {' · '}
+                          <button className="underline decoration-[#C9C7C1] underline-offset-2 hover:text-ink" onClick={() => s.openThread(t.projectId, t.lastThreadId!)}>
+                            Thread öffnen
+                          </button>
+                        </>
+                      )}
+                      {t.lastRunAt && t.mode === 'coordinator' && t.lastStatus === 'ok' && (
+                        <>
+                          {' · '}
+                          <button className="underline decoration-[#C9C7C1] underline-offset-2 hover:text-ink" onClick={() => s.openProject(t.projectId)}>
+                            Projekt-Chat
+                          </button>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  {t.lastStatus === 'error' && t.lastError && <div className="text-xs text-[#A33A31]">{t.lastError}</div>}
+                </div>
+                <div className="flex flex-none items-center gap-1">
+                  <Button size="sm" onClick={() => void runNow(t)} disabled={running === t.id}>
+                    <Play size={12} /> Jetzt ausführen
+                  </Button>
+                  <IconButton label="Bearbeiten" onClick={() => setEdit({ ...t })}>
+                    <Pencil size={14} />
+                  </IconButton>
+                  <IconButton label="Löschen" onClick={() => void remove(t)}>
+                    <X size={15} />
+                  </IconButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {edit && (
+        <ScheduleDialog
+          initial={edit}
+          onClose={() => setEdit(null)}
+          onSaved={() => {
+            setEdit(null)
+            list.reload()
+          }}
+        />
+      )}
+    </main>
+  )
+}

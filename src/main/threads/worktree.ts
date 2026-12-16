@@ -1,10 +1,15 @@
 // Arbeitsordner je Thread: eigener Git-Worktree, wenn der Projektordner ein Git-Repo mit mindestens einem Commit ist,
-// sonst der Projektordner selbst.
+// sonst der Projektordner selbst. Bei SSH-Orten wird der Worktree per git über ssh am Ziel angelegt
+// (<repo>.leitstand-worktrees/<threadId>), bei Docker lokal (der Container sieht ihn per Bind-Mount).
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { slugify } from '../db/repo'
+import { getRepo } from '../context'
+import { workLocationFor } from '../harness/types'
 import { childPathEnv } from '../harness/util'
+import { containerMountsPath } from '../locations/docker'
+import { prepareRemoteWorktree } from '../locations/remote'
 
 export interface Workdir {
   /** Arbeitsordner (cwd) des Threads. */
@@ -29,8 +34,32 @@ export function branchNameFor(title: string, threadId: string): string {
   return `leitstand/${slug}-${short}`
 }
 
-export async function prepareWorkdir(opts: { projectPath: string; dataDir: string; projectId: string; threadId: string; title: string }): Promise<Workdir> {
+/** Project.location des Projekts, falls der Aufrufer ihn nicht mitgibt (ohne initialisierten Kontext: lokal). */
+function projectLocation(projectId: string): string {
+  try {
+    return getRepo().getProject(projectId)?.location ?? 'local'
+  } catch {
+    return 'local'
+  }
+}
+
+export async function prepareWorkdir(opts: {
+  projectPath: string
+  dataDir: string
+  projectId: string
+  threadId: string
+  title: string
+  /** Project.location ('local' | 'docker:<c>' | 'ssh:<host>'); fehlt er, wird er aus der DB gelesen. */
+  location?: string
+}): Promise<Workdir> {
   const plain = (note: string): Workdir => ({ path: opts.projectPath, branch: null, kind: 'project', note })
+  const loc = workLocationFor(opts.location ?? projectLocation(opts.projectId), opts.projectPath)
+  if (loc.kind === 'ssh' && loc.host) {
+    const r = await prepareRemoteWorktree(loc.host, opts.projectPath, opts.threadId, branchNameFor(opts.title, opts.threadId))
+    if (r.kind === 'worktree') workLocationFor(`ssh:${loc.host}`, r.path) // Ort für den Lauf im Worktree merken
+    return { path: r.path, branch: r.branch, kind: r.kind, note: r.note }
+  }
+  if (loc.kind === 'cloud') return plain('Arbeitsort „cloud“ wird noch nicht unterstützt.')
   if (!existsSync(opts.projectPath)) return plain(`Projektordner ${opts.projectPath} fehlt – Thread arbeitet ohne eigenen Worktree.`)
 
   const top = await git(opts.projectPath, ['rev-parse', '--show-toplevel'])
@@ -39,6 +68,8 @@ export async function prepareWorkdir(opts: { projectPath: string; dataDir: strin
   if (!head.ok) return plain('Git-Repo hat noch keinen Commit – Thread arbeitet direkt im Projektordner.')
 
   const wtRoot = join(opts.dataDir, 'worktrees', opts.projectId, opts.threadId)
+  if (loc.kind === 'docker' && loc.host && !(await containerMountsPath(loc.host, wtRoot)))
+    return plain(`Container ${loc.host} sieht den Worktree-Ordner nicht (kein Bind-Mount) – Thread arbeitet direkt im Projektordner.`)
   // Projektordner kann ein Unterordner des Repos sein → derselbe Unterordner im Worktree
   const sub = relative(realpathSync(top.out), realpathSync(opts.projectPath))
   const cwd = sub ? join(wtRoot, sub) : wtRoot

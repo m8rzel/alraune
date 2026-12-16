@@ -20,6 +20,10 @@ import type {
   ThreadStatus,
   UiEvent
 } from './types'
+import type { BrowserApi } from './api/browser'
+import type { HubApi } from './api/hub'
+import type { LocationsApi } from './api/locations'
+import type { Phase2Api } from './api/phase2'
 
 export interface ThreadDetail {
   thread: Thread
@@ -61,7 +65,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi {
   'app.info': () => AppInfo
 
   'projects.list': () => Project[]

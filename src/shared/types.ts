@@ -102,6 +102,8 @@ export type MessageRole = 'user' | 'coordinator' | 'thread' | 'system'
  * - artifact: Artefakt-Kachel (meta.artifactId)
  * - status: kurze Statuszeile (z. B. "Codex gewählt, weil …")
  * - error
+ * - activity: Aktivitätskarte eines Werkzeugs mit eigenem Aussehen (meta.activity: 'browser' | 'app' …),
+ *   dargestellt von components/ActivityCard.tsx
  */
 export type MessageKind =
   | 'text'
@@ -113,6 +115,7 @@ export type MessageKind =
   | 'artifact'
   | 'status'
   | 'error'
+  | 'activity'
 
 export interface Message {
   id: string

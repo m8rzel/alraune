@@ -11,10 +11,17 @@ import type { ChecklistState, HarnessId, Message, MessageKind, MessageRole, Rout
 import { HARNESS_LABELS } from '@shared/types'
 import { emitUi, internal } from '../bus'
 import { getCtx, getRepo } from '../context'
+import { HARNESS_EFFORTS, type ThreadSessionInfo } from '@shared/api/phase2'
+import type { McpServerSpec } from '@shared/api/hub'
+import { nowIso } from '../db/db'
 import { getAdapter } from '../harness/registry'
-import { type HarnessEvent, type HarnessRun, UnsupportedLocationError, workLocationFor } from '../harness/types'
+import { getActiveConnectors } from '../hub/connectors'
+import { assertLocationSupported, type HarnessEvent, type HarnessRun, workLocationFor } from '../harness/types'
 import { getMcpEndpoint } from '../mcp/endpoint'
-import { markHarnessLimited } from '../routing/availability'
+import { availabilityForLocation, getHarnessAvailability, markHarnessLimited } from '../routing/availability'
+import { fallbackStatusText, pickFallbackHarness } from '../routing/fallback'
+import { buildCatchUpNote, buildHandoverContext, gitChanges } from '../routing/handover'
+import { DEFAULT_ORDER } from '../routing/router'
 import { assertProjectUnlocked } from '../services/locks'
 import { recordHarnessSwitch, recordRoutingDecision, resolveRouting } from '../routing/service'
 import { onDecisionAnswered } from '../services/decisions'
@@ -168,6 +175,8 @@ interface RunOptions {
   history?: string | null
   reason?: string | null
   workdirNote?: string | null
+  /** Harnesses, die in dieser Kette schon ins Limit gelaufen sind (Ausweich nicht im Kreis). */
+  tried?: HarnessId[]
 }
 
 function launch(threadId: string, opts: RunOptions): ActiveRun {
@@ -179,7 +188,11 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
     let next: RunOptions | null = opts
     try {
       while (next) {
-        await runOnce(ar, next)
+        const r = await runOnce(ar, next)
+        if (r?.next && !ar.stopping) {
+          next = r.next // Ausweich-Harness nach Limit
+          continue
+        }
         const q = ar.queue.shift()
         next = !ar.stopping && q !== undefined ? { prompt: q, resume: true } : null
       }
@@ -198,7 +211,7 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
   return ar
 }
 
-async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<void> {
+async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOptions } | void> {
   const repo = getRepo()
   let t = repo.getThread(ar.threadId)!
   const project = repo.getProject(t.projectId)!
@@ -212,8 +225,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<void> {
   }
 
   const location = workLocationFor(project.location, t.worktreePath ?? project.path)
-  // Entfernte Orte (VPS/Cloud) kommen später; nie still lokal ausführen.
-  if (location.kind !== 'local') throw new UnsupportedLocationError(location)
+  // Nicht unterstützte Orte (Cloud) nie still lokal ausführen.
+  assertLocationSupported(location)
   const resumeSessionId = opts.resume ? t.sessionId : null
   t = patchThread(t.id, { status: 'running', stepText: resumeSessionId ? 'Setzt fort …' : 'Startet …' })
   const run = adapter.start({
@@ -225,7 +238,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<void> {
     model: t.model,
     effort: t.effort,
     resumeSessionId,
-    mcp
+    mcp,
+    extraMcp: activeConnectors()
   })
   ar.run = run
 
@@ -236,6 +250,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<void> {
   let exitCode: number | null = null
   const errors: string[] = []
   let limitHit = false
+  let limitResetsAt: string | null = null
   const toolNames = new Map<string, string>()
   /** Werkzeug-Aufrufe ohne eigene Nachricht (Checkliste) – deren Ergebnis auch nicht zeigen. */
   const silentTools = new Set<string>()
@@ -253,6 +268,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<void> {
     switch (e.type) {
       case 'session':
         if (e.sessionId && e.sessionId !== repo.getThread(t.id)?.sessionId) repo.updateThread(t.id, { sessionId: e.sessionId })
+        if (e.sessionId) saveThreadSession(t.id, t.harness, e.sessionId)
         break
       case 'text':
         if (e.partial) {
@@ -329,6 +345,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<void> {
       case 'limit':
         finalizeStream()
         limitHit = true
+        limitResetsAt = e.resetsAt ?? limitResetsAt
         try {
           markHarnessLimited(t.harness, e.resetsAt)
         } catch {
@@ -355,7 +372,13 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<void> {
 
   // Abschluss
   const cur = repo.getThread(t.id)!
+  if (cur.sessionId) saveThreadSession(t.id, cur.harness, cur.sessionId) // Zeitpunkt „zuletzt aktiv“ für die Übergabe
   if (ar.stopping) return // stopThread setzt Status selbst
+  // Limit → mit der nächsten verfügbaren Harness weitermachen (Übergabe statt fremder Sitzung)
+  if (limitHit) {
+    const next = await planLimitFallback(cur, opts, limitResetsAt)
+    if (next) return { next }
+  }
   // Weitere Nachricht in der Warteschlange → kein Abschluss, nächster Lauf folgt
   if (ar.queue.length) return
 
@@ -386,6 +409,132 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Sitzungen je Harness, Übergabe und Ausweich bei Limit
+
+/** Connectors des Nutzers (entschlüsselt); Fehler dürfen den Lauf nicht verhindern. */
+function activeConnectors(): McpServerSpec[] {
+  try {
+    return getActiveConnectors()
+  } catch (err) {
+    console.error('[threads] Connectors nicht lesbar:', (err as Error).message)
+    return []
+  }
+}
+
+const fallbackKey = (threadId: string) => `threads.fallback.${threadId}`
+const nextModelKey = (threadId: string) => `threads.nextModel.${threadId}`
+
+/** Merkt die Sitzungs-ID je Harness am Thread (Tabelle thread_sessions). */
+export function saveThreadSession(threadId: string, harness: HarnessId, sessionId: string): void {
+  try {
+    getRepo()
+      .db.prepare(
+        'INSERT INTO thread_sessions (thread_id, harness, session_id, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(thread_id, harness) DO UPDATE SET session_id = excluded.session_id, updated_at = excluded.updated_at'
+      )
+      .run(threadId, harness, sessionId, nowIso())
+  } catch (err) {
+    console.error('[threads] Sitzung nicht gemerkt:', err)
+  }
+}
+
+export function listThreadSessions(threadId: string): ThreadSessionInfo[] {
+  const rows = getRepo().db.prepare('SELECT harness, session_id, updated_at FROM thread_sessions WHERE thread_id = ? ORDER BY updated_at DESC').all(threadId) as Array<{
+    harness: HarnessId
+    session_id: string
+    updated_at: string
+  }>
+  return rows.map((r) => ({ harness: r.harness, sessionId: r.session_id, updatedAt: r.updated_at }))
+}
+
+/** Modell/Aufwand für die nächste Nachricht. Für eine andere Harness: vorgemerkt bis zum Wechsel. */
+export function setThreadModel(threadId: string, model: string | null, effort: string | null, forHarness?: HarnessId): Thread {
+  const repo = getRepo()
+  const t = repo.getThread(threadId)
+  if (!t) throw new Error('Thread nicht gefunden')
+  const h = forHarness ?? t.harness
+  const m = model?.trim() || null
+  const e = effort && HARNESS_EFFORTS[h].includes(effort) ? effort : null
+  if (effort && !e) throw new Error(`Aufwand „${effort}“ gibt es bei ${HARNESS_LABELS[h]} nicht`)
+  if (h !== t.harness) {
+    repo.setSetting(nextModelKey(threadId), { harness: h, model: m, effort: e })
+    return t
+  }
+  repo.addEvent('thread.model', { harness: h, model: m, effort: e }, t.projectId, threadId)
+  return patchThread(threadId, { model: m, effort: e })
+}
+
+/**
+ * Stellt den Thread auf eine andere Harness um und liefert, wie der nächste Lauf startet:
+ * gab es dort schon eine Sitzung → fortsetzen (mit Kurzfassung des Zwischenstands im Auftrag),
+ * sonst neue Sitzung mit Übergabe-Kontext (Zielbild, Memory, Checkliste, Verlauf, git status/diff --stat).
+ */
+async function switchHarness(threadId: string, to: HarnessId, reason: string, prompt: string): Promise<{ resume: boolean; prompt: string; history: string | null }> {
+  const repo = getRepo()
+  const t = repo.getThread(threadId)!
+  const from = t.harness
+  if (t.sessionId) saveThreadSession(threadId, from, t.sessionId)
+  const prev = listThreadSessions(threadId).find((x) => x.harness === to) ?? null
+  const pending = repo.getSetting<{ harness: HarnessId; model: string | null; effort: string | null } | null>(nextModelKey(threadId), null)
+  const usePending = pending && pending.harness === to
+  if (pending) repo.setSetting(nextModelKey(threadId), null)
+  const effort = usePending ? pending.effort : t.effort && HARNESS_EFFORTS[to].includes(t.effort) ? t.effort : null
+  patchThread(threadId, { harness: to, sessionId: prev?.sessionId ?? null, model: usePending ? pending.model : null, effort })
+
+  const msgs = repo.listMessages(t.projectId, threadId, 2000)
+  // Die gerade gesendete Nachricht ist der Auftrag selbst, nicht Teil des Verlaufs
+  const last = msgs.at(-1)
+  const history = last && last.role !== 'thread' && last.kind === 'text' && last.content === prompt ? msgs.slice(0, -1) : msgs
+  if (prev) {
+    const since = history.filter((m) => m.createdAt > prev.updatedAt)
+    const note = buildCatchUpNote(from, since)
+    return { resume: true, prompt: note ? `${note}\n\n${prompt}` : prompt, history: null }
+  }
+  const docs = repo.listDocs(t.projectId, true)
+  const goal = docs.find((d) => d.kind === 'goal' && d.projectId === t.projectId)?.content ?? null
+  const handover = buildHandoverContext({
+    title: t.title,
+    from,
+    to,
+    reason,
+    goal,
+    memoryTitles: docs.filter((d) => d.kind === 'memory').map((d) => d.title),
+    checklist: repo.getChecklist(threadId),
+    messages: history,
+    git: await gitChanges(t.worktreePath).catch(() => null)
+  })
+  repo.addEvent('thread.handover', { from, to, reason, resumed: false, chars: handover.length }, t.projectId, threadId)
+  return { resume: false, prompt, history: handover }
+}
+
+/** Nach einem Limit: nächste verfügbare Harness laut Ausweich-Reihenfolge, Übergabe vorbereiten. null = keine da. */
+async function planLimitFallback(t: Thread, opts: RunOptions, resetsAt: string | null): Promise<RunOptions | null> {
+  const repo = getRepo()
+  const tried = [...(opts.tried ?? []), t.harness]
+  const dec = repo.latestRoutingDecision(t.id)
+  const rule = dec?.ruleId ? repo.getRule(dec.ruleId) : null
+  const order = repo.getSetting<HarnessId[] | null>(fallbackKey(t.id), null) ?? (rule ? [rule.harness, ...rule.fallback] : DEFAULT_ORDER)
+  let to: HarnessId | null = null
+  try {
+    to = pickFallbackHarness(t.harness, order, availabilityForLocation(await getHarnessAvailability(), repo.getProject(t.projectId)?.location), tried)
+  } catch (err) {
+    console.error('[threads] Ausweich nicht ermittelbar:', err)
+  }
+  if (!to) {
+    statusLine(t, `Kein Ausweich verfügbar: alle anderen Harnesses sind nicht installiert, nicht angemeldet oder im Limit.`, { fallback: false })
+    return null
+  }
+  const text = fallbackStatusText(t.harness, to, resetsAt)
+  const prep = await switchHarness(t.id, to, text.replace(/\.$/, ''), opts.prompt)
+  const cur = repo.getThread(t.id)!
+  repo.addRoutingDecision({ threadId: t.id, projectId: t.projectId, taskKind: dec?.taskKind ?? t.taskKind ?? 'other', harness: to, model: null, ruleId: dec?.ruleId ?? null, reason: text, fallbackUsed: true, overridden: false })
+  repo.addEvent('fallback.used', { from: t.harness, to, reason: text, resetsAt, cause: 'limit' }, t.projectId, t.id)
+  emitUi({ type: 'routing.updated', projectId: t.projectId })
+  statusLine(cur, text, { fallback: true, from: t.harness, to, resetsAt })
+  patchThread(t.id, { stepText: text })
+  return prep.resume ? { prompt: prep.prompt, resume: true, tried } : { prompt: prep.prompt, resume: false, history: prep.history, tried }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Öffentliche Funktionen (Vertrag)
 
 export async function startThread(opts: StartThreadOptions): Promise<Thread> {
@@ -396,7 +545,7 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   assertProjectUnlocked(project.id)
   // Entfernte Arbeitsorte früh ablehnen, bevor Thread und Worktree angelegt werden
   const loc = workLocationFor(project.location, project.path)
-  if (loc.kind !== 'local') throw new UnsupportedLocationError(loc)
+  assertLocationSupported(loc)
 
   const routing =
     opts.routing ??
@@ -409,6 +558,7 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
     effort: routing.effort,
     taskKind: routing.taskKind ?? opts.taskKind ?? null
   })
+  repo.setSetting(fallbackKey(t.id), routing.fallback ?? [])
   try {
     recordRoutingDecision(t.id, t.projectId, routing)
   } catch (err) {
@@ -422,7 +572,7 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
     addMsg({ projectId: t.projectId, threadId: null, role: 'system', kind: 'thread_card', content: t.title, meta: { threadId: t.id, threadTitle: t.title, harness: t.harness, reason: routing.reason } })
   }
 
-  const wd = await prepareWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: t.projectId, threadId: t.id, title: t.title })
+  const wd = await prepareWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: t.projectId, threadId: t.id, title: t.title, location: project.location })
   t = patchThread(t.id, { worktreePath: wd.path, branch: wd.branch })
   statusLine(t, wd.note, { workdir: wd.kind, path: wd.path, branch: wd.branch })
 
@@ -439,7 +589,7 @@ export async function sendToThread(threadId: string, text: string, opts?: SendTo
   addMsg({ projectId: t.projectId, threadId, role: opts?.from === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: text })
   patchThread(threadId, { unread: false })
 
-  // Harness-Wechsel: neue Sitzung, Verlauf als Kontext
+  // Harness-Wechsel: Übergabe-Kontext statt fremder Sitzung; zurück zu einer früheren Harness setzt deren Sitzung fort
   if (opts?.harness && opts.harness !== t.harness) {
     const from = t.harness
     const to: HarnessId = opts.harness
@@ -450,15 +600,14 @@ export async function sendToThread(threadId: string, text: string, opts?: SendTo
     } catch (err) {
       console.error('[threads] Harness-Wechsel nicht gespeichert:', err)
     }
-    const history = buildHistorySummary(threadId)
-    t = patchThread(threadId, { harness: to, sessionId: null, model: null })
-    statusLine(t, `Wechsel von ${HARNESS_LABELS[from]} zu ${HARNESS_LABELS[to]}${mode === 'rule' ? ' – als Regel gemerkt' : ' – nur diesmal'}. Verlauf wird übergeben.`, {
-      switch: true,
-      from,
-      to,
-      mode
-    })
-    launch(threadId, { prompt: text, resume: false, history })
+    const prep = await switchHarness(threadId, to, mode === 'rule' ? 'du hast umgestellt und als Regel gemerkt' : 'du hast umgestellt (nur diesmal)', text)
+    t = repo.getThread(threadId)!
+    statusLine(
+      t,
+      `Wechsel von ${HARNESS_LABELS[from]} zu ${HARNESS_LABELS[to]}${mode === 'rule' ? ' – als Regel gemerkt' : ' – nur diesmal'}. ${prep.resume ? 'Frühere Sitzung wird fortgesetzt, mit Kurzfassung des Zwischenstands.' : 'Übergabe mit Zielbild, Checkliste, Verlauf und geänderten Dateien.'}`,
+      { switch: true, from, to, mode, resumed: prep.resume }
+    )
+    launch(threadId, prep.resume ? { prompt: prep.prompt, resume: true } : { prompt: prep.prompt, resume: false, history: prep.history })
     return
   }
 

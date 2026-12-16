@@ -29,13 +29,20 @@ export const DEFAULT_EXCLUDE_DIRS = [
 ]
 export const DEFAULT_EXCLUDE_FILES = ['.DS_Store']
 
+/**
+ * project/worktree/artifacts: vollständige Bäume. claude: ausgewählte Transkripte.
+ * artifact-file: Datei(en) einer Artefakt-Version, die außerhalb des Artefaktordners des Projekts liegen.
+ */
+export type BundleRootKind = 'project' | 'worktree' | 'artifacts' | 'claude' | 'artifact-file'
+export const BUNDLE_ROOT_KINDS: BundleRootKind[] = ['project', 'worktree', 'artifacts', 'claude', 'artifact-file']
+
 /** Wurzel eines Teilbaums im Arbeitsstand. Manifest-Pfade lauten `<key>/<relativer Pfad>`. */
 export interface BundleRoot {
   key: string
-  kind: 'project' | 'worktree' | 'artifacts' | 'claude'
+  kind: BundleRootKind
   /** Absoluter Pfad auf der Quelle. */
   sourcePath: string
-  /** true = nur ausgewählte Dateien (Claude-Transkripte); beim Import wird nichts gelöscht. */
+  /** true = nur ausgewählte Dateien (Claude-Transkripte, Artefakt-Dateien); beim Import wird nichts gelöscht. */
   partial: boolean
   threadId?: string
   /** Nur claude: Arbeitsordner, zu dem die Sitzung gehört (für die neue Ordner-Kodierung). */
@@ -55,24 +62,16 @@ export interface ManifestEntry {
   linkTarget?: string
 }
 
-export type TableName =
-  | 'projects'
-  | 'threads'
-  | 'messages'
-  | 'checklist_items'
-  | 'decisions'
-  | 'memory_docs'
-  | 'memory_versions'
-  | 'routing_rules'
-  | 'routing_suggestions'
-  | 'routing_decisions'
-  | 'events'
-  | 'artifacts'
-
-/** Reihenfolge = Einfügereihenfolge (Fremdschlüssel). */
-export const TABLE_ORDER: TableName[] = [
+/**
+ * Reihenfolge = Einfügereihenfolge (Fremdschlüssel). Jede Tabelle der Datenbank steht entweder hier
+ * oder in HANDOFF_EXCLUDED_TABLES (geprüft in tests/handoff-tables.test.ts).
+ */
+export const TABLE_ORDER = [
   'projects',
+  'project_permissions',
+  'browser_origin_grants',
   'threads',
+  'thread_sessions',
   'messages',
   'checklist_items',
   'decisions',
@@ -82,8 +81,30 @@ export const TABLE_ORDER: TableName[] = [
   'routing_suggestions',
   'routing_decisions',
   'events',
-  'artifacts'
-]
+  'artifacts',
+  'hub_artifact_meta',
+  'hub_artifact_versions',
+  'hub_artifact_comments',
+  'hub_docs',
+  'hub_doc_versions',
+  'hub_doc_comments',
+  'hub_schedules',
+  // nur die thread-bezogenen Schlüssel (threads.fallback.<id>, threads.nextModel.<id>)
+  'settings'
+] as const
+
+export type TableName = (typeof TABLE_ORDER)[number]
+
+/** Tabellen, die bewusst nicht mitwandern, mit Begründung. */
+export const HANDOFF_EXCLUDED_TABLES: Record<string, string> = {
+  devices: 'Geräteliste ist je Gerät eigen (isSelf, Tailscale-Adressen)',
+  applied_migrations: 'Migrationsstand der lokalen Datenbank',
+  harness_quota: 'Kontingente gehören zum Konto/Gerät, nicht zum Projekt',
+  location_checks: 'Prüfergebnis gilt nur für das prüfende Gerät (Erreichbarkeit, Docker, SSH-Schlüssel)',
+  location_containers: 'Container existieren nur im Docker des Quellgeräts',
+  hub_connectors: 'Connectors sind kontoweit, nicht projektbezogen',
+  hub_connector_secrets: 'per safeStorage verschlüsselt und an den Schlüsselbund des Geräts gebunden'
+}
 
 export type Row = Record<string, unknown>
 

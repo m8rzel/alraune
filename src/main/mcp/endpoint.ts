@@ -12,6 +12,16 @@ export const MCP_TOOL_NAMES = {
   decisionRequest: 'decision_request',
   messageCoordinator: 'message_coordinator',
   artifactPublish: 'artifact_publish',
+  // Eingebauter Browser (src/main/browser). Eigene Rechte-Karten je Website/Formular, daher ohne permission_request erlaubt.
+  browserOpen: 'browser_open',
+  browserSnapshot: 'browser_snapshot',
+  browserClick: 'browser_click',
+  browserType: 'browser_type',
+  browserScreenshot: 'browser_screenshot',
+  browserBack: 'browser_back',
+  browserClose: 'browser_close',
+  /** App-Steuerung per Bedienungshilfen (Gerüst): nur Status, fordert nichts an. */
+  appControlStatus: 'app_control_status',
   /** Für claude --permission-prompt-tool mcp__leitstand__permission_request */
   permissionRequest: 'permission_request'
 } as const

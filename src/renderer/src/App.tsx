@@ -4,11 +4,14 @@ import { HandoffDialog, NewProjectDialog, NewThreadDialog, SearchDialog } from '
 import { Sidebar } from './components/Sidebar'
 import { Toasts } from './components/Toasts'
 import { StoreProvider, useStore } from './lib/store'
+import { ConnectorsView } from './views/ConnectorsView'
+import { DocsView } from './views/DocsView'
 import { HarnessView } from './views/HarnessView'
 import { HomeView } from './views/HomeView'
 import { LibraryView } from './views/LibraryView'
 import { ProjectView } from './views/project/ProjectView'
 import { ProjectsView } from './views/ProjectsView'
+import { ScheduleView } from './views/ScheduleView'
 
 function Shortcuts() {
   const s = useStore()
@@ -74,6 +77,9 @@ function Shell() {
         {s.view === 'projects' && <ProjectsView />}
         {s.view === 'library' && <LibraryView />}
         {s.view === 'harness' && <HarnessView />}
+        {s.view === 'docs' && <DocsView />}
+        {s.view === 'schedule' && <ScheduleView />}
+        {s.view === 'connectors' && <ConnectorsView />}
       </ErrorBoundary>
       <ErrorBoundary label="Der Dialog">
         <Dialogs />

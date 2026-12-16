@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3'
 import { randomBytes } from 'node:crypto'
+import { FEATURE_MIGRATIONS } from './migrations'
 import { MIGRATIONS } from './schema'
 
 export type DB = Database.Database
@@ -18,6 +19,15 @@ export function migrate(db: DB): void {
     db.transaction(() => {
       db.exec(MIGRATIONS[i])
       db.pragma(`user_version = ${i + 1}`)
+    })()
+  }
+  db.exec('CREATE TABLE IF NOT EXISTS applied_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
+  const done = new Set((db.prepare('SELECT name FROM applied_migrations').all() as { name: string }[]).map((r) => r.name))
+  for (const m of FEATURE_MIGRATIONS) {
+    if (done.has(m.name)) continue
+    db.transaction(() => {
+      db.exec(m.sql)
+      db.prepare('INSERT INTO applied_migrations (name, applied_at) VALUES (?, ?)').run(m.name, new Date().toISOString())
     })()
   }
 }

@@ -10,6 +10,8 @@ import { KIND_TINT } from '../../lib/artifacts'
 import { useStore } from '../../lib/store'
 import { agoShort } from '../../lib/format'
 import { toast } from '../../lib/toast'
+import { LocationSettings } from '../../components/LocationSettings'
+import { PermissionsSection } from '../../components/phase2/PermissionsSection'
 import { useProjectData } from './ProjectData'
 
 const HINT_KEY = 'leitstand.hint.files'
@@ -146,6 +148,8 @@ export function ContextTab() {
           </div>
         </div>
 
+        <PermissionsSection projectId={project.id} />
+
         {artifacts.length > 0 ? (
           <table className="w-full border-separate border-spacing-0 text-[14px]">
             <thead>
@@ -206,6 +210,7 @@ export function ContextTab() {
           {project.path.replace(/^\/Users\/[^/]+/, '~')}
         </span>
       </div>
+      <LocationSettings project={project} />
       {openDoc && <MemoryEditor doc={openDoc} onClose={() => setOpenDoc(null)} onSaved={() => memory.reload()} />}
       {preview && <ArtifactPreview artifact={preview} onClose={() => setPreview(null)} />}
     </div>

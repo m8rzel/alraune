@@ -7,7 +7,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { HarnessInfo } from '@shared/types'
+import type { McpServerSpec } from '@shared/api/hub'
+import type { ProjectPermissions } from '@shared/api/phase2'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
+import { codexPermissionArgs } from '../permissions/harness-args'
+import { permissionsForRun } from '../permissions/store'
+import { reportUsage } from '../quota/sink'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
 import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse } from './util'
 
@@ -42,15 +47,74 @@ export function codexFallbackModel(codexHome: string): string | null {
   return configured && !listed.includes(configured) ? listed[0] : null
 }
 
-export function buildCodexArgs(input: HarnessRunInput): string[] {
+// Namen mit „SECRET“ filtert Codex aus der Umgebung seiner Shell-Befehle (Standard-Ausschluss *KEY*/*SECRET*/*TOKEN*
+// in shell_environment_policy, geprüft im Binary 0.178.0). Zusätzlich setzt codexSecretEnvArgs sie dort auf "".
+const envName = (name: string, suffix: string) => `LEITSTAND_MCP_SECRET_${name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_${suffix}`
+
+/**
+ * Geheimnis-Variablen für die Shell-Befehle von Codex leeren: `shell_environment_policy.set.NAME=""`.
+ * Bewusst nicht `exclude=[…]`: das würde eine eigene exclude-Liste des Nutzers ersetzen und bricht Codex, wenn
+ * dessen Konfiguration `filters` nutzt („cannot mix filters with legacy exclude“). `set.NAME` ergänzt nur einen Schlüssel.
+ * Die MCP-Server selbst bekommen ihre Werte weiter aus der Codex-Umgebung (env_http_headers, bearer_token_env_var, env_vars).
+ */
+export function codexSecretEnvArgs(names: string[]): string[] {
+  return [...new Set(names)].filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)).flatMap((n) => ['-c', `shell_environment_policy.set.${n}=""`])
+}
+const tomlKey = (k: string) => JSON.stringify(k)
+
+/**
+ * Connectors (extraMcp) als Codex-`-c mcp_servers.<name>.…`. Geheimnisse nie in die Argumente:
+ * Kopfzeilen über env_http_headers (Wert in einer Umgebungsvariable), stdio-Umgebung über env_vars (Durchreichen).
+ */
+export function codexExtraMcp(extra: McpServerSpec[] = []): { args: string[]; env: Record<string, string> } {
+  const args: string[] = []
+  const env: Record<string, string> = {}
+  for (const c of extra) {
+    if (c.name === MCP_SERVER_NAME || !/^[a-z0-9_-]+$/.test(c.name)) continue
+    const k = `mcp_servers.${c.name}`
+    if (c.transport === 'http' && c.url) {
+      args.push('-c', `${k}.url=${tomlStr(c.url)}`)
+      const hs = Object.entries(c.headers ?? {})
+      if (hs.length) {
+        const map = hs.map(([h, v], i) => {
+          const n = envName(c.name, `H${i}`)
+          env[n] = v
+          return `${tomlKey(h)}=${tomlStr(n)}`
+        })
+        args.push('-c', `${k}.env_http_headers={${map.join(',')}}`)
+      }
+    } else if (c.transport === 'stdio' && c.command) {
+      args.push('-c', `${k}.command=${tomlStr(c.command)}`)
+      if (c.args?.length) args.push('-c', `${k}.args=[${c.args.map(tomlStr).join(',')}]`)
+      const es = Object.entries(c.env ?? {}).filter(([n]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n))
+      if (es.length) {
+        for (const [n, v] of es) env[n] = v
+        args.push('-c', `${k}.env_vars=[${es.map(([n]) => tomlStr(n)).join(',')}]`)
+      }
+    }
+  }
+  return { args, env }
+}
+
+/** Codex meldet manche Hinweise (z. B. gekürzte Hook-Zeitlimits eigener Plugins) als error-Item, obwohl der Lauf weitergeht. */
+export function isCodexNotice(msg: string): boolean {
+  return /^\s*(warning:|clamping .*hook timeout)/i.test(msg)
+}
+
+export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check']
   if (input.model) args.push('-m', input.model)
   args.push('-c', 'sandbox_mode="workspace-write"', '-c', 'approval_policy="never"')
   if (input.effort) args.push('-c', `model_reasoning_effort=${tomlStr(input.effort)}`)
+  // Projekt-Rechte, soweit Codex sie ohne Rückfrage abbilden kann (Schreibordner, Netzwerk)
+  if (perms) args.push(...codexPermissionArgs(perms))
   if (input.mcp?.url) {
     args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.url=${tomlStr(input.mcp.url)}`)
     args.push('-c', `mcp_servers.${MCP_SERVER_NAME}.bearer_token_env_var=${tomlStr(TOKEN_ENV)}`)
   }
+  const extra = codexExtraMcp(input.extraMcp)
+  args.push(...extra.args)
+  args.push(...codexSecretEnvArgs([...Object.keys(extra.env), ...(input.mcp?.url ? [TOKEN_ENV] : [])]))
   if (input.resumeSessionId) args.push('resume', input.resumeSessionId)
   args.push('-') // Auftrag von stdin
   return args
@@ -72,6 +136,11 @@ export class CodexJsonParser {
         out.push(...this.item(o.item ?? {}, o.type))
         break
       case 'turn.completed':
+        if (o.usage && typeof o.usage === 'object')
+          reportUsage('codex', {
+            inputTokens: typeof o.usage.input_tokens === 'number' ? o.usage.input_tokens : 0,
+            outputTokens: typeof o.usage.output_tokens === 'number' ? o.usage.output_tokens : 0
+          })
         out.push({ type: 'result', text: this.lastAgentText })
         break
       case 'turn.failed': {
@@ -83,7 +152,7 @@ export class CodexJsonParser {
       case 'error': {
         const msg = String(o.message ?? o.error?.message ?? 'Fehler')
         if (/usage limit|rate limit/i.test(msg)) out.push({ type: 'limit', message: msg })
-        else out.push({ type: 'error', message: msg })
+        else if (!isCodexNotice(msg)) out.push({ type: 'error', message: msg })
         break
       }
     }
@@ -138,7 +207,7 @@ export class CodexJsonParser {
         out.push({ type: 'tool_use', id: `${id}:${phase}`, name: 'todo_list', input: { items: it.items ?? [] }, summary: 'Aktualisiert die Checkliste' })
         break
       case 'error':
-        if (typeof it.message === 'string') out.push({ type: 'error', message: it.message })
+        if (typeof it.message === 'string' && !isCodexNotice(it.message)) out.push({ type: 'error', message: it.message })
         break
     }
     return out
@@ -188,9 +257,10 @@ export class CodexAdapter implements HarnessAdapter {
     return spawnJsonlRun({
       label: 'Codex',
       cmd: this.bin() ?? 'codex',
-      args: buildCodexArgs({ ...input, model }),
+      args: buildCodexArgs({ ...input, model }, permissionsForRun(input.projectId)),
       cwd: input.location.cwd,
-      env: { ...input.env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
+      location: input.location,
+      env: { ...input.env, ...codexExtraMcp(input.extraMcp).env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
       stdin: promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId),
       onJson: (o) => parser.parse(o)
     })

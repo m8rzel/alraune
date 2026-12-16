@@ -1,0 +1,119 @@
+import { useState } from 'react'
+import { ArrowLeft, Camera, ChevronDown, ChevronRight, Eye, Globe, Keyboard, MousePointerClick, ShieldAlert, X } from 'lucide-react'
+import type { BrowserAction, BrowserActivityMeta } from '@shared/api/browser'
+import { invoke } from '../../lib/api'
+import { cx } from '../../lib/format'
+import { toast } from '../../lib/toast'
+
+const LABELS: Record<BrowserAction, string> = {
+  open: 'Seite geöffnet',
+  snapshot: 'Seite gelesen',
+  click: 'Geklickt',
+  type: 'Eingetippt',
+  screenshot: 'Bildschirmfoto',
+  back: 'Zurück',
+  close: 'Browser geschlossen',
+  blocked: 'Blockiert'
+}
+
+const ICONS: Record<BrowserAction, typeof Globe> = {
+  open: Globe,
+  snapshot: Eye,
+  click: MousePointerClick,
+  type: Keyboard,
+  screenshot: Camera,
+  back: ArrowLeft,
+  close: X,
+  blocked: ShieldAlert
+}
+
+function siteOf(url: string | null): string | null {
+  if (!url) return null
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return null
+  }
+}
+
+/** Ersatz-Favicon: Anfangsbuchstabe der Website in einer ruhigen Kachel (kein Abruf bei Dritten). */
+function SiteTile({ site }: { site: string | null }) {
+  const letter = (site ?? '?').charAt(0).toUpperCase()
+  let hue = 0
+  for (const ch of site ?? '') hue = (hue * 31 + ch.charCodeAt(0)) % 360
+  return (
+    <span
+      className="flex h-7 w-7 flex-none items-center justify-center rounded-lg text-[12px] font-semibold"
+      style={{ background: `hsl(${hue} 35% 93%)`, color: `hsl(${hue} 35% 32%)` }}
+      aria-hidden
+    >
+      {site ? letter : <Globe size={14} />}
+    </span>
+  )
+}
+
+/** Browser-Schritte eines Threads: Website, letzte Aktion, Vorschaubild; Klick holt das Fenster nach vorn. */
+export function BrowserActivityCard({ meta }: { meta: BrowserActivityMeta }) {
+  const [open, setOpen] = useState(false)
+  const steps = Array.isArray(meta.steps) ? meta.steps : []
+  const site = siteOf(meta.url)
+  const Icon = ICONS[meta.action] ?? Globe
+
+  const focus = async () => {
+    try {
+      const ok = await invoke('browser.focus', meta.windowKey)
+      if (!ok) toast.error('Das Browser-Fenster ist nicht mehr offen.')
+    } catch {
+      toast.error('Das Browser-Fenster ist nicht verfügbar.')
+    }
+  }
+
+  return (
+    <div className="flex flex-col overflow-hidden rounded-[14px] border border-[#E9E7E1] bg-white">
+      <button type="button" onClick={() => void focus()} title="Browser-Fenster nach vorn holen" className="flex items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-[#FAF9F6]">
+        <SiteTile site={site} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+            <Icon size={13} className="flex-none text-muted" />
+            {LABELS[meta.action] ?? meta.action}
+            {steps.length > 1 && <span className="font-normal text-muted">· {steps.length} Schritte</span>}
+          </span>
+          <span className="truncate text-xs text-muted" title={meta.url ?? undefined}>
+            {meta.title ? `${meta.title} · ` : ''}
+            {site ?? meta.url ?? 'Browser'}
+          </span>
+        </span>
+        {meta.thumbnail && <img src={meta.thumbnail} alt="Vorschau der Seite" className="h-[54px] w-[86px] flex-none rounded-md border border-[#EDEBE6] object-cover object-top" />}
+      </button>
+      {steps.length > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            className="flex items-center gap-1 border-t border-[#F0EEEA] px-3 py-1.5 text-left text-xs text-muted hover:text-ink"
+          >
+            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            {open ? 'Schritte ausblenden' : 'Schritte anzeigen'}
+          </button>
+          {open && (
+            <ol className="m-0 flex list-none flex-col gap-1 border-t border-[#F0EEEA] px-3 py-2">
+              {steps.map((st, i) => {
+                const StepIcon = ICONS[st.action] ?? Globe
+                return (
+                  <li key={i} className={cx('flex items-center gap-2 text-xs', i === steps.length - 1 ? 'text-ink' : 'text-[#4A4945]')}>
+                    <StepIcon size={12} className="flex-none text-muted" />
+                    <span className="flex-none">{LABELS[st.action] ?? st.action}</span>
+                    <span className="min-w-0 truncate text-muted" title={st.url ?? undefined}>
+                      {st.detail ?? st.title ?? siteOf(st.url) ?? ''}
+                    </span>
+                    <span className="ml-auto flex-none text-faint">{new Date(st.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</span>
+                  </li>
+                )
+              })}
+            </ol>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

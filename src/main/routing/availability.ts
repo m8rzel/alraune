@@ -27,6 +27,26 @@ export function markHarnessLimited(h: HarnessId, until?: string | number): void 
   const t = typeof until === 'string' ? Date.parse(until) : typeof until === 'number' ? until : NaN
   limitedUntil.set(h, Number.isFinite(t) ? t : Date.now() + 60 * 60 * 1000)
 }
+/** Harnesses, die nur lokal laufen (OpenCode startet seinen Server selbst), für entfernte Arbeitsorte sperren. */
+export const LOCAL_ONLY_HARNESSES: HarnessId[] = ['opencode']
+export function availabilityForLocation(av: HarnessAvailability, location: string | null | undefined): HarnessAvailability {
+  const kind = (location || 'local').split(':')[0]
+  if (kind === 'local') return av
+  const out: HarnessAvailability = { ...av }
+  for (const h of LOCAL_ONLY_HARNESSES) out[h] = { available: false, reason: 'error', detail: 'läuft bisher nur lokal' }
+  return out
+}
+
+/** Bis wann die Harness im Limit gilt (ms), null = nicht im Limit. */
+export function harnessLimitedUntil(h: HarnessId): number | null {
+  const t = limitedUntil.get(h)
+  if (t === undefined) return null
+  if (t <= Date.now()) {
+    limitedUntil.delete(h)
+    return null
+  }
+  return t
+}
 export function clearHarnessLimit(h?: HarnessId): void {
   if (h) limitedUntil.delete(h)
   else limitedUntil.clear()

@@ -7,25 +7,41 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { HarnessInfo } from '@shared/types'
+import type { McpServerSpec } from '@shared/api/hub'
+import type { ProjectPermissions } from '@shared/api/phase2'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
+import { geminiPermissionArgs } from '../permissions/harness-args'
+import { permissionsForRun } from '../permissions/store'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
 
-export function buildGeminiArgs(input: HarnessRunInput): string[] {
+export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {
   const prompt = promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId)
   const args = [`--prompt=${prompt}`, '--output-format', 'stream-json', '--approval-mode', 'auto_edit', '--skip-trust']
   if (input.model) args.push('-m', input.model)
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
-  if (input.mcp?.url) args.push('--allowed-mcp-server-names', MCP_SERVER_NAME)
+  const servers = Object.keys(geminiSettings(input).mcpServers as Record<string, unknown>)
+  if (servers.length) args.push('--allowed-mcp-server-names', ...servers)
+  // Projekt-Rechte: Gemini kann im Hintergrundbetrieb nicht nachfragen → nur Freigabe-Liste und zusätzliche Ordner
+  if (perms) args.push(...geminiPermissionArgs(perms))
   return args
 }
 
-export function geminiSettings(input: HarnessRunInput): Record<string, unknown> {
-  return {
-    mcpServers: input.mcp?.url
-      ? { [MCP_SERVER_NAME]: { httpUrl: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` }, trust: true } }
-      : {}
+/** Connectors (extraMcp) als Gemini-mcpServers (landen in der 0600-Einstellungsdatei, nicht in den Argumenten). */
+export function geminiExtraMcpServers(extra: McpServerSpec[] = []): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const c of extra) {
+    if (c.name === MCP_SERVER_NAME) continue
+    if (c.transport === 'http' && c.url) out[c.name] = { httpUrl: c.url, ...(c.headers && Object.keys(c.headers).length ? { headers: c.headers } : {}) }
+    else if (c.transport === 'stdio' && c.command) out[c.name] = { command: c.command, args: c.args ?? [], ...(c.env && Object.keys(c.env).length ? { env: c.env } : {}) }
   }
+  return out
+}
+
+export function geminiSettings(input: HarnessRunInput): Record<string, unknown> {
+  const servers = geminiExtraMcpServers(input.extraMcp)
+  if (input.mcp?.url) servers[MCP_SERVER_NAME] = { httpUrl: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` }, trust: true }
+  return { mcpServers: servers }
 }
 
 export class GeminiStreamParser {
@@ -116,8 +132,9 @@ export class GeminiAdapter implements HarnessAdapter {
     return spawnJsonlRun({
       label: 'Gemini CLI',
       cmd: this.bin() ?? 'gemini',
-      args: buildGeminiArgs(input),
+      args: buildGeminiArgs(input, permissionsForRun(input.projectId)),
       cwd: input.location.cwd,
+      location: input.location,
       env: { ...input.env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath },
       onJson: (o) => parser.parse(o),
       onClose: () => {

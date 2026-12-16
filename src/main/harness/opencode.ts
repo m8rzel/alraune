@@ -6,20 +6,109 @@
 // Je Lauf ein eigener Server; die Sitzung liegt bei OpenCode auf der Platte und wird per ID fortgesetzt.
 import { randomBytes } from 'node:crypto'
 import { type ChildProcess, spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { McpServerSpec } from '@shared/api/hub'
 import type { HarnessInfo } from '@shared/types'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
+import { askHarnessPermission } from '../permissions/bridge'
+import { opencodePermissionConfig } from '../permissions/harness-args'
+import { permissionsForRun } from '../permissions/store'
+import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
 import { AsyncQueue, childPathEnv, extractVersion, findBinary, runQuiet, summarizeToolUse } from './util'
 
-export function opencodeConfig(input: HarnessRunInput): Record<string, unknown> {
+export interface OpenCodeConfigExtras {
+  /** Projekt-Rechte als OpenCode-„permission“-Block (Rückfragen kommen per permission.asked zum Leitstand). */
+  permission?: Record<string, unknown>
+  /** Ollama-Modelle (ohne „ollama/“), wenn der lokale Server läuft. */
+  ollamaModels?: string[]
+  ollamaBaseUrl?: string
+}
+
+/** Ersetzt einen Geheimniswert in der Konfiguration (Standard: unverändert, für Tests). */
+export type SecretRef = (value: string) => string
+const plain: SecretRef = (v) => v
+const mapValues = (o: Record<string, string>, f: SecretRef) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]))
+
+/**
+ * Geheimnisse (Kopfzeilen, Umgebung der Connectors, Leitstand-Token) für einen OpenCode-Lauf: je Wert eine 0600-Datei
+ * in einem 0700-Ordner; die Konfiguration enthält nur `{file:/pfad}`. OpenCode löst das beim Laden der Konfiguration auf
+ * (auch für OPENCODE_CONFIG_CONTENT, geprüft im Binary 1.19.6: Inhalt wird getrimmt und JSON-maskiert eingesetzt).
+ * So steht in der Umgebung, die die Shell-Befehle von OpenCode erben, kein Klartext. Nach dem Lauf: cleanup().
+ */
+export class OpenCodeSecretFiles {
+  private dir: string | null = null
+  private n = 0
+  readonly ref: SecretRef = (value) => {
+    if (!this.dir) this.dir = mkdtempSync(join(tmpdir(), 'leitstand-oc-'))
+    const p = join(this.dir, `s${this.n++}`)
+    writeFileSync(p, value, { mode: 0o600 })
+    return `{file:${p}}`
+  }
+  get path(): string | null {
+    return this.dir
+  }
+  cleanup(): void {
+    if (this.dir) rmSync(this.dir, { recursive: true, force: true })
+    this.dir = null
+  }
+}
+
+/** Connectors (extraMcp) als OpenCode-mcp (remote/local). Geht über OPENCODE_CONFIG_CONTENT (Umgebung), Werte über secret(). */
+export function opencodeExtraMcp(extra: McpServerSpec[] = [], secret: SecretRef = plain): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const c of extra) {
+    if (c.name === MCP_SERVER_NAME) continue
+    if (c.transport === 'http' && c.url)
+      out[c.name] = { type: 'remote', url: c.url, enabled: true, ...(c.headers && Object.keys(c.headers).length ? { headers: mapValues(c.headers, secret) } : {}) }
+    else if (c.transport === 'stdio' && c.command)
+      out[c.name] = {
+        type: 'local',
+        command: [c.command, ...(c.args ?? [])],
+        enabled: true,
+        ...(c.env && Object.keys(c.env).length ? { environment: mapValues(c.env, secret) } : {})
+      }
+  }
+  return out
+}
+
+export function opencodeConfig(input: HarnessRunInput, extras: OpenCodeConfigExtras = {}, secret: SecretRef = plain): Record<string, unknown> {
   const cfg: Record<string, unknown> = { $schema: 'https://opencode.ai/config.json' }
-  if (input.mcp?.url)
-    cfg.mcp = { [MCP_SERVER_NAME]: { type: 'remote', url: input.mcp.url, enabled: true, headers: { Authorization: `Bearer ${input.mcp.token}` } } }
+  const mcp = opencodeExtraMcp(input.extraMcp, secret)
+  if (input.mcp?.url) mcp[MCP_SERVER_NAME] = { type: 'remote', url: input.mcp.url, enabled: true, headers: { Authorization: secret(`Bearer ${input.mcp.token}`) } }
+  if (Object.keys(mcp).length) cfg.mcp = mcp
+  if (extras.permission) cfg.permission = extras.permission
+  if (extras.ollamaModels?.length) cfg.provider = ollamaProviderConfig(extras.ollamaModels, extras.ollamaBaseUrl)
   return cfg
+}
+
+/** OpenCode-Rückfrage (permission.asked) in Werkzeugname + Eingabe für die Leitstand-Rechteprüfung übersetzen. */
+export function opencodePermissionToTool(p: { permission?: string; patterns?: string[]; metadata?: Record<string, any> }): { toolName: string; input: Record<string, unknown> } {
+  const kind = String(p.permission ?? 'tool')
+  const meta = p.metadata ?? {}
+  const pat = Array.isArray(p.patterns) ? p.patterns.filter((x) => typeof x === 'string') : []
+  switch (kind) {
+    case 'bash':
+      return { toolName: 'Bash', input: { command: typeof meta.command === 'string' ? meta.command : pat.join(' ') } }
+    case 'edit':
+    case 'read':
+    case 'external_directory': {
+      const path = meta.filepath ?? meta.filePath ?? meta.path ?? pat[0] ?? ''
+      const input: Record<string, unknown> = { path: String(path).replace(/\/\*+$/, '') }
+      // Diff mitgeben, damit die Prüfung von package.json-Skripten greift
+      if (kind === 'edit' && typeof meta.diff === 'string') input.diff = meta.diff
+      return { toolName: kind === 'read' ? 'Read' : kind === 'edit' ? 'Edit' : 'external_directory', input }
+    }
+    case 'webfetch':
+      return { toolName: 'WebFetch', input: { url: meta.url ?? pat[0] ?? '' } }
+    case 'websearch':
+      return { toolName: 'WebSearch', input: { query: meta.query ?? pat[0] ?? '' } }
+    default:
+      return { toolName: kind, input: { ...meta, patterns: pat } }
+  }
 }
 
 /** "provider/model" → { providerID, modelID } */
@@ -167,7 +256,14 @@ export class OpenCodeAdapter implements HarnessAdapter {
       plan: null,
       status: 'not_installed',
       detail: 'opencode nicht gefunden (z. B. `brew install sst/tap/opencode`)',
-      models: ['openrouter/anthropic/claude-sonnet-4', 'ollama/qwen3-coder']
+      models: ['openrouter/anthropic/claude-sonnet-4']
+    }
+    // Lokale Modelle über Ollama (nur wenn der Server läuft; nichts installieren)
+    try {
+      const ol = await ollamaStatus()
+      if (ol.running) info.models.push(...ol.models.map((m) => `ollama/${m}`))
+    } catch {
+      /* egal */
     }
     const bin = this.bin()
     if (!bin) return info
@@ -199,12 +295,14 @@ export class OpenCodeAdapter implements HarnessAdapter {
     let sessionId: string | null = input.resumeSessionId ?? null
     let finished = false
     const abort = new AbortController()
+    const secrets = new OpenCodeSecretFiles()
 
     const finish = (code: number | null) => {
       if (finished) return
       finished = true
       abort.abort()
       if (child && child.exitCode === null) child.kill('SIGTERM')
+      secrets.cleanup()
       q.push({ type: 'exit', code })
       q.close()
     }
@@ -227,12 +325,43 @@ export class OpenCodeAdapter implements HarnessAdapter {
       return t ? JSON.parse(t) : null
     }
 
+    // Rückfrage von OpenCode → Projekt-Rechte prüfen bzw. Entscheidungskarte → Antwort an OpenCode
+    const answerPermission = async (p: Record<string, any>) => {
+      const id = String(p.id ?? '')
+      if (!id) return
+      const { toolName, input: toolInput } = opencodePermissionToTool(p)
+      let reply: 'once' | 'reject' = 'reject'
+      let message: string | undefined
+      try {
+        const ans = await askHarnessPermission({ projectId: input.projectId, threadId: input.threadId }, toolName, toolInput, abort.signal)
+        if (ans.behavior === 'allow') reply = 'once'
+        else message = ans.message
+      } catch (err) {
+        if (finished) return
+        message = `Rechte-Prüfung fehlgeschlagen: ${(err as Error).message}`
+      }
+      try {
+        await api(`/permission/${encodeURIComponent(id)}/reply`, { reply, ...(message ? { message } : {}) })
+      } catch (err) {
+        if (!finished) q.push({ type: 'error', message: `OpenCode-Rückfrage nicht beantwortet: ${(err as Error).message}` })
+      }
+    }
+
     const run = async () => {
+      // `opencode serve` startet der Adapter selbst (nicht über spawnJsonlRun) → entfernte Orte gehen noch nicht
+      if (input.location.kind !== 'local') return fail(`OpenCode läuft bisher nur lokal (Arbeitsort „${input.location.kind}${input.location.host ? ':' + input.location.host : ''}“).`)
       const port = await freePort()
       base = `http://127.0.0.1:${port}`
+      const perms = permissionsForRun(input.projectId)
+      const ol = await ollamaStatus().catch(() => null)
+      const extras: OpenCodeConfigExtras = {
+        permission: perms ? opencodePermissionConfig(perms) : undefined,
+        ollamaModels: ol?.running ? ol.models : undefined,
+        ollamaBaseUrl: ol?.baseUrl
+      }
       child = spawn(bin, ['serve', '--port', String(port), '--hostname', '127.0.0.1'], {
         cwd: input.location.cwd,
-        env: { ...process.env, PATH: childPathEnv(), ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(input)), OPENCODE_SERVER_PASSWORD: password },
+        env: { ...process.env, PATH: childPathEnv(), ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(input, extras, secrets.ref)), OPENCODE_SERVER_PASSWORD: password },
         stdio: ['ignore', 'pipe', 'pipe']
       })
       let stderr = ''
@@ -273,6 +402,10 @@ export class OpenCodeAdapter implements HarnessAdapter {
           const { value, done } = await reader.read()
           if (done) break
           for (const ev of sse.push(decoder.decode(value, { stream: true }))) {
+            if (ev.type === 'permission.asked' && ev.properties?.sessionID === sessionId) {
+              void answerPermission(ev.properties)
+              continue
+            }
             for (const he of parser.parse(ev)) {
               q.push(he)
               if (he.type === 'result') return finish(0)
@@ -283,6 +416,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
 
       const body = {
         parts: [{ type: 'text', text: input.prompt }],
+        ...(input.effort ? { variant: input.effort } : {}),
         ...(splitModel(input.model) ? { model: splitModel(input.model) } : {}),
         ...(input.systemContext.trim() ? { system: input.systemContext } : {})
       }

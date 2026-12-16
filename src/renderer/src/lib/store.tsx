@@ -4,7 +4,7 @@ import type { AppInfo } from '@shared/ipc'
 import type { Project } from '@shared/types'
 import { useApi } from './api'
 
-export type View = 'home' | 'project' | 'projects' | 'library' | 'harness'
+export type View = 'home' | 'project' | 'projects' | 'library' | 'harness' | 'docs' | 'schedule' | 'connectors'
 export type RightTab = 'threads' | 'context'
 export type DialogState =
   | { kind: 'newProject' }

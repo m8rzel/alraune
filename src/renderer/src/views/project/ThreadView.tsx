@@ -12,6 +12,8 @@ import { useStore } from '../../lib/store'
 import { useProjectData } from './ProjectData'
 import { cx, STATUS_CHIP } from '../../lib/format'
 import { toast } from '../../lib/toast'
+import { ActivityCard } from '../../components/ActivityCard'
+import { ModelEffortPicker } from '../../components/phase2/ModelEffortPicker'
 
 type Item = { type: 'msg'; m: Message } | { type: 'tools'; list: Message[] }
 
@@ -188,11 +190,14 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const [live, setLive] = useState<Record<string, string>>({})
   const [remind, setRemind] = useState(false)
   const [pendingSwitch, setPendingSwitch] = useState<{ harness: HarnessId; mode: 'once' | 'rule' } | null>(null)
+  const [pendingModel, setPendingModel] = useState<{ model: string | null; effort: string | null } | null>(null)
+  const sessions = useApi('threads.sessions', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const scroller = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setTab('log')
     setPendingSwitch(null)
+    setPendingModel(null)
     setLive({})
     invoke('threads.markRead', threadId).catch(() => {})
   }, [threadId])
@@ -265,6 +270,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     if (ok) {
       if (pendingSwitch?.mode === 'rule') toast.success(`Als Regel gemerkt: ${HARNESS_LABELS[pendingSwitch.harness]}`)
       setPendingSwitch(null)
+      setPendingModel(null)
       detail.reload()
     }
     return ok
@@ -284,6 +290,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           {idx === firstUserIdx && (m.meta.forwarded || m.meta.source === 'chat') ? <span className="text-xs text-faint">Aus dem Projektchat weitergeleitet</span> : null}
         </div>
       )
+    if (m.kind === 'activity') return <ActivityCard key={m.id} message={m} />
     if (m.kind === 'status')
       return (
         <div key={m.id} className="flex items-center gap-1.5 text-[13px] text-muted">
@@ -410,14 +417,20 @@ export function ThreadView({ threadId }: { threadId: string }) {
         <div className="flex items-center justify-end gap-1.5 text-xs text-muted">
           {pendingSwitch && (
             <span className="mr-auto rounded-md bg-[#FFFBF0] px-2 py-0.5 text-[#7A5B12]">
-              Nächste Nachricht: {HARNESS_LABELS[pendingSwitch.harness]} · {pendingSwitch.mode === 'rule' ? 'als Regel' : 'nur diesmal'}
+              Nächste Nachricht: {HARNESS_LABELS[pendingSwitch.harness]} · {pendingSwitch.mode === 'rule' ? 'als Regel' : 'nur diesmal'} ·{' '}
+              {sessions.data?.some((x) => x.harness === pendingSwitch.harness) ? 'setzt frühere Sitzung fort' : 'mit Übergabe'}
             </span>
           )}
-          <HarnessSwitcher current={t.harness} list={harness.data} pending={pendingSwitch} onPick={(h, mode) => setPendingSwitch(mode ? { harness: h, mode } : null)} />
-          <span className="ml-1.5">
-            <b className="font-medium text-ink">{(pendingSwitch ? null : t.model) ?? info?.models[0] ?? 'Standardmodell'}</b>
-            {t.effort ? ` · ${t.effort}` : ''}
-          </span>
+          <HarnessSwitcher
+            current={t.harness}
+            list={harness.data}
+            pending={pendingSwitch}
+            onPick={(h, mode) => {
+              setPendingModel(null)
+              setPendingSwitch(mode ? { harness: h, mode } : null)
+            }}
+          />
+          <ModelEffortPicker thread={t} harness={pendingSwitch?.harness ?? t.harness} info={info} pending={pendingModel} onPending={setPendingModel} onSaved={detail.reload} />
         </div>
       </div>
     </div>
