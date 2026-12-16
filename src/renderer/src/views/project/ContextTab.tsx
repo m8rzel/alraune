@@ -13,6 +13,7 @@ import { toast } from '../../lib/toast'
 import { LocationSettings } from '../../components/LocationSettings'
 import { PermissionsSection } from '../../components/phase2/PermissionsSection'
 import { useProjectData } from './ProjectData'
+import { HarnessLogo } from '../../components/HarnessLogo'
 
 const HINT_KEY = 'leitstand.hint.files'
 
@@ -168,8 +169,9 @@ export function ContextTab() {
                         <span className="h-[30px] w-[30px] flex-none rounded-md border border-line" style={{ background: KIND_TINT[a.kind].tint }} />
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="truncate font-medium">{a.title}</span>
-                          <span className="text-xs text-muted">
-                            {KIND_TINT[a.kind].label} · {th ? HARNESS_LABELS[th.harness] : 'importiert'}
+                          <span className="flex items-center gap-1 text-xs text-muted">
+                            {KIND_TINT[a.kind].label} ·{th && <HarnessLogo harness={th.harness} size={14} plain />}
+                            {th ? HARNESS_LABELS[th.harness] : 'importiert'}
                           </span>
                         </div>
                       </div>

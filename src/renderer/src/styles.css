@@ -4,15 +4,106 @@
 @import '@fontsource/newsreader/500.css';
 @import '@fontsource/newsreader/400-italic.css';
 @import '@xterm/xterm/css/xterm.css';
+@import './theme-dark-legacy.css';
+
+/* Dunkelmodus über die Klasse .dark an <html> (gesetzt von lib/theme.ts) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Farbrollen. Hell = Standard, .dark = Dunkel (Vorlage claude.ai).
+ * Alle neuen Komponenten nutzen nur diese Tokens (bg-surface, text-muted, border-line …).
+ */
+:root {
+  color-scheme: light;
+  --c-bg: #ffffff;
+  --c-sidebar: #f7f6f3;
+  --c-raised: #fcfbf9;
+  --c-raised2: #f5f4f0;
+  --c-hover: #f3f1ec;
+  --c-active: #eceae5;
+  --c-pop: #ffffff;
+  --c-ink: #1f1e1d;
+  --c-ink2: #33322f;
+  --c-text2: #4a4945;
+  --c-muted: #6b6a66;
+  --c-faint: #8a8985;
+  --c-line: #eceae5;
+  --c-line-soft: #f0eeea;
+  --c-line2: #e3e1db;
+  --c-line3: #dedbd4;
+  --c-userbubble: #f0eee6;
+  --c-accent: #c96a4a;
+  --c-accent-fg: #ffffff;
+  --c-danger: #a33a31;
+  --c-danger-bg: #fdf6f5;
+  --c-ok: #2e7d57;
+  --c-warn: #92520f;
+  --c-info: #2f6feb;
+  --c-shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --c-scroll: #dad7d0;
+  --c-code-bg: #f3f1ec;
+}
+
+.dark {
+  color-scheme: dark;
+  --c-bg: #1f1e1d;
+  --c-sidebar: #1a1918;
+  --c-raised: #262624;
+  --c-raised2: #2a2a28;
+  --c-hover: #2a2a28;
+  --c-active: #33322f;
+  --c-pop: #2a2a28;
+  --c-ink: #ecebe7;
+  --c-ink2: #dcdad3;
+  --c-text2: #c4c2ba;
+  --c-muted: #a3a29c;
+  --c-faint: #85847e;
+  --c-line: #34332f;
+  --c-line-soft: #2e2d2a;
+  --c-line2: #3b3a36;
+  --c-line3: #48473f;
+  --c-userbubble: #3a2a28;
+  --c-accent: #c96a4a;
+  --c-accent-fg: #ffffff;
+  --c-danger: #e5867a;
+  --c-danger-bg: rgba(229, 134, 122, 0.08);
+  --c-ok: #7cc39a;
+  --c-warn: #e0b65c;
+  --c-info: #6f9bff;
+  --c-shadow-pop: 0 12px 34px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.02);
+  --c-scroll: #46453f;
+  --c-code-bg: #2a2a28;
+}
+
+@theme inline {
+  --color-ink: var(--c-ink);
+  --color-ink2: var(--c-ink2);
+  --color-text2: var(--c-text2);
+  --color-muted: var(--c-muted);
+  --color-faint: var(--c-faint);
+  --color-line: var(--c-line);
+  --color-line-soft: var(--c-line-soft);
+  --color-line2: var(--c-line2);
+  --color-line3: var(--c-line3);
+  --color-sidebar: var(--c-sidebar);
+  --color-surface: var(--c-bg);
+  --color-raised: var(--c-raised);
+  --color-raised2: var(--c-raised2);
+  --color-hover: var(--c-hover);
+  --color-active: var(--c-active);
+  --color-pop: var(--c-pop);
+  --color-accent: var(--c-accent);
+  --color-accent-fg: var(--c-accent-fg);
+  --color-userbubble: var(--c-userbubble);
+  --color-danger: var(--c-danger);
+  --color-danger-bg: var(--c-danger-bg);
+  --color-ok: var(--c-ok);
+  --color-warn: var(--c-warn);
+  --color-info: var(--c-info);
+  --shadow-pop: var(--c-shadow-pop);
+}
 
 @theme {
-  --color-ink: #1F1E1D;
-  --color-muted: #6B6A66;
-  --color-faint: #8A8985;
-  --color-line: #ECEAE5;
-  --color-sidebar: #F7F6F3;
-  --color-accent: #C96A4A;
-  --color-userbubble: #FBEAE8;
   --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
   --font-serif: 'Newsreader', 'Iowan Old Style', Georgia, serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
@@ -44,8 +135,8 @@
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 body {
   font-family: var(--font-sans);
-  color: var(--color-ink);
-  background: #fff;
+  color: var(--c-ink);
+  background: var(--c-bg);
   -webkit-font-smoothing: antialiased;
   font-feature-settings: 'cv11', 'ss01';
   user-select: none;
@@ -54,6 +145,7 @@ body {
 input, textarea, [contenteditable], .md, .selectable { user-select: text; }
 button { cursor: default; font: inherit; color: inherit; }
 a { color: inherit; }
+input, textarea, select { color: inherit; }
 
 /* Fensterziehen über die Kopfzeilen (titleBarStyle hiddenInset) */
 .drag { -webkit-app-region: drag; }
@@ -61,35 +153,42 @@ a { color: inherit; }
 
 :focus-visible { outline: 2px solid rgba(201, 106, 74, 0.55); outline-offset: 2px; border-radius: 6px; }
 input:focus-visible, textarea:focus-visible { outline: none; }
-
 }
 
 /* dezente Scrollbalken */
-* { scrollbar-width: thin; scrollbar-color: #DAD7D0 transparent; }
+* { scrollbar-width: thin; scrollbar-color: var(--c-scroll) transparent; }
 
 /* Markdown im Chat */
-.md { font-size: 15px; line-height: 1.6; color: var(--color-ink); overflow-wrap: anywhere; }
+.md { font-size: 15px; line-height: 1.6; color: var(--c-ink); overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 0.7em; }
 .md ul, .md ol { margin: 0 0 0.7em; padding-left: 1.35em; }
 .md li { margin: 0.15em 0; }
-.md li::marker { color: #8A8985; }
+.md li::marker { color: var(--c-faint); }
 .md h1, .md h2, .md h3, .md h4 { font-weight: 600; line-height: 1.3; margin: 1.1em 0 0.45em; }
 .md h1 { font-size: 1.3em; } .md h2 { font-size: 1.15em; } .md h3, .md h4 { font-size: 1em; }
-.md a { text-decoration: underline; text-decoration-color: #C9C7C1; text-underline-offset: 2px; }
-.md a:hover { text-decoration-color: #1F1E1D; }
-.md code { font-family: var(--font-mono); font-size: 0.85em; padding: 1px 5px; border-radius: 5px; background: #F3F1EC; }
-.md pre { margin: 0 0 0.8em; padding: 12px 14px; border-radius: 10px; background: #F7F6F3; border: 1px solid #ECEAE5; overflow-x: auto; }
+.md a { text-decoration: underline; text-decoration-color: var(--c-line3); text-underline-offset: 2px; }
+.md a:hover { text-decoration-color: var(--c-ink); }
+.md code { font-family: var(--font-mono); font-size: 0.85em; padding: 1px 5px; border-radius: 5px; background: var(--c-code-bg); }
+.md pre { margin: 0 0 0.8em; padding: 12px 14px; border-radius: 10px; background: var(--c-raised); border: 1px solid var(--c-line); overflow-x: auto; }
 .md pre code { padding: 0; background: transparent; font-size: 12.5px; line-height: 1.55; }
-.md blockquote { margin: 0 0 0.7em; padding-left: 12px; border-left: 3px solid #ECEAE5; color: #4A4945; }
+.md blockquote { margin: 0 0 0.7em; padding-left: 12px; border-left: 3px solid var(--c-line); color: var(--c-text2); }
 .md table { border-collapse: collapse; margin: 0 0 0.8em; font-size: 0.9em; }
-.md th, .md td { border: 1px solid #ECEAE5; padding: 5px 9px; text-align: left; }
-.md th { background: #FCFBF9; font-weight: 500; }
-.md hr { border: 0; border-top: 1px solid #ECEAE5; margin: 1em 0; }
+.md th, .md td { border: 1px solid var(--c-line); padding: 5px 9px; text-align: left; }
+.md th { background: var(--c-raised); font-weight: 500; }
+.md hr { border: 0; border-top: 1px solid var(--c-line); margin: 1em 0; }
 .md-sm { font-size: 14px; }
 
-.caret::after { content: '▍'; margin-left: 1px; color: #C96A4A; animation: var(--animate-blink); }
+.caret::after { content: '▍'; margin-left: 1px; color: var(--c-accent); animation: var(--animate-blink); }
 
 .xterm { padding: 8px 10px; }
 .xterm .xterm-viewport { background: transparent !important; }
+
+/* Kontextmenü- und Popover-Grundform */
+.menu-pop {
+  background: var(--c-pop);
+  border: 1px solid var(--c-line2);
+  border-radius: 12px;
+  box-shadow: var(--c-shadow-pop);
+}

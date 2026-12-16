@@ -1,16 +1,18 @@
 import { useState } from 'react'
 import type { HarnessId, RoutingRule } from '@shared/types'
 import { HARNESS_LABELS, TASK_KINDS, TASK_KIND_LABELS } from '@shared/types'
-import { act } from '../lib/api'
+import { act, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
 import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
+import { HarnessChoice, HarnessLogo } from './HarnessLogo'
 import { Button, Field, inputCls, Modal, Switch } from './ui'
 
 const HARNESSES = Object.keys(HARNESS_LABELS) as HarnessId[]
 
 /** Regel anlegen oder bearbeiten (routing.saveRule). */
 export function RuleDialog({ rule, defaultProjectId, onClose, onSaved }: { rule?: RoutingRule; defaultProjectId?: string | null; onClose: () => void; onSaved?: (r: RoutingRule) => void }) {
+  const harnessList = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const s = useStore()
   const [taskKind, setTaskKind] = useState(rule?.taskKind ?? 'code')
   const [label, setLabel] = useState(rule?.label ?? '')
@@ -90,16 +92,10 @@ export function RuleDialog({ rule, defaultProjectId, onClose, onSaved }: { rule?
         <Field label="Stichwörter" hint="Kommagetrennt. Leer = gilt für die ganze Aufgabenart.">
           <input className={inputCls} value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="z. B. excel, zahlen" />
         </Field>
+        <Field label="Womit">
+          <HarnessChoice value={harness} onChange={(v) => setHarness(v as HarnessId)} list={harnessList.data} allowUnavailable />
+        </Field>
         <div className="flex gap-3">
-          <Field label="Womit">
-            <select className={inputCls} value={harness} onChange={(e) => setHarness(e.target.value as HarnessId)}>
-              {HARNESSES.map((h) => (
-                <option key={h} value={h}>
-                  {HARNESS_LABELS[h]}
-                </option>
-              ))}
-            </select>
-          </Field>
           <Field label="Modell">
             <input className={inputCls} value={model} onChange={(e) => setModel(e.target.value)} placeholder="Standard der Harness" />
           </Field>
@@ -113,8 +109,9 @@ export function RuleDialog({ rule, defaultProjectId, onClose, onSaved }: { rule?
                   key={h}
                   type="button"
                   onClick={() => toggleFallback(h)}
-                  className={cx('h-[30px] rounded-full border px-3 text-xs font-medium', idx >= 0 ? 'border-ink bg-ink text-white' : 'border-[#E3E1DB] bg-white text-[#33322F] hover:bg-[#F7F6F3]')}
+                  className={cx('flex h-[30px] items-center gap-1.5 rounded-full border pr-3 pl-1 text-xs font-medium', idx >= 0 ? 'border-ink bg-hover text-ink' : 'border-line2 bg-surface text-ink2 hover:bg-hover')}
                 >
+                  <HarnessLogo harness={h} size={20} />
                   {idx >= 0 ? `${idx + 1}. ` : ''}
                   {HARNESS_LABELS[h]}
                 </button>

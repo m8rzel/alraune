@@ -1,25 +1,25 @@
 // Kontingente je Harness in der Harness-Ansicht: Status, Füllstände (nur wenn die CLI sie meldet), letztes Limit,
 // Zurücksetzung, Verbrauch dieser Woche aus eigenen Daten. Dazu Ollama (lokale Modelle für OpenCode).
-import { Cpu } from 'lucide-react'
 import type { HarnessQuota, OllamaStatus } from '@shared/api/phase2'
 import { HARNESS_LABELS } from '@shared/types'
 import { useApi } from '../../lib/api'
-import { cx, relTime } from '../../lib/format'
+import { cx, ld, relTime } from '../../lib/format'
+import { HarnessLogo } from '../HarnessLogo'
 import { HarnessTile } from '../ui'
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–')
 const fmtTokens = (n: number | null) => (n === null ? null : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} Mio.` : n >= 1000 ? `${Math.round(n / 1000)} Tsd.` : String(n))
 
 const STATUS: Record<HarnessQuota['status'], { label: string; bg: string; fg: string }> = {
-  ok: { label: 'Frei', bg: '#E3F1EA', fg: '#2E6B4C' },
-  limited: { label: 'Im Limit', bg: '#FBE3E1', fg: '#A33A31' },
-  unknown: { label: 'Unbekannt', bg: '#F3F1EC', fg: '#4A4945' }
+  ok: { label: 'Frei', bg: ld('#E3F1EA', 'rgba(124,195,154,0.15)'), fg: ld('#2E6B4C', '#8FD0AB') },
+  limited: { label: 'Im Limit', bg: ld('#FBE3E1', 'rgba(229,134,122,0.16)'), fg: ld('#A33A31', '#E5867A') },
+  unknown: { label: 'Unbekannt', bg: 'var(--c-hover)', fg: 'var(--c-text2)' }
 }
 
 function Bar({ pct }: { pct: number }) {
   const color = pct >= 90 ? '#A33A31' : pct >= 70 ? '#B5611E' : '#2E7D57'
   return (
-    <span className="relative h-[5px] w-[90px] flex-none overflow-hidden rounded-full bg-[#ECEAE5]">
+    <span className="relative h-[5px] w-[90px] flex-none overflow-hidden rounded-full bg-line">
       <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(2, Math.min(100, pct))}%`, background: color }} />
     </span>
   )
@@ -79,12 +79,14 @@ function QuotaRow({ q, first }: { q: HarnessQuota; first: boolean }) {
 }
 
 function OllamaRow({ o }: { o: OllamaStatus }) {
-  const chip = o.running ? { label: 'Läuft', bg: '#E3F1EA', fg: '#2E6B4C' } : o.installed ? { label: 'Gestoppt', bg: '#F6EBCF', fg: '#7A5B12' } : { label: 'Nicht installiert', bg: '#F3F1EC', fg: '#4A4945' }
+  const chip = o.running
+    ? { label: 'Läuft', bg: ld('#E3F1EA', 'rgba(124,195,154,0.15)'), fg: ld('#2E6B4C', '#8FD0AB') }
+    : o.installed
+      ? { label: 'Gestoppt', bg: ld('#F6EBCF', 'rgba(224,182,92,0.16)'), fg: ld('#7A5B12', '#E0B65C') }
+      : { label: 'Nicht installiert', bg: 'var(--c-hover)', fg: 'var(--c-text2)' }
   return (
     <div className="flex items-start gap-3.5 border-t border-[#F0EEEA] px-4 py-3">
-      <span className="flex h-7 w-7 flex-none items-center justify-center rounded-lg bg-[#F3F1EC] text-muted">
-        <Cpu size={15} />
-      </span>
+      <HarnessLogo harness="ollama" size={28} />
       <div className="flex w-[150px] flex-none flex-col gap-[3px]">
         <span className="text-[14px] font-medium">Ollama</span>
         <span className="truncate text-xs text-muted">lokal, über OpenCode</span>

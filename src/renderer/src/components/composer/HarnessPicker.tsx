@@ -1,0 +1,219 @@
+// EIN Popover in der Composer-Fußzeile: Harness (mit Logo und Status) + Modell + Aufwand, z. B. „Codex · gpt-5 · Mittel“.
+// Projekt-Chat: Harness fest Claude Code (Koordinator), Modell = Koordinator-Modell, Aufwand nicht verfügbar.
+// Thread: Harness-Wechsel (nur diesmal / als Regel, Login-Karte bei fehlender Anmeldung), Modell, Aufwand.
+import { useEffect, useRef, useState } from 'react'
+import { Check, ChevronDown } from 'lucide-react'
+import { EFFORT_LABELS, HARNESS_EFFORTS, type HarnessQuota } from '@shared/api/phase2'
+import type { HarnessId, HarnessInfo } from '@shared/types'
+import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
+import { cx } from '../../lib/format'
+import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../HarnessLoginCard'
+import { HARNESS_STATE_LABEL, HarnessLogo, HarnessStateDot, harnessState } from '../HarnessLogo'
+import { Popover } from '../Menu'
+
+export interface HarnessPickerProps {
+  harness: HarnessId
+  model: string | null
+  effort: string | null
+  list: HarnessInfo[] | undefined
+  quotas: HarnessQuota[] | undefined
+  /** Gesetzt = Harness nicht wählbar, Text ist der Grund (Tooltip). */
+  harnessLocked?: string
+  /** Thread: Harness wechseln. mode null = zurück zur aktuellen. */
+  onHarness?: (h: HarnessId, mode: 'once' | 'rule' | null) => void
+  /** Aktuelle Harness des Threads (für „zurück“ und Wechselhinweis). */
+  currentHarness?: HarnessId
+  onModel: (m: string | null) => void
+  /** undefined = Aufwand nicht einstellbar (Grund in effortReason). */
+  onEffort?: (e: string | null) => void
+  effortReason?: string
+  /** Kurzer Hinweis oben im Popover. */
+  note?: string
+  /** Eingabe für eigenes Modell anbieten. */
+  allowCustomModel?: boolean
+  disabled?: boolean
+}
+
+export function HarnessPicker(p: HarnessPickerProps) {
+  const btn = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const info = p.list?.find((h) => h.id === p.harness)
+  const label = [HARNESS_LABELS[p.harness], p.model ?? 'Standard', p.effort ? (EFFORT_LABELS[p.effort] ?? p.effort) : null].filter(Boolean).join(' · ')
+  return (
+    <>
+      <button
+        ref={btn}
+        aria-label={`Harness, Modell und Aufwand: ${label}`}
+        title="Harness, Modell und Aufwand"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        disabled={p.disabled}
+        onClick={() => setOpen((v) => !v)}
+        className={cx('flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-text2 hover:bg-hover hover:text-ink disabled:opacity-50', open && 'bg-hover text-ink')}
+      >
+        <HarnessLogo harness={p.harness} size={18} />
+        <span className="min-w-0 truncate">{label}</span>
+        {info && harnessState(info, p.quotas?.find((q) => q.harness === p.harness)) !== 'connected' && <HarnessStateDot state={harnessState(info, p.quotas?.find((q) => q.harness === p.harness))} />}
+        <ChevronDown size={13} className="flex-none text-muted" />
+      </button>
+      {open && btn.current && (
+        <Popover anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={() => setOpen(false)} placement="top-end" ignoreRefs={[btn]} label="Harness, Modell und Aufwand" className="w-[330px] p-1.5">
+          <PickerBody {...p} close={() => setOpen(false)} />
+        </Popover>
+      )}
+    </>
+  )
+}
+
+function PickerBody(p: HarnessPickerProps & { close: () => void }) {
+  const [ask, setAsk] = useState<HarnessId | null>(null)
+  const [login, setLogin] = useState<HarnessId | null>(null)
+  const [custom, setCustom] = useState('')
+  const loginHints = useLoginHints()
+  const loginHint = login ? (loginHints.data ?? []).find((x) => x.harness === login) : undefined
+  useLoginRecheck(loginHint ? [loginHint.harness] : [])
+  useEffect(() => {
+    if (login && loginHints.data && !loginHint && p.list?.find((x) => x.id === login)?.status === 'connected') {
+      setAsk(login)
+      setLogin(null)
+    }
+  }, [login, loginHint, loginHints.data, p.list])
+
+  const info = p.list?.find((h) => h.id === p.harness)
+  const models = [...new Set([...(info?.models ?? []), ...(p.model ? [p.model] : [])])]
+  const efforts = HARNESS_EFFORTS[p.harness] ?? []
+  const ids = (p.list?.map((h) => h.id) ?? [...HARNESS_IDS]) as HarnessId[]
+
+  if (loginHint)
+    return (
+      <div className="flex flex-col gap-2 p-1">
+        <HarnessLoginCard hint={loginHint} compact className="border-0" />
+        <button className="self-end px-1 text-xs text-muted hover:text-ink" onClick={() => setLogin(null)}>
+          Zurück
+        </button>
+      </div>
+    )
+  if (ask)
+    return (
+      <div className="flex flex-col gap-1.5 p-1.5">
+        <span className="flex items-center gap-2 px-1 pb-1 text-[13px] text-muted">
+          <HarnessLogo harness={ask} size={18} />
+          Auf <b className="font-medium text-ink">{HARNESS_LABELS[ask]}</b> umstellen – wie merken?
+        </span>
+        <button
+          className="flex items-center gap-2 rounded-lg bg-hover px-2.5 py-2 text-left text-[13px] font-medium hover:bg-active"
+          onClick={() => {
+            p.onHarness?.(ask, 'once')
+            setAsk(null)
+          }}
+        >
+          Nur diesmal<span className="ml-auto font-normal text-muted">zählt als Signal</span>
+        </button>
+        <button
+          className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium hover:bg-hover"
+          onClick={() => {
+            p.onHarness?.(ask, 'rule')
+            setAsk(null)
+          }}
+        >
+          Als Regel merken<span className="ml-auto font-normal text-muted">für diese Aufgabenart</span>
+        </button>
+        <button className="self-end px-1 text-xs text-muted hover:text-ink" onClick={() => setAsk(null)}>
+          Abbrechen
+        </button>
+      </div>
+    )
+
+  return (
+    <div className="flex flex-col">
+      {p.note && <div className="px-2.5 pt-1.5 pb-1 text-xs leading-snug text-muted">{p.note}</div>}
+      <div className="px-2.5 pt-1.5 pb-1 text-xs text-muted">Harness</div>
+      {ids.map((id) => {
+        const hi = p.list?.find((h) => h.id === id)
+        const q = p.quotas?.find((x) => x.harness === id)
+        const st = harnessState(hi, q)
+        const selected = id === p.harness
+        const reason = p.harnessLocked && !selected ? p.harnessLocked : st === 'not_installed' ? 'Nicht installiert' : st === 'error' ? (hi?.detail ?? 'Fehler') : undefined
+        const disabled = !!reason && !(id === p.currentHarness)
+        return (
+          <button
+            key={id}
+            title={reason}
+            disabled={disabled}
+            aria-pressed={selected}
+            onClick={() => {
+              if (selected) return
+              if (id === p.currentHarness) p.onHarness?.(id, null)
+              else if (st === 'not_logged_in') setLogin(id)
+              else setAsk(id)
+            }}
+            className={cx('flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left disabled:cursor-not-allowed disabled:opacity-45', !disabled && 'hover:bg-hover')}
+          >
+            <HarnessLogo harness={id} size={22} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[14px]">{HARNESS_LABELS[id]}</span>
+              <span className="flex items-center gap-1.5 truncate text-xs text-muted">
+                {hi && <HarnessStateDot state={st} />}
+                {hi ? HARNESS_STATE_LABEL[st] : 'Status unbekannt'}
+                {hi?.plan && st === 'connected' ? ` · ${hi.plan}` : ''}
+                {p.harnessLocked && !selected ? ' · ' + 'nicht wählbar' : ''}
+              </span>
+            </span>
+            {selected && <Check size={15} className="flex-none" />}
+          </button>
+        )
+      })}
+      <div className="mx-1.5 my-1 h-px bg-line" />
+      <div className="px-2.5 pt-1 pb-1 text-xs text-muted">Modell · gilt ab der nächsten Nachricht</div>
+      <div className="flex max-h-[170px] flex-col overflow-y-auto">
+        <button className="flex items-center rounded-lg px-2.5 py-[6px] text-left text-[14px] hover:bg-hover" onClick={() => p.onModel(null)}>
+          <span className="flex-1">Standard der CLI</span>
+          {!p.model && <Check size={15} />}
+        </button>
+        {models.map((m) => (
+          <button key={m} className="flex items-center rounded-lg px-2.5 py-[6px] text-left font-mono text-[12.5px] hover:bg-hover" onClick={() => p.onModel(m)}>
+            <span className="min-w-0 flex-1 truncate">{m}</span>
+            {m === p.model && <Check size={15} />}
+          </button>
+        ))}
+      </div>
+      {p.allowCustomModel && (
+        <form
+          className="flex gap-1.5 px-1.5 pt-1 pb-1"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (custom.trim()) {
+              p.onModel(custom.trim())
+              setCustom('')
+            }
+          }}
+        >
+          <input aria-label="Anderes Modell" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Anderes Modell eintragen" className="h-[28px] min-w-0 flex-1 rounded-lg border border-line2 bg-surface px-2 font-mono text-xs outline-none focus:border-line3" />
+          <button type="submit" className="h-[28px] rounded-lg border border-line3 px-2 text-xs hover:bg-hover">
+            Setzen
+          </button>
+        </form>
+      )}
+      <div className="mx-1.5 my-1 h-px bg-line" />
+      <div className="px-2.5 pt-1 pb-1 text-xs text-muted">Aufwand</div>
+      {p.onEffort && efforts.length ? (
+        <div className="mx-1.5 mb-1 flex rounded-lg bg-hover p-0.5">
+          {[null, ...efforts].map((e) => (
+            <button
+              key={e ?? 'default'}
+              aria-pressed={p.effort === e}
+              onClick={() => p.onEffort?.(e)}
+              className={cx('h-[26px] flex-1 rounded-md text-xs', p.effort === e ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-muted hover:text-ink')}
+            >
+              {e ? (EFFORT_LABELS[e] ?? e) : 'Standard'}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="px-2.5 pb-2 text-xs text-faint" title={p.effortReason}>
+          {p.effortReason ?? `${HARNESS_LABELS[p.harness]} kennt keine Aufwand-Option.`}
+        </div>
+      )}
+    </div>
+  )
+}

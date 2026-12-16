@@ -5,7 +5,8 @@ import type { ScheduledTask, ScheduleInput } from '@shared/api/hub'
 import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { ProjectSelect, selectCls } from '../components/hub/ImportDialog'
-import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch, textareaCls } from '../components/ui'
+import { HarnessChoice } from '../components/HarnessLogo'
+import { Button, Empty, Field, HarnessBadge, IconButton, inputCls, Modal, Spinner, Switch, textareaCls } from '../components/ui'
 import { act, useApi } from '../lib/api'
 import { cx, relTime } from '../lib/format'
 import { useStore } from '../lib/store'
@@ -26,6 +27,7 @@ function when(iso: string | null): string {
 }
 
 function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput; onClose: () => void; onSaved: () => void }) {
+  const harnessList = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const s = useStore()
   const projects = s.projects.filter((p) => !p.archived)
   const [v, setV] = useState<ScheduleInput>(initial)
@@ -92,15 +94,8 @@ function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput;
         </Field>
         {v.mode === 'thread' && (
           <div className="flex gap-3">
-            <Field label="Harness" hint="Leer = Routing entscheidet">
-              <select className={selectCls} value={v.harness ?? ''} onChange={(e) => set({ harness: (e.target.value || null) as HarnessId | null })}>
-                <option value="">Automatisch</option>
-                {HARNESS_IDS.map((h) => (
-                  <option key={h} value={h}>
-                    {HARNESS_LABELS[h]}
-                  </option>
-                ))}
-              </select>
+            <Field label="Harness" hint="Automatisch = Routing entscheidet">
+              <HarnessChoice value={v.harness ?? ''} onChange={(x) => set({ harness: (x || null) as HarnessId | null })} list={harnessList.data} autoLabel="Automatisch" allowUnavailable />
             </Field>
             <Field label="Modell" hint="Optional">
               <input className={inputCls} value={v.model ?? ''} onChange={(e) => set({ model: e.target.value })} />
@@ -185,8 +180,9 @@ export function ScheduleView() {
                     <span className="truncate text-[14px] font-medium">{t.title}</span>
                     <span className="text-xs text-muted">{projectName(t.projectId)}</span>
                   </div>
-                  <div className="text-[13px] text-[#4A4945]">
-                    {rhythm(t)} · {t.mode === 'coordinator' ? 'an den Koordinator' : `Thread${t.harness ? ` mit ${HARNESS_LABELS[t.harness]}` : ''}`}
+                  <div className="flex items-center gap-1.5 text-[13px] text-text2">
+                    {rhythm(t)} · {t.mode === 'coordinator' ? 'an den Koordinator' : t.harness ? 'Thread mit' : 'Thread (Routing entscheidet)'}
+                    {t.mode !== 'coordinator' && t.harness && <HarnessBadge harness={t.harness} />}
                   </div>
                   <div className="flex flex-wrap gap-x-4 text-xs text-muted">
                     <span>Nächster Lauf: {t.enabled ? when(t.nextRunAt) : 'aus'}</span>

@@ -3,12 +3,32 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import type { AppInfo } from '@shared/ipc'
 import type { Project } from '@shared/types'
 import { useApi } from './api'
+import { getPref, PREF, setPref } from './prefs'
 
-export type View = 'home' | 'project' | 'projects' | 'library' | 'harness' | 'docs' | 'schedule' | 'connectors'
+/** Lokales „als ungelesen markiert“ eines Projekts beim Öffnen zurücksetzen. */
+function clearProjectUnread(id: string): void {
+  const map = getPref<Record<string, boolean>>(PREF.projectUnread, {})
+  if (map[id]) {
+    const next = { ...map }
+    delete next[id]
+    setPref(PREF.projectUnread, next)
+  }
+}
+
+export type View = 'home' | 'project' | 'projects' | 'library' | 'harness' | 'docs' | 'schedule' | 'connectors' | 'settings'
+export type SettingsSection = 'general' | 'account' | 'usage' | 'shortcuts' | 'data'
 export type RightTab = 'threads' | 'context'
 export type DialogState =
-  | { kind: 'newProject' }
+  | { kind: 'newProject'; path?: string }
   | { kind: 'search' }
+  | { kind: 'projectSettings'; projectId: string }
+  | { kind: 'renameProject'; projectId: string }
+  | { kind: 'deleteProject'; projectId: string }
+  | { kind: 'reorderProjects' }
+  | { kind: 'devices' }
+  | { kind: 'shortcuts' }
+  | { kind: 'about' }
+  | { kind: 'feedback'; projectId: string }
   | { kind: 'newThread'; projectId: string }
   | { kind: 'handoff'; projectId: string }
   | null
@@ -28,6 +48,8 @@ interface Store {
   rightOpen: boolean
   sidebarCollapsed: boolean
   dialog: DialogState
+  settingsSection: SettingsSection
+  openSettings: (section?: SettingsSection) => void
   recents: Recent[]
   projects: Project[]
   projectsMissing: boolean
@@ -63,6 +85,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('leitstand.sidebar') === '1')
   const [dialog, setDialog] = useState<DialogState>(null)
   const [recents, setRecents] = useState<Recent[]>(loadRecents)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
 
   const projectsApi = useApi('projects.list', [], (e) => e.type === 'projects.changed' || e.type === 'project.updated')
   const infoApi = useApi('app.info', [])
@@ -86,6 +109,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       rightOpen,
       sidebarCollapsed,
       dialog,
+      settingsSection,
+      openSettings: (section) => {
+        setSettingsSection(section ?? 'general')
+        setView('settings')
+        setDialog(null)
+      },
       recents,
       projects,
       projectsMissing: projectsApi.missing,
@@ -99,6 +128,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setProjectId(id)
         setView('project')
         setThreadId(null)
+        clearProjectUnread(id)
         const p = projects.find((x) => x.id === id)
         if (p) remember({ type: 'project', id, projectId: id, title: p.name })
       },
@@ -124,7 +154,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }),
       setDialog
     }),
-    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, recents, projects, projectsApi.missing, projectsApi.reload, infoApi.data, remember]
+    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settingsSection, recents, projects, projectsApi.missing, projectsApi.reload, infoApi.data, remember]
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

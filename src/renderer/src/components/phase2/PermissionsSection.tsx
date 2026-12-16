@@ -9,6 +9,7 @@ import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { ConnectorPermissions } from './ConnectorPermissions'
 import { AppGrants } from '../browser/AppGrants'
+import { HarnessLogo } from '../HarnessLogo'
 
 type ListKey = 'allowedDirs' | 'autoAllow' | 'alwaysAsk' | 'deny' | 'allowTools'
 
@@ -211,6 +212,7 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
               enforcement.data?.map((e) => (
                 <div key={e.harness} className="flex flex-col gap-0.5 text-xs">
                   <span className="flex items-center gap-2">
+                    <HarnessLogo harness={e.harness} size={18} className="mr-1 inline-flex align-[-4px]" />
                     <b className="font-medium text-ink">{HARNESS_LABELS[e.harness]}</b>
                     <span className={cx('rounded-md px-1.5 py-[1px]', e.level === 'full' ? 'bg-[#E3F1EA] text-[#2E6B4C]' : e.level === 'partial' ? 'bg-[#F6EBCF] text-[#7A5B12]' : 'bg-[#FBE3E1] text-[#A33A31]')}>
                       {e.level === 'full' ? 'mit Rückfrage' : e.level === 'partial' ? 'teilweise' : 'nicht durchsetzbar'}

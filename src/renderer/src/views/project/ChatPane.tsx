@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { Message } from '@shared/types'
 import { Composer } from '../../components/Composer'
+import { CoordinatorFooter } from '../../components/composer/CoordinatorFooter'
 import { Spinner } from '../../components/ui'
 import { onUiEvent, run, useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
@@ -29,10 +30,6 @@ export function ChatPane() {
   const { project, busy } = useProjectData()
   const pid = project.id
   const chat = useApi('chat.list', [pid], (e) => e.type === 'message.created' && e.projectId === pid && e.threadId === null)
-  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
-  const coordinatorModels = [
-    ...new Set([...(harness.data?.find((h) => h.id === 'claude-code')?.models ?? []), ...(project.coordinatorModel ? [project.coordinatorModel] : [])])
-  ]
   // Live-Text je Nachricht (message.delta) und frisch angekommene Nachrichten, bis die Liste nachgeladen ist
   const [live, setLive] = useState<Record<string, string>>({})
   const [pending, setPending] = useState<Message[]>([])
@@ -40,6 +37,12 @@ export function ChatPane() {
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const [showJump, setShowJump] = useState(false)
+  const [draft, setDraft] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    if (draft === undefined) return
+    const t = setTimeout(() => setDraft(undefined), 0)
+    return () => clearTimeout(t)
+  }, [draft])
 
   useEffect(() => {
     setLive({})
@@ -147,7 +150,19 @@ export function ChatPane() {
               <FragmentRow key={m.id}>
                 {showDay && <div className="text-center text-xs text-faint">{dayLabel(m.createdAt)}</div>}
                 {i === firstNewIdx && i > 0 && <NewDivider />}
-                <ChatMessage m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m} streaming={live[m.id] !== undefined} />
+                <ChatMessage
+                  m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m}
+                  streaming={live[m.id] !== undefined}
+                  onEdit={locked ? undefined : setDraft}
+                  onRetry={
+                    locked || m.role !== 'coordinator'
+                      ? undefined
+                      : () => {
+                          const prevUser = [...messages.slice(0, i)].reverse().find((x) => x.role === 'user' && x.kind === 'text')
+                          if (prevUser) void send(prevUser.content)
+                        }
+                  }
+                />
               </FragmentRow>
             )
           })}
@@ -161,7 +176,7 @@ export function ChatPane() {
       {showJump && (
         <button
           aria-label="Zum Ende"
-          className="absolute bottom-[112px] left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-white shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:bg-[#F7F6F3]"
+          className="absolute bottom-[130px] left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-surface shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:bg-hover"
           onClick={() => {
             const el = scroller.current
             if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
@@ -178,28 +193,10 @@ export function ChatPane() {
           onStop={() => void run('chat.stop', pid)}
           disabled={locked}
           autoFocus
+          initial={draft}
+          projectId={pid}
+          footer={<CoordinatorFooter project={project} disabled={locked} />}
         />
-        <div className="flex justify-end gap-3 text-xs text-muted">
-          <label className="flex items-center gap-1" title="Modell des Koordinators (gilt ab dem nächsten Zug)">
-            Koordinator: <b className="font-medium text-ink">Claude Code ·</b>
-            <select
-              aria-label="Modell des Koordinators"
-              className="cursor-pointer border-0 bg-transparent p-0 font-medium text-ink outline-none"
-              value={project.coordinatorModel ?? ''}
-              onChange={(e) => void run('projects.update', pid, { coordinatorModel: e.target.value || null })}
-            >
-              <option value="">Standardmodell</option>
-              {coordinatorModels.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span>
-            Threads: <b className="font-medium text-ink">automatisch</b>
-          </span>
-        </div>
       </div>
     </div>
   )

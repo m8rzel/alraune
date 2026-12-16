@@ -13,10 +13,21 @@ export function Toasts() {
           key={t.id}
           className={cx(
             'pointer-events-auto flex max-w-[480px] items-center gap-3 rounded-xl px-4 py-2.5 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.14)] animate-pop-in',
-            t.kind === 'error' ? 'border border-[#F1D2CD] bg-[#FDF6F5] text-[#A33A31]' : 'bg-ink text-white'
+            t.kind === 'error' ? 'border border-[#F1D2CD] bg-[#FDF6F5] text-[#A33A31]' : 'bg-ink text-surface'
           )}
         >
           <span>{t.text}</span>
+          {t.action && (
+            <button
+              className="font-medium underline underline-offset-2"
+              onClick={() => {
+                t.action?.run()
+                dismiss(t.id)
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
           <button aria-label="Schließen" className="opacity-60 hover:opacity-100" onClick={() => dismiss(t.id)}>
             <X size={13} />
           </button>

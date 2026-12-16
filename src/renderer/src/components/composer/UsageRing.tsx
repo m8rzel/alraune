@@ -1,0 +1,74 @@
+// Nutzungsring in der Composer-Fußzeile: höchster echter Füllstand des gewählten Abos, Tooltip mit allen Fenstern
+// und Zurücksetzzeit. Nur, was die CLI selbst meldet (quota.list) – nichts geschätzt.
+import { useRef, useState } from 'react'
+import type { HarnessQuota } from '@shared/api/phase2'
+import { HARNESS_LABELS, type HarnessId } from '@shared/types'
+import { Popover } from '../Menu'
+
+function untilText(iso: string | null): string | null {
+  if (!iso) return null
+  const ms = new Date(iso).getTime() - Date.now()
+  const at = new Date(iso).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+  if (Number.isNaN(ms)) return null
+  if (ms <= 0) return `zurückgesetzt (${at})`
+  const m = Math.round(ms / 60000)
+  const rel = m < 60 ? `${m} Min.` : m < 48 * 60 ? `${Math.floor(m / 60)} Std. ${m % 60} Min.` : `${Math.round(m / 1440)} Tagen`
+  return `setzt in ${rel} zurück (${at})`
+}
+
+export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota: HarnessQuota | undefined; plan?: string | null }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const known = (quota?.windows ?? []).filter((w) => typeof w.usedPercent === 'number')
+  const pct = quota?.status === 'limited' ? 100 : known.length ? Math.max(...known.map((w) => w.usedPercent as number)) : null
+  const color = pct === null ? 'var(--c-faint)' : pct >= 90 ? '#C0392B' : pct >= 70 ? '#D97706' : 'var(--c-accent)'
+  const r = 8
+  const c = 2 * Math.PI * r
+  const summary = pct === null ? 'Füllstand unbekannt' : `${Math.round(pct)} % genutzt`
+  return (
+    <>
+      <button
+        ref={ref}
+        aria-label={`Nutzung ${HARNESS_LABELS[harness]}: ${summary}`}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onClick={() => setOpen((v) => !v)}
+        className="flex h-8 w-8 flex-none items-center justify-center rounded-lg hover:bg-hover"
+      >
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" strokeWidth="2.4" aria-hidden>
+          <circle cx="10" cy="10" r={r} stroke="var(--c-line2)" strokeDasharray={pct === null ? '2 3' : undefined} />
+          {pct !== null && <circle cx="10" cy="10" r={r} stroke={color} strokeLinecap="round" strokeDasharray={`${(c * Math.max(3, pct)) / 100} ${c}`} transform="rotate(-90 10 10)" />}
+        </svg>
+      </button>
+      {open && ref.current && (
+        <Popover anchor={{ rect: ref.current.getBoundingClientRect() }} onClose={() => setOpen(false)} placement="top-end" role="tooltip" className="pointer-events-none w-[270px] px-3.5 py-3">
+          <div className="flex flex-col gap-2 text-[13px]">
+            <div className="flex items-baseline gap-2">
+              <b className="font-medium">{HARNESS_LABELS[harness]}</b>
+              <span className="text-xs text-muted">{plan ?? quota?.plan ?? ''}</span>
+            </div>
+            {quota?.status === 'limited' && <div className="text-xs text-danger">Im Limit{quota.limitedUntil ? ` – ${untilText(quota.limitedUntil)}` : ''}</div>}
+            {known.length === 0 && quota?.status !== 'limited' && <div className="text-xs text-muted">Die CLI meldet keine Füllstände. Läufe diese Woche: {quota?.week.runs ?? 0}.</div>}
+            {(quota?.windows ?? []).map((w) => (
+              <div key={w.label} className="flex flex-col gap-1">
+                <div className="flex text-xs">
+                  <span className="text-text2">{w.label}</span>
+                  <span className="ml-auto font-medium">{w.usedPercent === null ? 'unbekannt' : `${Math.round(w.usedPercent)} %`}</span>
+                </div>
+                {w.usedPercent !== null && (
+                  <span className="h-1 overflow-hidden rounded-full bg-line">
+                    <span className="block h-1 rounded-full" style={{ width: `${Math.max(2, w.usedPercent)}%`, background: w.usedPercent >= 90 ? '#C0392B' : w.usedPercent >= 70 ? '#D97706' : 'var(--c-accent)' }} />
+                  </span>
+                )}
+                {untilText(w.resetsAt) && <span className="text-[11.5px] text-muted">{untilText(w.resetsAt)}</span>}
+              </div>
+            ))}
+            {quota?.observedAt && <div className="text-[11px] text-faint">Stand {new Date(quota.observedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</div>}
+          </div>
+        </Popover>
+      )}
+    </>
+  )
+}

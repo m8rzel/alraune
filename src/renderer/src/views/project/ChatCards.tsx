@@ -4,10 +4,11 @@ import { AlertTriangle, Info, Wrench } from 'lucide-react'
 import type { Artifact, Message, RoutingRule, RoutingSuggestion } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { DecisionCard } from '../../components/DecisionCard'
+import { MessageShell } from '../../components/MessageActions'
 import { Markdown } from '../../components/Markdown'
 import { RuleDialog } from '../../components/RuleDialog'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
-import { HarnessTile, Pill, ProgressRing, StatusIcon } from '../../components/ui'
+import { HarnessBadge, HarnessTile, Pill, ProgressRing, StatusIcon } from '../../components/ui'
 import { act, run } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { KIND_TINT } from '../../lib/artifacts'
@@ -17,9 +18,15 @@ import { useProjectData } from './ProjectData'
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 
-function ThreadLabel({ title, done }: { title: string; done?: boolean }) {
+function ThreadLabel({ title, done, onOpen }: { title: string; done?: boolean; onOpen?: () => void }) {
   return (
-    <div className="flex items-center gap-1.5 text-xs text-faint">
+    <button
+      type="button"
+      disabled={!onOpen}
+      onClick={onOpen}
+      title={onOpen ? 'Thread öffnen' : undefined}
+      className="flex w-fit items-center gap-1.5 rounded text-xs text-faint enabled:hover:text-ink"
+    >
       <svg width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="#C9C7C1" strokeWidth="1.4" aria-hidden>
         <path d="M1 10V6a5 5 0 0 1 5-5h8" />
       </svg>
@@ -30,17 +37,24 @@ function ThreadLabel({ title, done }: { title: string; done?: boolean }) {
           <path d="M8 12l3 3 5-6" />
         </svg>
       )}
-    </div>
+    </button>
   )
 }
 
-export function ChatMessage({ m, streaming }: { m: Message; streaming?: boolean }) {
-  const { threads } = useProjectData()
-  const threadTitle = str(m.meta.threadTitle) ?? (m.role === 'thread' ? threads.find((t) => t.id === str(m.meta.threadId))?.title : undefined)
-  const thread = threads.find((t) => t.id === (str(m.meta.threadId) ?? m.threadId))
+export function ChatMessage({ m, streaming, onEdit, onRetry }: { m: Message; streaming?: boolean; onEdit?: (text: string) => void; onRetry?: () => void }) {
+  const { threads, decisions, project } = useProjectData()
+  const store = useStore()
+  const decisionThreadId = m.kind === 'decision_card' ? decisions.find((d) => d.id === str(m.meta.decisionId))?.threadId : undefined
+  const threadTitle =
+    str(m.meta.threadTitle) ?? (m.role === 'thread' || m.kind === 'decision_card' ? threads.find((t) => t.id === (str(m.meta.threadId) ?? decisionThreadId))?.title : undefined)
+  const thread = threads.find((t) => t.id === (str(m.meta.threadId) ?? decisionThreadId ?? m.threadId))
 
   if (m.role === 'user' && m.kind === 'text') {
-    return <div className="selectable max-w-[520px] self-end rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] whitespace-pre-wrap animate-pop-in">{m.content}</div>
+    return (
+      <MessageShell id={m.id} text={m.content} align="end" reactions onEdit={onEdit ? () => onEdit(m.content) : undefined}>
+        <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] whitespace-pre-wrap animate-pop-in">{m.content}</div>
+      </MessageShell>
+    )
   }
 
   let body: React.ReactNode
@@ -83,12 +97,19 @@ export function ChatMessage({ m, streaming }: { m: Message; streaming?: boolean 
       body = <Markdown text={m.content} className={streaming ? 'caret' : undefined} />
   }
   if (m.content === '' && m.kind === 'text' && streaming) body = <span className="caret text-[15px] text-faint" />
-  return (
+  const inner = (
     <div className="flex flex-col gap-2.5 animate-fade-in">
-      {threadTitle && <ThreadLabel title={threadTitle} done={thread?.status === 'done' || thread?.status === 'review'} />}
+      {threadTitle && <ThreadLabel title={threadTitle} done={thread?.status === 'done' || thread?.status === 'review'} onOpen={thread ? () => store.openThread(project.id, thread.id, thread.title) : undefined} />}
       {body}
     </div>
   )
+  if (m.kind === 'text' && !streaming && m.content)
+    return (
+      <MessageShell id={m.id} text={m.content} align="start" onRetry={onRetry}>
+        {inner}
+      </MessageShell>
+    )
+  return inner
 }
 
 function ThreadCard({ m }: { m: Message }) {
@@ -115,7 +136,11 @@ function ThreadCard({ m }: { m: Message }) {
           <span className="truncate text-[14px] font-medium">{title}</span>
           {sub && <span className="truncate text-xs text-muted">{sub}</span>}
         </span>
-        {(t?.harness || str(m.meta.harness)) && <span title={str(m.meta.reason)} className="flex-none rounded-md bg-[#F3F1EC] px-[7px] py-0.5 text-[11px] text-[#4A4945]">{HARNESS_LABELS[(t?.harness ?? str(m.meta.harness)) as keyof typeof HARNESS_LABELS] ?? t?.harness}</span>}
+        {(t?.harness || str(m.meta.harness)) && (
+          <span title={str(m.meta.reason)}>
+            <HarnessBadge harness={(t?.harness ?? str(m.meta.harness)) as string} />
+          </span>
+        )}
         {t?.unread && <span className="flex-none rounded-md bg-[#FBE3E1] px-[7px] py-0.5 text-[11px] font-semibold text-[#A33A31]">Neue Nachrichten</span>}
       </button>
     </>

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
-import { HARNESS_LABELS } from '@shared/types'
 import { Composer } from '../components/Composer'
+import { CoordinatorFooter } from '../components/composer/CoordinatorFooter'
 import { ArtifactPreview, ArtifactThumb } from '../components/ArtifactPreview'
 import { act, useApi } from '../lib/api'
 import { useAllArtifacts, type ArtifactRow } from '../lib/artifacts'
 import { useStore } from '../lib/store'
-import { agoShort, harnessStyle } from '../lib/format'
+import { agoShort } from '../lib/format'
 import { Button, ProjectIcon } from '../components/ui'
 
 function greeting(): string {
@@ -56,11 +56,13 @@ export function HomeView() {
             autoFocus
             placeholder={project ? `Was steht in ${project.name} an?` : 'Lege zuerst ein Projekt an, dann geht es los'}
             onSend={send}
+            projectId={project?.id}
+            footer={<CoordinatorFooter project={project} />}
           />
-          <div className="flex items-center gap-3.5 px-3 text-[13px] text-[#33322F]">
+          <div className="flex items-center gap-3.5 px-3 text-[13px] text-ink2">
             {active.length > 0 ? (
-              <label className="relative flex items-center gap-1.5 rounded-md px-1 py-0.5 hover:bg-[#F5F4F0]">
-                {project && <ProjectIcon name={project.name} color={project.color} size={16} />}
+              <label className="relative flex items-center gap-1.5 rounded-md px-1 py-0.5 hover:bg-hover">
+                {project && <ProjectIcon id={project.id} name={project.name} color={project.color} size={16} />}
                 <span>{project?.name ?? 'Projekt'}</span>
                 <ChevronDown size={13} className="text-muted" />
                 <select aria-label="Projekt wählen" className="absolute inset-0 opacity-0" value={pid} onChange={(e) => setPid(e.target.value)}>
@@ -81,14 +83,9 @@ export function HomeView() {
                 + Neues Projekt
               </button>
             )}
-            <span className="ml-auto flex items-center gap-1.5 rounded-[7px] bg-[#F5F4F0] px-2 py-1" title="Der Koordinator führt das Projekt und verteilt Threads">
-              <span className="flex h-3.5 w-3.5 items-center justify-center rounded text-[8px] font-bold" style={{ background: harnessStyle('claude-code').bg, color: harnessStyle('claude-code').fg }}>
-                CC
-              </span>
-              {HARNESS_LABELS['claude-code']}
-              <span className="text-muted">· {project?.coordinatorModel ?? 'Standardmodell'}</span>
+            <span className="ml-auto text-muted" title="Threads wählen ihre Harness automatisch über das Routing">
+              Threads: automatisch
             </span>
-            <span title="Threads wählen ihre Harness automatisch über das Routing">Auto</span>
           </div>
         </div>
 

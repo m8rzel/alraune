@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import { Archive, Laptop, MoreHorizontal, PanelRight, Pin, PinOff, Plus } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { BookText, Laptop, ListTodo, Maximize2, MessageSquareText, Minimize2, MoreHorizontal, PanelRight, PanelRightClose, Plus, Settings } from 'lucide-react'
+import { SymbolColorPicker } from '../../components/appDialogs'
+import { MenuButton, Popover, type MenuEntry } from '../../components/Menu'
+import { projectMenuItems } from '../../components/projectMenu'
+import { usePref } from '../../lib/prefs'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { HeaderLead } from '../../components/HeaderLead'
 import { Button, IconButton, ProjectIcon } from '../../components/ui'
@@ -13,72 +17,80 @@ import { ProjectDataProvider, useProjectData } from './ProjectData'
 import { ThreadsTab } from './ThreadsTab'
 import { ThreadView } from './ThreadView'
 
-function ProjectMenu({ onClose }: { onClose: () => void }) {
+function ProjectHeader() {
   const s = useStore()
-  const { project } = useProjectData()
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const h = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose()
-    setTimeout(() => window.addEventListener('mousedown', h), 0)
-    return () => window.removeEventListener('mousedown', h)
-  }, [onClose])
-  const item = 'flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-[#F3F1EC]'
+  const { project, threads } = useProjectData()
+  const iconBtn = useRef<HTMLButtonElement>(null)
+  const [iconOpen, setIconOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(project.name)
+  useEffect(() => setName(project.name), [project.name])
+  const saveName = async () => {
+    setEditing(false)
+    const n = name.trim()
+    if (!n || n === project.name) return setName(project.name)
+    if (await act('projects.update', project.id, { name: n })) s.reloadProjects()
+  }
+  const menuItems = (): MenuEntry[] => [
+    { label: 'Neuer Thread', icon: <Plus size={15} />, shortcut: '⌘N', onSelect: () => s.setDialog({ kind: 'newThread', projectId: project.id }) },
+    {
+      label: 'Auf anderem Gerät weitermachen',
+      icon: <Laptop size={15} />,
+      disabled: project.lockedByDevice ? `Läuft gerade auf ${project.lockedByDevice}` : false,
+      onSelect: () => s.setDialog({ kind: 'handoff', projectId: project.id })
+    },
+    { kind: 'separator' },
+    ...projectMenuItems(project, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: threads.some((t) => t.unread) })
+  ]
   return (
-    <div ref={ref} className="absolute top-9 left-0 z-30 flex w-[220px] flex-col rounded-xl border border-line bg-white p-1 shadow-[0_6px_18px_rgba(0,0,0,0.08)] animate-pop-in">
-      <button
-        className={item}
-        onClick={async () => {
-          onClose()
-          if (await act('projects.update', project.id, { pinned: !project.pinned })) s.reloadProjects()
-        }}
-      >
-        {project.pinned ? <PinOff size={14} /> : <Pin size={14} />} {project.pinned ? 'Lösen' : 'Anpinnen'}
-      </button>
-      <button className={item} onClick={() => (onClose(), s.setDialog({ kind: 'newThread', projectId: project.id }))}>
-        <Plus size={14} /> Neuer Thread
-      </button>
-      <button
-        className={item}
-        onClick={async () => {
-          onClose()
-          if (await act('projects.update', project.id, { archived: !project.archived })) {
-            s.reloadProjects()
-            toast.info(project.archived ? 'Projekt wiederhergestellt' : 'Projekt archiviert')
-          }
-        }}
-      >
-        <Archive size={14} /> {project.archived ? 'Wiederherstellen' : 'Archivieren'}
-      </button>
-    </div>
-  )
-}
-
-function Header() {
-  const s = useStore()
-  const { project } = useProjectData()
-  const [menu, setMenu] = useState(false)
-  return (
-    <header className="drag flex h-12 flex-none items-center gap-2.5 border-b border-[#F0EEEA] px-4">
+    <header className="drag flex h-12 flex-none items-center gap-1.5 px-3">
       <HeaderLead />
-      <ProjectIcon name={project.name} color={project.color} />
-      <h1 className="m-0 truncate text-[14px] font-medium">{project.name}</h1>
-      <span className="relative">
-        <IconButton label="Projekt-Menü" className="h-7 w-7 text-muted" onClick={() => setMenu((v) => !v)}>
-          <MoreHorizontal size={16} />
-        </IconButton>
-        {menu && <ProjectMenu onClose={() => setMenu(false)} />}
-      </span>
-      <span className="ml-auto flex items-center gap-1.5">
-        <button
-          className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-[#4A4945] transition-colors hover:bg-[#F0EEEA] disabled:opacity-50"
-          disabled={!!project.lockedByDevice}
-          onClick={() => s.setDialog({ kind: 'handoff', projectId: project.id })}
-        >
-          <Laptop size={15} strokeWidth={1.8} /> Auf anderem Gerät weitermachen
+      <button ref={iconBtn} aria-label="Projektsymbol und -farbe anpassen" title="Projektsymbol und -farbe anpassen" className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-hover" onClick={() => setIconOpen((v) => !v)}>
+        <ProjectIcon id={project.id} name={project.name} color={project.color} />
+      </button>
+      {iconOpen && iconBtn.current && (
+        <Popover anchor={{ rect: iconBtn.current.getBoundingClientRect() }} onClose={() => setIconOpen(false)} ignoreRefs={[iconBtn]} label="Projektsymbol und -farbe" className="w-[300px] p-3">
+          <SymbolColorPicker project={project} />
+        </Popover>
+      )}
+      {editing ? (
+        <input
+          autoFocus
+          aria-label="Projektname"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={() => void saveName()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void saveName()
+            if (e.key === 'Escape') {
+              e.stopPropagation()
+              setName(project.name)
+              setEditing(false)
+            }
+          }}
+          className="h-8 w-[260px] rounded-lg border border-line3 bg-surface px-2 text-[14px] font-medium outline-none"
+        />
+      ) : (
+        <button title="Umbenennen" onClick={() => setEditing(true)} className="min-w-0 truncate rounded-lg px-2 py-1 text-[14px] font-medium hover:bg-hover">
+          {project.name}
         </button>
-        <IconButton label={s.rightOpen ? 'Panel ausblenden' : 'Panel einblenden'} onClick={() => s.setRightOpen(!s.rightOpen)}>
-          <PanelRight size={16} strokeWidth={1.8} />
+      )}
+      <MenuButton label="Projektoptionen" items={menuItems} width={260} className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink">
+        <MoreHorizontal size={16} />
+      </MenuButton>
+      <span className="ml-auto flex items-center gap-1">
+        <button className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink" onClick={() => s.setDialog({ kind: 'feedback', projectId: project.id })}>
+          <MessageSquareText size={15} strokeWidth={1.8} /> Feedback senden
+        </button>
+        <IconButton label="Projekteinstellungen" onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
+          <Settings size={16} strokeWidth={1.8} />
         </IconButton>
+        {!s.rightOpen && (
+          <IconButton label="Seitenpanel einblenden (⌘.)" onClick={() => s.setRightOpen(true)}>
+            <PanelRight size={16} strokeWidth={1.8} />
+          </IconButton>
+        )}
       </span>
     </header>
   )
@@ -102,27 +114,43 @@ function LockedBanner() {
 
 function RightPanel() {
   const s = useStore()
-  const { project } = useProjectData()
-  const width = s.threadId ? 560 : s.rightTab === 'context' ? 500 : 420
-  const tab = (k: 'threads' | 'context', label: string) => (
+  const { project, threads } = useProjectData()
+  const [expanded, setExpanded] = usePref<boolean>('rightExpanded', false)
+  const base = s.threadId ? 560 : s.rightTab === 'context' ? 500 : 420
+  // Erweitert: breit, aber dem Chat bleiben mindestens 480 px (Prozent bezieht sich auf die Arbeitsfläche).
+  const width = expanded ? `max(${base}px, min(900px, calc(100% - 480px)))` : base
+  const open = threads.filter((t) => t.status === 'needs_you').length
+  const tab = (k: 'threads' | 'context', label: string, icon: ReactNode) => (
     <button
+      role="tab"
+      aria-selected={s.rightTab === k}
       onClick={() => {
         s.setRightTab(k)
         if (k === 'threads') s.closeThread()
       }}
-      className={cx('rounded-lg px-2.5 py-1.5 text-[13px] transition-colors', s.rightTab === k ? 'bg-[#F3F1EC] font-medium text-ink' : 'text-muted hover:bg-[#F7F6F3] hover:text-ink')}
+      className={cx('flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-colors', s.rightTab === k ? 'bg-active font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink')}
     >
+      {icon}
       {label}
+      {k === 'threads' && open > 0 && <span className="rounded-full bg-[#D97706] px-1.5 text-[10.5px] font-semibold text-white">{open}</span>}
     </button>
   )
   return (
-    <aside aria-label="Threads und Kontext" className="flex min-w-0 flex-none flex-col border-l border-line bg-white transition-[width] duration-200" style={{ width }}>
-      <div className="drag flex h-12 flex-none items-center gap-1 border-b border-[#F0EEEA] px-2.5">
-        {tab('threads', 'Threads')}
-        {tab('context', 'Kontext')}
-        <IconButton label="Neuer Thread (⌘N)" className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
-          <Plus size={16} />
-        </IconButton>
+    <aside aria-label="Threads und Kontext" className="flex min-w-0 flex-none flex-col border-l border-line bg-surface transition-[width] duration-200" style={{ width }}>
+      <div className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2.5" role="tablist">
+        {tab('threads', 'Threads', <ListTodo size={14} />)}
+        {tab('context', 'Kontext', <BookText size={14} />)}
+        <span className="ml-auto flex items-center gap-0.5">
+          <IconButton label="Neuer Thread (⌘N)" className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
+            <Plus size={16} />
+          </IconButton>
+          <IconButton label={expanded ? 'Verkleinern' : 'Erweitern'} className="h-7 w-7 text-muted" onClick={() => setExpanded(!expanded)}>
+            {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          </IconButton>
+          <IconButton label="Seitenpanel ausblenden (⌘.)" className="h-7 w-7 text-muted" onClick={() => s.setRightOpen(false)}>
+            <PanelRightClose size={16} />
+          </IconButton>
+        </span>
       </div>
       <ErrorBoundary label="Das Panel">
         {s.rightTab === 'context' ? <ContextTab /> : s.threadId ? <ThreadView key={s.threadId} threadId={s.threadId} /> : <ThreadsTab />}
@@ -148,7 +176,7 @@ export function ProjectView() {
     <ProjectDataProvider project={project}>
       <div className="flex min-w-0 flex-1">
         <main className="flex min-w-0 flex-1 flex-col">
-          <Header />
+          <ProjectHeader />
           <LockedBanner />
           <ErrorBoundary label="Der Projekt-Chat">
             <ChatPane key={project.id} />

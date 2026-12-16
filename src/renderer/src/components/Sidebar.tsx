@@ -1,67 +1,259 @@
-import { CalendarClock, FileText, Library, MessageSquare, PanelLeft, Pin, PinOff, Plug, Plus, Search, Server, SquareStack, Monitor } from 'lucide-react'
-import type { ReactNode } from 'react'
+// Seitenleiste nach claude.ai: Wortmarke, Ausblenden (mit Symbolleiste), Navigation, „Angepinnt“ und
+// „Letzte Elemente“ (einklappbar), Projektzeilen mit Status und Kontextmenü, Kontozeile mit Kontomenü.
+import { useRef, useState, type ReactNode } from 'react'
+import {
+  CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  FileText,
+  FilePlus2,
+  FolderOpen,
+  Gauge,
+  Info,
+  Keyboard,
+  Library,
+  Monitor,
+  MoreHorizontal,
+  PanelLeft,
+  Plug,
+  Plus,
+  Search,
+  Server,
+  Settings,
+  SquareStack
+} from 'lucide-react'
+import type { Project } from '@shared/types'
+import { act, invoke, useApi } from '../lib/api'
+import { activityOf, useProjectActivity, type ProjectActivity } from '../lib/activity'
+import { cx, initials } from '../lib/format'
+import { PREF, usePref } from '../lib/prefs'
 import { useStore } from '../lib/store'
-import { act, useApi } from '../lib/api'
-import { cx, harnessStyle, initials } from '../lib/format'
+import { toast } from '../lib/toast'
+import { DOC_TEMPLATES } from './docTemplates'
+import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from './Menu'
+import { projectMenuItems } from './projectMenu'
 import { ProjectIcon } from './ui'
 
-const row = 'flex w-full items-center gap-2.5 rounded-lg px-2 py-[7px] text-left text-[14px] text-ink transition-colors hover:bg-[#EFEDE8]'
-const rowActive = 'bg-[#ECEAE5] font-medium hover:bg-[#ECEAE5]'
+const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left text-[14px] text-ink transition-colors hover:bg-hover'
+const rowActive = 'bg-active hover:bg-active'
 
-function NavItem({ icon, label, active, onClick, kbd }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void; kbd?: string }) {
+function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode; label: string; active?: boolean; onClick: () => void; kbd?: string; extra?: ReactNode }) {
   return (
-    <button className={cx(row, 'group', active && rowActive)} onClick={onClick}>
-      <span className="flex w-4 justify-center text-[#4A4945]">{icon}</span>
-      {label}
-      {kbd && <span className="ml-auto text-[11px] text-faint opacity-0 transition-opacity group-hover:opacity-100">{kbd}</span>}
+    <div className={cx(row, active && rowActive)}>
+      <button className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none" onClick={onClick}>
+        <span className="flex w-4 flex-none justify-center text-text2">{icon}</span>
+        <span className="truncate">{label}</span>
+      </button>
+      {kbd && !extra && <span className="ml-auto text-[11px] text-faint opacity-0 transition-opacity group-hover:opacity-100">{kbd}</span>}
+      {extra}
+    </div>
+  )
+}
+
+/** Statuspunkt einer Projektzeile: braucht dich > läuft > anderes Gerät. */
+function StatusDot({ p, a }: { p: Project; a: ProjectActivity }) {
+  if (a.needsYou) return <span title={`${a.needsYou} Thread(s) brauchen dich`} className="h-[7px] w-[7px] flex-none rounded-full bg-[#D97706]" />
+  if (a.running || a.coordinatorBusy)
+    return (
+      <span title={a.running ? `Läuft · ${a.running} Thread(s)` : 'Koordinator arbeitet'} className="relative flex h-[7px] w-[7px] flex-none">
+        <span className="absolute inset-0 animate-ping rounded-full bg-[#2F6FEB] opacity-40" />
+        <span className="relative h-[7px] w-[7px] rounded-full bg-[#2F6FEB]" />
+      </span>
+    )
+  if (p.lockedByDevice) return <span title={`Läuft auf ${p.lockedByDevice}`} className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />
+  return null
+}
+
+function ProjectRow({ p, a }: { p: Project; a: ProjectActivity }) {
+  const s = useStore()
+  const [unreadPrefs] = usePref<Record<string, boolean>>(PREF.projectUnread, {})
+  const unread = !!unreadPrefs[p.id] || a.unread
+  const active = s.view === 'project' && s.projectId === p.id
+  const items = () => projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: a.unread })
+  const ctx = useContextMenu(items, 250)
+  const [menuOpen, setMenuOpen] = useState(false)
+  return (
+    <div
+      className={cx(row, active && rowActive, (menuOpen || ctx.open) && 'bg-hover')}
+      role="button"
+      tabIndex={0}
+      aria-label={`Projekt ${p.name}`}
+      onClick={() => s.openProject(p.id)}
+      onKeyDown={(e) => e.key === 'Enter' && s.openProject(p.id)}
+      onContextMenu={ctx.onContextMenu}
+    >
+      <ProjectIcon id={p.id} name={p.name} color={p.color} size={18} />
+      <span className={cx('min-w-0 flex-1 truncate', unread && 'font-semibold')}>{p.name}</span>
+      <span className={cx('flex items-center', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
+        {unread && !a.needsYou && !a.running ? <span title="Ungelesen" className="h-[7px] w-[7px] rounded-full bg-accent" /> : <StatusDot p={p} a={a} />}
+      </span>
+      <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
+        <MenuButton
+          label="Weitere Optionen"
+          items={items}
+          width={250}
+          onOpenChange={setMenuOpen}
+          className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink"
+        >
+          <MoreHorizontal size={15} />
+        </MenuButton>
+      </span>
+      {ctx.element}
+    </div>
+  )
+}
+
+function Group({ id, label, children, count }: { id: string; label: string; children: ReactNode; count: number }) {
+  const [groups, setGroups] = usePref<Record<string, boolean>>(PREF.sidebarGroups, {})
+  const collapsed = !!groups[id]
+  if (count === 0) return null
+  return (
+    <div className="flex flex-col gap-px px-2 pt-3 pb-1">
+      <button
+        aria-expanded={!collapsed}
+        className="group flex items-center gap-1 rounded-md px-2 py-1 text-left text-xs text-muted hover:text-ink"
+        onClick={() => setGroups({ ...groups, [id]: !collapsed })}
+      >
+        {label}
+        <span className="opacity-0 transition-opacity group-hover:opacity-100">{collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</span>
+      </button>
+      {!collapsed && children}
+    </div>
+  )
+}
+
+/** Menü „Neu aus einer Vorlage“ an „Deine Bibliothek“: legt ein Doc im aktuellen bzw. zuletzt genutzten Projekt an. */
+function templateItems(s: ReturnType<typeof useStore>): MenuEntry[] {
+  const target = s.projects.find((p) => p.id === s.projectId) ?? s.projects.find((p) => !p.archived)
+  if (!target) return [{ label: 'Erst ein Projekt anlegen', disabled: 'Vorlagen landen als Doc in einem Projekt', icon: <FilePlus2 size={15} /> }]
+  return [
+    { kind: 'label', label: `Neues Doc in „${target.name}“` },
+    ...DOC_TEMPLATES.map<MenuEntry>((t) => ({
+      label: t.title,
+      description: t.description,
+      icon: <FilePlus2 size={15} />,
+      onSelect: async () => {
+        const doc = await act('hub.docs.create', target.id, t.title)
+        if (!doc) return
+        await act('hub.docs.save', doc.id, { content: t.content(target.name) })
+        s.openProject(target.id)
+        s.go('docs')
+        toast.success(`Doc „${t.title}“ angelegt`)
+      }
+    }))
+  ]
+}
+
+function AccountRow({ collapsed }: { collapsed?: boolean }) {
+  const s = useStore()
+  const account = useApi('ui.account', [])
+  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  const connected = (harness.data ?? []).filter((h) => h.status === 'connected')
+  const btn = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const name = account.data?.fullName ?? account.data?.userName ?? s.info?.deviceName ?? 'Du'
+  const plan = connected.length === 1 ? (connected[0].plan ?? connected[0].label) : `${connected.length} Abos`
+  const items: MenuEntry[] = [
+    { kind: 'label', label: account.data ? `${name} · ${s.info?.deviceName ?? ''}` : name },
+    { label: 'Einstellungen', icon: <Settings size={15} />, shortcut: '⌘,', onSelect: () => s.openSettings('general') },
+    { label: 'Nutzung', description: 'Abos und Füllstände', icon: <Gauge size={15} />, onSelect: () => s.openSettings('usage') },
+    {
+      label: 'Hilfe',
+      icon: <CircleHelp size={15} />,
+      submenu: [
+        { label: 'Tastaturkürzel', icon: <Keyboard size={15} />, shortcut: '⌘/', onSelect: () => s.setDialog({ kind: 'shortcuts' }) },
+        {
+          label: 'Datenordner im Finder',
+          icon: <FolderOpen size={15} />,
+          onSelect: () => s.info && void invoke('ui.openFolder', s.info.dataDir).then((ok) => !ok && toast.error('Datenordner nicht gefunden'))
+        },
+        { label: 'Über Leitstand', icon: <Info size={15} />, onSelect: () => s.setDialog({ kind: 'about' }) }
+      ]
+    },
+    { kind: 'separator' },
+    { label: 'Geräte', icon: <Monitor size={15} />, onSelect: () => s.setDialog({ kind: 'devices' }) }
+  ]
+  const close = () => setOpen(false)
+  return (
+    <div className={cx('flex flex-none items-center gap-1 border-t border-line px-2 py-2', collapsed && 'flex-col border-t-0')}>
+      <button
+        ref={btn}
+        aria-label="Kontomenü"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={cx('flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-hover', open && 'bg-hover', collapsed && 'flex-none justify-center px-1')}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[#5A5954] text-[12px] font-semibold text-white">{initials(name).slice(0, 1)}</span>
+        {!collapsed && (
+          <>
+            <span className="flex min-w-0 flex-1 flex-col leading-tight">
+              <span className="truncate text-[14px] font-medium">{name}</span>
+              <span className="truncate text-xs text-muted">{harness.data ? plan : '…'}</span>
+            </span>
+            <ChevronDown size={14} className="flex-none text-muted" />
+          </>
+        )}
+      </button>
+      {!collapsed && (
+        <button aria-label="Geräte" title="Geräte" className="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink" onClick={() => s.setDialog({ kind: 'devices' })}>
+          <Monitor size={16} strokeWidth={1.8} />
+        </button>
+      )}
+      {open && btn.current && <Menu items={withClose(items, close)} anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={close} placement="top-start" width={260} label="Kontomenü" />}
+    </div>
+  )
+}
+
+/** Eingeklappte Seitenleiste: schmale Symbolleiste. */
+function Rail() {
+  const s = useStore()
+  const item = (label: string, icon: ReactNode, onClick: () => void, active?: boolean) => (
+    <button aria-label={label} title={label} onClick={onClick} className={cx('flex h-9 w-9 items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink', active && 'bg-active text-ink')}>
+      {icon}
     </button>
+  )
+  return (
+    <nav aria-label="Navigation" className="flex h-full w-[64px] flex-none flex-col items-center border-r border-line bg-sidebar">
+      <div className="drag h-[44px] w-full flex-none" />
+      <div className="flex flex-col items-center gap-1">
+        {item('Seitenleiste einblenden (⌘\\)', <PanelLeft size={17} strokeWidth={1.8} />, s.toggleSidebar)}
+        {item('Neu (⌘N)', <Plus size={17} strokeWidth={1.8} />, () => s.go('home'), s.view === 'home')}
+        {item('Suchen (⌘K)', <Search size={17} strokeWidth={1.8} />, () => s.setDialog({ kind: 'search' }))}
+        {item('Projekte', <SquareStack size={17} strokeWidth={1.8} />, () => s.go('projects'), s.view === 'projects')}
+        {item('Deine Bibliothek', <Library size={17} strokeWidth={1.8} />, () => s.go('library'), s.view === 'library')}
+        {item('Harnesses & Abos', <Server size={17} strokeWidth={1.8} />, () => s.go('harness'), s.view === 'harness')}
+        {item('Connectors', <Plug size={17} strokeWidth={1.8} />, () => s.go('connectors'), s.view === 'connectors')}
+      </div>
+      <div className="mt-auto pb-1">
+        <AccountRow collapsed />
+      </div>
+    </nav>
   )
 }
 
 export function Sidebar() {
   const s = useStore()
-  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
-  const connected = (harness.data ?? []).filter((h) => h.status === 'connected')
-  const quota = useApi('quota.list', [], (e) => e.type === 'harness.updated')
-  /** Höchster echter Füllstand je Harness; null = unbekannt (dann kein Balken, nichts geschätzt). */
-  const usedPercent = (id: string): number | null => {
-    const q = quota.data?.find((x) => x.harness === id)
-    if (q?.status === 'limited') return 100
-    const w = (q?.windows ?? []).map((x) => x.usedPercent).filter((x): x is number => typeof x === 'number')
-    return w.length ? Math.max(...w) : null
-  }
-  const pinned = s.projects.filter((p) => p.pinned && !p.archived)
-  const others = s.projects.filter((p) => !p.pinned && !p.archived)
-  const recents = s.recents.filter((r) => r.type === 'thread' || !pinned.some((p) => p.id === r.id)).slice(0, 6)
-  const device = s.info?.deviceName ?? 'Dieses Gerät'
+  const [order] = usePref<string[]>(PREF.projectOrder, [])
+  usePref<Record<string, boolean>>(PREF.projectUnread, {})
+  const live = s.projects.filter((p) => !p.archived)
+  const activity = useProjectActivity(live)
+  if (s.sidebarCollapsed) return <Rail />
 
-  const projectRow = (p: (typeof s.projects)[number]) => {
-    const active = s.view === 'project' && s.projectId === p.id
-    return (
-      <div key={p.id} className={cx(row, 'group relative py-[6px]', active && rowActive)} role="button" tabIndex={0} onClick={() => s.openProject(p.id)} onKeyDown={(e) => e.key === 'Enter' && s.openProject(p.id)}>
-        <ProjectIcon name={p.name} color={p.color} size={18} />
-        <span className="min-w-0 flex-1 truncate">{p.name}</span>
-        {p.lockedByDevice && <span title={`Läuft auf ${p.lockedByDevice}`} className="h-[7px] w-[7px] rounded-full bg-[#2F6FEB] group-hover:hidden" />}
-        <button
-          aria-label={p.pinned ? 'Lösen' : 'Anpinnen'}
-          title={p.pinned ? 'Lösen' : 'Anpinnen'}
-          className="hidden h-5 w-5 items-center justify-center rounded text-faint hover:bg-[#E3E1DB] hover:text-ink group-hover:flex"
-          onClick={(e) => {
-            e.stopPropagation()
-            void act('projects.update', p.id, { pinned: !p.pinned }).then(() => s.reloadProjects())
-          }}
-        >
-          {p.pinned ? <PinOff size={12} /> : <Pin size={12} />}
-        </button>
-      </div>
-    )
+  const rank = (id: string) => {
+    const i = order.indexOf(id)
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i
   }
+  const pinned = live.filter((p) => p.pinned).sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name))
+  const recent = live.filter((p) => !p.pinned).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const libItems = () => templateItems(s)
 
   return (
-    <nav aria-label="Navigation" className="flex h-full w-[260px] flex-none flex-col border-r border-line bg-sidebar">
-      <div className="drag flex h-[48px] flex-none items-center gap-2 pr-2.5 pl-[84px]">
+    <nav aria-label="Navigation" className="flex h-full w-[264px] flex-none flex-col border-r border-line bg-sidebar">
+      <div className="drag flex h-[48px] flex-none items-center gap-2 pr-2 pl-[84px]">
         <span className="font-serif text-[21px] font-medium tracking-[-0.01em]">Leitstand</span>
-        <button aria-label="Seitenleiste einklappen" title="Seitenleiste einklappen" className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-[#ECEAE5] hover:text-ink" onClick={s.toggleSidebar}>
+        <button aria-label="Seitenleiste ausblenden" title="Seitenleiste ausblenden (⌘\)" className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink" onClick={s.toggleSidebar}>
           <PanelLeft size={16} strokeWidth={1.8} />
         </button>
       </div>
@@ -69,80 +261,53 @@ export function Sidebar() {
         <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label="Neu" active={s.view === 'home'} onClick={() => s.go('home')} kbd="⌘N" />
         <NavItem icon={<Search size={16} strokeWidth={1.8} />} label="Suchen" onClick={() => s.setDialog({ kind: 'search' })} kbd="⌘K" />
         <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label="Projekte" active={s.view === 'projects'} onClick={() => s.go('projects')} />
-        <NavItem icon={<Library size={16} strokeWidth={1.8} />} label="Deine Bibliothek" active={s.view === 'library'} onClick={() => s.go('library')} />
-        <NavItem icon={<FileText size={16} strokeWidth={1.8} />} label="Docs" active={s.view === 'docs'} onClick={() => s.go('docs')} />
-        <NavItem icon={<CalendarClock size={16} strokeWidth={1.8} />} label="Geplante Aufgaben" active={s.view === 'schedule'} onClick={() => s.go('schedule')} />
+        <NavItem
+          icon={<Library size={16} strokeWidth={1.8} />}
+          label="Deine Bibliothek"
+          active={s.view === 'library'}
+          onClick={() => s.go('library')}
+          extra={
+            <span className="ml-auto hidden group-hover:flex" onClick={(e) => e.stopPropagation()}>
+              <MenuButton label="Neu aus einer Vorlage" items={libItems} width={280} className="flex h-6 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
+                <FilePlus2 size={14} />
+              </MenuButton>
+            </span>
+          }
+        />
         <NavItem icon={<Server size={16} strokeWidth={1.8} />} label="Harnesses & Abos" active={s.view === 'harness'} onClick={() => s.go('harness')} />
         <NavItem icon={<Plug size={16} strokeWidth={1.8} />} label="Connectors" active={s.view === 'connectors'} onClick={() => s.go('connectors')} />
+        <NavItem icon={<FileText size={16} strokeWidth={1.8} />} label="Docs" active={s.view === 'docs'} onClick={() => s.go('docs')} />
+        <NavItem icon={<CalendarClock size={16} strokeWidth={1.8} />} label="Geplante Aufgaben" active={s.view === 'schedule'} onClick={() => s.go('schedule')} />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {pinned.length > 0 && (
-          <div className="flex flex-col gap-px px-2 pt-3.5 pb-1">
-            <div className="px-2 py-1 text-xs text-muted">Angepinnt</div>
-            {pinned.map(projectRow)}
-          </div>
-        )}
-        {others.length > 0 && (
-          <div className="flex flex-col gap-px px-2 pt-3.5 pb-1">
-            <div className="px-2 py-1 text-xs text-muted">{pinned.length ? 'Weitere Projekte' : 'Projekte'}</div>
-            {others.slice(0, 8).map(projectRow)}
-          </div>
-        )}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+        <Group id="pinned" label="Angepinnt" count={pinned.length}>
+          {pinned.map((p) => (
+            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} />
+          ))}
+        </Group>
+        <Group id="recent" label="Letzte Elemente" count={recent.length}>
+          {recent.slice(0, 12).map((p) => (
+            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} />
+          ))}
+          {recent.length > 12 && (
+            <button className={cx(row, 'text-muted')} onClick={() => s.go('projects')}>
+              <span className="w-[18px]" />
+              Alle Projekte
+            </button>
+          )}
+        </Group>
         {s.projects.length === 0 && (
           <div className="px-4 pt-4 text-[13px] leading-normal text-muted">
             Noch keine Projekte.{' '}
-            <button className="text-ink underline decoration-[#C9C7C1] underline-offset-2 hover:decoration-ink" onClick={() => s.setDialog({ kind: 'newProject' })}>
+            <button className="text-ink underline decoration-line3 underline-offset-2 hover:decoration-ink" onClick={() => s.setDialog({ kind: 'newProject' })}>
               Erstes Projekt anlegen
             </button>
           </div>
         )}
-        {recents.length > 0 && (
-          <div className="flex flex-col gap-px px-2 pt-3.5 pb-2">
-            <div className="px-2 py-1 text-xs text-muted">Letzte Elemente</div>
-            {recents.map((r) => (
-              <button
-                key={r.type + r.id}
-                className={cx(row, 'py-1.5 text-[#33322F]')}
-                onClick={() => (r.type === 'thread' ? s.openThread(r.projectId, r.id, r.title) : s.openProject(r.id))}
-              >
-                {r.type === 'thread' && <MessageSquare size={13} className="flex-none text-faint" />}
-                <span className="min-w-0 flex-1 truncate">{r.title}</span>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
-
-      <div className="flex flex-none flex-col gap-2 border-t border-line px-3 pt-2.5 pb-3">
-        <button className="flex flex-col gap-1.5 rounded-[10px] border border-line bg-white p-2.5 text-left transition-colors hover:border-[#DEDBD4]" onClick={() => s.go('harness')}>
-          <span className="flex text-xs font-semibold">
-            Abos heute
-            <span className="ml-auto font-normal text-muted">{harness.data ? `${connected.length} aktiv` : harness.missing ? 'noch nicht verfügbar' : '…'}</span>
-          </span>
-          {connected.slice(0, 3).map((h) => (
-            <span key={h.id} className="flex items-center gap-1.5 text-xs text-[#4A4945]">
-              <span className="w-[96px] truncate" title={h.label}>{h.plan ?? h.label}</span>
-              {usedPercent(h.id) === null ? (
-                <span className="flex-1 text-right text-[11px] text-faint">unbekannt</span>
-              ) : (
-                <span className="h-1 flex-1 rounded-sm bg-line" title={`${Math.round(usedPercent(h.id)!)} % genutzt`}>
-                  <span className="block h-1 rounded-sm" style={{ width: `${Math.max(2, usedPercent(h.id)!)}%`, background: harnessStyle(h.id).bar }} />
-                </span>
-              )}
-            </span>
-          ))}
-          {harness.data && connected.length === 0 && <span className="text-xs text-muted">Noch keine Harness verbunden</span>}
-        </button>
-        <div className="flex items-center gap-2 text-[14px]">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#3A7D5C] text-[11px] font-semibold text-white">{initials(device).slice(0, 1)}</span>
-          <span className="min-w-0 truncate">{device}</span>
-          <span className="text-xs whitespace-nowrap text-muted">· {connected.length} {connected.length === 1 ? 'Abo' : 'Abos'}</span>
-          <span className="ml-auto text-[#4A4945]" title="Dieses Gerät">
-            <Monitor size={15} strokeWidth={1.8} />
-          </span>
-        </div>
-      </div>
+      <AccountRow />
     </nav>
   )
 }
+

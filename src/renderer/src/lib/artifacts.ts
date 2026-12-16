@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Artifact, Project, Thread } from '@shared/types'
 import { invoke, onUiEvent } from './api'
+import { ld } from './format'
 
 export interface ArtifactRow extends Artifact {
   project: Project | undefined
@@ -42,9 +43,9 @@ export function useAllArtifacts(projects: Project[]): { rows: ArtifactRow[]; loa
 }
 
 export const KIND_TINT: Record<Artifact['kind'], { tint: string; ink: string; label: string }> = {
-  html: { tint: '#F3F1EC', ink: '#1F1E1D', label: 'HTML' },
-  markdown: { tint: '#EEF2FB', ink: '#3559B8', label: 'Docs' },
-  image: { tint: '#E3F1EA', ink: '#2E6B4C', label: 'Bild' },
-  file: { tint: '#FBEAE8', ink: '#A33A31', label: 'Datei' },
-  link: { tint: '#EDEBF7', ink: '#5B46C2', label: 'Link' }
+  html: { tint: 'var(--c-hover)', ink: 'var(--c-ink)', label: 'HTML' },
+  markdown: { tint: ld('#EEF2FB', 'rgba(138,168,240,0.14)'), ink: ld('#3559B8', '#9DB6F2'), label: 'Docs' },
+  image: { tint: ld('#E3F1EA', 'rgba(124,195,154,0.14)'), ink: ld('#2E6B4C', '#8FD0AB'), label: 'Bild' },
+  file: { tint: ld('#FBEAE8', 'rgba(229,134,122,0.14)'), ink: ld('#A33A31', '#E5867A'), label: 'Datei' },
+  link: { tint: ld('#EDEBF7', 'rgba(167,150,240,0.14)'), ink: ld('#5B46C2', '#B5A8F2'), label: 'Link' }
 }

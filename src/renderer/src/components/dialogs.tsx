@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, CircleCheck, FolderOpen, Laptop, MessageSquare, Search } from 'lucide-react'
 import type { HarnessId, RoutingResolution, Thread } from '@shared/types'
-import { HARNESS_LABELS, TASK_KINDS, TASK_KIND_LABELS } from '@shared/types'
+import { HARNESS_LABELS, TASK_KINDS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
 import { act, invoke, onUiEvent, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
 import { cx, PROJECT_COLORS } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Button, Field, HarnessBadge, inputCls, Modal, ProgressRing, ProjectIcon, Spinner, textareaCls } from './ui'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
+import { HarnessChoice, HarnessLogo } from './HarnessLogo'
 
-export function NewProjectDialog({ onClose }: { onClose: () => void }) {
+export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void; initialPath?: string }) {
   const s = useStore()
-  const [name, setName] = useState('')
-  const [path, setPath] = useState('')
+  const [name, setName] = useState(() => (initialPath ? (initialPath.split('/').filter(Boolean).pop() ?? '') : ''))
+  const [path, setPath] = useState(initialPath ?? '')
   const [color, setColor] = useState(PROJECT_COLORS[s.projects.length % PROJECT_COLORS.length])
   const [busy, setBusy] = useState(false)
 
@@ -190,6 +191,8 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
   const s = useStore()
   const project = s.projects.find((p) => p.id === projectId)
   const devices = useApi('devices.list', [], (e) => e.type === 'devices.updated')
+  const threads = useApi('threads.list', [projectId], (e) => e.type === 'thread.updated')
+  const moving = (threads.data ?? []).filter((t) => t.status !== 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   const [target, setTarget] = useState<string | null>(null)
   const [progress, setProgress] = useState<{ phase: string; percent: number; detail?: string } | null>(null)
 
@@ -236,6 +239,19 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
         <p className="m-0 text-[13px] leading-normal text-muted">
           Laufende Threads halten an einem sicheren Punkt an. Chat, Threads, Memory und die Arbeitsordner von {project?.name ?? 'diesem Projekt'} ziehen über dein Tailnet um und laufen dort weiter.
         </p>
+        {moving.length > 0 && (
+          <div className="flex flex-col gap-1 rounded-xl border border-line px-3 py-2.5">
+            <span className="text-xs text-muted">Zieht mit um · {moving.length} {moving.length === 1 ? 'Thread' : 'Threads'}</span>
+            {moving.slice(0, 5).map((t) => (
+              <span key={t.id} className="flex items-center gap-2 text-[13px]">
+                <HarnessLogo harness={t.harness} size={18} />
+                <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                <span className="text-xs text-muted">{THREAD_STATUS_LABELS[t.status]}</span>
+              </span>
+            ))}
+            {moving.length > 5 && <span className="text-xs text-faint">und {moving.length - 5} weitere</span>}
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <span className="text-[13px] font-medium">Geräte</span>
           <button className="text-xs text-muted underline decoration-[#C9C7C1] underline-offset-2 hover:text-ink" onClick={() => void act('devices.refresh').then(() => devices.reload())}>
@@ -345,7 +361,6 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
     }
   }
 
-  const list = harness.data ?? (Object.keys(HARNESS_LABELS) as HarnessId[]).map((id) => ({ id, label: HARNESS_LABELS[id], status: 'connected' as const, detail: null }))
   // Gewählte Harness ohne Login: Karte mit Befehl, Start erst nach erkanntem Login
   const loginHint = h ? (loginHints.data ?? []).find((x) => x.harness === h) : undefined
   const blockedByLogin = !!loginHint && !loginHint.optional
@@ -382,18 +397,10 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
             placeholder="Was soll erledigt werden? Der Thread bekommt Projekt-Anweisungen, Zielbild und Memory automatisch dazu."
           />
         </Field>
+        <Field label="Harness">
+          <HarnessChoice value={h} onChange={(v) => setH(v as HarnessId | '')} list={harness.data} autoLabel="Router entscheidet" />
+        </Field>
         <div className="flex gap-3">
-          <Field label="Harness">
-            <select className={inputCls} value={h} onChange={(e) => setH(e.target.value as HarnessId | '')}>
-              <option value="">Router entscheidet</option>
-              {list.map((x) => (
-                <option key={x.id} value={x.id} disabled={x.status !== 'connected' && x.status !== 'not_logged_in'}>
-                  {x.label}
-                  {x.status === 'not_logged_in' ? ' (nicht angemeldet)' : x.status !== 'connected' ? ' (nicht verbunden)' : ''}
-                </option>
-              ))}
-            </select>
-          </Field>
           <Field label="Aufgabenart">
             <select className={inputCls} value={taskKind} onChange={(e) => setTaskKind(e.target.value)}>
               <option value="">Automatisch erkennen</option>
@@ -407,7 +414,7 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
         </div>
         {loginHint && <HarnessLoginCard hint={loginHint} compact />}
         {!h && (preview || previewErr) && (
-          <div className="flex items-start gap-2 rounded-lg bg-[#F7F6F3] px-3 py-2 text-xs leading-normal text-[#4A4945]">
+          <div className="flex items-start gap-2 rounded-lg bg-hover px-3 py-2 text-xs leading-normal text-text2">
             {preview ? (
               <>
                 <HarnessBadge harness={preview.harness} />

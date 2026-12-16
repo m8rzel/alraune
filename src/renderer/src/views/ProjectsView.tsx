@@ -1,44 +1,196 @@
-import { Pin, Plus } from 'lucide-react'
-import { HeaderLead } from '../components/HeaderLead'
-import { Button, Empty, ProjectIcon } from '../components/ui'
+// Projekte-Seite nach claude.ai: Serif-Titel, Suche, Sortieren, „Neues Projekt“ mit Pfeil-Menü
+// (kürzlich verwendete Repositorys, Aus Repository starten), zweispaltiges Kartenraster mit Pin.
+import { useMemo, useRef, useState } from 'react'
+import { ArrowUpDown, ChevronDown, FolderGit2, FolderOpen, MoreHorizontal, Pin, Plus, Search } from 'lucide-react'
+import type { Project } from '@shared/types'
+import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from '../components/Menu'
+import { projectMenuItems } from '../components/projectMenu'
+import { Empty, ProjectIcon } from '../components/ui'
+import { act, invoke } from '../lib/api'
+import { cx } from '../lib/format'
+import { PREF, usePref, type ProjectSort } from '../lib/prefs'
 import { useStore } from '../lib/store'
-import { relTime } from '../lib/format'
+import type { RecentRepo } from '@shared/api/ui'
+
+function ago(iso: string): string {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
+  if (s < 60) return 'gerade eben'
+  const m = Math.floor(s / 60)
+  if (m < 60) return `vor ${m} ${m === 1 ? 'Minute' : 'Minuten'}`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `vor ${h} ${h === 1 ? 'Stunde' : 'Stunden'}`
+  const d = Math.floor(h / 24)
+  if (d < 30) return `vor ${d} ${d === 1 ? 'Tag' : 'Tagen'}`
+  return new Date(iso).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+/** Grobe Projektart für „Nach Typ gruppieren“: Git-Repo, Docker/SSH oder Ordner. */
+function typeOf(p: Project): string {
+  if (p.location.startsWith('ssh:')) return 'Auf einem Server (SSH)'
+  if (p.location.startsWith('docker:')) return 'In Docker'
+  return 'Auf diesem Mac'
+}
+
+function ProjectCard({ p }: { p: Project }) {
+  const s = useStore()
+  const items = () => projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects })
+  const ctx = useContextMenu(items, 250)
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`Projekt ${p.name}`}
+      onClick={() => s.openProject(p.id)}
+      onKeyDown={(e) => e.key === 'Enter' && s.openProject(p.id)}
+      onContextMenu={ctx.onContextMenu}
+      className="group relative flex min-h-[112px] flex-col gap-2 rounded-2xl border border-line bg-surface p-4 text-left transition-[border,box-shadow] hover:border-line3 hover:shadow-[0_4px_14px_rgba(0,0,0,0.05)]"
+    >
+      <span className="flex items-start gap-3">
+        <ProjectIcon id={p.id} name={p.name} color={p.color} size={32} />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-[15px] font-medium">{p.name}</span>
+          <span className="truncate text-[13px] text-muted">{p.lockedByDevice ? `Läuft auf ${p.lockedByDevice}` : `Aktualisiert ${ago(p.updatedAt)}`}</span>
+        </span>
+        <span className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+          <span className="hidden group-hover:flex">
+            <MenuButton label="Weitere Optionen" items={items} width={250} className="flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink">
+              <MoreHorizontal size={15} />
+            </MenuButton>
+          </span>
+          <button
+            aria-label={p.pinned ? 'Loslösen' : 'Anheften'}
+            title={p.pinned ? 'Loslösen' : 'Anheften'}
+            onClick={() => void act('projects.update', p.id, { pinned: !p.pinned }).then((r) => r && s.reloadProjects())}
+            className={cx('h-7 w-7 items-center justify-center rounded-lg hover:bg-hover hover:text-ink', p.pinned ? 'flex text-ink' : 'hidden text-muted group-hover:flex')}
+          >
+            <Pin size={14} className={p.pinned ? 'fill-current' : undefined} />
+          </button>
+        </span>
+      </span>
+      {p.instructions.trim() && <span className="line-clamp-2 text-[13px] leading-normal text-text2">{p.instructions.trim()}</span>}
+      <span className="mt-auto truncate font-mono text-[11.5px] text-faint">{p.path.replace(/^\/Users\/[^/]+/, '~')}</span>
+      {ctx.element}
+    </div>
+  )
+}
+
+function NewProjectSplit() {
+  const s = useStore()
+  const arrow = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const [repos, setRepos] = useState<RecentRepo[] | null>(null)
+  const openMenu = () => {
+    setOpen(true)
+    setRepos(null)
+    invoke('ui.recentRepos')
+      .then(setRepos)
+      .catch(() => setRepos([]))
+  }
+  const fromRepo = async () => {
+    const path = await act('projects.pickFolder')
+    if (path) s.setDialog({ kind: 'newProject', path })
+  }
+  const items: MenuEntry[] = [
+    {
+      label: 'Mit einem kürzlich verwendeten Repository beginnen',
+      icon: <FolderGit2 size={15} />,
+      submenu:
+        repos === null
+          ? [{ label: 'Suche Repositorys …', disabled: true }]
+          : repos.length === 0
+            ? [{ label: 'Keine weiteren Repositorys gefunden', disabled: 'Gesucht in ~/Projekte, ~/Developer, ~/code u. a.' }]
+            : repos.map<MenuEntry>((r) => ({
+                id: r.path,
+                label: r.name,
+                description: r.path.replace(/^\/Users\/[^/]+/, '~'),
+                hint: ago(r.updatedAt).replace('vor ', ''),
+                onSelect: () => s.setDialog({ kind: 'newProject', path: r.path })
+              }))
+    },
+    { label: 'Aus Repository starten', description: 'Ordner wählen', icon: <FolderOpen size={15} />, onSelect: () => void fromRepo() }
+  ]
+  const close = () => setOpen(false)
+  return (
+    <span className="flex items-stretch overflow-hidden rounded-[10px] bg-ink text-surface">
+      <button className="flex h-9 items-center gap-1.5 pr-3 pl-3.5 text-[14px] font-medium hover:opacity-90" onClick={() => s.setDialog({ kind: 'newProject' })}>
+        <Plus size={15} /> Neues Projekt
+      </button>
+      <span className="w-px bg-[color-mix(in_srgb,var(--c-bg)_25%,transparent)]" />
+      <button ref={arrow} aria-label="Weitere Wege, ein Projekt anzulegen" aria-haspopup="menu" aria-expanded={open} className="flex h-9 w-8 items-center justify-center hover:opacity-90" onClick={() => (open ? close() : openMenu())}>
+        <ChevronDown size={15} />
+      </button>
+      {open && arrow.current && <Menu items={withClose(items, close)} anchor={{ rect: arrow.current.getBoundingClientRect() }} onClose={close} placement="bottom-end" width={360} label="Neues Projekt" />}
+    </span>
+  )
+}
 
 export function ProjectsView() {
   const s = useStore()
-  const list = [...s.projects].sort((a, b) => Number(a.archived) - Number(b.archived) || b.updatedAt.localeCompare(a.updatedAt))
+  const [q, setQ] = useState('')
+  const [sort, setSort] = usePref<ProjectSort>(PREF.projectSort, 'updated')
+  const [byType, setByType] = usePref<boolean>(PREF.projectGroupByType, false)
+
+  const list = useMemo(() => {
+    const needle = q.trim().toLowerCase()
+    const l = s.projects.filter((p) => !p.archived && (!needle || p.name.toLowerCase().includes(needle) || p.path.toLowerCase().includes(needle) || p.instructions.toLowerCase().includes(needle)))
+    l.sort((a, b) => (sort === 'alpha' ? a.name.localeCompare(b.name, 'de') : sort === 'created' ? b.createdAt.localeCompare(a.createdAt) : b.updatedAt.localeCompare(a.updatedAt)))
+    return l
+  }, [s.projects, q, sort])
+
+  const groups = useMemo(() => {
+    if (!byType) return [{ key: '', items: list }]
+    const m = new Map<string, Project[]>()
+    for (const p of list) m.set(typeOf(p), [...(m.get(typeOf(p)) ?? []), p])
+    return [...m.entries()].map(([key, items]) => ({ key, items }))
+  }, [list, byType])
+
+  const sortItems: MenuEntry[] = [
+    { label: 'Zuletzt aktualisiert', checked: sort === 'updated', onSelect: () => setSort('updated') },
+    { label: 'Erstellungsdatum', checked: sort === 'created', onSelect: () => setSort('created') },
+    { label: 'Alphabetisch', checked: sort === 'alpha', onSelect: () => setSort('alpha') },
+    { kind: 'separator' },
+    { label: 'Nach Typ gruppieren', checked: byType, onSelect: () => setByType(!byType) }
+  ]
+  const sortLabel = sort === 'alpha' ? 'Alphabetisch' : sort === 'created' ? 'Erstellungsdatum' : 'Zuletzt aktualisiert'
+
   return (
     <main className="flex min-w-0 flex-1 flex-col">
-      <div className="drag flex h-12 flex-none items-center px-4">
-        <HeaderLead />
-      </div>
+      <div className="drag flex h-12 flex-none items-center px-4" />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
+        <div className="mx-auto flex w-full max-w-[860px] flex-col gap-5 px-8 pt-2 pb-12">
           <div className="flex items-center gap-3">
-            <h1 className="m-0 font-serif text-[30px] font-normal">Projekte</h1>
-            <Button variant="primary" className="ml-auto" onClick={() => s.setDialog({ kind: 'newProject' })}>
-              <Plus size={14} /> Neues Projekt
-            </Button>
+            <h1 className="m-0 font-serif text-[32px] font-normal tracking-[-0.01em]">Projekte</h1>
+            <span className="ml-auto">
+              <NewProjectSplit />
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="flex h-10 flex-1 items-center gap-2 rounded-xl border border-line2 bg-surface px-3 focus-within:border-line3 focus-within:shadow-[0_0_0_3px_rgba(201,106,74,0.12)]">
+              <Search size={16} className="text-faint" />
+              <input aria-label="Projekte durchsuchen" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Projekte durchsuchen …" className="flex-1 border-0 bg-transparent text-[14px] outline-none placeholder:text-faint" />
+            </label>
+            <MenuButton label="Sortieren" title={`Sortieren: ${sortLabel}`} items={sortItems} placement="bottom-end" width={230} className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-[13px] text-text2 hover:bg-hover hover:text-ink">
+              <ArrowUpDown size={14} /> {sortLabel}
+            </MenuButton>
           </div>
           {s.projectsMissing && <Empty title="Projekte sind noch nicht verfügbar" />}
-          {!s.projectsMissing && list.length === 0 && <Empty title="Noch keine Projekte">Ein Projekt ist ein Ziel oder Repo mit eigenem Chat, Memory, Zielbild und Threads.</Empty>}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-            {list.map((p) => (
-              <button key={p.id} onClick={() => s.openProject(p.id)} className={`flex flex-col gap-2.5 rounded-xl border border-line p-4 text-left transition-[border,box-shadow] hover:border-[#DEDBD4] hover:shadow-[0_4px_14px_rgba(0,0,0,0.05)] ${p.archived ? 'opacity-55' : ''}`}>
-                <span className="flex items-center gap-2.5">
-                  <ProjectIcon name={p.name} color={p.color} size={28} />
-                  <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{p.name}</span>
-                  {p.pinned && <Pin size={13} className="text-faint" />}
-                </span>
-                <span className="truncate font-mono text-xs text-muted">{p.path.replace(/^\/Users\/[^/]+/, '~')}</span>
-                <span className="text-xs text-faint">
-                  {p.lockedByDevice ? `Läuft auf ${p.lockedByDevice}` : p.archived ? 'Archiviert' : `Bearbeitet ${relTime(p.updatedAt) === 'jetzt' ? 'gerade eben' : 'vor ' + relTime(p.updatedAt)}`}
-                </span>
-              </button>
-            ))}
-          </div>
+          {!s.projectsMissing && s.projects.filter((p) => !p.archived).length === 0 && (
+            <Empty title="Noch keine Projekte">Ein Projekt ist ein Ziel oder Repo mit eigenem Chat, Memory, Zielbild und Threads.</Empty>
+          )}
+          {list.length === 0 && q && <div className="py-6 text-center text-[14px] text-muted">Keine Projekte passen zu „{q}“.</div>}
+          {groups.map((g) => (
+            <div key={g.key || 'all'} className="flex flex-col gap-2.5">
+              {g.key && <span className="text-[13px] font-medium text-muted">{g.key}</span>}
+              <div className="grid grid-cols-2 gap-3">
+                {g.items.map((p) => (
+                  <ProjectCard key={p.id} p={p} />
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </main>
   )
 }
+

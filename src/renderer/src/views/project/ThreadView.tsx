@@ -1,20 +1,49 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, Check, ChevronDown, ChevronLeft, ChevronRight, GitBranch, Info, Play, Square, Wrench } from 'lucide-react'
-import type { HarnessId, HarnessInfo, Message } from '@shared/types'
+import {
+  ArrowRightLeft,
+  Bell,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  Copy,
+  CornerDownRight,
+  FileText,
+  FolderInput,
+  FolderOpen,
+  GitBranch,
+  Globe,
+  Info,
+  Laptop,
+  Layers,
+  Monitor,
+  MoreHorizontal,
+  Play,
+  Route,
+  Square,
+  TerminalSquare,
+  Wrench,
+  X
+} from 'lucide-react'
+import type { Artifact, HarnessId, Message } from '@shared/types'
 import { HARNESS_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
-import { Composer } from '../../components/Composer'
-import { DecisionCard } from '../../components/DecisionCard'
-import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../../components/HarnessLoginCard'
-import { Markdown } from '../../components/Markdown'
-import { TerminalView } from '../../components/TerminalView'
-import { Chip, Empty, IconButton, Spinner } from '../../components/ui'
-import { invoke, onUiEvent, run, useApi } from '../../lib/api'
-import { useStore } from '../../lib/store'
-import { useProjectData } from './ProjectData'
-import { cx, STATUS_CHIP } from '../../lib/format'
-import { toast } from '../../lib/toast'
 import { ActivityCard } from '../../components/ActivityCard'
-import { ModelEffortPicker } from '../../components/phase2/ModelEffortPicker'
+import { ArtifactPreview } from '../../components/ArtifactPreview'
+import { Composer } from '../../components/Composer'
+import { HarnessPicker } from '../../components/composer/HarnessPicker'
+import { UsageRing } from '../../components/composer/UsageRing'
+import { DecisionCard } from '../../components/DecisionCard'
+import { Markdown } from '../../components/Markdown'
+import { MenuButton, type MenuEntry } from '../../components/Menu'
+import { MessageShell } from '../../components/MessageActions'
+import { TerminalView } from '../../components/TerminalView'
+import { Chip, Empty, HarnessBadge, IconButton, Spinner } from '../../components/ui'
+import { act, invoke, onUiEvent, run, useApi } from '../../lib/api'
+import { cx, relTime, STATUS_CHIP } from '../../lib/format'
+import { useStore } from '../../lib/store'
+import { toast } from '../../lib/toast'
+import { useProjectData } from './ProjectData'
 
 type Item = { type: 'msg'; m: Message } | { type: 'tools'; list: Message[] }
 
@@ -33,19 +62,23 @@ function group(messages: Message[]): Item[] {
 function ToolGroup({ list }: { list: Message[] }) {
   const [open, setOpen] = useState(false)
   const uses = list.filter((m) => m.kind === 'tool_use')
-  const names = [...new Set(uses.map((m) => (typeof m.meta.name === 'string' ? m.meta.name : m.content.split(/[\s(]/)[0])))].slice(0, 3)
+  const names = [...new Set(uses.map((m) => (typeof m.meta.name === 'string' ? m.meta.name : m.content.split(/[\s(]/)[0])))]
+  const shown = names.slice(0, 3)
   return (
     <div className="flex flex-col gap-1">
-      <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-[#F3F1EC] hover:text-ink">
-        <Wrench size={12} />
-        {uses.length || list.length} {uses.length === 1 ? 'Werkzeug-Aufruf' : 'Werkzeug-Aufrufe'}
-        {names.length > 0 && <span className="text-faint">· {names.join(', ')}</span>}
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-[13px] text-muted hover:bg-hover hover:text-ink">
+        <Wrench size={13} />
+        <span>
+          Verwendet {shown.join(', ') || 'Werkzeuge'}
+          {names.length > shown.length ? ` und ${names.length - shown.length} weitere` : ''}
+        </span>
+        <span className="text-faint">· {uses.length || list.length}×</span>
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
       </button>
       {open && (
-        <div className="flex flex-col gap-1 rounded-[10px] border border-[#F0EEEA] bg-[#FCFBF9] p-2">
+        <div className="flex flex-col gap-1 rounded-[10px] border border-line-soft bg-raised p-2">
           {list.map((m) => (
-            <pre key={m.id} className={cx('selectable m-0 max-h-[160px] overflow-auto font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap', m.kind === 'tool_result' ? 'text-muted' : 'text-[#33322F]')}>
+            <pre key={m.id} className={cx('selectable m-0 max-h-[160px] overflow-auto font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap', m.kind === 'tool_result' ? 'text-muted' : 'text-ink2')}>
               {m.kind === 'tool_use' ? '› ' : '  '}
               {m.content.length > 1200 ? m.content.slice(0, 1200) + ' …' : m.content}
             </pre>
@@ -58,165 +91,52 @@ function ToolGroup({ list }: { list: Message[] }) {
 
 function Checklist({ items, running = true }: { items: { id: string; text: string; state: string }[]; running?: boolean }) {
   if (items.length === 0) return null
+  const done = items.filter((c) => c.state === 'done').length
   return (
-    <div className="flex flex-col gap-[9px] rounded-xl bg-[#F5F4F0] px-4 py-3.5">
+    <div className="flex flex-col gap-[9px] rounded-xl border border-line-soft bg-raised px-4 py-3.5">
+      <span className="text-xs text-muted">
+        {done} von {items.length} erledigt
+      </span>
       {items.map((c) => (
-        <div key={c.id} className={cx('flex items-center gap-2.5 text-[14px]', c.state === 'todo' ? 'text-muted' : 'text-ink')}>
+        <div key={c.id} className={cx('flex items-start gap-2.5 text-[14px]', c.state === 'done' ? 'text-muted line-through decoration-line3' : c.state === 'todo' ? 'text-muted' : 'text-ink')}>
           {c.state === 'done' ? (
-            <span className="flex h-4 w-4 flex-none items-center justify-center rounded-full bg-ink">
+            <span className="mt-[2px] flex h-4 w-4 flex-none items-center justify-center rounded-full bg-[#8A8985]">
               <Check size={10} strokeWidth={3.4} color="#fff" />
             </span>
           ) : c.state === 'doing' ? (
-            <span
-              title={running ? 'In Arbeit' : 'Angefangen, Lauf ruht'}
-              className={cx('box-border h-4 w-4 flex-none rounded-full border-2 border-accent border-r-[#ECEAE5]', running && 'animate-spin-slow')}
-            />
+            <span title={running ? 'In Arbeit' : 'Angefangen, Lauf ruht'} className={cx('mt-[2px] box-border h-4 w-4 flex-none rounded-full border-2 border-accent border-r-transparent', running && 'animate-spin-slow')} />
           ) : (
-            <span className="box-border h-4 w-4 flex-none rounded-full border-[1.5px] border-dashed border-[#B5B2AA]" />
+            <span className="mt-[2px] box-border h-4 w-4 flex-none rounded-full border-[1.5px] border-dashed border-line3" />
           )}
-          {c.text}
+          <span className="min-w-0">{c.text}</span>
         </div>
       ))}
     </div>
   )
 }
 
-function ReminderMenu({ onPick, onClose, hasReminder }: { onPick: (iso: string | null) => void; onClose: () => void; hasReminder: boolean }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const h = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose()
-    setTimeout(() => window.addEventListener('mousedown', h), 0)
-    return () => window.removeEventListener('mousedown', h)
-  }, [onClose])
-  const at = (hours: number) => new Date(Date.now() + hours * 3600_000).toISOString()
-  const tomorrow9 = () => {
+function reminderAt(kind: 'h1' | 'h3' | 'tomorrow' | 'week'): string {
+  if (kind === 'tomorrow') {
     const d = new Date()
     d.setDate(d.getDate() + 1)
     d.setHours(9, 0, 0, 0)
     return d.toISOString()
   }
-  const opts: [string, () => string | null][] = [
-    ['In 1 Stunde', () => at(1)],
-    ['In 3 Stunden', () => at(3)],
-    ['Morgen um 9 Uhr', tomorrow9],
-    ['In einer Woche', () => at(24 * 7)]
-  ]
-  return (
-    <div ref={ref} className="absolute top-9 right-0 z-20 flex w-[200px] flex-col rounded-xl border border-line bg-white p-1 shadow-[0_6px_18px_rgba(0,0,0,0.08)] animate-pop-in">
-      {opts.map(([label, fn]) => (
-        <button key={label} className="rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-[#F3F1EC]" onClick={() => onPick(fn())}>
-          {label}
-        </button>
-      ))}
-      {hasReminder && (
-        <button className="rounded-lg px-2.5 py-1.5 text-left text-[13px] text-[#A33A31] hover:bg-[#FDF6F5]" onClick={() => onPick(null)}>
-          Erinnerung entfernen
-        </button>
-      )}
-    </div>
-  )
-}
-
-function HarnessSwitcher({
-  current,
-  list,
-  pending,
-  onPick
-}: {
-  current: HarnessId
-  list: HarnessInfo[] | undefined
-  pending: { harness: HarnessId; mode: 'once' | 'rule' } | null
-  onPick: (h: HarnessId, mode: 'once' | 'rule' | null) => void
-}) {
-  const [ask, setAsk] = useState<HarnessId | null>(null)
-  const [login, setLogin] = useState<HarnessId | null>(null)
-  const loginHints = useLoginHints()
-  const loginHint = login ? (loginHints.data ?? []).find((x) => x.harness === login) : undefined
-  useLoginRecheck(loginHint ? [loginHint.harness] : [])
-  // Angemeldet erkannt: Karte schließen und gleich nach dem Merken fragen
-  useEffect(() => {
-    if (login && loginHints.data && !loginHint && list?.find((x) => x.id === login)?.status === 'connected') {
-      setAsk(login)
-      setLogin(null)
-    }
-  }, [login, loginHint, loginHints.data, list])
-  const items = list ?? (Object.keys(HARNESS_LABELS) as HarnessId[]).map((id) => ({ id, label: HARNESS_LABELS[id], status: 'connected', detail: null }) as unknown as HarnessInfo)
-  const selected = pending?.harness ?? current
-  return (
-    <div className="relative flex items-center gap-1.5">
-      {items.map((h) => {
-        const ok = h.status === 'connected'
-        const reason = h.status === 'not_installed' ? 'Nicht installiert' : h.status === 'not_logged_in' ? 'Nicht angemeldet' : h.status === 'error' ? (h.detail ?? 'Fehler') : ''
-        return (
-          <button
-            key={h.id}
-            disabled={!ok && h.status !== 'not_logged_in' && h.id !== current}
-            title={ok ? h.label : `${h.label}: ${reason}`}
-            onClick={() => {
-              if (h.id === current) onPick(current, null)
-              else if (h.status === 'not_logged_in') {
-                setAsk(null)
-                setLogin(h.id)
-              } else setAsk(h.id)
-            }}
-            className={cx(
-              'h-[26px] rounded-[7px] border px-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-              h.id === selected ? 'border-ink bg-white text-ink' : 'border-transparent text-muted hover:bg-[#F3F1EC] hover:text-ink'
-            )}
-          >
-            {h.label.replace(' CLI', '')}
-          </button>
-        )
-      })}
-      {loginHint && (
-        <div className="absolute right-0 bottom-9 z-20 flex w-[360px] flex-col gap-2 rounded-xl border border-line bg-white p-2 shadow-[0_6px_18px_rgba(0,0,0,0.06)] animate-pop-in">
-          <HarnessLoginCard hint={loginHint} compact className="border-0" />
-          <button className="self-end px-1 text-xs text-muted hover:text-ink" onClick={() => setLogin(null)}>
-            Schließen
-          </button>
-        </div>
-      )}
-      {ask && (
-        <div className="absolute right-0 bottom-9 z-20 flex w-[320px] flex-col gap-2 rounded-xl border border-line bg-white p-3 shadow-[0_6px_18px_rgba(0,0,0,0.06)] animate-pop-in">
-          <span className="text-[13px] text-muted">
-            Du stellst auf <b className="font-medium text-ink">{HARNESS_LABELS[ask]}</b> um. Wie soll ich das merken?
-          </span>
-          <button
-            className="flex items-center gap-2 rounded-lg bg-[#F3F1EC] px-2.5 py-2 text-left text-[13px] font-medium hover:bg-[#ECEAE5]"
-            onClick={() => {
-              onPick(ask, 'once')
-              setAsk(null)
-            }}
-          >
-            Nur diesmal<span className="ml-auto font-normal text-muted">zählt als Signal</span>
-          </button>
-          <button
-            className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium hover:bg-[#F3F1EC]"
-            onClick={() => {
-              onPick(ask, 'rule')
-              setAsk(null)
-            }}
-          >
-            Als Regel merken<span className="ml-auto font-normal text-muted">für diese Aufgabenart</span>
-          </button>
-          <button className="self-end text-xs text-muted hover:text-ink" onClick={() => setAsk(null)}>
-            Abbrechen
-          </button>
-        </div>
-      )}
-    </div>
-  )
+  const hours = kind === 'h1' ? 1 : kind === 'h3' ? 3 : 24 * 7
+  return new Date(Date.now() + hours * 3600_000).toISOString()
 }
 
 export function ThreadView({ threadId }: { threadId: string }) {
   const s = useStore()
+  const { project, artifacts } = useProjectData()
   const detail = useApi('threads.get', [threadId], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || e.type === 'decision.updated' || e.type === 'message.created') && 'threadId' in e && e.threadId === threadId)
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
   const [tab, setTab] = useState<'log' | 'terminal'>('log')
   const [live, setLive] = useState<Record<string, string>>({})
-  const [remind, setRemind] = useState(false)
   const [pendingSwitch, setPendingSwitch] = useState<{ harness: HarnessId; mode: 'once' | 'rule' } | null>(null)
   const [pendingModel, setPendingModel] = useState<{ model: string | null; effort: string | null } | null>(null)
+  const [preview, setPreview] = useState<Artifact | null>(null)
   const sessions = useApi('threads.sessions', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const scroller = useRef<HTMLDivElement>(null)
 
@@ -258,7 +178,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   if (detail.error && !d)
     return (
       <div className="flex flex-col">
-        <div className="flex items-center gap-2 border-b border-[#F0EEEA] px-3.5 py-2.5">
+        <div className="flex items-center gap-2 border-b border-line-soft px-3.5 py-2.5">
           <IconButton label="Zurück zu den Threads" className="h-6 w-6" onClick={s.closeThread}>
             <ChevronLeft size={16} />
           </IconButton>
@@ -269,7 +189,6 @@ export function ThreadView({ threadId }: { threadId: string }) {
         </div>
       </div>
     )
-  const { project } = useProjectData()
   if (!d)
     return (
       <div className="flex flex-1 items-center justify-center">
@@ -288,7 +207,15 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const lockedBy = project.lockedByDevice
   const canResume = !lockedBy && (t.status === 'stopped' || t.status === 'failed')
   const hl = HARNESS_LABELS[t.harness] ?? t.harness
-  const info = harness.data?.find((h) => h.id === (pendingSwitch?.harness ?? t.harness))
+  const nextHarness = pendingSwitch?.harness ?? t.harness
+  const info = harness.data?.find((h) => h.id === nextHarness)
+  const switching = nextHarness !== t.harness
+  const model = switching ? (pendingModel?.model ?? null) : t.model
+  const effort = switching ? (pendingModel?.effort ?? null) : t.effort
+  const threadArtifacts = artifacts.filter((a) => a.threadId === threadId)
+  const usesBrowser = d.messages.some((m) => m.kind === 'activity' && m.meta.activity === 'browser')
+  const usesApps = d.messages.some((m) => m.kind === 'activity' && m.meta.activity === 'app')
+  const device = s.info?.deviceName ?? 'diesem Gerät'
 
   const send = async (text: string) => {
     const opts = pendingSwitch ? { harness: pendingSwitch.harness, switchMode: pendingSwitch.mode } : undefined
@@ -301,6 +228,59 @@ export function ThreadView({ threadId }: { threadId: string }) {
     }
     return ok
   }
+  const applyModel = async (m: string | null, e: string | null) => {
+    const res = await act('threads.setModel', t.id, m, e, nextHarness)
+    if (!res) return
+    if (switching) setPendingModel({ model: m, effort: e })
+    else detail.reload()
+  }
+  const copy = (text: string, what: string) => void navigator.clipboard.writeText(text).then(() => toast.success(`${what} kopiert`))
+  const setReminder = (iso: string | null) => void run('threads.setReminder', threadId, iso).then((ok) => ok && toast.success(iso ? 'Erinnerung gesetzt' : 'Erinnerung entfernt'))
+
+  const moreItems = (): MenuEntry[] => [
+    isRunning
+      ? { label: 'Stoppen', icon: <Square size={14} />, onSelect: () => void run('threads.stop', threadId) }
+      : { label: 'Fortsetzen', icon: <Play size={14} />, disabled: canResume ? false : lockedBy ? `Läuft auf ${lockedBy}` : 'Nur bei gestoppten oder fehlgeschlagenen Threads', onSelect: () => void run('threads.resume', threadId) },
+    {
+      label: 'Erinnerung',
+      icon: <Bell size={14} />,
+      hint: t.reminderAt ? new Date(t.reminderAt).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : undefined,
+      submenu: [
+        { label: 'In 1 Stunde', onSelect: () => setReminder(reminderAt('h1')) },
+        { label: 'In 3 Stunden', onSelect: () => setReminder(reminderAt('h3')) },
+        { label: 'Morgen um 9 Uhr', onSelect: () => setReminder(reminderAt('tomorrow')) },
+        { label: 'In einer Woche', onSelect: () => setReminder(reminderAt('week')) },
+        ...(t.reminderAt ? [{ kind: 'separator' } as MenuEntry, { label: 'Erinnerung entfernen', danger: true, onSelect: () => setReminder(null) } as MenuEntry] : [])
+      ]
+    },
+    {
+      label: 'Als erledigt markieren',
+      icon: <CircleCheck size={14} />,
+      disabled: t.status === 'done' ? 'Schon erledigt' : false,
+      onSelect: () => void run('threads.setStatus', threadId, 'done').then((ok) => ok && toast.success('Als erledigt markiert'))
+    },
+    { label: tab === 'terminal' ? 'Verlauf zeigen' : 'Terminal öffnen', icon: <TerminalSquare size={14} />, onSelect: () => setTab(tab === 'terminal' ? 'log' : 'terminal') },
+    { kind: 'separator' },
+    {
+      label: 'Arbeitsordner im Finder',
+      icon: <FolderOpen size={14} />,
+      disabled: t.worktreePath ? false : 'Noch kein Arbeitsordner',
+      onSelect: () => t.worktreePath && void invoke('ui.revealPath', t.worktreePath).then((ok) => !ok && toast.error('Ordner nicht gefunden'))
+    },
+    { label: 'Branch kopieren', icon: <GitBranch size={14} />, disabled: t.branch ? false : 'Kein eigener Branch', onSelect: () => t.branch && copy(t.branch, 'Branch') },
+    { label: 'Thread-ID kopieren', icon: <Copy size={14} />, onSelect: () => copy(t.id, 'Thread-ID') },
+    { label: 'Routing-Regeln ansehen', icon: <Route size={14} />, onSelect: () => s.go('harness') }
+  ]
+  const moveItems = (): MenuEntry[] => [
+    {
+      label: 'Auf ein anderes Gerät',
+      description: 'zieht das ganze Projekt um',
+      icon: <Laptop size={14} />,
+      disabled: lockedBy ? `Läuft gerade auf ${lockedBy}` : false,
+      onSelect: () => s.setDialog({ kind: 'handoff', projectId: project.id })
+    },
+    { label: 'In ein anderes Projekt', icon: <FolderInput size={14} />, disabled: 'Noch nicht verfügbar – braucht Unterstützung im Hauptprozess' }
+  ]
 
   const renderMsg = (m: Message, idx: number) => {
     // Live-Text nur, solange die Nachricht in der DB noch als „streaming“ gilt; danach zählt der fertige Text
@@ -314,10 +294,14 @@ export function ThreadView({ threadId }: { threadId: string }) {
     }
     if (m.role === 'user')
       return (
-        <div key={m.id} className="flex flex-col items-end gap-1">
+        <MessageShell key={m.id} id={m.id} text={content} align="end" reactions>
           <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] whitespace-pre-wrap">{content}</div>
-          {idx === firstUserIdx && (m.meta.forwarded || m.meta.source === 'chat') ? <span className="text-xs text-faint">Aus dem Projektchat weitergeleitet</span> : null}
-        </div>
+          {idx === firstUserIdx && (m.meta.forwarded || m.meta.source === 'chat') ? (
+            <span className="flex items-center gap-1 text-xs text-faint">
+              <CornerDownRight size={12} /> Aus dem Projektchat weitergeleitet
+            </span>
+          ) : null}
+        </MessageShell>
       )
     if (m.kind === 'activity') return <ActivityCard key={m.id} message={m} />
     if (m.kind === 'status')
@@ -332,64 +316,72 @@ export function ThreadView({ threadId }: { threadId: string }) {
           {content}
         </div>
       )
-    return <Markdown key={m.id} text={content} className={streaming ? 'caret' : undefined} />
+    if (streaming || !content) return <Markdown key={m.id} text={content} className={streaming ? 'caret' : undefined} />
+    return (
+      <MessageShell key={m.id} id={m.id} text={content} align="start">
+        <Markdown text={content} />
+      </MessageShell>
+    )
   }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col animate-slide-in">
-      <div className="flex items-center gap-2 border-b border-[#F0EEEA] px-3.5 py-2.5">
-        <IconButton label="Zurück zu den Threads" className="-ml-1 h-6 w-6" onClick={s.closeThread}>
+      <div className="flex items-center gap-1.5 border-b border-line-soft px-2.5 py-2">
+        <IconButton label="Zurück zu den Threads" className="h-7 w-7" onClick={s.closeThread}>
           <ChevronLeft size={16} />
         </IconButton>
-        <h2 className="m-0 min-w-0 truncate text-[14px] font-medium">{t.title}</h2>
+        <h2 className="m-0 min-w-0 flex-1 truncate text-[14px] font-medium" title={t.title}>
+          {t.title}
+        </h2>
+        <span
+          title={lockedBy ? `Das Projekt läuft auf ${lockedBy}` : `Läuft auf ${device}`}
+          className={cx('flex flex-none items-center gap-1.5 rounded-full px-2 py-0.5 text-xs', lockedBy ? 'text-muted' : 'text-ok')}
+        >
+          <span className={cx('h-[7px] w-[7px] rounded-full', lockedBy ? 'bg-faint' : 'bg-[#2E7D57]')} />
+          {lockedBy ? `Auf ${lockedBy}` : 'Verbunden'}
+        </span>
+        {usesBrowser && (
+          <span title="Dieser Thread nutzt den eingebauten Browser" className="flex flex-none items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-[11px] text-text2">
+            <Globe size={11} /> Browser
+          </span>
+        )}
+        {usesApps && (
+          <span title="Dieser Thread steuert Apps auf diesem Gerät" className="flex flex-none items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-[11px] text-text2">
+            <Monitor size={11} /> Gerät
+          </span>
+        )}
+        <MenuButton label="Thread verschieben" items={moveItems} placement="bottom-end" width={270} className="flex h-7 w-7 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink">
+          <ArrowRightLeft size={14} />
+        </MenuButton>
+        <MenuButton label="Weitere Thread-Optionen" items={moreItems} placement="bottom-end" width={260} className="flex h-7 w-7 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink">
+          <MoreHorizontal size={15} />
+        </MenuButton>
+      </div>
+      <div className="flex items-center gap-2 border-b border-line-soft bg-sidebar px-3.5 py-[7px] text-xs text-text2">
         <Chip bg={chip.bg} fg={chip.fg}>
           {THREAD_STATUS_LABELS[t.status]}
         </Chip>
-        <div className="relative ml-auto flex items-center gap-0.5">
-          {isRunning && (
-            <IconButton label="Stoppen" className="h-7 w-7" onClick={() => void run('threads.stop', threadId)}>
-              <Square size={13} />
-            </IconButton>
-          )}
-          {canResume && (
-            <IconButton label="Fortsetzen" className="h-7 w-7" onClick={() => void run('threads.resume', threadId)}>
-              <Play size={14} />
-            </IconButton>
-          )}
-          <IconButton label={t.reminderAt ? `Erinnerung: ${new Date(t.reminderAt).toLocaleString('de-DE')}` : 'Erinnerung setzen'} className={cx('h-7 w-7', t.reminderAt && 'text-[#3559B8]')} onClick={() => setRemind((v) => !v)}>
-            <Bell size={14} />
-          </IconButton>
-          {t.status !== 'done' && (
-            <IconButton label="Als erledigt markieren" className="h-7 w-7" onClick={() => void run('threads.setStatus', threadId, 'done').then((ok) => ok && toast.success('Als erledigt markiert'))}>
-              <Check size={15} />
-            </IconButton>
-          )}
-          {remind && (
-            <ReminderMenu
-              hasReminder={!!t.reminderAt}
-              onClose={() => setRemind(false)}
-              onPick={(iso) => {
-                setRemind(false)
-                void run('threads.setReminder', threadId, iso).then((ok) => ok && toast.success(iso ? 'Erinnerung gesetzt' : 'Erinnerung entfernt'))
-              }}
-            />
-          )}
-        </div>
-      </div>
-      <div className="flex items-center gap-1.5 border-b border-[#F0EEEA] bg-sidebar px-3.5 py-[7px] text-xs text-[#4A4945]">
-        <Info size={13} className="flex-none text-muted" />
-        <span className="min-w-0 truncate" title={d.routing?.reason}>
+        <HarnessBadge harness={t.harness} title={d.routing?.reason} />
+        <span className="min-w-0 flex-1 truncate text-muted" title={d.routing?.reason}>
           {d.routing?.reason ?? `${hl} gewählt`}
           {d.routing?.fallbackUsed ? ' · Ausweich genutzt' : ''}
         </span>
-        <button className="ml-auto flex-none text-muted underline hover:text-ink" onClick={() => s.go('harness')}>
-          Regel ansehen
-        </button>
+        {threadArtifacts.length > 0 && (
+          <MenuButton
+            label={`${threadArtifacts.length} ${threadArtifacts.length === 1 ? 'Artefakt' : 'Artefakte'}`}
+            items={threadArtifacts.map<MenuEntry>((a) => ({ id: a.id, label: a.title, hint: relTime(a.createdAt), icon: <FileText size={14} />, onSelect: () => setPreview(a) }))}
+            placement="bottom-end"
+            width={260}
+            className="flex flex-none items-center gap-1 rounded-full border border-line2 bg-surface px-2 py-0.5 text-[11.5px] text-ink hover:bg-hover"
+          >
+            <Layers size={11} /> {threadArtifacts.length} {threadArtifacts.length === 1 ? 'Artefakt' : 'Artefakte'}
+          </MenuButton>
+        )}
       </div>
       {(t.branch || t.worktreePath) && (
-        <div className="flex items-center gap-2 border-b border-[#F0EEEA] px-3.5 py-1.5 text-xs text-muted">
+        <div className="flex items-center gap-2 border-b border-line-soft px-3.5 py-1.5 text-xs text-muted">
           <GitBranch size={12} className="flex-none" />
-          {t.branch && <span className="font-mono text-[11.5px] text-[#33322F]">{t.branch}</span>}
+          {t.branch && <span className="font-mono text-[11.5px] text-ink2">{t.branch}</span>}
           {t.worktreePath && (
             <span className="min-w-0 truncate font-mono text-[11.5px]" title={t.worktreePath}>
               {t.worktreePath.replace(/^\/Users\/[^/]+/, '~')}
@@ -397,9 +389,9 @@ export function ThreadView({ threadId }: { threadId: string }) {
           )}
         </div>
       )}
-      <div className="flex gap-4 border-b border-[#F0EEEA] px-4">
+      <div className="flex gap-4 border-b border-line-soft px-4" role="tablist">
         {(['log', 'terminal'] as const).map((k) => (
-          <button key={k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 py-2 text-[13px]', tab === k ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 py-2 text-[13px]', tab === k ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>
             {k === 'log' ? 'Verlauf' : 'Terminal'}
           </button>
         ))}
@@ -441,27 +433,48 @@ export function ThreadView({ threadId }: { threadId: string }) {
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5 px-3.5 pt-2.5 pb-3">
-        <Composer size="sm" placeholder={lockedBy ? `Läuft gerade auf ${lockedBy}` : 'Im Thread antworten'} disabled={!!lockedBy} onSend={send} busy={t.status === 'running'} onStop={() => void run('threads.stop', threadId)} />
-        <div className="flex items-center justify-end gap-1.5 text-xs text-muted">
-          {pendingSwitch && (
-            <span className="mr-auto rounded-md bg-[#FFFBF0] px-2 py-0.5 text-[#7A5B12]">
-              Nächste Nachricht: {HARNESS_LABELS[pendingSwitch.harness]} · {pendingSwitch.mode === 'rule' ? 'als Regel' : 'nur diesmal'} ·{' '}
-              {sessions.data?.some((x) => x.harness === pendingSwitch.harness) ? 'setzt frühere Sitzung fort' : 'mit Übergabe'}
-            </span>
-          )}
-          <HarnessSwitcher
-            current={t.harness}
-            list={harness.data}
-            pending={pendingSwitch}
-            onPick={(h, mode) => {
-              setPendingModel(null)
-              setPendingSwitch(mode ? { harness: h, mode } : null)
-            }}
-          />
-          <ModelEffortPicker thread={t} harness={pendingSwitch?.harness ?? t.harness} info={info} pending={pendingModel} onPending={setPendingModel} onSaved={detail.reload} />
-        </div>
+      <div className="flex flex-col gap-1.5 px-3 pt-2 pb-3">
+        {pendingSwitch && (
+          <span className="flex items-center gap-1.5 self-start rounded-md bg-[#FFFBF0] px-2 py-0.5 text-xs text-[#7A5B12]">
+            Nächste Nachricht: {HARNESS_LABELS[pendingSwitch.harness]} · {pendingSwitch.mode === 'rule' ? 'als Regel' : 'nur diesmal'} ·{' '}
+            {sessions.data?.some((x) => x.harness === pendingSwitch.harness) ? 'setzt frühere Sitzung fort' : 'mit Übergabe'}
+            <button aria-label="Wechsel verwerfen" className="ml-1 hover:text-ink" onClick={() => (setPendingSwitch(null), setPendingModel(null))}>
+              <X size={12} />
+            </button>
+          </span>
+        )}
+        <Composer
+          size="sm"
+          placeholder={lockedBy ? `Läuft gerade auf ${lockedBy}` : 'Im Thread antworten'}
+          disabled={!!lockedBy}
+          onSend={send}
+          busy={t.status === 'running'}
+          onStop={() => void run('threads.stop', threadId)}
+          projectId={project.id}
+          footer={
+            <>
+              <HarnessPicker
+                harness={nextHarness}
+                currentHarness={t.harness}
+                model={model}
+                effort={effort}
+                list={harness.data}
+                quotas={quotas.data}
+                disabled={!!lockedBy}
+                allowCustomModel
+                onHarness={(h, mode) => {
+                  setPendingModel(null)
+                  setPendingSwitch(mode ? { harness: h, mode } : null)
+                }}
+                onModel={(m) => void applyModel(m, effort)}
+                onEffort={(e) => void applyModel(model, e)}
+              />
+              <UsageRing harness={nextHarness} quota={quotas.data?.find((q) => q.harness === nextHarness)} plan={info?.plan} />
+            </>
+          }
+        />
       </div>
+      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreview(null)} />}
     </div>
   )
 }

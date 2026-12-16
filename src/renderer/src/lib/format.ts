@@ -43,15 +43,18 @@ export function dayLabel(iso: string): string {
   return `${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })} um ${time}`
 }
 
+/** light-dark(): gilt je nach color-scheme (Hell/Dunkel), siehe styles.css. */
+export const ld = (light: string, dark: string): string => `light-dark(${light}, ${dark})`
+
 export const HARNESS_STYLE: Record<HarnessId, { bg: string; fg: string; bar: string; ini: string }> = {
-  'claude-code': { bg: '#F8E6DF', fg: '#9A4A2E', bar: '#C96A4A', ini: 'CC' },
-  codex: { bg: '#E3F1EA', fg: '#2E6B4C', bar: '#3A7D5C', ini: 'CX' },
-  gemini: { bg: '#E5ECFB', fg: '#3559B8', bar: '#3559B8', ini: 'GE' },
-  opencode: { bg: '#ECE8FB', fg: '#5B46C2', bar: '#5B46C2', ini: 'OC' }
+  'claude-code': { bg: ld('#F8E6DF', 'rgba(217,119,87,0.18)'), fg: ld('#9A4A2E', '#E8A58A'), bar: '#C96A4A', ini: 'CC' },
+  codex: { bg: ld('#E3F1EA', 'rgba(124,195,154,0.16)'), fg: ld('#2E6B4C', '#8FD0AB'), bar: '#3A7D5C', ini: 'CX' },
+  gemini: { bg: ld('#E5ECFB', 'rgba(138,168,240,0.16)'), fg: ld('#3559B8', '#9DB6F2'), bar: '#3559B8', ini: 'GE' },
+  opencode: { bg: ld('#ECE8FB', 'rgba(167,150,240,0.16)'), fg: ld('#5B46C2', '#B5A8F2'), bar: '#5B46C2', ini: 'OC' }
 }
 
 export function harnessStyle(id: string): { bg: string; fg: string; bar: string; ini: string } {
-  return HARNESS_STYLE[id as HarnessId] ?? { bg: '#EEEDEA', fg: '#4A4945', bar: '#6B6A66', ini: id.slice(0, 2).toUpperCase() }
+  return HARNESS_STYLE[id as HarnessId] ?? { bg: ld('#EEEDEA', 'rgba(255,255,255,0.08)'), fg: ld('#4A4945', '#C4C2BA'), bar: '#6B6A66', ini: id.slice(0, 2).toUpperCase() }
 }
 
 /** Projektfarben-Paare aus dem Design (Hintergrund hell, Schrift kräftig). */
@@ -59,7 +62,7 @@ export const PROJECT_COLORS = ['#B8433A', '#5B46C2', '#3559B8', '#B5611E', '#2E7
 
 export function projectTint(color: string | null | undefined): { bg: string; fg: string } {
   const c = color && /^#|^rgb|^hsl/.test(color) ? color : '#B8433A'
-  return { bg: `color-mix(in srgb, ${c} 15%, white)`, fg: c }
+  return { bg: `color-mix(in srgb, ${c} 16%, var(--c-bg))`, fg: ld(c, `color-mix(in srgb, ${c} 55%, white)`) }
 }
 
 export type StatusGroup = 'needs' | 'running' | 'review' | 'reminder' | 'done'
@@ -82,14 +85,14 @@ export const GROUP_LABELS: Record<StatusGroup, string> = {
 }
 
 export const STATUS_CHIP: Record<ThreadStatus, { bg: string; fg: string }> = {
-  needs_you: { bg: '#FCEFD9', fg: '#92520F' },
-  failed: { bg: '#FBE3E1', fg: '#A33A31' },
-  queued: { bg: '#F3F1EC', fg: '#4A4945' },
-  running: { bg: '#F3F1EC', fg: '#4A4945' },
-  stopped: { bg: '#F3F1EC', fg: '#6B6A66' },
-  review: { bg: '#EDE8FB', fg: '#5B46C2' },
-  reminder: { bg: '#E5ECFB', fg: '#3559B8' },
-  done: { bg: '#E3F1EA', fg: '#2E6B4C' }
+  needs_you: { bg: ld('#FCEFD9', 'rgba(224,182,92,0.16)'), fg: ld('#92520F', '#E0B65C') },
+  failed: { bg: ld('#FBE3E1', 'rgba(229,134,122,0.16)'), fg: ld('#A33A31', '#E5867A') },
+  queued: { bg: 'var(--c-hover)', fg: 'var(--c-text2)' },
+  running: { bg: 'var(--c-hover)', fg: 'var(--c-text2)' },
+  stopped: { bg: 'var(--c-hover)', fg: 'var(--c-muted)' },
+  review: { bg: ld('#EDE8FB', 'rgba(167,150,240,0.16)'), fg: ld('#5B46C2', '#B5A8F2') },
+  reminder: { bg: ld('#E5ECFB', 'rgba(138,168,240,0.16)'), fg: ld('#3559B8', '#9DB6F2') },
+  done: { bg: ld('#E3F1EA', 'rgba(124,195,154,0.15)'), fg: ld('#2E6B4C', '#8FD0AB') }
 }
 
 export function cx(...c: (string | false | null | undefined)[]): string {

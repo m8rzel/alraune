@@ -4,19 +4,20 @@ import type { HarnessInfo, RoutingRule } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { HarnessLoginCards } from '../components/HarnessLoginCard'
+import { HarnessLogo } from '../components/HarnessLogo'
 import { RuleDialog } from '../components/RuleDialog'
 import { QuotaPanel } from '../components/phase2/QuotaPanel'
 import { Button, Empty, HarnessTile, IconButton, Pill, Spinner, Switch } from '../components/ui'
 import { act, run, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
-import { cx } from '../lib/format'
+import { cx, ld } from '../lib/format'
 import { toast } from '../lib/toast'
 
 const STATE_CHIP: Record<HarnessInfo['status'], { label: string; bg: string; fg: string }> = {
-  connected: { label: 'Verbunden', bg: '#E3F1EA', fg: '#2E6B4C' },
-  not_installed: { label: 'Nicht installiert', bg: '#F3F1EC', fg: '#4A4945' },
-  not_logged_in: { label: 'Nicht angemeldet', bg: '#F6EBCF', fg: '#7A5B12' },
-  error: { label: 'Fehler', bg: '#FBE3E1', fg: '#A33A31' }
+  connected: { label: 'Angemeldet', bg: ld('#E3F1EA', 'rgba(124,195,154,0.15)'), fg: ld('#2E6B4C', '#8FD0AB') },
+  not_installed: { label: 'Nicht installiert', bg: 'var(--c-hover)', fg: 'var(--c-text2)' },
+  not_logged_in: { label: 'Nicht angemeldet', bg: ld('#F6EBCF', 'rgba(224,182,92,0.16)'), fg: ld('#7A5B12', '#E0B65C') },
+  error: { label: 'Fehler', bg: ld('#FBE3E1', 'rgba(229,134,122,0.16)'), fg: ld('#A33A31', '#E5867A') }
 }
 
 function HarnessRow({ h, first }: { h: HarnessInfo; first: boolean }) {
@@ -139,10 +140,26 @@ export function HarnessView() {
                         {r.match.keywords?.length ? <span className="block text-xs font-normal text-muted">{r.match.keywords.join(', ')}</span> : null}
                       </th>
                       <td className="border-b border-[#F0EEEA] px-3 py-2.5 whitespace-nowrap">
-                        {HARNESS_LABELS[r.harness]}
-                        {r.model && <span className="text-muted"> · {r.model}</span>}
+                        <span className="flex items-center gap-1.5">
+                          <HarnessLogo harness={r.harness} size={20} />
+                          {HARNESS_LABELS[r.harness]}
+                          {r.model && <span className="text-muted"> · {r.model}</span>}
+                        </span>
                       </td>
-                      <td className="border-b border-[#F0EEEA] px-3 py-2.5 whitespace-nowrap text-muted">{r.fallback.length ? r.fallback.map((f) => HARNESS_LABELS[f]).join(' › ') : '–'}</td>
+                      <td className="border-b border-[#F0EEEA] px-3 py-2.5 whitespace-nowrap text-muted">
+                        {r.fallback.length ? (
+                          <span className="flex items-center gap-1">
+                            {r.fallback.map((f, i) => (
+                              <span key={f} className="flex items-center gap-1">
+                                {i > 0 && '›'}
+                                <HarnessLogo harness={f} size={18} title={HARNESS_LABELS[f]} />
+                              </span>
+                            ))}
+                          </span>
+                        ) : (
+                          '–'
+                        )}
+                      </td>
                       <td className="border-b border-[#F0EEEA] px-3 py-2.5">
                         {r.source === 'user' ? (
                           <Pill bg="#F8E6DF" fg="#9A4A2E">
@@ -207,7 +224,7 @@ export function HarnessView() {
                   <div key={sg.id} className="flex flex-wrap items-center gap-3 border-t border-[#F1E3BE] pt-2 text-[13px] first-of-type:border-0">
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span>
-                        {sg.rule.label ?? TASK_KIND_LABELS[sg.rule.taskKind] ?? sg.rule.taskKind} → <b className="font-medium">{HARNESS_LABELS[sg.rule.harness]}</b>
+                        {sg.rule.label ?? TASK_KIND_LABELS[sg.rule.taskKind] ?? sg.rule.taskKind} → <HarnessLogo harness={sg.rule.harness} size={16} className="inline-flex align-[-3px]" /> <b className="font-medium">{HARNESS_LABELS[sg.rule.harness]}</b>
                         {sg.rule.fallback.length ? `, dann ${sg.rule.fallback.map((f) => HARNESS_LABELS[f]).join(', ')}` : ''}
                       </span>
                       <span className="text-xs text-muted">{sg.evidence}</span>
