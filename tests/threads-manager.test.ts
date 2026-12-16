@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { UiEvent } from '@shared/types'
 import { addUiSink, internal } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
-import { createDecision, waitForDecision } from '../src/main/services/decisions'
+import { answerDecision, createDecision, waitForDecision } from '../src/main/services/decisions'
+import { coordinatorToolDefs } from '../src/main/coordinator/tools'
 import { setAdapterForTests } from '../src/main/harness/registry'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from '../src/main/harness/types'
 import { AsyncQueue } from '../src/main/harness/util'
@@ -27,6 +28,8 @@ import {
 class FakeAdapter implements HarnessAdapter {
   inputs: HarnessRunInput[] = []
   scripts: HarnessEvent[][] = []
+  /** Queue des letzten Laufs: Tests können Events von außen nachschieben */
+  queue: AsyncQueue<HarnessEvent> | null = null
   constructor(readonly id: HarnessAdapter['id']) {}
   async detect() {
     return { id: this.id, label: 'Fake', installed: true, binaryPath: null, version: '1', loggedIn: true, plan: null, status: 'connected' as const, detail: null, models: [] }
@@ -35,6 +38,7 @@ class FakeAdapter implements HarnessAdapter {
     this.inputs.push(input)
     const script = this.scripts.shift() ?? [{ type: 'result', text: 'ok' }, { type: 'exit', code: 0 }]
     const q = new AsyncQueue<HarnessEvent>()
+    this.queue = q
     void (async () => {
       for (const e of script) {
         await new Promise((r) => setTimeout(r, 2))
@@ -274,5 +278,71 @@ describe('ThreadManager', () => {
     expect(recoverCrashedThreads()).toBe(0)
     expect(repo.getDecision(old.id)!.status).toBe('cancelled')
     expect(repo.getThread(t.id)!.status).toBe('stopped')
+  })
+
+  it('abgebrochene Karte lässt sich nicht nachträglich beantworten', async () => {
+    const repo = getRepo()
+    const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
+    claude.scripts.push([{ type: 'session', sessionId: 'sess-c' }])
+    const t = await startThread({ projectId: p.id, title: 'C', prompt: 'x' })
+    await new Promise((r) => setTimeout(r, 20))
+    const d = createDecision({ projectId: p.id, threadId: t.id, kind: 'permission', question: 'Darf ich?', options: [{ id: 'o1', label: 'Erlauben' }] })
+    await stopThread(t.id)
+    const after = answerDecision(d.id, 'o1')
+    expect(after.status).toBe('cancelled')
+    expect(repo.getDecision(d.id)).toMatchObject({ status: 'cancelled', answer: '' })
+    expect(repo.listEvents({ type: 'decision.answered', limit: 10 })).toHaveLength(0)
+    expect(repo.getThread(t.id)!.status).toBe('stopped')
+  })
+
+  it('Lauf endet mit offener Karte → Karte zu, Thread nicht mehr auf „wartet auf dich“', async () => {
+    const repo = getRepo()
+    const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
+    claude.scripts.push([{ type: 'session', sessionId: 'sess-o' }])
+    const t = await startThread({ projectId: p.id, title: 'O', prompt: 'x' })
+    await new Promise((r) => setTimeout(r, 20))
+    const d = createDecision({ projectId: p.id, threadId: t.id, kind: 'permission', question: 'Darf ich?', options: [{ id: 'o1', label: 'Erlauben' }] })
+    const waiting = waitForDecision(d.id)
+    expect(repo.getThread(t.id)!.status).toBe('needs_you')
+    claude.queue!.push({ type: 'result', text: 'fertig ohne Antwort' })
+    claude.queue!.push({ type: 'exit', code: 0 })
+    claude.queue!.close()
+    await waitForThreadIdle(t.id)
+    await expect(waiting).resolves.toBe('')
+    await new Promise((r) => setTimeout(r, 10)) // Wartende (z. B. MCP-Rückfrage) laufen nach
+    expect(repo.getDecision(d.id)!.status).toBe('cancelled')
+    expect(repo.getThread(t.id)).toMatchObject({ status: 'review', stepText: 'Lauf beendet – Rückfrage ohne Antwort geschlossen' })
+  })
+
+  it('Retry: „Keine Verbindung“ verschwindet, sobald es weitergeht; Teiltext wird periodisch gesichert', async () => {
+    const repo = getRepo()
+    const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
+    claude.scripts.push([{ type: 'session', sessionId: 'sess-r' }, { type: 'retry', attempt: 1, maxRetries: 10 }])
+    const t = await startThread({ projectId: p.id, title: 'R', prompt: 'x' })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(repo.getThread(t.id)!.stepText).toBe('Keine Verbindung – Versuch 1 von 10')
+    claude.queue!.push({ type: 'text', text: 'Hallo ', partial: true })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(repo.getThread(t.id)!.stepText).not.toMatch(/Keine Verbindung/)
+    const msg = () => repo.listMessages(p.id, t.id).find((m) => m.meta.streaming === true)
+    expect(msg()!.content).toBe('') // erster Teil noch nicht gesichert
+    await new Promise((r) => setTimeout(r, 1050))
+    claude.queue!.push({ type: 'text', text: 'Welt', partial: true })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(msg()!.content).toBe('Hallo Welt') // nach STREAM_SAVE_MS gesichert, noch während des Laufs
+    claude.queue!.push({ type: 'exit', code: 0 })
+    claude.queue!.close()
+    await waitForThreadIdle(t.id)
+  })
+
+  it('thread_start meldet dem Koordinator Branch und Worktree', async () => {
+    const repo = getRepo()
+    const p = repo.createProject({ name: 'Demo', path: gitProject() })
+    const def = coordinatorToolDefs(p.id, () => undefined).find((x) => x.name === 'thread_start')!
+    const res = (await def.handler({ title: 'Login fixen', prompt: 'Behebe den Login', harness: 'claude-code' } as never, {})) as { content: Array<{ text: string }> }
+    expect(res.content[0].text).toMatch(/^Thread gestartet: thr_\w+ „Login fixen“ mit Claude Code\./)
+    expect(res.content[0].text).toMatch(/Arbeitet in eigenem Git-Worktree auf Branch leitstand\/login-fixen-\w+ – getrennt von anderen Threads/)
+    const t = repo.listThreads(p.id).find((x) => x.title === 'Login fixen')!
+    await waitForThreadIdle(t.id)
   })
 })

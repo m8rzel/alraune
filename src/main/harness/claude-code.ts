@@ -113,9 +113,15 @@ export class ClaudeStreamParser {
         if (o.parent_tool_use_id) break // Teilagenten nicht im Thread zeigen
         const content = Array.isArray(o.message?.content) ? o.message.content : []
         // Von der CLI erzeugte Fehlermeldung („API Error: …“, Modell <synthetic>) ist keine Antwort des Modells
-        const apiError = (typeof o.error === 'string' && o.error !== 'rate_limit') || (o.message?.model === '<synthetic>' && o.isApiErrorMessage === true)
+        // `error` allein reicht nicht: bei max_output_tokens trägt die Nachricht echten (abgeschnittenen) Modelltext
+        const synthetic = o.message?.model === '<synthetic>' || o.isApiErrorMessage === true
+        // Synthetische Limit-Meldung: das limit-Ereignis unten deckt sie ab, ihr Text ist keine Antwort
+        const dropText = synthetic && (o.error === 'rate_limit' || o.message?.error === 'rate_limit')
+        const apiError = o.error !== 'max_output_tokens' && o.error !== 'rate_limit' && (typeof o.error === 'string' || (o.message?.model === '<synthetic>' && o.isApiErrorMessage === true))
         for (const c of content) {
-          if (c?.type === 'text' && typeof c.text === 'string' && c.text.length) out.push(apiError ? { type: 'error', message: c.text } : { type: 'text', text: c.text })
+          if (c?.type === 'text' && typeof c.text === 'string' && c.text.length) {
+            if (!dropText) out.push(apiError ? { type: 'error', message: c.text } : { type: 'text', text: c.text })
+          }
           else if (c?.type === 'tool_use') {
             const name = String(c.name ?? 'tool')
             out.push({ type: 'tool_use', id: String(c.id ?? ''), name, input: c.input ?? {}, summary: summarizeToolUse(name, c.input) })

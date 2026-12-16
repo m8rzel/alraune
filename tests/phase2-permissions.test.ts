@@ -477,6 +477,11 @@ describe('Abbildung auf die CLIs', () => {
     expect(oc.level).toBe('partial')
     expect(oc.notEnforced.join(' ')).toMatch(/Server-Passwort.*ps -E/)
     expect(oc.notEnforced.join(' ')).toMatch(/OPENCODE_CONFIG_CONTENT/)
+    // gemerktes „mkdir“/„touch“ gilt für jeden Pfad – das steht ehrlich in der Übersicht
+    expect(enforcementFor('claude-code', { ...p, autoAllow: [...p.autoAllow, 'mkdir'] }).notEnforced.join(' ')).toContain('„mkdir“ ist ohne Rückfrage erlaubt – für jeden Pfad')
+    for (const v of ['mkdir -p *', '/bin/mkdir', 'touch:*'])
+      expect(enforcementFor('claude-code', { ...p, autoAllow: [...p.autoAllow, v] }).notEnforced.join(' ')).toContain('für jeden Pfad')
+    expect(enforcementFor('claude-code', p).notEnforced.join(' ')).not.toContain('für jeden Pfad')
   })
 
   it('OpenCode-Rückfragen werden auf Werkzeuge abgebildet', () => {

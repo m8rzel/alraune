@@ -34,6 +34,10 @@ export function onDecisionCreated(h: (d: Decision) => void): void {
 
 export function answerDecision(decisionId: string, answer: string): Decision {
   const repo = getRepo()
+  // Nur offene Karten: eine abgebrochene oder schon beantwortete Karte bleibt, wie sie ist (kein Event, keine Hooks)
+  const before = repo.getDecision(decisionId)
+  if (!before) throw new Error(`Entscheidung ${decisionId} nicht gefunden`)
+  if (before.status !== 'open') return before
   const d = repo.answerDecision(decisionId, answer)
   repo.addEvent('decision.answered', { decisionId, answer }, d.projectId, d.threadId)
   emitUi({ type: 'decision.updated', projectId: d.projectId, threadId: d.threadId, decisionId })
@@ -70,7 +74,7 @@ export function cancelOpenThreadDecisions(threadId: string): number {
   const repo = getRepo()
   const t = repo.getThread(threadId)
   if (!t) return 0
-  const open = repo.listDecisions(t.projectId, true).filter((d) => d.threadId === threadId)
+  const open = repo.listThreadDecisions(threadId).filter((d) => d.status === 'open')
   for (const d of open) {
     repo.answerDecision(d.id, '', 'cancelled')
     repo.addEvent('decision.cancelled', { decisionId: d.id }, d.projectId, d.threadId)

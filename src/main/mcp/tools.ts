@@ -104,7 +104,8 @@ export function answerLabel(d: Decision, answer: string): string {
 
 /** Nach der Antwort: Thread wieder auf „läuft“, wenn er nur auf diese Entscheidung gewartet hat. */
 function resumeThreadStatus(d: Decision): void {
-  if (!d.threadId) return
+  // Abgebrochene Karte: der Lauf ist vorbei, nicht wieder auf „läuft“ setzen
+  if (!d.threadId || d.status !== 'answered') return
   const repo = getRepo()
   const t = repo.getThread(d.threadId)
   if (t && t.status === 'needs_you' && repo.listThreadDecisions(t.id).every((x) => x.status !== 'open')) {

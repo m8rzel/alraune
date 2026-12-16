@@ -208,6 +208,13 @@ export function enforcementFor(harness: HarnessId, perms: ProjectPermissions): H
     e.notEnforced.push(
       `${runners.map((r) => `„${r}“`).join(', ')} läuft ohne Rückfrage und führt dabei beliebigen Projektcode aus (Skripte in package.json, Tests, Makefile) – Änderungen an diesen Dateien im Arbeitsordner werden nicht eigens gefragt (außer Skript-Änderungen in package.json bei Claude Code/OpenCode)`
     )
+  const anyPath = perms.autoAllow.filter((p) =>
+    ['mkdir', 'touch'].includes(resolveProgram(normCmd(p).split(/\s+/)[0].replace(/:.*$/, '')).name)
+  )
+  if (anyPath.length)
+    e.notEnforced.push(
+      `${anyPath.map((r) => `„${r}“`).join(', ')} ist ohne Rückfrage erlaubt – für jeden Pfad, auch außerhalb des Projekts und der erlaubten Ordner`
+    )
   return e
 }
 

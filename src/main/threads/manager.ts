@@ -99,7 +99,7 @@ export function recoverCrashedThreads(): number {
   const repo = getRepo()
   // needs_you nur mit offener Karte: dann wartete ein Lauf auf die Antwort. Ohne Karte ist es eine Frage im Text
   // nach sauber beendetem Lauf – die bleibt stehen.
-  const waiting = new Set(repo.listThreadsByStatus(['needs_you']).filter((t) => repo.listDecisions(t.projectId, true).some((d) => d.threadId === t.id)).map((t) => t.id))
+  const waiting = new Set(repo.listThreadsByStatus(['needs_you']).filter((t) => repo.listThreadDecisions(t.id).some((d) => d.status === 'open')).map((t) => t.id))
   const crashed = repo.listThreadsByStatus(['running', 'needs_you']).filter((t) => t.status === 'running' || waiting.has(t.id))
   // Beim Start wartet kein Lauf auf eine Karte: offene Thread-Karten sind verwaist (auch bei schon gestoppten Threads)
   const orphaned = new Set(
@@ -227,7 +227,12 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
       active.delete(threadId)
       // Karten, auf die dieser Lauf gewartet hat, sind ohne Lauf wertlos
       try {
-        cancelOpenThreadDecisions(threadId)
+        // Wartete der Thread nur auf diese Karten, hängt er sonst auf „wartet auf dich“
+        if (cancelOpenThreadDecisions(threadId) > 0) {
+          const after = getRepo().getThread(threadId)
+          if (after?.status === 'needs_you' && getRepo().listThreadDecisions(threadId).every((d) => d.status !== 'open'))
+            patchThread(threadId, { status: 'review', stepText: 'Lauf beendet – Rückfrage ohne Antwort geschlossen' })
+        }
       } catch (err) {
         console.error('[threads] Offene Karten nicht abgebrochen:', err)
       }
@@ -278,6 +283,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   let limitHit = false
   let limitResetsAt: string | null = null
   let retryNoted = false
+  let retrying = false
   const toolNames = new Map<string, string>()
   /** Werkzeug-Aufrufe ohne eigene Nachricht (Checkliste) – deren Ergebnis auch nicht zeigen. */
   const silentTools = new Set<string>()
@@ -293,6 +299,11 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   }
 
   const handle = (e: HarnessEvent) => {
+    // Nach erfolgreicher Wiederholung geht es weiter: „Keine Verbindung“ nicht stehen lassen
+    if (retrying && e.type !== 'retry' && e.type !== 'error' && e.type !== 'exit') {
+      retrying = false
+      patchThread(t.id, { stepText: 'Verbindung wieder da – arbeitet …' })
+    }
     switch (e.type) {
       case 'session':
         if (e.sessionId && e.sessionId !== repo.getThread(t.id)?.sessionId) repo.updateThread(t.id, { sessionId: e.sessionId })
@@ -406,6 +417,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
           retryNoted = true
           statusLine(t, `${HARNESS_LABELS[t.harness]} erreicht die API gerade nicht und versucht es erneut${e.maxRetries ? ` (bis zu ${e.maxRetries}×)` : ''}. Prüfe Netz, VPN oder Proxy – mit Stopp brichst du ab.`, { retry: true })
         }
+        retrying = true
         patchThread(t.id, { stepText: `Keine Verbindung – Versuch ${e.attempt}${e.maxRetries ? ` von ${e.maxRetries}` : ''}` })
         break
       }
@@ -752,9 +764,9 @@ export function threadsPausedForHandoff(projectId?: string): string[] {
   return projectId ? ids.filter((id) => repo.getThread(id)?.projectId === projectId) : ids
 }
 
-/** Alle laufenden Threads eines Projekts (für Gerätewechsel). */
-export function runningThreadIds(projectId: string): string[] {
-  return [...active.values()].filter((a) => a.projectId === projectId && !a.stopping).map((a) => a.threadId)
+/** Alle laufenden Threads eines Projekts (für Gerätewechsel); includeStopping zählt auch gerade endende Läufe mit. */
+export function runningThreadIds(projectId: string, includeStopping = false): string[] {
+  return [...active.values()].filter((a) => a.projectId === projectId && (includeStopping || !a.stopping)).map((a) => a.threadId)
 }
 
 /** Für Tests: wartet, bis der Thread keinen Lauf mehr hat. */

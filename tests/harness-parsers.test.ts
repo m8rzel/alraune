@@ -97,6 +97,13 @@ describe('Claude Code', () => {
     expect(ev[0]).toEqual({ type: 'retry', attempt: 3, maxRetries: 10, delayMs: 2332, error: 'unknown' })
     expect(ev[1]).toEqual({ type: 'error', message: 'API Error: Connection refused' })
     expect(ev[2]).toEqual({ type: 'text', text: 'Hallo' })
+    // synthetische Limit-Meldung: kein Antworttext, nur das limit-Ereignis
+    const lim = parseAll(['{"type":"assistant","error":"rate_limit","isApiErrorMessage":true,"message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"Limit erreicht"}]}}'], new ClaudeStreamParser())
+    expect(lim.filter((e) => e.type === 'text' || e.type === 'error')).toEqual([])
+    expect(lim.some((e) => e.type === 'limit')).toBe(true)
+    // max_output_tokens: echte, nur abgeschnittene Modellantwort – bleibt Text
+    const cut = parseAll(['{"type":"assistant","error":"max_output_tokens","message":{"model":"claude-haiku","role":"assistant","content":[{"type":"text","text":"Teil 1"}]}}'], new ClaudeStreamParser())
+    expect(cut).toEqual([{ type: 'text', text: 'Teil 1' }])
   })
 
   it('baut die Argumente mit MCP, Rechte-Werkzeug und allowedTools', () => {
