@@ -76,6 +76,22 @@ Hauptprozess-intern über `internal` aus `src/main/bus.ts` (EventEmitter, nicht 
 
 Senden: `internal.emit('thread.finished', { projectId, threadId, status, summary })`.
 
+## Prüfen und Übernehmen (src/main/review/)
+
+- `git.ts`: git nur per `execFile` mit Argument-Liste. `diff.ts`: Thread-Arbeitsordner wird aus der DB bestimmt und geprüft
+  (Worktree unter `<dataDir>/worktrees/<projectId>/<threadId>`, gleiches Repo, Branch `leitstand/*`); Basis ist
+  `merge-base(HEAD Projektordner, Thread-Branch)`; Uncommittetes über einen temporären Index, der echte bleibt unberührt.
+- `merge.ts`: Vorschau per `merge-tree --write-tree` ohne den Projektordner anzufassen; Übernehmen per `commit-tree` +
+  `merge --ff-only` (Squash oder Merge), nie force, nie push; gesperrt bei laufendem Thread, Konflikt, Änderungen oder
+  ungetrackten Dateien im Projektordner, losgelöstem HEAD. Offene Worktree-Änderungen werden vorher als Commit auf dem
+  Thread-Branch festgehalten (`--no-verify`, ohne Hooks). Ein Lauf, der auf eine Karte wartet, zählt als laufend. Verwerfen: Terminal schließen, Worktree nur entfernen, wenn git ihn als
+  Neben-Worktree kennt, nur den eigenen `leitstand/*`-Branch löschen.
+- `gh.ts`: PR nur bei `gh auth status` ok und GitHub-Remote, nur auf Klick; pusht nur `refs/heads/<leitstand-branch>`
+  (pre-push-Hooks des Repos laufen bewusst; Zeitlimit 5 Min.).
+  Leitstand meldet nie selbst bei gh an.
+- `costs.ts`: nur gemeldete Token/Kosten aus `thread.run`-Ereignissen, sonst „unbekannt“.
+- Ereignisse in `events` (und als Statuszeile im Projekt-Chat): `thread.merged`, `thread.discarded`, `thread.pr`.
+
 ## Abmachungen Koordinator / Routing / MCP
 
 - **Streaming im Projekt-Chat:** `message.delta` trägt in `text` nur das **neue Stück** (anhängen). `messageId` ist eine vorläufige

@@ -87,6 +87,12 @@ export function closePty(ptyId: string): void {
   }
 }
 
+/** Terminal eines Threads schließen (z. B. bevor sein Worktree entfernt wird). */
+export function closeThreadPty(threadId: string): void {
+  const id = byThread.get(threadId)
+  if (id) closePty(id)
+}
+
 export function closeAllPtys(): void {
   for (const id of [...sessions.keys()]) closePty(id)
 }

@@ -346,3 +346,23 @@ describe('ThreadManager', () => {
     await waitForThreadIdle(t.id)
   })
 })
+
+describe('Kosten je Lauf (Block 4)', () => {
+  it('thread.run trägt gemeldete Token und Kosten; ohne Kostenangabe bleibt der Preis unbekannt', async () => {
+    const repo = getRepo()
+    const p = repo.createProject({ name: 'Kosten', path: gitProject() })
+    codex.scripts.push([
+      { type: 'text', text: 'fertig' },
+      { type: 'result', text: 'fertig', inputTokens: 1200, outputTokens: 80 },
+      { type: 'exit', code: 0 }
+    ])
+    const t = await startThread({ projectId: p.id, title: 'Token', prompt: 'x', harness: 'codex', startedBy: 'user' })
+    await waitForThreadIdle(t.id)
+    const runs = repo.listEvents({ projectId: p.id, type: 'thread.run' })
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toMatchObject({ threadId: t.id, payload: { inputTokens: 1200, outputTokens: 80, harness: 'codex' } })
+    expect(runs[0].payload.costUsd).toBeUndefined()
+    const { threadCosts } = await import('../src/main/review/costs')
+    expect(threadCosts(t.id)).toEqual({ runs: 1, costUsd: null, inputTokens: 1200, outputTokens: 80 })
+  })
+})

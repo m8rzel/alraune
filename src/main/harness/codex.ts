@@ -163,14 +163,18 @@ export class CodexJsonParser {
       case 'item.completed':
         out.push(...this.item(o.item ?? {}, o.type))
         break
-      case 'turn.completed':
-        if (o.usage && typeof o.usage === 'object')
-          reportUsage('codex', {
+      case 'turn.completed': {
+        let tokens: { inputTokens: number; outputTokens: number } | undefined
+        if (o.usage && typeof o.usage === 'object') {
+          tokens = {
             inputTokens: typeof o.usage.input_tokens === 'number' ? o.usage.input_tokens : 0,
             outputTokens: typeof o.usage.output_tokens === 'number' ? o.usage.output_tokens : 0
-          })
-        out.push({ type: 'result', text: this.lastAgentText })
+          }
+          reportUsage('codex', tokens)
+        }
+        out.push({ type: 'result', text: this.lastAgentText, ...tokens })
         break
+      }
       case 'turn.failed': {
         const msg = String(o.error?.message ?? 'Codex-Lauf fehlgeschlagen')
         if (/usage limit|rate limit/i.test(msg)) out.push({ type: 'limit', message: msg })

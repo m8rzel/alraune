@@ -14,12 +14,14 @@ import { LocationSettings } from '../../components/LocationSettings'
 import { PermissionsSection } from '../../components/phase2/PermissionsSection'
 import { useProjectData } from './ProjectData'
 import { HarnessLogo } from '../../components/HarnessLogo'
+import { CostGrid } from '../../components/review/cost'
 
 const HINT_KEY = 'leitstand.hint.files'
 
 export function ContextTab() {
   const s = useStore()
   const { project, artifacts, threads } = useProjectData()
+  const costs = useApi('projects.costs', [project.id], (e) => e.type === 'thread.updated' && e.projectId === project.id)
   const memory = useApi('memory.list', [project.id], (e) => e.type === 'memory.updated' && (e.projectId === project.id || e.projectId === null))
   const [editInstr, setEditInstr] = useState<string | null>(null)
   const [openDoc, setOpenDoc] = useState<MemoryDoc | null>(null)
@@ -150,6 +152,12 @@ export function ContextTab() {
         </div>
 
         <PermissionsSection projectId={project.id} />
+
+        <div className="flex flex-col gap-2" data-testid="project-costs">
+          <span className="text-[14px] font-medium">Kosten aller Threads</span>
+          <CostGrid cost={costs.data?.total} />
+          <span className="text-xs text-muted">Nur was die Harnesses melden (Claude Code: Listenpreis-Gegenwert, Codex: Token). Nichts geschätzt – sonst „unbekannt“.</span>
+        </div>
 
         {artifacts.length > 0 ? (
           <table className="w-full border-separate border-spacing-0 text-[14px]">

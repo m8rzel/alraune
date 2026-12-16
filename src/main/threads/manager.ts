@@ -379,7 +379,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       case 'result':
         finalizeStream()
         result = { text: e.text, isError: !!e.isError }
-        if (e.costUsd !== undefined || e.durationMs !== undefined) repo.addEvent('thread.run', { costUsd: e.costUsd, durationMs: e.durationMs, harness: t.harness }, t.projectId, t.id)
+        if (e.costUsd !== undefined || e.durationMs !== undefined || e.inputTokens !== undefined || e.outputTokens !== undefined)
+          repo.addEvent('thread.run', { costUsd: e.costUsd, durationMs: e.durationMs, inputTokens: e.inputTokens, outputTokens: e.outputTokens, harness: t.harness }, t.projectId, t.id)
         break
       case 'error':
         finalizeStream()
@@ -762,6 +763,11 @@ export function threadsPausedForHandoff(projectId?: string): string[] {
   const repo = getRepo()
   const ids = repo.getSetting<string[]>(HANDOFF_KEY, [])
   return projectId ? ids.filter((id) => repo.getThread(id)?.projectId === projectId) : ids
+}
+
+/** true, solange ein Harness-Lauf des Threads lebt (auch wenn er auf eine Karte wartet). */
+export function isThreadActive(threadId: string): boolean {
+  return active.has(threadId)
 }
 
 /** Alle laufenden Threads eines Projekts (für Gerätewechsel); includeStopping zählt auch gerade endende Läufe mit. */

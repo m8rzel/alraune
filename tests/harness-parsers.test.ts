@@ -152,7 +152,7 @@ describe('Codex', () => {
     expect(ev).toContainEqual({ type: 'file_changed', path: '/tmp/x/hallo.txt' })
     expect(ev).toContainEqual(expect.objectContaining({ type: 'tool_use', name: 'mcp__leitstand__checklist_set' }))
     expect(ev).toContainEqual({ type: 'text', text: 'fertig' })
-    expect(ev.at(-1)).toEqual({ type: 'result', text: 'fertig' })
+    expect(ev.at(-1)).toEqual({ type: 'result', text: 'fertig', inputTokens: 24763, outputTokens: 122 })
     expect(ev.some((e) => e.type === 'text' && e.text.includes('Überlege'))).toBe(false)
   })
   it('meldet Fehler und Limit', () => {

@@ -14,6 +14,7 @@ import { useStore } from '../../lib/store'
 import { KIND_TINT } from '../../lib/artifacts'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
+import { ThreadSummaryCard } from './ThreadSummaryCard'
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
@@ -96,6 +97,8 @@ export function ChatMessage({ m, streaming, onEdit, onRetry }: { m: Message; str
     default:
       body = <Markdown text={m.content} className={streaming ? 'caret' : undefined} />
   }
+  // Fertig-Meldung eines Threads (Review bereit) als Zusammenfassungskarte
+  if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && m.meta.status === 'review') body = <ThreadSummaryCard m={m} />
   if (m.content === '' && m.kind === 'text' && streaming) body = <span className="caret text-[15px] text-faint" />
   const inner = (
     <div className="flex flex-col gap-2.5 animate-fade-in">

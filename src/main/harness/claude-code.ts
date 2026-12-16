@@ -157,14 +157,16 @@ export class ClaudeStreamParser {
         const text = typeof o.result === 'string' ? o.result : Array.isArray(o.errors) ? o.errors.join('\n') : ''
         if (isError && /usage limit|rate limit|limit reached|hit your limit/i.test(text)) out.push({ type: 'limit', message: text })
         const u = o.usage
+        let tokens: { inputTokens: number; outputTokens: number } | undefined
         if (u && typeof u === 'object') {
           const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
-          reportUsage('claude-code', {
+          tokens = {
             inputTokens: n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens),
             outputTokens: n(u.output_tokens)
-          })
+          }
+          reportUsage('claude-code', tokens)
         }
-        out.push({ type: 'result', text, costUsd: typeof o.total_cost_usd === 'number' ? o.total_cost_usd : undefined, durationMs: typeof o.duration_ms === 'number' ? o.duration_ms : undefined, isError })
+        out.push({ type: 'result', text, costUsd: typeof o.total_cost_usd === 'number' ? o.total_cost_usd : undefined, durationMs: typeof o.duration_ms === 'number' ? o.duration_ms : undefined, isError, ...tokens })
         break
       }
     }

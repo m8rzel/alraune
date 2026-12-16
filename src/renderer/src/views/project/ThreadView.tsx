@@ -44,6 +44,8 @@ import { cx, relTime, STATUS_CHIP } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
+import { THREAD_TAB_EVENT, takeThreadTab, ThreadChanges } from './ThreadChanges'
+import { costShort, costTitle } from '../../components/review/cost'
 
 type Item = { type: 'msg'; m: Message } | { type: 'tools'; list: Message[] }
 
@@ -132,7 +134,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const detail = useApi('threads.get', [threadId], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || e.type === 'decision.updated' || e.type === 'message.created') && 'threadId' in e && e.threadId === threadId)
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
-  const [tab, setTab] = useState<'log' | 'terminal'>('log')
+  const [tab, setTab] = useState<'log' | 'terminal' | 'changes'>('log')
+  const costs = useApi('threads.costs', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const [live, setLive] = useState<Record<string, string>>({})
   const [pendingSwitch, setPendingSwitch] = useState<{ harness: HarnessId; mode: 'once' | 'rule' } | null>(null)
   const [pendingModel, setPendingModel] = useState<{ model: string | null; effort: string | null } | null>(null)
@@ -141,11 +144,17 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const scroller = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    setTab('log')
+    setTab(takeThreadTab(threadId) ?? 'log')
+    const onTab = (e: Event) => {
+      const det = (e as CustomEvent<{ threadId: string; tab: 'changes' }>).detail
+      if (det?.threadId === threadId) setTab(takeThreadTab(threadId) ?? det.tab)
+    }
+    window.addEventListener(THREAD_TAB_EVENT, onTab)
     setPendingSwitch(null)
     setPendingModel(null)
     setLive({})
     invoke('threads.markRead', threadId).catch(() => {})
+    return () => window.removeEventListener(THREAD_TAB_EVENT, onTab)
   }, [threadId])
 
   useEffect(
@@ -366,6 +375,11 @@ export function ThreadView({ threadId }: { threadId: string }) {
           {d.routing?.reason ?? `${hl} gewählt`}
           {d.routing?.fallbackUsed ? ' · Ausweich genutzt' : ''}
         </span>
+        {costShort(costs.data) && (
+          <span title={costTitle(costs.data)} data-testid="thread-cost" className="flex-none text-[11.5px] whitespace-nowrap text-muted tabular-nums">
+            {costShort(costs.data)}
+          </span>
+        )}
         {threadArtifacts.length > 0 && (
           <MenuButton
             label={`${threadArtifacts.length} ${threadArtifacts.length === 1 ? 'Artefakt' : 'Artefakte'}`}
@@ -390,15 +404,17 @@ export function ThreadView({ threadId }: { threadId: string }) {
         </div>
       )}
       <div className="flex gap-4 border-b border-line-soft px-4" role="tablist">
-        {(['log', 'terminal'] as const).map((k) => (
+        {(['log', 'changes', 'terminal'] as const).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 py-2 text-[13px]', tab === k ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>
-            {k === 'log' ? 'Verlauf' : 'Terminal'}
+            {k === 'log' ? 'Verlauf' : k === 'changes' ? 'Änderungen' : 'Terminal'}
           </button>
         ))}
       </div>
 
       {tab === 'terminal' ? (
         <TerminalView threadId={threadId} />
+      ) : tab === 'changes' ? (
+        <ThreadChanges thread={t} />
       ) : (
         <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
           <div className="flex flex-col gap-4 px-[22px] py-[18px]">

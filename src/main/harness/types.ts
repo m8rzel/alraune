@@ -44,7 +44,7 @@ export type HarnessEvent =
   | { type: 'tool_result'; id: string; output: string; isError?: boolean }
   | { type: 'file_changed'; path: string }
   | { type: 'question'; text: string }
-  | { type: 'result'; text: string; costUsd?: number; durationMs?: number; isError?: boolean }
+  | { type: 'result'; text: string; costUsd?: number; durationMs?: number; isError?: boolean; /** Token dieses Laufs, nur wenn die CLI sie meldet. */ inputTokens?: number; outputTokens?: number }
   | { type: 'error'; message: string }
   | { type: 'limit'; message: string; resetsAt?: string }
   /** Die CLI wiederholt eine fehlgeschlagene API-Anfrage (z. B. kein Netz); nur Zwischenstand, kein Fehler. */
