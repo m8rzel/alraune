@@ -2,7 +2,10 @@
 // Claude-Code-Zeilen sind gekürzte echte Ausgaben von claude 2.1.348; Codex, Gemini und OpenCode nach offizieller Doku.
 import { describe, expect, it } from 'vitest'
 import { CLAUDE_MCP_TOOL_TIMEOUT, ClaudeStreamParser, buildClaudeArgs, claudeAllowedTools, claudeMcpConfig } from '../src/main/harness/claude-code'
-import { CodexJsonParser, buildCodexArgs } from '../src/main/harness/codex'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { CodexJsonParser, buildCodexArgs, codexFallbackModel } from '../src/main/harness/codex'
 import { GeminiStreamParser, buildGeminiArgs, geminiSettings } from '../src/main/harness/gemini'
 import { OpenCodeEventParser, SseParser, splitModel } from '../src/main/harness/opencode'
 import type { HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
@@ -229,4 +232,18 @@ describe('Werkzeug-Zusammenfassung', () => {
     expect(summarizeToolUse('mcp__leitstand__decision_request', {})).toBe('Leitstand: decision_request')
     expect(summarizeToolUse('Grep', { pattern: 'foo' })).toBe('Sucht „foo“')
   })
+})
+
+describe('codexFallbackModel', () => {
+  const home = (config?: string, cache = true) => {
+    const d = mkdtempSync(join(tmpdir(), 'codex-home-'))
+    if (cache)
+      writeFileSync(join(d, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'm-a', visibility: 'list' }, { slug: 'm-hidden', visibility: 'hide' }, { slug: 'm-b', visibility: 'list' }] }))
+    if (config !== undefined) writeFileSync(join(d, 'config.toml'), config)
+    return d
+  }
+  it('lässt ein freigegebenes Modell stehen', () => expect(codexFallbackModel(home('model = "m-b"\n'))).toBeNull())
+  it('weicht bei gesperrtem Modell auf das erste freigegebene aus', () => expect(codexFallbackModel(home('model = "m-hidden"\n'))).toBe('m-a'))
+  it('ohne Modell in config.toml bleibt Codex-Standard', () => expect(codexFallbackModel(home('approval_policy = "never"\n'))).toBeNull())
+  it('ohne Modell-Cache kein Ausweichen', () => expect(codexFallbackModel(home('model = "x"\n', false))).toBeNull())
 })

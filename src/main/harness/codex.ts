@@ -1,9 +1,9 @@
 // Adapter für die Codex CLI: `codex exec --json` (JSONL-Events), Fortsetzen mit `codex exec resume <id>`.
-// NICHT lokal geprüft (Codex ist auf diesem Mac nicht installiert) – gebaut nach der offiziellen Doku
+// Live geprüft mit codex 0.178.0 (tests/harness-codex-live.test.ts: Lauf und Fortsetzen); gebaut nach der offiziellen Doku
 // (developers.openai.com/codex, "Non-interactive mode"): Events thread.started, turn.started/completed/failed,
 // item.started/updated/completed mit item.type agent_message, reasoning, command_execution, file_change,
 // mcp_tool_call, web_search, todo_list, error.
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { HarnessInfo } from '@shared/types'
@@ -13,6 +13,34 @@ import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun,
 
 const TOKEN_ENV = 'LEITSTAND_MCP_TOKEN'
 const tomlStr = (s: string) => JSON.stringify(s) // TOML-Basic-Strings sind mit JSON-Strings kompatibel
+
+/** Sichtbare Modelle aus dem Modell-Cache der Codex-CLI (nur Namen, nur lesend). */
+export function codexListedModels(codexHome: string): string[] {
+  try {
+    const d = JSON.parse(readFileSync(join(codexHome, 'models_cache.json'), 'utf8')) as { models?: Array<{ slug?: string; visibility?: string }> }
+    return (d.models ?? []).filter((m) => m.slug && m.visibility === 'list').map((m) => m.slug!)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Ohne ausdrückliches Modell nimmt Codex das aus ~/.codex/config.toml. Ist das für das Abo nicht freigegeben
+ * (nicht in der sichtbaren Modell-Liste), nehmen wir das erste freigegebene, statt mit Fehler abzubrechen.
+ * Steht dort kein Modell, bleibt es bei Codex' eigenem Standard (null).
+ * Der Regex nimmt die erste `model =`-Zeile; ein Modell nur in einem [profiles.x]-Block würde fälschlich greifen.
+ */
+export function codexFallbackModel(codexHome: string): string | null {
+  const listed = codexListedModels(codexHome)
+  if (!listed.length) return null
+  let configured: string | null = null
+  try {
+    configured = /^\s*model\s*=\s*"([^"]+)"/m.exec(readFileSync(join(codexHome, 'config.toml'), 'utf8'))?.[1] ?? null
+  } catch {
+    /* keine Konfiguration */
+  }
+  return configured && !listed.includes(configured) ? listed[0] : null
+}
 
 export function buildCodexArgs(input: HarnessRunInput): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check']
@@ -149,15 +177,18 @@ export class CodexAdapter implements HarnessAdapter {
     info.plan = existsSync(join(codexHome, 'auth.json')) ? 'ChatGPT' : process.env.OPENAI_API_KEY ? 'API-Key' : null
     info.status = info.loggedIn ? 'connected' : 'not_logged_in'
     info.detail = info.loggedIn ? null : 'Nicht angemeldet – im Terminal `codex login` ausführen'
+    const cached = codexListedModels(codexHome)
+    if (cached.length) info.models = cached
     return info
   }
 
   start(input: HarnessRunInput): HarnessRun {
     const parser = new CodexJsonParser()
+    const model = input.model ?? codexFallbackModel(process.env.CODEX_HOME || join(homedir(), '.codex'))
     return spawnJsonlRun({
       label: 'Codex',
       cmd: this.bin() ?? 'codex',
-      args: buildCodexArgs(input),
+      args: buildCodexArgs({ ...input, model }),
       cwd: input.location.cwd,
       env: { ...input.env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
       stdin: promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId),

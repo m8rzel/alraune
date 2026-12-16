@@ -1,11 +1,12 @@
 // Adapter für OpenCode: startet `opencode serve` im Arbeitsordner und spricht dessen HTTP-API.
-// NICHT lokal geprüft (OpenCode ist auf diesem Mac nicht installiert) – gebaut nach der offiziellen Doku
+// `opencode serve` (1.19.6) live geprüft: Endpunkte und Basic-Auth; ein echter Prompt-Lauf noch nicht. Nach der offiziellen Doku
 // (opencode.ai/docs/server): POST /session, POST /session/:id/prompt_async (Fallback /message),
 // POST /session/:id/abort, GET /event (Server-Sent Events: message.updated, message.part.updated,
 // session.idle, session.error). MCP-Anbindung über OPENCODE_CONFIG_CONTENT (Konfiguration als JSON).
 // Je Lauf ein eigener Server; die Sitzung liegt bei OpenCode auf der Platte und wird per ID fortgesetzt.
+import { randomBytes } from 'node:crypto'
 import { type ChildProcess, spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -176,9 +177,17 @@ export class OpenCodeAdapter implements HarnessAdapter {
     info.version = v ? extractVersion(v.stdout) : null
     const auth = join(process.env.XDG_DATA_HOME || join(homedir(), '.local/share'), 'opencode', 'auth.json')
     const key = !!(process.env.OPENROUTER_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY)
-    info.loggedIn = existsSync(auth) || key ? true : null // Ollama braucht keinen Login → unbekannt statt falsch
-    info.plan = existsSync(auth) ? 'Zugänge in OpenCode' : key ? 'API-Key' : null
+    // auth.json kann existieren und trotzdem leer sein → Einträge zählen (nur Schlüsselnamen, keine Werte)
+    let creds = 0
+    try {
+      creds = Object.keys(JSON.parse(readFileSync(auth, 'utf8')) ?? {}).length
+    } catch {
+      /* keine Datei */
+    }
+    info.loggedIn = creds > 0 || key ? true : null // Ollama/Umgebungs-Keys brauchen keinen Login → unbekannt statt falsch
+    info.plan = creds > 0 ? `Zugänge in OpenCode (${creds})` : key ? 'API-Key' : null
     info.status = 'connected'
+    info.detail = info.loggedIn ? null : 'Keine Zugänge hinterlegt – im Terminal `opencode auth login` ausführen (lokale Modelle über Ollama gehen auch ohne)'
     return info
   }
 
@@ -203,10 +212,13 @@ export class OpenCodeAdapter implements HarnessAdapter {
       q.push({ type: 'error', message })
       finish(1)
     }
+    // Server je Lauf mit Zufallspasswort absichern (HTTP Basic, Nutzer "opencode"), sonst könnte jeder lokale Prozess ihn steuern
+    const password = randomBytes(18).toString('base64url')
+    const authHeader = 'Basic ' + Buffer.from(`opencode:${password}`).toString('base64')
     const api = async (path: string, body?: unknown): Promise<any> => {
       const res = await fetch(base + path, {
         method: body === undefined ? 'GET' : 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', authorization: authHeader },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: abort.signal
       })
@@ -220,7 +232,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       base = `http://127.0.0.1:${port}`
       child = spawn(bin, ['serve', '--port', String(port), '--hostname', '127.0.0.1'], {
         cwd: input.location.cwd,
-        env: { ...process.env, PATH: childPathEnv(), ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(input)) },
+        env: { ...process.env, PATH: childPathEnv(), ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(input)), OPENCODE_SERVER_PASSWORD: password },
         stdio: ['ignore', 'pipe', 'pipe']
       })
       let stderr = ''
@@ -252,7 +264,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       const parser = new OpenCodeEventParser(sessionId)
 
       // Events abonnieren, bevor der Auftrag rausgeht
-      const evRes = await fetch(base + '/event', { signal: abort.signal, headers: { accept: 'text/event-stream' } })
+      const evRes = await fetch(base + '/event', { signal: abort.signal, headers: { accept: 'text/event-stream', authorization: authHeader } })
       const sse = new SseParser()
       const reader = evRes.body!.getReader()
       const decoder = new TextDecoder()
@@ -292,7 +304,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
         if (finished) return
         if (sessionId && base) {
           try {
-            await fetch(`${base}/session/${sessionId}/abort`, { method: 'POST' })
+            await fetch(`${base}/session/${sessionId}/abort`, { method: 'POST', headers: { authorization: authHeader } })
           } catch {
             /* egal */
           }

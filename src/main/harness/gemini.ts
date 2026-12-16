@@ -13,7 +13,7 @@ import { changedFileOf, extractVersion, findBinary, promptWithContext, runQuiet,
 
 export function buildGeminiArgs(input: HarnessRunInput): string[] {
   const prompt = promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId)
-  const args = [`--prompt=${prompt}`, '--output-format', 'stream-json', '--approval-mode', 'auto_edit']
+  const args = [`--prompt=${prompt}`, '--output-format', 'stream-json', '--approval-mode', 'auto_edit', '--skip-trust']
   if (input.model) args.push('-m', input.model)
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
   if (input.mcp?.url) args.push('--allowed-mcp-server-names', MCP_SERVER_NAME)
