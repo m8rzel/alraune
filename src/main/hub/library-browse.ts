@@ -1,0 +1,319 @@
+// Bibliothek (Block 5): Liste mit Vorschau-Angaben, Volltextsuche, Vorschaubilder, Umbenennen, Löschen, Export.
+// Ohne Electron testbar; Bildverkleinerung und Zwischenablage hängt ipc.ts ein.
+// Löschen entfernt nur den DB-Eintrag und den eigenen Ordner <dataDir>/artifacts/<projektId>/<artefaktId> – nie Projektdateien.
+import { closeSync, copyFileSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import type { ArtifactDeleteResult, HubArtifact, LibraryItem, LibrarySearchHit } from '@shared/api/hub'
+import type { Artifact } from '@shared/types'
+import { emitUi } from '../bus'
+import { getCtx, getRepo } from '../context'
+import { getHubArtifact, listHubArtifacts } from './library'
+
+type Row = Record<string, any>
+const db = () => getRepo().db
+const artifactsRoot = () => resolve(getCtx().dataDir, 'artifacts')
+const thumbsRoot = () => resolve(getCtx().dataDir, 'thumbs')
+
+const TEXT_EXT = new Set(['.txt', '.json', '.csv', '.md', '.markdown', '.yaml', '.yml', '.xml', '.log', '.ts', '.js', '.css'])
+const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' }
+const EXCERPT_BYTES = 4096
+const SEARCH_BYTES = 1024 * 1024
+const MAX_TITLE = 200
+/** IDs aus newId(): Buchstaben, Ziffern, _ und -. Alles andere wird beim Löschen nicht angefasst. */
+const SAFE_ID = /^[A-Za-z0-9_-]+$/
+
+/** Verkleinert ein Bild nach dest (PNG). false = nicht möglich. Wird in ipc.ts mit nativeImage gesetzt. */
+export type ImageThumbnailer = (src: string, dest: string, width: number) => boolean
+let thumbnailer: ImageThumbnailer | null = null
+export function setImageThumbnailer(fn: ImageThumbnailer | null): void {
+  thumbnailer = fn
+}
+
+function requireArtifact(id: string): Artifact {
+  const a = getRepo().getArtifact(id)
+  if (!a) throw new Error('Artefakt nicht gefunden')
+  return a
+}
+
+/** Absoluter Pfad der Hauptdatei, nur innerhalb des Artefakt-Ordners. */
+function mainFile(a: Artifact): string | null {
+  if (a.kind === 'link') return null
+  const root = artifactsRoot()
+  const f = resolve(root, a.path)
+  return f.startsWith(root + sep) ? f : null
+}
+
+/** Bei Markdown liegt die .md-Quelle neben der HTML-Vorschau. */
+function sourceFile(a: Artifact): string | null {
+  const f = mainFile(a)
+  if (!f) return null
+  if (a.kind === 'markdown' && existsSync(dirname(f))) {
+    const md = readdirSync(dirname(f)).find((n) => /\.(md|markdown)$/i.test(n))
+    if (md) return join(dirname(f), md)
+  }
+  return f
+}
+
+function readHead(file: string, bytes: number): string {
+  const fd = openSync(file, 'r')
+  try {
+    const buf = Buffer.alloc(bytes)
+    const n = readSync(fd, buf, 0, bytes, 0)
+    return buf.subarray(0, n).toString('utf8')
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/** Sichtbarer Text einer HTML-Seite (ohne Skripte, Stile, Tags). */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(script|style|noscript|template)[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const isTextFile = (f: string) => TEXT_EXT.has(extname(f).toLowerCase())
+
+/** Textinhalt für Suche bzw. Auszug; null = kein Text (Bild, Binärdatei, Link). */
+function textOf(a: Artifact, bytes: number): string | null {
+  const f = sourceFile(a)
+  if (!f || !existsSync(f) || !statSync(f).isFile()) return null
+  if (a.kind === 'html') return htmlToText(readHead(f, bytes))
+  if (a.kind === 'markdown' || isTextFile(f)) return readHead(f, bytes)
+  return null
+}
+
+function excerptOf(a: Artifact): string | null {
+  if (a.kind === 'html' || a.kind === 'image' || a.kind === 'link') return null
+  const t = textOf(a, EXCERPT_BYTES)
+  if (t === null) return null
+  return t.replace(/\r\n/g, '\n').trim().slice(0, 600) || null
+}
+
+function toItem(a: HubArtifact, projectNames: Map<string, string>): LibraryItem {
+  const t = a.threadId ? getRepo().getThread(a.threadId) : null
+  const f = sourceFile(a)
+  let excerpt: string | null = null
+  try {
+    excerpt = excerptOf(a)
+  } catch {
+    excerpt = null
+  }
+  return {
+    ...a,
+    projectName: projectNames.get(a.projectId) ?? '',
+    threadTitle: t?.title ?? null,
+    threadHarness: t?.harness ?? null,
+    fileName: f ? basename(f) : null,
+    excerpt,
+    missing: a.kind !== 'link' && (!f || !existsSync(f))
+  }
+}
+
+export function listLibraryItems(): LibraryItem[] {
+  const names = new Map(getRepo().listProjects(false).map((p) => [p.id, p.name]))
+  return listHubArtifacts(null).map((a) => toItem(a, names))
+}
+
+// ---------- Suche ----------
+
+// Je Artefakt genau ein Eintrag (id → Version/mtime + Text), damit alte Stände nicht liegen bleiben
+const searchCache = new Map<string, { key: string; text: string }>()
+const SEARCH_CACHE_CHARS = 200_000
+
+function searchTextOf(a: Artifact): string {
+  const f = sourceFile(a)
+  let key = `${a.version}`
+  if (f && existsSync(f)) key += ':' + statSync(f).mtimeMs
+  const hit = searchCache.get(a.id)
+  if (hit && hit.key === key) return hit.text
+  let text = ''
+  try {
+    text = (a.kind === 'link' ? a.path : textOf(a, SEARCH_BYTES)) ?? ''
+  } catch {
+    text = ''
+  }
+  text = text.slice(0, SEARCH_CACHE_CHARS)
+  searchCache.set(a.id, { key, text })
+  return text
+}
+
+/** Ausschnitt um die Fundstelle, an Wortgrenzen gekürzt. */
+export function snippetAround(text: string, index: number, length: number, radius = 60): string {
+  const flat = text.replace(/\s+/g, ' ')
+  // Index im zusammengezogenen Text neu bestimmen
+  const needle = text.slice(index, index + length).replace(/\s+/g, ' ').toLowerCase()
+  const i = Math.max(0, flat.toLowerCase().indexOf(needle))
+  const start = Math.max(0, i - radius)
+  const end = Math.min(flat.length, i + needle.length + radius)
+  return (start > 0 ? '…' : '') + flat.slice(start, end).trim() + (end < flat.length ? '…' : '')
+}
+
+/** Inhaltstreffer (ohne Titel – den filtert die Oberfläche selbst). Mindestens zwei Zeichen. */
+export function searchLibraryText(query: string): LibrarySearchHit[] {
+  const q = query.trim().toLowerCase()
+  if (q.length < 2) return []
+  const out: LibrarySearchHit[] = []
+  for (const a of listHubArtifacts(null)) {
+    const text = searchTextOf(a)
+    const i = text.toLowerCase().indexOf(q)
+    if (i >= 0) out.push({ artifactId: a.id, snippet: snippetAround(text, i, q.length) })
+  }
+  return out
+}
+
+// ---------- Vorschaubilder ----------
+
+/** data-URL eines verkleinerten Vorschaubilds (Cache: <dataDir>/thumbs/<id>-v<version>.png). */
+export function artifactThumbnail(id: string): string | null {
+  const a = requireArtifact(id)
+  if (a.kind !== 'image' || !SAFE_ID.test(a.id)) return null
+  const f = mainFile(a)
+  if (!f || !existsSync(f)) return null
+  const ext = extname(f).toLowerCase()
+  const mime = IMAGE_MIME[ext]
+  if (!mime) return null
+  // SVG als Bild (<img>) führt keine Skripte aus; nur die Größe begrenzen
+  if (ext === '.svg') return statSync(f).size <= 1024 * 1024 ? `data:${mime};base64,${readFileSync(f).toString('base64')}` : null
+  const cached = join(thumbsRoot(), `${a.id}-v${a.version}.png`)
+  if (existsSync(cached)) return `data:image/png;base64,${readFileSync(cached).toString('base64')}`
+  // Große Bilder nicht im Hauptprozess dekodieren (Speicher), dann Typ-Symbol statt Vorschau
+  if (thumbnailer && statSync(f).size <= 15 * 1024 * 1024) {
+    try {
+      if (thumbnailer(f, cached, 480) && existsSync(cached)) return `data:image/png;base64,${readFileSync(cached).toString('base64')}`
+    } catch {
+      /* fällt auf das Original zurück */
+    }
+  }
+  return statSync(f).size <= 2 * 1024 * 1024 ? `data:${mime};base64,${readFileSync(f).toString('base64')}` : null
+}
+
+export function thumbnailCachePath(id: string, version: number): string {
+  return join(thumbsRoot(), `${id}-v${version}.png`)
+}
+
+// ---------- Umbenennen ----------
+
+export function renameArtifact(id: string, title: string): HubArtifact {
+  const a = requireArtifact(id)
+  const t = title.replace(/\s+/g, ' ').trim()
+  if (!t) throw new Error('Der Titel ist leer')
+  if (t.length > MAX_TITLE) throw new Error(`Der Titel ist länger als ${MAX_TITLE} Zeichen`)
+  db().prepare('UPDATE artifacts SET title = ? WHERE id = ?').run(t, a.id)
+  getRepo().addEvent('artifact.renamed', { artifactId: a.id, from: a.title, to: t }, a.projectId, a.threadId)
+  emitUi({ type: 'project.updated', projectId: a.projectId })
+  return getHubArtifact(a.id)
+}
+
+// ---------- Löschen ----------
+
+/** Eigener Ordner des Artefakts im Datenordner oder null, wenn die IDs dafür nicht taugen. */
+export function ownArtifactDir(a: Pick<Artifact, 'id' | 'projectId'>): string | null {
+  if (!SAFE_ID.test(a.id) || !SAFE_ID.test(a.projectId)) return null
+  const root = artifactsRoot()
+  const dir = resolve(root, a.projectId, a.id)
+  return dir.startsWith(root + sep) ? dir : null
+}
+
+export function deleteArtifact(id: string): ArtifactDeleteResult {
+  const a = requireArtifact(id)
+  const root = artifactsRoot()
+  const own = ownArtifactDir(a)
+  // Dateien aller Versionen, die außerhalb des eigenen Ordners lägen, werden nicht gelöscht, nur gemeldet
+  const kept = new Set<string>()
+  if (a.kind !== 'link') {
+    const rows = db().prepare("SELECT path FROM hub_artifact_versions WHERE artifact_id = ? AND kind != 'link'").all(a.id) as Row[]
+    for (const p of [a.path, ...rows.map((r) => String(r.path))]) {
+      const abs = resolve(root, p)
+      if ((!own || !abs.startsWith(own + sep)) && existsSync(abs)) kept.add(abs)
+    }
+  }
+  // Erst die Datenbank (Versionen, Kommentare, Quelle hängen per ON DELETE CASCADE dran), dann die Dateien
+  db().transaction(() => {
+    db().prepare('DELETE FROM artifacts WHERE id = ?').run(a.id)
+    getRepo().addEvent('artifact.deleted', { artifactId: a.id, title: a.title }, a.projectId, a.threadId)
+  })()
+  let removedFiles = false
+  if (a.kind !== 'link' && own && existsSync(own)) {
+    const st = lstatSync(own)
+    if (st.isDirectory() && !st.isSymbolicLink()) {
+      try {
+        rmSync(own, { recursive: true, force: true })
+        removedFiles = true
+      } catch {
+        kept.add(own)
+      }
+    } else kept.add(own)
+  }
+  // Gecachte Vorschaubilder
+  const thumbs = thumbsRoot()
+  if (existsSync(thumbs) && SAFE_ID.test(a.id)) {
+    let names: string[] = []
+    try {
+      names = readdirSync(thumbs)
+    } catch {
+      /* Cache nicht lesbar – die Löschung ist trotzdem erfolgt */
+    }
+    for (const n of names) {
+      if (!n.startsWith(`${a.id}-v`) || !n.endsWith('.png')) continue
+      try {
+        unlinkSync(join(thumbs, n))
+      } catch {
+        /* Cache – ein Rest stört nicht, die Löschung ist schon erfolgt */
+      }
+    }
+  }
+  searchCache.delete(a.id)
+  emitUi({ type: 'project.updated', projectId: a.projectId })
+  return { removedFiles, keptPaths: [...kept] }
+}
+
+// ---------- Export und Zwischenablage ----------
+
+/** Vorgeschlagener Dateiname für den Speichern-Dialog. */
+export function exportFileName(id: string): string {
+  const a = requireArtifact(id)
+  const src = sourceFile(a)
+  const ext = a.kind === 'link' ? '.txt' : src ? extname(src) : ''
+  const base = a.title.replace(/[/\\:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'artefakt'
+  return base.toLowerCase().endsWith(ext.toLowerCase()) ? base : base + ext
+}
+
+/** Kopiert die aktuelle Version nach dest (Markdown: die .md-Quelle; Link: die Adresse als Text). */
+export function exportArtifact(id: string, dest: string): string {
+  const a = requireArtifact(id)
+  if (a.kind === 'link') {
+    writeFileSync(dest, a.path + '\n')
+    return dest
+  }
+  const src = sourceFile(a)
+  if (!src || !existsSync(src)) throw new Error('Die Dateien dieses Artefakts fehlen')
+  if (resolve(dest) === resolve(src)) throw new Error('Ziel und Quelle sind dieselbe Datei')
+  copyFileSync(src, dest)
+  return dest
+}
+
+export type ClipboardPayload = { kind: 'text'; text: string } | { kind: 'link'; text: string } | { kind: 'image'; file: string }
+
+export function clipboardPayload(id: string): ClipboardPayload {
+  const a = requireArtifact(id)
+  if (a.kind === 'link') return { kind: 'link', text: a.path }
+  const src = sourceFile(a)
+  if (!src || !existsSync(src)) throw new Error('Die Dateien dieses Artefakts fehlen')
+  const ext = extname(src).toLowerCase()
+  if (a.kind === 'image' && ext !== '.svg') return { kind: 'image', file: src }
+  if (a.kind === 'html' || a.kind === 'markdown' || isTextFile(src) || ext === '.svg') {
+    if (statSync(src).size > 5 * 1024 * 1024) throw new Error('Zu groß für die Zwischenablage – nutze Exportieren')
+    return { kind: 'text', text: readFileSync(src, 'utf8') }
+  }
+  throw new Error('Diese Datei lässt sich nicht kopieren – nutze Exportieren')
+}

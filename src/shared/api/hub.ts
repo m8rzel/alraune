@@ -64,6 +64,34 @@ export interface ArtifactVersionPreview {
   fileName?: string
 }
 
+/** Eintrag der Bibliothek mit Vorschau-Angaben (Block 5). */
+export interface LibraryItem extends HubArtifact {
+  projectName: string
+  /** Erzeugender Thread (falls vorhanden): Titel und Harness für Logo und Filter. */
+  threadTitle: string | null
+  threadHarness: HarnessId | null
+  /** Dateiname der Hauptdatei (bei Markdown die .md-Quelle), null bei Links. */
+  fileName: string | null
+  /** Kurzer Textauszug für Markdown/Text-Dateien (sonst null). */
+  excerpt: string | null
+  /** Dateien der aktuellen Version fehlen im Datenordner. */
+  missing: boolean
+}
+
+/** Treffer der Inhaltssuche: Ausschnitt um die Fundstelle. */
+export interface LibrarySearchHit {
+  artifactId: string
+  snippet: string
+}
+
+/** Ergebnis von hub.artifacts.delete. */
+export interface ArtifactDeleteResult {
+  /** Der eigene Artefakt-Ordner <dataDir>/artifacts/<projekt>/<artefakt> wurde entfernt. */
+  removedFiles: boolean
+  /** Dateien, die zum Artefakt gehören könnten, aber bewusst nicht gelöscht wurden (nur gemeldet). */
+  keptPaths: string[]
+}
+
 export interface ArtifactComment {
   id: string
   artifactId: string
@@ -257,6 +285,19 @@ export interface HubApi {
   'hub.artifacts.versionPreview': (artifactId: string, version: number) => ArtifactVersionPreview
   'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
   'hub.artifacts.comment': (artifactId: string, body: string) => ArtifactComment
+  /** Bibliothek mit Vorschau-Angaben (alle nicht archivierten Projekte), neueste zuerst. */
+  'hub.artifacts.library': () => LibraryItem[]
+  /** Volltextsuche im Textinhalt (Markdown, Text, HTML ohne Tags); den Titel filtert die Oberfläche selbst. */
+  'hub.artifacts.searchText': (query: string) => LibrarySearchHit[]
+  /** Verkleinertes Vorschaubild (data-URL) für Bild-Artefakte, gecacht im Datenordner; null = keins. */
+  'hub.artifacts.thumbnail': (artifactId: string) => string | null
+  'hub.artifacts.rename': (artifactId: string, title: string) => HubArtifact
+  /** Löscht nur den DB-Eintrag und den eigenen Artefakt-Ordner im Datenordner, nie Projektdateien. */
+  'hub.artifacts.delete': (artifactId: string) => ArtifactDeleteResult
+  /** Speichern-Dialog und Kopie der aktuellen Version. null = abgebrochen. */
+  'hub.artifacts.export': (artifactId: string) => string | null
+  /** In die Zwischenablage: Text/HTML-Quelle, Bild oder Link. */
+  'hub.artifacts.copy': (artifactId: string) => 'text' | 'image' | 'link'
 
   'hub.docs.list': (projectId: string) => HubDoc[]
   'hub.docs.create': (projectId: string, title: string) => HubDoc

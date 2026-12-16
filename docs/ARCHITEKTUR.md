@@ -115,3 +115,12 @@ Senden: `internal.emit('thread.finished', { projectId, threadId, status, summary
 ## Offene Aufräumpunkte
 
 - `src/renderer/src/components/phase2/ModelEffortPicker.tsx` ist seit f0f38e9 unbenutzt (ersetzt durch `components/composer/HarnessPicker.tsx`). Löschung offen, wartet auf Marcels Ja.
+
+## Bibliothek gegen den Entwurf (docs/design/Library.dc.html)
+
+- Übernommen: Titel, Suche (Titel und Inhalt, mit Hervorhebung), Reiter Neueste/Artefakte/Chats/Geplante Aufgaben/Importiert
+  (nur mit Inhalt, „Neueste“ immer), „Typ ⌄“, „Neu ⌄“, Quellen-Chips (echte Quellen mit Logo), Kacheln mit Vorschau.
+- „Etwas Neues erstellen“: nur echte Funktionen (Doc aus Vorlage, HTML/Datei importieren, Link speichern, Geplante Aufgabe).
+  Weggelassen, weil es keine Funktion dafür gibt: Folien, Tabelle, Design, Daten, Whiteboard.
+- Zusätzlich: Projekt-Filter, Sortierung, Raster/Liste. Vorschaubilder unter `<dataDir>/thumbs` (wandern beim Gerätewechsel
+  nicht mit, werden neu erzeugt). HTML-Vorschau per iframe mit `sandbox=""` (keine Skripte).

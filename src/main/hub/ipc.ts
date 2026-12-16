@@ -1,5 +1,7 @@
 // IPC und Hintergrunddienste für Bibliothek, Docs, geplante Aufgaben, Connectors. Wird in src/main/index.ts aufgerufen.
-import { BrowserWindow, dialog, safeStorage, shell } from 'electron'
+import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, safeStorage, shell } from 'electron'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
@@ -17,6 +19,17 @@ import {
   uploadVersion,
   versionPreview
 } from './library'
+import {
+  artifactThumbnail,
+  clipboardPayload,
+  deleteArtifact,
+  exportArtifact,
+  exportFileName,
+  listLibraryItems,
+  renameArtifact,
+  searchLibraryText,
+  setImageThumbnailer
+} from './library-browse'
 import { deleteSchedule, listSchedules, runScheduleNow, saveSchedule, setScheduleEnabled } from './scheduler'
 
 /** Werte von Connectors über den Schlüsselbund (safeStorage) verschlüsseln. */
@@ -62,6 +75,37 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.versionPreview', (id, version) => versionPreview(id, version))
   handle('hub.artifacts.comments', (id) => listComments(id))
   handle('hub.artifacts.comment', (id, body) => addComment(id, body))
+  // Block 5: Bibliothek mit Vorschau, Suche, Aktionen
+  setImageThumbnailer((src, dest, width) => {
+    const img = nativeImage.createFromPath(src)
+    if (img.isEmpty()) return false
+    const { width: w } = img.getSize()
+    const out = w > width ? img.resize({ width, quality: 'good' }) : img
+    mkdirSync(dirname(dest), { recursive: true })
+    writeFileSync(dest, out.toPNG())
+    return true
+  })
+  handle('hub.artifacts.library', () => listLibraryItems())
+  handle('hub.artifacts.searchText', (query) => searchLibraryText(query))
+  handle('hub.artifacts.thumbnail', (id) => artifactThumbnail(id))
+  handle('hub.artifacts.rename', (id, title) => renameArtifact(id, title))
+  handle('hub.artifacts.delete', (id) => deleteArtifact(id))
+  handle('hub.artifacts.export', async (id) => {
+    const win = BrowserWindow.getFocusedWindow()
+    const o: Electron.SaveDialogOptions = { title: 'Artefakt exportieren', defaultPath: exportFileName(id) }
+    const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
+    if (res.canceled || !res.filePath) return null
+    return exportArtifact(id, res.filePath)
+  })
+  handle('hub.artifacts.copy', async (id) => {
+    const p = clipboardPayload(id)
+    if (p.kind === 'image') {
+      const img = nativeImage.createFromPath(p.file)
+      if (img.isEmpty()) throw new Error('Bild lässt sich nicht lesen')
+      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })])
+    } else await clipboard.writeText(p.text)
+    return p.kind
+  })
 
   // ---------- Docs ----------
   handle('hub.docs.list', (projectId) => listDocs(projectId))

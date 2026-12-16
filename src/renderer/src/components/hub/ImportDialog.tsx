@@ -7,7 +7,8 @@ import { act } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { Button, Field, inputCls, Modal } from '../ui'
 
-type Mode = 'html' | 'file' | 'link'
+export type ImportMode = 'html' | 'file' | 'link'
+type Mode = ImportMode
 const MODE_LABELS: Record<Mode, string> = { html: 'HTML-Datei', file: 'Datei', link: 'Link' }
 
 export const selectCls = inputCls + ' appearance-none pr-8'
@@ -26,13 +27,26 @@ export function ProjectSelect({ projects, value, onChange, label = 'Projekt' }: 
   )
 }
 
-export function ImportDialog({ projects, defaultProjectId, onClose, onImported }: { projects: Project[]; defaultProjectId?: string; onClose: () => void; onImported: (a: HubArtifact) => void }) {
-  const [mode, setMode] = useState<Mode>('html')
+export function ImportDialog({
+  projects,
+  defaultProjectId,
+  initialMode = 'html',
+  onClose,
+  onImported
+}: {
+  projects: Project[]
+  defaultProjectId?: string
+  /** Vorgewählte Art (z. B. aus dem „Neu“-Menü der Bibliothek). */
+  initialMode?: Mode
+  onClose: () => void
+  onImported: (a: HubArtifact) => void
+}) {
+  const [mode, setMode] = useState<Mode>(initialMode)
   const [projectId, setProjectId] = useState(defaultProjectId ?? projects[0]?.id ?? '')
   const [file, setFile] = useState<string | null>(null)
   const [url, setUrl] = useState('')
   const [title, setTitle] = useState('')
-  const [source, setSource] = useState<ArtifactSource>('upload')
+  const [source, setSource] = useState<ArtifactSource>(initialMode === 'link' ? 'link' : 'upload')
   const [busy, setBusy] = useState(false)
 
   const switchMode = (m: Mode) => {
@@ -79,7 +93,7 @@ export function ImportDialog({ projects, defaultProjectId, onClose, onImported }
             <button
               key={m}
               onClick={() => switchMode(m)}
-              className={cx('h-[30px] rounded-full border px-3 text-xs font-medium transition-colors', m === mode ? 'border-ink bg-ink text-white' : 'border-[#E3E1DB] bg-white text-[#33322F] hover:bg-[#F7F6F3]')}
+              className={cx('h-[30px] rounded-full border px-3 text-xs font-medium transition-colors', m === mode ? 'border-ink bg-ink text-surface' : 'border-line2 bg-surface text-ink2 hover:bg-hover')}
             >
               {MODE_LABELS[m]}
             </button>

@@ -57,7 +57,9 @@ export const PREF = {
   sidebarGroups: 'sidebarGroups',
   reactions: 'reactions',
   /** Einrichtung beim ersten Start: true = erledigt/übersprungen, false = erneut zeigen. */
-  onboardingDone: 'onboardingDone'
+  onboardingDone: 'onboardingDone',
+  /** Bibliothek: Reiter, Quelle, Projekt, Typ, Sortierung, Raster/Liste (lib/library.ts LibraryFilters). */
+  library: 'library'
 } as const
 
 export type ProjectSort = 'updated' | 'created' | 'alpha'
