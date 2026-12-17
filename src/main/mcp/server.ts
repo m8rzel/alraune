@@ -11,7 +11,7 @@ import { registerAppControlMcpTools } from '../accessibility/mcp-tools'
 import { registerBrowserMcpTools } from '../browser/mcp-tools'
 import { getRepo } from '../context'
 import { coordinatorToolDefs } from '../coordinator/tools'
-import { MCP_SERVER_NAME, MCP_TOOL_NAMES, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
+import { MCP_SERVER_NAME, MCP_TOOL_NAMES, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
 import {
   listArtifactsText,
   messageCoordinator,
@@ -285,9 +285,11 @@ function scopeFromUrl(url: URL): McpScope | null {
   if (role) return null
   if (threadId) {
     const t = repo.getThread(threadId)
-    if (!t) return null
-    if (projectId && projectId !== t.projectId) return null
-    projectId = t.projectId
+    // Vorgemerkt (vorgewärmter neuer Chat): Verbindung erlaubt, Werkzeuge laufen erst nach dem Anlegen
+    const owner = t?.projectId ?? reservedMcpThreadProject(threadId)
+    if (!owner) return null
+    if (projectId && projectId !== owner) return null
+    projectId = owner
   }
   if (!projectId || !repo.getProject(projectId)) return null
   return { projectId, threadId }

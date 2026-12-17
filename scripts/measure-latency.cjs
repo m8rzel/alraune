@@ -63,6 +63,16 @@ function cli(dir) {
       const seen = await w.evaluate(([id, t0]) => { const m = window.__marks.find((x) => x.threadId === id && x.t > t0); window.__marks = []; return m ? Math.round(m.t - t0) : null }, [threadId, t0])
       rows.push({ run: i === 0 ? 'Leitstand neu' : 'Leitstand Folge', seenInUi: seen })
     }
+    // Neuer Chat, vorgewärmt wie auf der Startseite (Eingabefeld fokussiert, Harness fest gewählt)
+    if (harness === 'claude-code') {
+      await inv('threads.prewarmNew', { projectId: inbox.id, harness, model: model ?? null })
+      await sleep(Number(process.env.MEASURE_PAUSE_MS || 6000))
+      const t0 = await w.evaluate(() => performance.now())
+      const id = (await inv('threads.start', { projectId: inbox.id, title: 'Messlauf warm', prompt, harness, ...(model ? { model } : {}) })).id
+      for (let k = 0; k < 120; k++) { await sleep(250); const d = await inv('threads.get', id); if (!['running', 'queued'].includes(d.thread.status) && k > 2) break }
+      const seen = await w.evaluate(([id, t0]) => { const m = window.__marks.find((x) => x.threadId === id && x.t > t0); window.__marks = []; return m ? Math.round(m.t - t0) : null }, [id, t0])
+      rows.push({ run: 'Leitstand neu, vorgewärmt', seenInUi: seen })
+    }
     console.log('Marken der Testinstanz (ms seit Absenden):')
     for (const l of timings) console.log('  ' + l)
     const scratch = mkdtempSync(join(tmpdir(), 'leitstand-measure-cli-'))

@@ -74,6 +74,21 @@ export interface McpEndpointScope {
 
 let resolver: ((scope: McpEndpointScope) => McpEndpoint) | null = null
 
+/**
+ * Vorgemerkte Thread-IDs (neuer Chat, Prozess schon vorgewärmt, Thread noch nicht angelegt) → Projekt.
+ * Die CLI verbindet sich beim Start mit dem MCP-Server; ohne Vormerkung würde er den unbekannten Thread ablehnen.
+ */
+const reservedThreads = new Map<string, string>()
+export function reserveMcpThread(threadId: string, projectId: string): void {
+  reservedThreads.set(threadId, projectId)
+}
+export function releaseMcpThread(threadId: string): void {
+  reservedThreads.delete(threadId)
+}
+export function reservedMcpThreadProject(threadId: string): string | null {
+  return reservedThreads.get(threadId) ?? null
+}
+
 export function setMcpEndpointResolver(fn: typeof resolver): void {
   resolver = fn
 }

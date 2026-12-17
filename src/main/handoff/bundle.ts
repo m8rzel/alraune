@@ -18,7 +18,8 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { splitAttachments } from '@shared/attachments'
 import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import { fileMatches, toManifestEntry, volumeSpace, walkTree } from './files'
@@ -95,7 +96,8 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
   }
   const artifactsDir = join(opts.dataDir, 'artifacts', opts.projectId)
   if (existsSync(artifactsDir)) roots.push({ key: 'artifacts', kind: 'artifacts', sourcePath: artifactsDir, partial: false })
-  const artifactFileRoots = collectArtifactFileRoots(tables, opts.dataDir, roots)
+  const artifactFileRoots = [...collectArtifactFileRoots(tables, opts.dataDir, roots)]
+  artifactFileRoots.push(...collectAttachmentRoots(tables, opts.dataDir, [...roots, ...artifactFileRoots]))
 
   // Claude-Code-Transkripte für --resume (Koordinator + jede Thread-Sitzung)
   const sessions: { sid: string; cwd: string }[] = []
@@ -119,6 +121,16 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
       claudeRoots.set(found.dir, r)
     }
     for (const n of [`${s.sid}.jsonl`, s.sid]) if (existsSync(join(found.dir, n)) && !r.only.includes(n)) r.only.push(n)
+  }
+  // Claude-Code-Memory des Projekts (~/.claude/projects/<Projektordner>/memory, gilt auch für dessen Worktrees) zieht mit
+  const memHome = join(opts.home, '.claude', 'projects', claudeProjectDirName(projectPath))
+  if (safeLstat(join(memHome, 'memory'))?.isDirectory()) {
+    let r = claudeRoots.get(memHome)
+    if (!r) {
+      r = { key: `claude-${claudeRoots.size + 1}`, kind: 'claude', sourcePath: memHome, partial: true, cwd: projectPath, only: [] }
+      claudeRoots.set(memHome, r)
+    }
+    if (!r.only.includes('memory')) r.only.push('memory')
   }
 
   // Manifest
@@ -245,6 +257,30 @@ function collectArtifactFileRoots(tables: Record<TableName, Row[]>, dataDir: str
     if (same) {
       if (!same.only!.includes(basename(file))) same.only!.push(basename(file))
     } else out.push({ key: `art-${out.length + 1}`, kind: 'artifact-file', sourcePath: dir, partial: true, only: [basename(file)] })
+  }
+  return out
+}
+
+/**
+ * Anhänge, auf die Nachrichten des Projekts verweisen und die als Kopie im Datenordner liegen
+ * (<dataDir>/attachments/…/<zufall>/<name>). Jeder Ablageordner geht ganz mit; am Ziel landet er unter demselben
+ * relativen Pfad, die Pfade in den Nachrichten schreibt die Regel dataDir → dataDir um. Verweise auf Originale
+ * außerhalb (ältere Nachrichten) bleiben, wie sie sind.
+ */
+export function collectAttachmentRoots(tables: Record<TableName, Row[]>, dataDir: string, roots: BundleRoot[]): (BundleRoot & { only?: string[] })[] {
+  const base = join(dataDir, 'attachments')
+  const out: (BundleRoot & { only?: string[] })[] = []
+  const seen = new Set<string>()
+  for (const m of tables.messages ?? []) {
+    if (m.role !== 'user' || typeof m.content !== 'string') continue
+    for (const a of splitAttachments(m.content).attachments) {
+      if (a.kind === 'doc' || !isInside(a.path, base)) continue
+      const dir = dirname(normalizeDir(a.path))
+      // Nur echte Ablageordner (<projekt>/<monat>/<zufall> bzw. alt <monat>/<zufall>), nie ein ganzer Sammelordner
+      if (relative(base, dir).split(sep).length < 2 || !/^[0-9a-f]{12}$/.test(basename(dir)) || seen.has(dir) || [...roots, ...out].some((r) => isInside(dir, r.sourcePath)) || !safeLstat(a.path)?.isFile()) continue
+      seen.add(dir)
+      out.push({ key: `att-${out.length + 1}`, kind: 'artifact-file', sourcePath: dir, partial: true })
+    }
   }
   return out
 }

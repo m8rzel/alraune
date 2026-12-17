@@ -10,12 +10,12 @@ import type { HarnessInfo } from '@shared/types'
 import type { McpServerSpec } from '@shared/api/hub'
 import type { ProjectPermissions } from '@shared/api/phase2'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
-import { connectorServerPolicy, geminiConnectorConfig, geminiPermissionArgs } from '../permissions/harness-args'
+import { connectorServerPolicy, geminiConnectorConfig, geminiPermissionArgs, geminiReadonlyPolicy } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
 
-export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {
+export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissions | null, policyPath?: string): string[] {
   const prompt = promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId)
   // Koordinator: Freigabe-Modus „default“ – im Hintergrundbetrieb lehnt Gemini dann alles ab, was eine Bestätigung
   // bräuchte (Schreiben, Shell); Lesen und die vertrauten Leitstand-Werkzeuge laufen.
@@ -28,6 +28,8 @@ export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissio
   if (servers.length) args.push('--allowed-mcp-server-names', ...servers)
   // Projekt-Rechte: Gemini kann im Hintergrundbetrieb nicht nachfragen → nur Freigabe-Liste und zusätzliche Ordner
   if (perms) args.push(...geminiPermissionArgs(perms))
+  // „Frei im Arbeitsordner“: lesende Befehle (auch in Pipes) über eine Richtliniendatei
+  if (policyPath) args.push('--policy', policyPath)
   return args
 }
 
@@ -139,10 +141,13 @@ export class GeminiAdapter implements HarnessAdapter {
     const input = coordinator ? { ...runInput, extraMcp: [] } : runInput
     const perms = coordinator ? null : permissionsForRun(input.projectId)
     writeFileSync(settingsPath, JSON.stringify(geminiSettings(input, perms)), { mode: 0o600 })
+    const policy = input.location.kind === 'local' ? geminiReadonlyPolicy(perms) : null
+    const policyPath = policy ? join(dir, 'leitstand-policy.toml') : undefined
+    if (policy && policyPath) writeFileSync(policyPath, policy, { mode: 0o600 })
     return spawnJsonlRun({
       label: 'Gemini CLI',
       cmd: this.bin() ?? 'gemini',
-      args: buildGeminiArgs(input, perms),
+      args: buildGeminiArgs(input, perms, policyPath),
       cwd: input.location.cwd,
       location: input.location,
       env: { ...input.env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath },

@@ -213,18 +213,59 @@ export function codexPermissionArgs(perms: ProjectPermissions): string[] {
   return args
 }
 
-/** Gemini CLI: --include-directories und --allowed-tools run_shell_command(muster). */
+/** Gemini CLI: --include-directories und --allowed-tools (Web); lesende Shell-Befehle über die Richtlinie (geminiReadonlyPolicy). */
 export function geminiPermissionArgs(perms: ProjectPermissions): string[] {
   const args: string[] = []
   if (perms.allowedDirs.length) args.push('--include-directories', perms.allowedDirs.join(','))
-  // Keine Shell-Freigaben: Gemini vergleicht run_shell_command(…) als Präfix und ließe beliebige Zusatzargumente zu
-  // (git branch --del …). Ohne Rückfrage-Weg lehnt Gemini Shell-Befehle im Hintergrundbetrieb dann ab.
+  // Keine Präfix-Freigaben (run_shell_command(…)): Gemini ließe beliebige Zusatzargumente zu (git branch --del …).
   const tools: string[] = []
-  // „Frei im Arbeitsordner“: nur lesende Befehle ohne gefährliche Optionen; der Rest wird ohne Rückfrage-Weg abgelehnt
-  if (levelOf(perms) === 'workspace') tools.push(...CLI_READONLY_PREFIXES.map((p) => `run_shell_command(${p})`))
   if (networkOn(perms)) tools.push('web_fetch', 'google_web_search')
   if (tools.length) args.push('--allowed-tools', ...tools)
   return args
+}
+
+/**
+ * Lesende Befehle für Gemini in „Frei im Arbeitsordner“ (Gemini prüft jeden Teil einer Pipe/Kette einzeln).
+ * Namen und Metadaten dürfen überall nachgesehen werden (ls /Applications, ls ~/Downloads); Inhalte nur im Arbeitsordner.
+ */
+// wc/du lesen über --files0-from=<datei> Inhalte in Fehlermeldungen, date -f ebenso → als Inhalt behandelt bzw. weggelassen
+export const GEMINI_METADATA_COMMANDS = ['ls', 'pwd', 'which', 'stat', 'basename', 'dirname', 'echo', 'printf', 'uname', 'whoami']
+export const GEMINI_CONTENT_COMMANDS = ['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'cut', 'tr', 'wc', 'du', 'git status', 'git rev-parse', 'git ls-files']
+
+// Genau ein Leerzeichen zwischen git und Unterbefehl: „git +status“ gälte für Geminis ReDoS-Prüfung als verschachtelt
+const geminiAlt = (l: string[]) => l.join('|')
+
+/**
+ * Freigabe (RE2) für einen einzelnen lesenden Befehl. Gemini prüft gegen `\0"command":"<JSON-kodiert>"\0`, jeden Teil
+ * einer Pipe/Kette einzeln, und stuft Umleitungen und $( ) selbst auf „nachfragen“ (= ablehnen) herunter.
+ * Gemini verwirft Muster mit verschachtelten Quantoren (ReDoS-Schutz) – deshalb nur Zeichenklassen-Wiederholungen.
+ */
+export function geminiReadonlyAllowRegex(): string {
+  // Klammern in der Klasse als „{}()“: ein „)“ vor einem Quantor-Zeichen ({) hielte Geminis ReDoS-Prüfung für verschachtelt
+  return `(${geminiAlt([...GEMINI_METADATA_COMMANDS, ...GEMINI_CONTENT_COMMANDS])})( [^\\x00$\x60<>|;&{}()]*|)"\\x00`
+}
+
+/**
+ * Sperre (höhere Priorität) für Inhalte lesende Befehle mit Pfaden außerhalb des Arbeitsordners: / oder ~ am Anfang
+ * eines Arguments (auch in Anführungszeichen oder nach --opt=), .., Globs direkt nach einem Punkt (.* träfe ..) und
+ * Shell-Escapes (\x im Befehl; JSON kodiert einen Backslash als \\, ein Anführungszeichen als \").
+ */
+export function geminiReadonlyDenyRegex(): string {
+  // auch Option und Pfad zusammengeschrieben (grep -f/…, du -X~/…)
+  const outside = `[ =]['"\\\\]*[~/]| -[A-Za-z]+['"\\\\]*[~/]`
+  return `(${geminiAlt(GEMINI_CONTENT_COMMANDS)})[^\\x00]*(${outside}|\\.\\.|[ =/'"\\\\]\\.[*?[]|\\\\[^"])`
+}
+
+/** Richtliniendatei (TOML) für Gemini: lesende Befehle frei – nur in „Frei im Arbeitsordner“, sonst null. */
+export function geminiReadonlyPolicy(perms: ProjectPermissions | null): string | null {
+  if (!perms || levelOf(perms) !== 'workspace') return null
+  const rule = (regex: string, decision: string, priority: number, msg?: string) =>
+    ['[[rule]]', 'toolName = "run_shell_command"', `commandRegex = ${JSON.stringify(regex)}`, `decision = "${decision}"`, `priority = ${priority}`, ...(msg ? [`denyMessage = ${JSON.stringify(msg)}`] : []), ''].join('\n')
+  return [
+    '# Leitstand: lesende Befehle ohne Rückfrage (Stufe „Frei im Arbeitsordner“); Inhalte nur im Arbeitsordner',
+    rule(geminiReadonlyAllowRegex(), 'allow', 500),
+    rule(geminiReadonlyDenyRegex(), 'deny', 600, 'Leitstand: In dieser Stufe nur Pfade relativ zum Arbeitsordner verwenden (kein /…, ~ oder ..). Absolute Pfade, auch innerhalb des Arbeitsordners, werden abgelehnt.')
+  ].join('\n')
 }
 
 // Ausführungsrelevante Pfade (siehe protectedPathReason in rules.ts), für Grok als Deny-Regeln. Unverwurzelte Muster
@@ -399,8 +440,14 @@ function levelNotes(harness: HarnessId, perms: ProjectPermissions): { enforced: 
     case 'gemini':
       if (free) return { enforced: ['Stufe „Frei“: --approval-mode yolo'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem'] }
       return {
-        enforced: [`Stufe „Frei im Arbeitsordner“: lesende Befehle (${CLI_READONLY_PREFIXES.join(', ')}) freigegeben, Dateiänderungen automatisch`],
-        notEnforced: ['Gemini kann nicht nachfragen: andere Shell-Befehle (Build, Tests …) lehnt Gemini ab – zum Ausführen ohne Nachfrage die Stufe „Frei“ wählen']
+        enforced: [
+          `Stufe „Frei im Arbeitsordner“: lesende Befehle über eine Gemini-Richtlinie frei, auch in Pipes (ls | grep …) – Namen überall (${GEMINI_METADATA_COMMANDS.slice(0, 3).join(', ')} …), Inhalte (cat, grep, head …) nur im Arbeitsordner`,
+          'Dateiänderungen automatisch'
+        ],
+        notEnforced: [
+          'Gemini kann nicht nachfragen: andere Shell-Befehle (Build, Tests …) und Umleitungen (>) lehnt Gemini ab – zum Ausführen ohne Nachfrage die Stufe „Frei“ wählen',
+          'Symbolische Links im Arbeitsordner, die nach außen zeigen, erkennt die Richtlinie nicht'
+        ]
       }
     case 'grok':
       if (free) return { enforced: ['Stufe „Frei“: --permission-mode bypassPermissions (abgelehnte Muster als --deny)'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem'] }

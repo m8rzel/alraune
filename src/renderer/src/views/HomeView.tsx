@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronDown, MessageSquare } from 'lucide-react'
 import { Composer } from '../components/Composer'
 import { HomeTargetPicker, harnessBlocked, homeTargetLabel, type HomeTarget } from '../components/composer/HomeTargetPicker'
@@ -70,6 +70,20 @@ export function HomeView() {
     if (!t) return false
     s.openThread(projectId, t.id, t.title)
   }
+  // Neuer Chat ohne Projekt mit fester Harness: CLI schon starten, während getippt wird (der Main-Prozess prüft, ob es passt)
+  const warmTarget = !project && target !== 'auto' && target !== 'coordinator' ? target : null
+  const prewarm = () => {
+    if (!warmTarget) return
+    void invoke('inbox.ensure')
+      .then((inbox) => inbox && invoke('threads.prewarmNew', { projectId: inbox.id, harness: warmTarget, model }))
+      .catch(() => null)
+  }
+  useEffect(() => {
+    if (!warmTarget) return
+    const timer = setTimeout(prewarm, 1500)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warmTarget, model])
   const ringHarness = target === 'coordinator' ? (coordinator.data?.harness ?? null) : target === 'auto' ? null : target
   const placeholder =
     project && target === 'coordinator'
@@ -96,6 +110,7 @@ export function HomeView() {
             autoFocus
             placeholder={placeholder}
             onSend={send}
+            onFocus={prewarm}
             projectId={project?.id}
             footer={
               <>

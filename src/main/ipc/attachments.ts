@@ -1,5 +1,5 @@
 // Anhänge: Kopie im Datenordner, Infos für die Kacheln, Vorschau und sicheres Öffnen.
-import { shell } from 'electron'
+import { protocol, shell } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { copyFile, open, readFile, stat, writeFile } from 'node:fs/promises'
@@ -17,17 +17,19 @@ const MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg'
 const PREVIEW_IMAGE_MAX = 12 * 1024 * 1024
 const PREVIEW_TEXT_MAX = 200_000
 
-export function attachmentsDir(): string {
+/** Ablage: <dataDir>/attachments/<projekt>/<JJJJ-MM>; ohne Projekt „_“. Das Projekt nimmt sie beim Gerätewechsel mit. */
+export function attachmentsDir(projectId?: string | null): string {
   const now = new Date()
-  const dir = join(getCtx().dataDir, 'attachments', `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
+  const pid = projectId && /^[A-Za-z0-9_-]{1,80}$/.test(projectId) ? projectId : '_'
+  const dir = join(getCtx().dataDir, 'attachments', pid, `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
   mkdirSync(dir, { recursive: true })
   return dir
 }
 
 /** Ablagepfad: eigener Zufallsordner gegen Kollisionen, darin der Originalname (ohne Pfadanteile und Steuerzeichen) – so zeigt die Kachel den echten Namen. */
-export function storedPath(name: string): string {
+export function storedPath(name: string, projectId?: string | null): string {
   const clean = basename(name).replace(/[\u0000-\u001f/\\:]/g, '_').slice(-120) || 'anhang'
-  const dir = join(attachmentsDir(), randomBytes(6).toString('hex'))
+  const dir = join(attachmentsDir(projectId), randomBytes(6).toString('hex'))
   mkdirSync(dir, { recursive: true })
   return join(dir, clean)
 }
@@ -88,14 +90,14 @@ export function isKnownAttachment(path: string): boolean {
   return ok
 }
 
-async function importOne(source: string): Promise<AttachmentImport> {
+async function importOne(source: string, projectId?: string | null): Promise<AttachmentImport> {
   const name = basename(source)
   try {
     if (!isAbsolute(source) || !existsSync(source)) return { source, name, error: 'Datei nicht gefunden' }
     const st = await stat(source)
     if (!st.isFile()) return { source, name, error: 'Ordner lassen sich nicht anhängen' }
     if (st.size > ATTACHMENT_MAX_BYTES) return { source, name, size: st.size, error: `Zu groß (höchstens ${Math.round(ATTACHMENT_MAX_BYTES / 1024 / 1024)} MB)` }
-    const dest = storedPath(name)
+    const dest = storedPath(name, projectId)
     await copyFile(source, dest)
     return { source, name, path: dest, size: st.size }
   } catch (err) {
@@ -103,19 +105,46 @@ async function importOne(source: string): Promise<AttachmentImport> {
   }
 }
 
+export const ATTACHMENT_SCHEME = 'leitstand-attachment'
+
+/** URL für die PDF-Vorschau im iframe (Chromiums PDF-Betrachter). */
+export function attachmentUrl(path: string): string {
+  // Pfad kodiert im ersten Segment, Dateiname zuletzt – den zeigt der PDF-Betrachter als Titel (nicht den ganzen Pfad)
+  return `${ATTACHMENT_SCHEME}://file/${Buffer.from(path, 'utf8').toString('base64url')}/${encodeURIComponent(basename(path))}`
+}
+
+/** Liefert nur bekannte Anhänge, nur PDFs, ohne Skripte – Ziel des iframes in der Vorschau. */
+export function handleAttachmentProtocol(): void {
+  protocol.handle(ATTACHMENT_SCHEME, async (req) => {
+    let path = ''
+    try {
+      const u = new URL(req.url)
+      const seg = u.pathname.split('/').filter(Boolean)[0] ?? ''
+      path = u.hostname === 'file' && seg ? Buffer.from(seg, 'base64url').toString('utf8') : ''
+    } catch {
+      /* ungültig */
+    }
+    if (!path || extname(path).toLowerCase() !== '.pdf' || !isKnownAttachment(path)) return new Response('Nicht gefunden', { status: 404 })
+    const body = await readFile(path).catch(() => null)
+    if (!body) return new Response('Nicht gefunden', { status: 404 })
+    return new Response(body, { status: 200, headers: { 'Content-Type': 'application/pdf', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" } })
+  })
+}
+
 export function registerAttachmentsIpc(): void {
   // Importieren darf jeden Pfad lesen: der Nutzer hat die Datei selbst gewählt, gezogen oder eingefügt
-  handle('attachments.import', async (paths) => {
+  handle('attachments.import', async (paths, projectId) => {
+    const pid = typeof projectId === 'string' ? projectId : null
     const out: AttachmentImport[] = []
-    for (const p of Array.isArray(paths) ? paths.slice(0, 20) : []) out.push(typeof p === 'string' ? await importOne(p) : { source: '', name: '', error: 'Ungültig' })
+    for (const p of Array.isArray(paths) ? paths.slice(0, 20) : []) out.push(typeof p === 'string' ? await importOne(p, pid) : { source: '', name: '', error: 'Ungültig' })
     return out
   })
 
-  handle('attachments.saveData', async (name, base64) => {
+  handle('attachments.saveData', async (name, base64, projectId) => {
     const buf = Buffer.from(String(base64), 'base64')
     const n = basename(String(name || 'eingefuegt.png'))
     if (buf.length > ATTACHMENT_MAX_BYTES) return { source: n, name: n, size: buf.length, error: `Zu groß (höchstens ${Math.round(ATTACHMENT_MAX_BYTES / 1024 / 1024)} MB)` }
-    const dest = storedPath(n)
+    const dest = storedPath(n, typeof projectId === 'string' ? projectId : null)
     await writeFile(dest, buf, { mode: 0o600 })
     return { source: n, name: n, path: dest, size: buf.length }
   })
@@ -143,6 +172,7 @@ export function registerAttachmentsIpc(): void {
     if (!st?.isFile()) return null
     const ext = extname(path).toLowerCase()
     const t = typeOf(path)
+    if (ext === '.pdf') return { type: 'pdf', url: attachmentUrl(path) }
     if (t === 'image' && MIME[ext] && st.size <= PREVIEW_IMAGE_MAX) return { type: 'image', dataUrl: `data:${MIME[ext]};base64,${(await readFile(path)).toString('base64')}` }
     if (t === 'text') {
       const len = Math.min(st.size, PREVIEW_TEXT_MAX)

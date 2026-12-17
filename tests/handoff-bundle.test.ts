@@ -1,5 +1,6 @@
 // Export/Import ohne Netz sowie Pfad-Werkzeuge.
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { joinAttachments, splitAttachments } from '@shared/attachments'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { computeMissing, exportBundle, importBundle, planImport } from '../src/main/handoff/bundle'
@@ -87,6 +88,64 @@ describe('Arbeitsstand packen und einspielen', () => {
     const again = await computeMissing(bundle.manifest, plan, join(root, 'leer'))
     const paths = again.map((m) => bundle.manifest.find((e) => e.sha256 === m.sha256)!.path)
     expect(paths.filter((p) => !(p.startsWith('claude-') || p.endsWith('/gitdir') || p.endsWith('/.git') || p === 'project/.git/index'))).toEqual([])
+  })
+
+  it('Anhänge aus Nutzernachrichten ziehen mit, Pfade in der Nachricht zeigen aufs Ziel', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'A')
+    const B = makeDevice(root, 'B')
+    const src = setupSource(A)
+    const dir = join(A.dataDir, 'attachments', src.projectId, '2026-12', 'ab12cd34ef56')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, 'Angebot.pdf')
+    writeFileSync(file, '%PDF-1.4 demo')
+    const msg = A.repo.addMessage({ projectId: src.projectId, threadId: null, role: 'user', kind: 'text', content: joinAttachments('Lies das', [{ kind: 'file', path: file }]), meta: {} })
+    // Ein Pfad direkt in einem Sammelordner (von Hand geschrieben) nimmt nicht den ganzen Ordner mit
+    mkdirSync(join(A.dataDir, 'attachments', '_'), { recursive: true })
+    writeFileSync(join(A.dataDir, 'attachments', '_', 'fremd.pdf'), 'x')
+    writeFileSync(join(A.dataDir, 'attachments', '_', 'anderer-chat.pdf'), 'y')
+    A.repo.addMessage({ projectId: src.projectId, threadId: null, role: 'user', kind: 'text', content: joinAttachments('Hier', [{ kind: 'file', path: join(A.dataDir, 'attachments', '_', 'fremd.pdf') }]), meta: {} })
+    const bundle = await exportBundle({ repo: A.repo, projectId: src.projectId, dataDir: A.dataDir, home: A.home, deviceName: 'A' })
+    expect(bundle.manifest.some((e) => e.path.endsWith('/Angebot.pdf'))).toBe(true)
+    expect(bundle.manifest.some((e) => e.path.endsWith('anderer-chat.pdf'))).toBe(false)
+    const target = { home: B.home, dataDir: B.dataDir, projectPath: join(B.home, 'woanders', 'demo-att') }
+    const plan = planImport(bundle.data, target, B.repo)
+    const blobDir = join(B.dataDir, 'handoff', 'blobs')
+    mkdirSync(blobDir, { recursive: true })
+    for (const m of await computeMissing(bundle.manifest, plan, blobDir)) {
+      const e = bundle.manifest.find((x) => x.sha256 === m.sha256)!
+      copyFileSync(bundle.sourcePathOf(e.path), join(blobDir, m.sha256))
+    }
+    await importBundle({ data: bundle.data, manifest: bundle.manifest, blobDir, plan }, target, B.repo)
+    const moved = (B.repo.db.prepare('SELECT content FROM messages WHERE id = ?').get(msg.id) as { content: string }).content
+    const p = splitAttachments(moved).attachments[0]
+    expect(p.kind !== 'doc' && p.path).toBe(join(B.dataDir, 'attachments', src.projectId, '2026-12', 'ab12cd34ef56', 'Angebot.pdf'))
+    expect(readFileSync(join(B.dataDir, 'attachments', src.projectId, '2026-12', 'ab12cd34ef56', 'Angebot.pdf'), 'utf8')).toBe('%PDF-1.4 demo')
+  })
+
+  it('Claude-Code-Memory des Projekts zieht mit, unter dem Ordnernamen des neuen Projektpfads', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'A')
+    const B = makeDevice(root, 'B')
+    const src = setupSource(A)
+    const mem = join(A.home, '.claude', 'projects', claudeProjectDirName(src.projectPath), 'memory')
+    mkdirSync(mem, { recursive: true })
+    writeFileSync(join(mem, 'MEMORY.md'), '- [Regel](regel.md) — nie pushen\n')
+    writeFileSync(join(mem, 'regel.md'), 'Nie pushen.\n')
+    const bundle = await exportBundle({ repo: A.repo, projectId: src.projectId, dataDir: A.dataDir, home: A.home, deviceName: 'A' })
+    expect(bundle.manifest.filter((e) => /\/memory\/(MEMORY|regel)\.md$/.test(e.path))).toHaveLength(2)
+    const target = { home: B.home, dataDir: B.dataDir, projectPath: join(B.home, 'woanders', 'demo-mem') }
+    const plan = planImport(bundle.data, target, B.repo)
+    const blobDir = join(B.dataDir, 'handoff', 'blobs')
+    mkdirSync(blobDir, { recursive: true })
+    for (const m of await computeMissing(bundle.manifest, plan, blobDir)) {
+      const e = bundle.manifest.find((x) => x.sha256 === m.sha256)!
+      copyFileSync(bundle.sourcePathOf(e.path), join(blobDir, m.sha256))
+    }
+    await importBundle({ data: bundle.data, manifest: bundle.manifest, blobDir, plan }, target, B.repo)
+    const memB = join(B.home, '.claude', 'projects', claudeProjectDirName(target.projectPath), 'memory')
+    expect(readFileSync(join(memB, 'regel.md'), 'utf8')).toBe('Nie pushen.\n')
+    expect(existsSync(join(memB, 'MEMORY.md'))).toBe(true)
   })
 
   it('belegter fremder Zielordner wird nicht überschrieben', async () => {

@@ -345,6 +345,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     await Promise.all(stops)
   }
 
+  isWarm(threadId: string): boolean {
+    return !!this.warm.get(threadId)?.run.alive?.()
+  }
+
   warmCount(): number {
     return this.warm.size
   }

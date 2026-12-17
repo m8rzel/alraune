@@ -106,6 +106,8 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubAp
   'threads.stop': (threadId: string) => void
   /** Harness-Prozess für die nächste Nachricht vorwärmen (Thread geöffnet, Eingabefeld fokussiert). Still, ohne Fehler. */
   'threads.prewarm': (threadId: string) => void
+  /** Neuer Chat ohne Projekt mit fester Harness: CLI schon starten, während getippt wird. Still, ohne Fehler. */
+  'threads.prewarmNew': (input: { projectId: string; harness: HarnessId; model?: string | null }) => void
   'threads.resume': (threadId: string) => void
   'threads.setStatus': (threadId: string, status: ThreadStatus) => void
   'threads.setReminder': (threadId: string, at: string | null) => void

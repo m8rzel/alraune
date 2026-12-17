@@ -14,7 +14,10 @@ import { setAdapterForTests } from '../src/main/harness/registry'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from '../src/main/harness/types'
 import { AsyncQueue } from '../src/main/harness/util'
 import { onThreadAttention, type ThreadAttention } from '../src/main/threads/events'
+import { reservedMcpThreadProject, setMcpEndpointResolver } from '../src/main/mcp/endpoint'
+import { ensureInbox } from '../src/main/threads/inbox'
 import {
+  prewarmNewChat,
   recoverCrashedThreads,
   resumeThread,
   runningThreadIds,
@@ -389,5 +392,49 @@ describe('Kosten je Lauf (Block 4)', () => {
     expect(runs[0].payload.costUsd).toBeUndefined()
     const { threadCosts } = await import('../src/main/review/costs')
     expect(threadCosts(t.id)).toEqual({ runs: 1, costUsd: null, inputTokens: 1200, outputTokens: 80 })
+  })
+})
+
+describe('Neuen Chat vorwärmen', () => {
+  it('Chat ohne Projekt mit fester Harness: Start übernimmt die vorgemerkte ID mit gleichen Eingaben; anderes Modell verwirft sie', async () => {
+    const warmed: HarnessRunInput[] = []
+    const discarded: string[] = []
+    Object.assign(claude, {
+      prewarm: (i: HarnessRunInput) => void warmed.push(i),
+      discardWarm: async (id?: string) => void discarded.push(id ?? '*'),
+      warmCount: () => warmed.length - discarded.length,
+      isWarm: (id: string) => warmed.some((w) => w.threadId === id) && !discarded.includes(id)
+    })
+    setMcpEndpointResolver((scope) => ({ url: `http://127.0.0.1:1/mcp?thread=${scope.threadId}`, token: 'x' }))
+    try {
+      const inbox = ensureInbox()
+      await prewarmNewChat({ projectId: inbox.id, harness: 'claude-code' })
+      expect(warmed).toHaveLength(1)
+      const id = warmed[0].threadId
+      expect(reservedMcpThreadProject(id)).toBe(inbox.id)
+      const t = await startThread({ projectId: inbox.id, title: '', prompt: 'Hallo, was geht?', harness: 'claude-code' })
+      expect(t.id).toBe(id)
+      await waitForThreadIdle(t.id)
+      const { prompt: _a, ...run } = claude.inputs.at(-1)!
+      const { prompt: _b, ...warm } = warmed[0]
+      expect(run).toEqual(warm)
+      expect(reservedMcpThreadProject(id)).toBeNull()
+
+      // Vorgemerkt mit Standardmodell, gesendet mit anderem → neue ID, vorgewärmter Prozess verworfen
+      await prewarmNewChat({ projectId: inbox.id, harness: 'claude-code' })
+      const id2 = warmed.at(-1)!.threadId
+      const t2 = await startThread({ projectId: inbox.id, title: '', prompt: 'Noch was', harness: 'claude-code', model: 'haiku' })
+      expect(t2.id).not.toBe(id2)
+      expect(discarded).toContain(id2)
+      expect(reservedMcpThreadProject(id2)).toBeNull()
+      await waitForThreadIdle(t2.id)
+      // Projekt-Threads (Worktree, Branch aus dem Titel) werden nie vorgewärmt
+      const p = getRepo().createProject({ name: 'Repo', path: gitProject() })
+      const before = warmed.length
+      await prewarmNewChat({ projectId: p.id, harness: 'claude-code' })
+      expect(warmed.length).toBe(before)
+    } finally {
+      setMcpEndpointResolver(null)
+    }
   })
 })

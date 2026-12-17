@@ -36,7 +36,7 @@ export interface AttachmentInfo {
   pages: number | null
 }
 
-export type AttachmentPreview = { type: 'image'; dataUrl: string } | { type: 'text'; text: string; truncated: boolean }
+export type AttachmentPreview = { type: 'image'; dataUrl: string } | { type: 'text'; text: string; truncated: boolean } | { type: 'pdf'; url: string }
 
 export interface UiApi {
   /** Setzt nativeTheme.themeSource, damit prefers-color-scheme und native Elemente folgen. */
@@ -48,9 +48,10 @@ export interface UiApi {
    * Kopiert Dateien in den Anhang-Ordner von Leitstand, damit sie nicht verschwinden, wenn das Original gelöscht wird.
    * Zu große oder fehlende Dateien kommen mit error zurück.
    */
-  'attachments.import': (paths: string[]) => AttachmentImport[]
+  /** projectId: Ablage je Projekt (zieht beim Gerätewechsel mit); ohne = gemeinsamer Ordner. */
+  'attachments.import': (paths: string[], projectId?: string | null) => AttachmentImport[]
   /** Speichert eingefügte oder gezogene Daten ohne Pfad (z. B. Screenshot aus der Zwischenablage). */
-  'attachments.saveData': (name: string, base64: string) => AttachmentImport
+  'attachments.saveData': (name: string, base64: string, projectId?: string | null) => AttachmentImport
   /** Größe, Typ, Seitenzahl (PDF) und ob die Datei noch da ist. */
   'attachments.info': (paths: string[]) => AttachmentInfo[]
   /** Vorschau: Bild als data-URL, Text als Auszug; sonst null (dann öffnen). */

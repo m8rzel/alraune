@@ -222,7 +222,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   /** Kopiert Dateien in den Anhang-Ordner (bleiben erhalten, auch wenn das Original verschwindet) und zeigt sie als Kacheln. */
   const importPaths = async (paths: string[]) => {
     if (!paths.length) return
-    const res = await invoke('attachments.import', paths).catch((e) => (toast.error(friendlyError(e)), []))
+    const res = await invoke('attachments.import', paths, projectId ?? null).catch((e) => (toast.error(friendlyError(e)), []))
     const ok = res.filter((r) => r.path)
     for (const r of res.filter((x) => x.error)) toast.error(`${r.name}: ${r.error}`)
     setAttachments((a) => [...a, ...ok.map<Attachment>((r) => ({ id: r.path!, kind: isImagePath(r.name) ? 'image' : 'file', path: r.path!, name: r.name, size: r.size }))])
@@ -252,7 +252,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
         let bin = ''
         for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
         const ext = f.type === 'image/jpeg' ? 'jpg' : (f.type.split('/')[1] ?? 'png')
-        const r = await invoke('attachments.saveData', f.name || `Bild-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`, btoa(bin)).catch((e) => ({ name: f.name, error: friendlyError(e), path: undefined, size: undefined }))
+        const r = await invoke('attachments.saveData', f.name || `Bild-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`, btoa(bin), projectId ?? null).catch((e) => ({ name: f.name, error: friendlyError(e), path: undefined, size: undefined }))
         if (r.error || !r.path) toast.error(`${r.name}: ${r.error ?? 'nicht gespeichert'}`)
         else setAttachments((a) => [...a, { id: r.path!, kind: f.type.startsWith('image/') ? 'image' : 'file', path: r.path!, name: r.name, size: r.size }])
       }

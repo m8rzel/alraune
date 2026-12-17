@@ -91,6 +91,8 @@ export interface HarnessAdapter {
   discardWarm?(threadId?: string): Promise<void>
   /** Anzahl vorgewärmter Prozesse. */
   warmCount?(): number
+  /** Läuft für diesen Thread ein vorgewärmter Prozess? */
+  isWarm?(threadId: string): boolean
 }
 
 /** Erlaubte Zeichen für SSH-Hosts und Container-Namen (kein führendes „-“, damit nichts als Option gelesen wird). */

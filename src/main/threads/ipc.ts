@@ -1,11 +1,12 @@
 // IPC des Thread-Moduls: threads.*, pty.*, harness.*
 import type { ThreadDetail } from '@shared/ipc'
+import { HARNESS_IDS } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { listHarnesses, refreshHarnesses } from '../harness/registry'
 import { handle } from '../ipc/handle'
 import { dismissInterrupted, interruptedNotice, resumeInterrupted } from './interrupted'
-import { prewarmThread, resumeThread, sendToThread, startThread, stopThread } from './manager'
+import { prewarmNewChat, prewarmThread, resumeThread, sendToThread, startThread, stopThread } from './manager'
 import { closePty, openPty, resizePty, writePty } from './pty'
 
 export function registerThreadIpc(): void {
@@ -27,6 +28,10 @@ export function registerThreadIpc(): void {
   handle('threads.stop', (threadId) => stopThread(threadId))
   handle('threads.prewarm', (threadId) => {
     void prewarmThread(threadId)
+  })
+  handle('threads.prewarmNew', (input) => {
+    if (input && typeof input.projectId === 'string' && HARNESS_IDS.includes(input.harness))
+      void prewarmNewChat({ projectId: input.projectId, harness: input.harness, model: typeof input.model === 'string' ? input.model : null })
   })
   handle('threads.resume', (threadId) => resumeThread(threadId))
   handle('threads.interruptedNotice', () => interruptedNotice())

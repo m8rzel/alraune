@@ -1,6 +1,7 @@
 // Kleine Grundbausteine im Stil der Design-Boards.
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { X } from 'lucide-react'
+import { createPortal } from 'react-dom'
 import type { HarnessId, ThreadStatus } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import { cx, initials, projectTint } from '../lib/format'
@@ -175,7 +176,8 @@ export function Modal({
     first?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose])
-  return (
+  // Portal: sonst bricht ein Vorfahr mit transform (virtuelle Nachrichtenliste) die feste Positionierung
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-[rgba(20,19,18,0.36)] pt-[12vh] animate-fade-in" onMouseDown={onClose}>
       <div
         ref={ref}
@@ -194,7 +196,8 @@ export function Modal({
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
         {footer && <div className="flex items-center justify-end gap-2 border-t border-line-soft bg-raised px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 

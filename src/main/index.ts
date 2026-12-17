@@ -15,7 +15,7 @@ import { stopScheduler } from './hub/scheduler'
 import { registerDictationIpc } from './dictation/ipc'
 import { registerCoreIpc } from './ipc/core'
 import { registerUiIpc } from './ipc/ui'
-import { registerAttachmentsIpc } from './ipc/attachments'
+import { handleAttachmentProtocol, registerAttachmentsIpc } from './ipc/attachments'
 import { registerSearchIpc } from './ipc/search'
 import { registerLocationsIpc } from './locations/ipc'
 import { registerPhase2Ipc } from './permissions/ipc'
@@ -72,7 +72,9 @@ function createWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
       sandbox: false,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // Chromiums PDF-Betrachter für die Anhang-Vorschau (iframe auf leitstand-attachment://)
+      plugins: true
     }
   })
   if (IS_TEST_INSTANCE) {
@@ -99,6 +101,7 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = 'light'
   initContext({ dataDir, deviceName: deviceName() })
   handleArtifactProtocol()
+  handleAttachmentProtocol()
   registerCoreIpc()
   registerThreadIpc()
   registerCoordinatorIpc()

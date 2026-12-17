@@ -10,7 +10,9 @@ export const ARTIFACT_SCHEME = 'leitstand-artifact'
 /** Muss vor app.whenReady() laufen. */
 export function registerArtifactScheme(): void {
   protocol.registerSchemesAsPrivileged([
-    { scheme: ARTIFACT_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false, stream: true } }
+    { scheme: ARTIFACT_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false, stream: true } },
+    // PDF-Vorschau von Anhängen (Chromiums eigener PDF-Betrachter im iframe); liefert nur bekannte Anhänge
+    { scheme: 'leitstand-attachment', privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false, stream: true } }
   ])
 }
 

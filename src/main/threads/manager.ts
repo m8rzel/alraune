@@ -15,12 +15,12 @@ import { emitUi, internal } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { HARNESS_EFFORTS, type ThreadSessionInfo } from '@shared/api/phase2'
 import type { McpServerSpec } from '@shared/api/hub'
-import { nowIso } from '../db/db'
+import { newId, nowIso } from '../db/db'
 import { getAdapter } from '../harness/registry'
 import { refreshExpiringTokens } from '../hub/connector-oauth'
 import { getActiveConnectors } from '../hub/connectors'
 import { assertLocationSupported, type HarnessEvent, type HarnessRun, type HarnessRunInput, type WorkLocation, workLocationFor } from '../harness/types'
-import { getMcpEndpoint } from '../mcp/endpoint'
+import { getMcpEndpoint, releaseMcpThread, reserveMcpThread } from '../mcp/endpoint'
 import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
 import { savedRemoteHarnesses } from '../locations/remote-harness'
 import { fallbackStatusText, pickFallbackHarness } from '../routing/fallback'
@@ -31,7 +31,8 @@ import { recordHarnessSwitch, recordRoutingDecision, resolveRouting } from '../r
 import { cancelOpenThreadDecisions, onDecisionAnswered } from '../services/decisions'
 import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
-import { isInbox } from './inbox'
+import { rmdirSync } from 'node:fs'
+import { isInbox, scratchDirIn } from './inbox'
 import { prepareWorkdir } from './worktree'
 
 export interface StartThreadOptions extends StartThreadInput {
@@ -158,7 +159,8 @@ function buildSystemContext(
   opts: { reason?: string | null; workdirNote?: string | null; history?: string | null; withMcp: boolean }
 ): string {
   const parts = [buildProjectContext(t.projectId), opts.withMcp ? THREAD_RULES : THREAD_RULES_NO_MCP.replace('{ABLAGE}', ABLAGE_LOCAL)]
-  const info = [`Thread: ${t.title}`]
+  // Chat ohne Projekt: kein Titel (er stammt aus dem Auftrag und stünde dem vorgewärmten Start im Weg)
+  const info: string[] = isInbox(t.projectId) ? [] : [`Thread: ${t.title}`]
   if (t.worktreePath) info.push(`Arbeitsordner: ${t.worktreePath}`)
   if (t.branch) info.push(`Branch: ${t.branch}`)
   if (opts.workdirNote) info.push(opts.workdirNote)
@@ -307,12 +309,109 @@ export async function prewarmThread(threadId: string): Promise<void> {
   }
 }
 
+/** Vorgemerkter neuer Chat: Prozess läuft schon, der Thread wird beim Absenden unter dieser ID angelegt. */
+interface PendingNewChat {
+  id: string
+  projectId: string
+  harness: HarnessId
+  model: string | null
+  routing: RoutingResolution
+}
+let pendingNew: PendingNewChat | null = null
+
+const sameRouting = (a: RoutingResolution, b: RoutingResolution): boolean =>
+  a.harness === b.harness && (a.model ?? null) === (b.model ?? null) && (a.effort ?? null) === (b.effort ?? null) && (a.reason ?? '') === (b.reason ?? '')
+
+function dropPendingNew(): void {
+  const p = pendingNew
+  if (!p) return
+  pendingNew = null
+  releaseMcpThread(p.id)
+  void discardWarmRuns(p.id)
+  // Leerer Scratch-Ordner des nie angelegten Chats; ein nicht leerer bleibt (rmdir löscht nur Leeres)
+  try {
+    rmdirSync(scratchDirIn(getCtx().dataDir, p.id))
+  } catch {
+    /* schon weg oder nicht leer */
+  }
+}
+
+/** Läufe von prewarmNewChat nacheinander; startThread zählt die Generation hoch, damit ein laufendes Vorwärmen verfällt. */
+let newChatQueue: Promise<void> = Promise.resolve()
+let newChatGen = 0
+
+/**
+ * Neuer Chat ohne Projekt mit fest gewählter Harness: CLI schon starten, solange der Nutzer noch tippt.
+ * Nur wenn alles, was den Prozess bestimmt, vom Text unabhängig ist (feste Harness, Scratch-Ordner je Thread).
+ * startThread übernimmt die vorgemerkte ID, wenn das Routing für den echten Text gleich ausfällt; sonst verfällt sie.
+ */
+export function prewarmNewChat(opts: { projectId: string; harness: HarnessId; model?: string | null }): Promise<void> {
+  newChatQueue = newChatQueue.then(() => prewarmNewChatNow(opts))
+  return newChatQueue
+}
+
+async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; model?: string | null }): Promise<void> {
+  const gen = newChatGen
+  try {
+    if (shuttingDown || !isInbox(opts.projectId)) return
+    const adapter = getAdapter(opts.harness)
+    if (!adapter.prewarm) return
+    const repo = getRepo()
+    const project = repo.getProject(opts.projectId)
+    if (!project) return
+    assertProjectUnlocked(project.id)
+    const model = opts.model ?? null
+    const routing = await resolveRouting({ projectId: opts.projectId, prompt: '', explicitHarness: opts.harness, explicitModel: model ?? undefined })
+    if (routing.harness !== opts.harness) return
+    const cur = pendingNew
+    if (cur && cur.projectId === opts.projectId && cur.harness === opts.harness && cur.model === model && sameRouting(cur.routing, routing)) {
+      if (adapter.isWarm?.(cur.id)) return // läuft schon (abgelaufen oder verdrängt → neu starten)
+    }
+    dropPendingNew()
+    const id = newId('thr')
+    const wd = await prepareWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: project.id, threadId: id, title: '', location: project.location })
+    const location = workLocationFor(project.location, wd.path)
+    // Inzwischen abgeschickt (startThread lief): diese ID nimmt niemand mehr
+    if (location.kind !== 'local' || shuttingDown || gen !== newChatGen) {
+      try {
+        rmdirSync(wd.path)
+      } catch {
+        /* nicht leer oder schon weg */
+      }
+      return
+    }
+    reserveMcpThread(id, project.id)
+    pendingNew = { id, projectId: project.id, harness: opts.harness, model, routing }
+    const draft = {
+      id,
+      projectId: project.id,
+      title: '',
+      harness: routing.harness,
+      model: routing.model ?? model,
+      effort: routing.effort ?? null,
+      worktreePath: wd.path,
+      branch: wd.branch
+    } as Thread
+    const mcp = getMcpEndpoint({ projectId: project.id, threadId: id })
+    const extraMcp = await activeConnectors(project.id)
+    if (pendingNew?.id !== id) return
+    if (gen !== newChatGen) return void dropPendingNew()
+    adapter.prewarm(runInput(draft, location, { prompt: '', resume: false, reason: routing.reason, workdirNote: wd.kind === 'project' ? wd.note : null }, null, mcp, extraMcp))
+  } catch (err) {
+    console.warn('[threads] Neuen Chat vorwärmen übersprungen:', (err as Error).message)
+  }
+}
+
 /** Vorgewärmte Prozesse aller Harnesses beenden (App-Ende, Thread verschoben, Projekt gelöscht). */
 /** App wird beendet: kein neues Vorwärmen mehr (ein noch laufendes prewarmThread würde sonst danach starten). */
 let shuttingDown = false
 
 export async function discardWarmRuns(threadId?: string): Promise<void> {
-  if (!threadId) shuttingDown = true
+  if (!threadId) {
+    shuttingDown = true
+    if (pendingNew) releaseMcpThread(pendingNew.id)
+    pendingNew = null
+  }
   await Promise.all(HARNESS_IDS.map((id) => getAdapter(id).discardWarm?.(threadId)))
 }
 
@@ -717,7 +816,23 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   const routing =
     opts.routing ??
     (await resolveRouting({ projectId: opts.projectId, prompt: opts.prompt, taskKind: opts.taskKind, explicitHarness: opts.harness, explicitModel: opts.model }))
+  newChatGen++
+  // Vorgewärmter neuer Chat: dieselbe ID, wenn Projekt, Harness, Modell und Routing passen (Aufwand der Regel)
+  const pend = pendingNew
+  const reuse =
+    !!pend &&
+    !opts.routing &&
+    !opts.effort &&
+    pend.projectId === opts.projectId &&
+    pend.harness === opts.harness &&
+    pend.model === (opts.model ?? null) &&
+    sameRouting(pend.routing, routing)
+  if (reuse) {
+    pendingNew = null
+    releaseMcpThread(pend!.id)
+  } else if (pend && pend.projectId === opts.projectId) dropPendingNew() // passt nicht: Prozess nicht bis zum TTL stehen lassen
   let t = repo.createThread({
+    ...(reuse ? { id: pend!.id } : {}),
     projectId: opts.projectId,
     // Titel aus dem sichtbaren Text, nie aus dem Anhang-Block mit Pfaden
     title: opts.title.trim() || clip(splitAttachments(opts.prompt).text.trim(), 60) || 'Neuer Thread',

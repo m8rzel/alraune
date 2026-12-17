@@ -114,7 +114,7 @@ function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => vo
     <Modal
       title={<span className="truncate">{name}</span>}
       onClose={onClose}
-      width={p?.type === 'image' ? 880 : 760}
+      width={p?.type === 'image' || p?.type === 'pdf' ? 880 : 760}
       footer={
         a.kind !== 'doc' ? (
           <div className="flex gap-2">
@@ -133,6 +133,9 @@ function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => vo
           <div className="flex justify-center py-10">
             <Spinner />
           </div>
+        ) : p?.type === 'pdf' ? (
+          // Chromiums PDF-Betrachter (Seiten, Zoom, Suche); Quelle liefert nur bekannte Anhänge
+          <iframe src={p.url} title={name} className="h-[58vh] w-full rounded-lg border border-line bg-white" />
         ) : p?.type === 'image' ? (
           <img src={p.dataUrl} alt={name} className="mx-auto max-h-[68vh] max-w-full rounded-lg object-contain" />
         ) : p?.type === 'text' ? (
@@ -142,7 +145,7 @@ function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => vo
             <pre className="text-[12.5px] leading-[1.55] break-words whitespace-pre-wrap text-text2">{p.text}</pre>
           )
         ) : (
-          <div className="py-8 text-center text-[13px] text-muted">Keine Vorschau für diesen Typ. Mit „Öffnen“ startet das passende Programm, z. B. Vorschau für PDFs.</div>
+          <div className="py-8 text-center text-[13px] text-muted">Keine Vorschau für diesen Typ. Mit „Öffnen“ startet das passende Programm.</div>
         )}
         {p?.type === 'text' && p.truncated && <div className="mt-2 text-xs text-faint">Gekürzt – die ganze Datei über „Öffnen“.</div>}
       </div>

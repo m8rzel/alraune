@@ -10,7 +10,17 @@ import { buildCodexArgs } from '../src/main/harness/codex'
 import { buildGeminiArgs } from '../src/main/harness/gemini'
 import { requestPermission } from '../src/main/mcp/tools'
 import { claudeUserSettingsHints, parseClaudeUserSettings } from '../src/main/permissions/claude-user-settings'
-import { claudePermissionArgs, codexPermissionArgs, enforcementFor, geminiPermissionArgs, grokPermissionArgs, opencodePermissionConfig } from '../src/main/permissions/harness-args'
+import {
+  claudePermissionArgs,
+  codexPermissionArgs,
+  enforcementFor,
+  geminiPermissionArgs,
+  geminiReadonlyAllowRegex,
+  geminiReadonlyDenyRegex,
+  geminiReadonlyPolicy,
+  grokPermissionArgs,
+  opencodePermissionConfig
+} from '../src/main/permissions/harness-args'
 import { evaluateWithLevel } from '../src/main/permissions/levels'
 import { defaultPermissions } from '../src/main/permissions/rules'
 import {
@@ -238,8 +248,12 @@ describe('Abbildung auf die CLIs je Stufe', () => {
     expect(codexPermissionArgs({ ...ws(), network: 'deny' })).toContain('sandbox_workspace_write.network_access=false')
     const gFree = buildGeminiArgs(input, { ...defaultPermissions('p'), level: 'free' })
     expect(gFree[gFree.indexOf('--approval-mode') + 1]).toBe('yolo')
-    expect(geminiPermissionArgs(ws())).toContain('run_shell_command(ls)')
-    expect(geminiPermissionArgs(ws()).some((t) => t.includes('cat'))).toBe(false)
+    // Lesende Befehle laufen bei Gemini über die Richtliniendatei, nicht über Präfix-Freigaben
+    expect(geminiPermissionArgs(ws()).some((t) => t.startsWith('run_shell_command'))).toBe(false)
+    expect(geminiReadonlyPolicy(ws())).toContain('decision = "allow"')
+    expect(geminiReadonlyPolicy({ ...ws(), level: 'free' })).toBeNull()
+    expect(geminiReadonlyPolicy({ ...ws(), level: 'ask' })).toBeNull()
+    expect(buildGeminiArgs(input, ws(), '/tmp/p.toml').slice(-2)).toEqual(['--policy', '/tmp/p.toml'])
     expect(opencodePermissionConfig({ ...defaultPermissions('p'), level: 'free', deny: ['rm -rf /'] })).toMatchObject({ bash: { '*': 'allow', 'rm -rf /*': 'deny' }, edit: 'allow' })
     expect(opencodePermissionConfig(ws())).toMatchObject({ bash: { '*': 'ask' }, edit: 'ask' })
     expect(grokPermissionArgs({ ...defaultPermissions('p'), level: 'free' }).slice(0, 2)).toEqual(['--permission-mode', 'bypassPermissions'])
@@ -428,3 +442,64 @@ describe('Stufe „Frei im Arbeitsordner“: Umgehungen aus der 2. Nachprüfung'
     for (const c of ['git status', 'git log --oneline -5', 'git diff HEAD~1', 'git branch -d alt', 'git fetch origin', 'git commit -m "x"']) expect(verdict(p, c), c).toBe('allow')
   })
 })
+
+/**
+ * Nachbau der Gemini-Prüfung (0.74): jeder Teil einer Pipe/Kette einzeln, Argumente als stabil sortiertes JSON mit
+ * \0 um jedes Schlüssel-Wert-Paar, Muster `\0"command":"(?:<regex>)`, höchste Priorität gewinnt.
+ */
+function geminiDecision(sub: string): 'allow' | 'deny' | 'none' {
+  const args = `\0"command":${JSON.stringify(sub)}\0\0"dir_path":"/w"\0`
+  const hit = (re: string) => new RegExp(`\\x00"command":"(?:${re})`).test(args)
+  if (hit(geminiReadonlyDenyRegex())) return 'deny'
+  return hit(geminiReadonlyAllowRegex()) ? 'allow' : 'none'
+}
+const geminiPipe = (cmd: string) => cmd.split(/\s*(?:\|\||&&|[|;])\s*/).map(geminiDecision)
+
+describe('Gemini: lesende Befehle über die Richtliniendatei', () => {
+  it('Muster bestehen Geminis Prüfungen (Länge, keine verschachtelten Quantoren), TOML-Datei mit zwei Regeln', () => {
+    // Geminis Prüfung aus policy/utils.js: \([^)]*[*+?{][^\n]*\)[*+?{] → Regel würde still verworfen
+    const nested = /\([^)]*[*+?{][^\n\r]*\)[*+?{]/
+    for (const re of [geminiReadonlyAllowRegex(), geminiReadonlyDenyRegex()]) {
+      expect(re.length).toBeLessThan(2048 - 20)
+      expect(nested.test(re)).toBe(false)
+    }
+    const toml = geminiReadonlyPolicy(ws())!
+    expect(toml.match(/\[\[rule\]\]/g)).toHaveLength(2)
+    expect(toml).toContain('priority = 600')
+  })
+
+  it('Pipes und Ketten aus dem Alltag laufen', () => {
+    for (const c of ['ls -la .', 'which python3 node npx', 'ls /Applications | grep -i chrome', 'ls -la ~/Downloads | head -3', 'git status', 'grep -rn "TODO" src', "grep -i 'foo bar' README.md", 'cat package.json | head -20', 'ls src/main && wc -l src/main/index.ts', 'cat .env.example', 'tail -n 5 ./logs/app.log'])
+      expect(geminiPipe(c), c).toEqual(geminiPipe(c).map(() => 'allow'))
+  })
+
+  it('Inhalte außerhalb des Arbeitsordners, Escapes, Variablen und Unbekanntes bleiben gesperrt', () => {
+    const blocked = [
+      'cat ~/.ssh/id_rsa',
+      'cat /etc/passwd',
+      'head -n 1 ../../secret',
+      'grep -r token /Users',
+      'grep -f ~/.ssh/id_rsa .',
+      'cat "/etc/passwd"',
+      "cat '~/.aws/credentials'",
+      'cat src/../../x',
+      'cat \\/etc/passwd',
+      'tail --follow=/etc/hosts',
+      'cat .*',
+      'grep -r x .?/',
+      'wc --files0-from=/etc/passwd',
+      'du --files0-from=~/.netrc',
+      'cat $HOME/.netrc',
+      'ls `whoami`',
+      'cat x > y',
+      'rm -rf build',
+      'catalog',
+      'date -f /etc/passwd',
+      'cat\t/etc/passwd',
+      'grep -f/Users/x/.ssh/id_rsa -r .',
+      'du -X~/.netrc .'
+    ]
+    for (const c of blocked) expect(geminiDecision(c), c).not.toBe('allow')
+  })
+})
+
