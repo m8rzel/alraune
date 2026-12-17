@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, FileArchive, FileText, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, FileArchive, FileImage, FileText, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
 import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
@@ -167,9 +167,22 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
       (e) => toast.error(friendlyError(e))
     )
 
+  /** Ältere Versionen: nur ansehen, besprechen, exportieren */
+  const boardMenuFor = (b: DesignBoard): MenuEntry[] =>
+    view?.current ? boardMenu(b) : boardMenu(b).filter((e) => 'id' in e && (e.id === 'open' || e.id === 'chat' || e.id === 'png'))
   const boardMenu = (b: DesignBoard): MenuEntry[] => [
     { id: 'open', label: 'Öffnen', icon: <Maximize2 size={14} />, onSelect: () => leaveEditor(() => setOpen(b.id)) },
     { id: 'chat', label: 'Im Chat besprechen', icon: <MessagesSquare size={14} />, onSelect: () => askBoard(b) },
+    {
+      id: 'png',
+      label: 'Als PNG exportieren',
+      icon: <FileImage size={14} />,
+      onSelect: () =>
+        void invoke('hub.design.exportBoard', artifactId, b.id, view?.version).then(
+          (p) => p && toast.success(`„${b.name}“ als PNG exportiert`),
+          (e) => toast.error(friendlyError(e))
+        )
+    },
     { id: 'rename', label: 'Umbenennen', icon: <Pencil size={14} />, onSelect: () => setRenaming(b.id) },
     { id: 'group', label: slides ? 'Abschnitt ändern …' : 'Leinwand ändern …', icon: <FolderInput size={14} />, onSelect: () => setDialog({ kind: 'group', board: b }) },
     {
@@ -245,7 +258,7 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
                 label={`Aktionen für ${b.name}`}
                 placement="bottom-end"
                 width={210}
-                items={() => (view.current ? boardMenu(b) : boardMenu(b).filter((e) => 'id' in e && (e.id === 'open' || e.id === 'chat')))}
+                items={() => boardMenuFor(b)}
                 className="flex h-6 w-6 flex-none items-center justify-center rounded text-muted opacity-0 group-hover/board:opacity-100 hover:bg-raised hover:text-ink focus-visible:opacity-100 aria-expanded:opacity-100"
               >
                 <MoreHorizontal size={14} />
@@ -369,6 +382,7 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
             if (s?.kind === 'board') setCurrent(s.id)
           }}
           onOpen={setOpen}
+          boardMenu={(b) => boardMenuFor(b)}
           onMove={place}
           onNotes={setNotes}
           comments={comments.all}

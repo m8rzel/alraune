@@ -217,11 +217,14 @@ const SCRIPT = String.raw`(function () {
     match(document.body, srcDoc.body)
     select(byId(keep), true)
   }
+  /** Gespeicherter Quelltext (ohne Editor-Zusätze) */
+  function source() { return (hadDoctype ? '<!DOCTYPE html>\n' : '') + srcDoc.documentElement.outerHTML + '\n' }
   function changed() {
     refresh()
     tree()
     history()
-    post({ type: 'changed' })
+    // aktueller Quelltext gleich mit: geht der Editor ohne Speichern zu (Ansicht gewechselt, Fenster zu), sichert die Oberfläche ihn
+    post({ type: 'changed', html: source() })
     if (selected) post({ type: 'select', info: info(selected) })
   }
   function select(e, quiet) {
@@ -508,7 +511,7 @@ const SCRIPT = String.raw`(function () {
         break
       case 'serialize':
         stopEditing()
-        post({ type: 'html', nonce: m.nonce, html: (hadDoctype ? '<!DOCTYPE html>\n' : '') + srcDoc.documentElement.outerHTML + '\n' })
+        post({ type: 'html', nonce: m.nonce, html: source() })
         break
     }
   }

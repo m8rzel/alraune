@@ -1,5 +1,5 @@
 // PDF eines Designs: ein verstecktes Fenster lädt die Druckseite (design-print.ts, je Board eine Seite in Boardgröße)
-// über das Artefakt-Protokoll und druckt sie in eine Datei.
+// über das Artefakt-Protokoll und druckt sie in eine Datei. Einzelne Boards zusätzlich als PNG.
 import { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { ARTIFACT_SCHEME } from '../artifact-protocol'
@@ -33,6 +33,45 @@ export async function exportDesignPdf(artifactId: string, dest: string, version?
     return dest
   } finally {
     clearTimeout(timer)
+    win.destroy()
+  }
+}
+
+/** Ein Board als PNG (in doppelter Auflösung, wenn der Bildschirm sie hat) */
+export async function exportBoardPng(artifactId: string, boardId: string, dest: string, version?: number): Promise<string> {
+  const { version: v, boards } = designPrintBoards(artifactId, version)
+  const b = boards.find((x) => x.id === boardId)
+  if (!b) throw new Error(`Board „${boardId}“ gibt es nicht`)
+  const width = Math.min(8000, b.width)
+  const height = Math.min(8000, b.height)
+  const win = new BrowserWindow({
+    show: false,
+    useContentSize: true,
+    width,
+    height,
+    enableLargerThanScreen: true,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: true }
+  })
+  try {
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.webContents.on('will-navigate', (e) => e.preventDefault())
+    // Laden mit Zeitlimit, dann Schriften und zwei Frames abwarten, damit auch per Skript erzeugte Inhalte stehen
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const limit = new Promise<never>((_r, reject) => (timer = setTimeout(() => reject(new Error('Das Board hat nicht rechtzeitig geladen')), 30_000)))
+    try {
+      await Promise.race([win.loadURL(`${ARTIFACT_SCHEME}://${encodeURIComponent(artifactId)}/@v${v}/boards/${encodeURIComponent(b.id)}.html`), limit])
+      await Promise.race([
+        win.webContents.executeJavaScript('document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 150)))))'),
+        limit
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+    const img = await win.webContents.capturePage({ x: 0, y: 0, width, height })
+    if (img.isEmpty()) throw new Error('Board ließ sich nicht abbilden')
+    writeFileSync(dest, img.toPNG())
+    return dest
+  } finally {
     win.destroy()
   }
 }

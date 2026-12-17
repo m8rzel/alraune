@@ -45,7 +45,7 @@ type Msg =
   | { type: 'ready' }
   | { type: 'tree'; nodes: TreeNode[] }
   | { type: 'select'; info: Info | null }
-  | { type: 'changed' }
+  | { type: 'changed'; html: string | null }
   | { type: 'html'; nonce: string; html: string }
   | { type: 'history'; canUndo: boolean; canRedo: boolean }
   | { type: 'tool'; tool: Tool }
@@ -65,8 +65,9 @@ function cleanMsg(raw: unknown): Msg | null {
   if (!d || typeof d !== 'object' || d.__ls !== 1 || typeof d.type !== 'string' || 'cmd' in d) return null
   switch (d.type) {
     case 'ready':
-    case 'changed':
       return { type: d.type }
+    case 'changed':
+      return { type: 'changed', html: typeof d.html === 'string' && d.html.length < 8_000_000 ? d.html : null }
     case 'tree':
       if (!Array.isArray(d.nodes)) return null
       return {
@@ -225,7 +226,15 @@ export function BoardEditor({
 
   const send = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ __ls: 1, ...m }, '*')
 
-  const save = async (html: string) => {
+  // Laufendes Speichern: das Sichern beim Abbau hängt sich dahinter, damit es auf dem neuen Stand aufsetzt
+  const inflight = useRef<Promise<unknown> | null>(null)
+  const save = (html: string) => {
+    const p = saveInner(html)
+    inflight.current = p
+    void p.finally(() => inflight.current === p && (inflight.current = null))
+    return p
+  }
+  const saveInner = async (html: string) => {
     setState('saving')
     try {
       const v = await invoke(
@@ -257,6 +266,34 @@ export function BoardEditor({
     nonce.current = Math.random().toString(36).slice(2)
     send({ cmd: 'serialize', nonce: nonce.current })
   }
+  // Letzter bekannter Stand: wird der Editor ohne leave() abgebaut (Ansicht gewechselt, Fenster zu), geht er so noch raus
+  const lastHtml = useRef<string | null>(null)
+  const saveNow = useRef<() => void>(() => undefined)
+  saveNow.current = () => {
+    if (readOnly || stateRef.current !== 'dirty' || !lastHtml.current) return
+    const html = lastHtml.current
+    lastHtml.current = null
+    stateRef.current = 'saving'
+    const run = () => invoke('hub.design.change', artifactId, { setHtml: [{ id: board.id, html }], baseVersion: base.current, amend: true }, `Board „${board.name}“ bearbeitet`)
+    void (inflight.current ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(run)
+      .then((v) => {
+        // Bleibt die Seite doch stehen (beforeunload abgebrochen), gilt die Version als eigene – kein Schein-Konflikt
+        own.current.add(v.version)
+        base.current = v.version
+        stateRef.current = 'saved'
+      })
+      .catch((e) => toast.error(`Letzte Änderung an „${board.name}“ nicht gespeichert: ${friendlyError(e)}`))
+  }
+  useEffect(() => {
+    const onUnload = () => saveNow.current()
+    window.addEventListener('beforeunload', onUnload)
+    return () => {
+      window.removeEventListener('beforeunload', onUnload)
+      saveNow.current()
+    }
+  }, [])
   // Verlassen: ausstehende Änderungen erst holen und speichern, dann weiter (höchstens 3 s warten)
   const afterSave = useRef<(() => void) | null>(null)
   const leave = (then: () => void) => {
@@ -303,6 +340,7 @@ export function BoardEditor({
           break
         case 'changed': {
           if (readOnly || stateRef.current === 'conflict') break
+          lastHtml.current = d.html
           setState('dirty')
           if (timer.current) clearTimeout(timer.current)
           // 1 s nach der letzten Änderung, aber höchstens alle 2 s (auch bei Dauerfeuer aus dem Board)
@@ -686,6 +724,15 @@ function Properties({
   onSrc: (v: string) => void
   onAction: (cmd: 'duplicate' | 'delete' | 'order', extra?: Record<string, unknown>) => void
 }) {
+  const textTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const appliedText = useRef(info?.text ?? null)
+  const applyText = (v: string) => {
+    if (textTimer.current) clearTimeout(textTimer.current)
+    textTimer.current = null
+    if (v === appliedText.current) return
+    appliedText.current = v
+    onText(v)
+  }
   const s = info?.styles ?? {}
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -709,7 +756,13 @@ function Properties({
                     aria-label="Text"
                     defaultValue={info.text}
                     rows={3}
-                    onBlur={(e) => e.currentTarget.value !== info.text && onText(e.currentTarget.value)}
+                    onChange={(e) => {
+                      // kurz nach dem Tippen übernehmen, nicht erst beim Verlassen des Felds – sonst geht beim Wegklicken etwas verloren
+                      const v = e.currentTarget.value
+                      if (textTimer.current) clearTimeout(textTimer.current)
+                      textTimer.current = setTimeout(() => applyText(v), 400)
+                    }}
+                    onBlur={(e) => applyText(e.currentTarget.value)}
                     className="w-full resize-y rounded-md border border-line2 bg-surface px-2 py-1.5 text-[12.5px] text-ink outline-none focus:border-line3"
                   />
                 </Section>

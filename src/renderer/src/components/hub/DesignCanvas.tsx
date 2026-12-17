@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Hand, Heading, Maximize2, MessageSquarePlus, MousePointer2, StickyNote, ChevronDown } from 'lucide-react'
 import type { ArtifactComment, DesignBoard, DesignNote } from '@shared/api/hub'
 import { CommentCard, CommentComposer, PinDot } from './DesignComments'
-import { MenuButton } from '../Menu'
+import { MenuButton, useContextMenu, type MenuEntry } from '../Menu'
 
 export type CanvasSel = { kind: 'board' | 'note'; id: string } | null
 type Cam = { x: number; y: number; z: number }
@@ -30,6 +30,7 @@ export function DesignCanvas({
   trailing,
   onSelect,
   onOpen,
+  boardMenu,
   onMove,
   onNotes,
   comments,
@@ -52,6 +53,8 @@ export function DesignCanvas({
   trailing: ReactNode
   onSelect: (s: CanvasSel) => void
   onOpen: (boardId: string) => void
+  /** Rechtsklick auf ein Board; „Kommentieren“ ergänzt die Leinwand selbst */
+  boardMenu: (b: DesignBoard) => MenuEntry[]
   onMove: (moves: { id: string; x: number; y: number }[]) => void
   onNotes: (next: DesignNote[]) => void
   /** Kommentare des Designs (mit Pin werden sie auf ihrem Board gezeigt) */
@@ -73,6 +76,30 @@ export function DesignCanvas({
   const [composer, setComposer] = useState<{ board: string; x: number; y: number; sx: number; sy: number } | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
   const readOnly = !current
+  // Rechtsklick auf ein Board: Menü des Viewers plus „Kommentieren“
+  const menuFor = useRef<DesignBoard | null>(null)
+  const ctx = useContextMenu(() => {
+    const b = menuFor.current
+    if (!b) return []
+    const comment: MenuEntry = {
+      id: 'comment',
+      label: 'Kommentieren',
+      icon: <MessageSquarePlus size={14} />,
+      disabled: readOnly,
+      onSelect: () => {
+        setTool('comment')
+        requestAnimationFrame(() => host.current?.focus()) // Esc soll das Werkzeug beenden, nicht die Seite
+      }
+    }
+    const items = boardMenu(b)
+    const at = items.findIndex((e) => 'id' in e && e.id === 'chat')
+    return at < 0 ? [...items, { kind: 'separator' }, comment] : [...items.slice(0, at + 1), comment, ...items.slice(at + 1)]
+  }, 220)
+  const boardContext = (e: React.MouseEvent, b: DesignBoard) => {
+    menuFor.current = b
+    onSelect({ kind: 'board', id: b.id })
+    ctx.onContextMenu(e)
+  }
   const fitted = useRef(false)
 
   useLayoutEffect(() => {
@@ -355,6 +382,7 @@ export function DesignCanvas({
                   style={{ transform: `scale(${1 / cam.z})`, maxWidth: b.width * cam.z > 80 ? undefined : 160 }}
                   onPointerDown={(e) => startDrag(e, 'board', b.id)}
                   onDoubleClick={() => onOpen(b.id)}
+                  onContextMenu={(e) => boardContext(e, b)}
                 >
                   <span className={`truncate text-[12px] font-medium ${sel ? 'text-info' : 'text-muted'}`} style={{ maxWidth: Math.max(60, b.width * cam.z - 40) }}>
                     {b.name}
@@ -375,6 +403,7 @@ export function DesignCanvas({
                   style={{ outlineWidth: sel ? 2 / cam.z : 1 / cam.z }}
                   onPointerDown={(e) => startDrag(e, 'board', b.id)}
                   onDoubleClick={() => onOpen(b.id)}
+                  onContextMenu={(e) => boardContext(e, b)}
                 >
                   {visible(x, y, b.width, b.height) && (
                     <iframe key={src} title={b.name} src={src} sandbox="allow-scripts" tabIndex={-1} loading="lazy" className="pointer-events-none h-full w-full border-0 bg-white" />
@@ -435,6 +464,7 @@ export function DesignCanvas({
           })}
         </div>
         {!boards.length && <div className="absolute inset-0 m-auto flex items-center justify-center text-[13px] text-muted">Diese Leinwand ist leer.</div>}
+        {ctx.element}
         {composer && (
           <CommentComposer
             x={composer.sx}

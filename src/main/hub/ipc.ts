@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
 import { addDesignComment, changeDesign, designChatTarget, designExportBase, exportDesignZip, resendDesignComment, getDesignOrNull, requestBoard } from './design'
-import { exportDesignPdf } from './design-pdf'
+import { exportBoardPng, exportDesignPdf } from './design-pdf'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
 import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
@@ -125,6 +125,16 @@ export function registerHubIpc(): void {
   handle('hub.design.change', (id, change, note) => changeDesign(id, change, note).view)
   handle('hub.design.requestBoard', (id, input) => requestBoard(id, input))
   handle('hub.design.chatTarget', (id) => designChatTarget(id))
+  handle('hub.design.exportBoard', async (id, boardId, version) => {
+    const d = getDesignOrNull(id, version)
+    const b = d?.manifest.boards.find((x) => x.id === boardId)
+    if (!d || !b) throw new Error('Board nicht gefunden')
+    const win = BrowserWindow.getFocusedWindow()
+    const o: Electron.SaveDialogOptions = { title: 'Board als PNG exportieren', defaultPath: `${designExportBase(d.title)} – ${designExportBase(b.name)}${d.current ? '' : ` v${d.version}`}.png`, filters: [{ name: 'PNG', extensions: ['png'] }] }
+    const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
+    if (res.canceled || !res.filePath) return null
+    return exportBoardPng(id, boardId, res.filePath, d.version)
+  })
   handle('hub.design.export', async (id, format, version) => {
     const d = getDesignOrNull(id, version)
     if (!d) throw new Error('Kein Design')
