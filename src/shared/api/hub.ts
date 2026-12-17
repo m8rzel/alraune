@@ -282,6 +282,71 @@ export interface ConnectorImportCandidate {
   warnings: string[]
 }
 
+/** Eingabe für einen Katalog-Eintrag: Kopfzeile (entfernter Server) oder Umgebungsvariable (Paket). */
+export interface CatalogInputField {
+  name: string
+  description: string
+  required: boolean
+  secret: boolean
+  default: string | null
+  target: 'header' | 'env'
+  /** Vorlage mit einem Platzhalter, z. B. „Bearer {api_key}“: eingegeben wird nur der Platzhalter. */
+  template: string | null
+  /** Fester Wert aus der Registry (keine Eingabe). */
+  fixed: string | null
+}
+
+/** Ein Installationsweg eines Katalog-Eintrags. */
+export interface CatalogOption {
+  id: string
+  kind: 'remote' | 'package'
+  /** Nur Pakete: npm, pypi, oci … */
+  registryType?: string
+  identifier?: string
+  label: string
+  url: string | null
+  command: string | null
+  args: string[]
+  version: string | null
+  inputs: CatalogInputField[]
+  /** Entfernter Server liegt auf der geprüften Domain des Herausgebers. */
+  fromPublisher: boolean
+  /** Gesetzt, wenn Leitstand diesen Weg nicht selbst einrichten kann (Grund). */
+  unsupported: string | null
+}
+
+/** Eintrag aus der offiziellen MCP-Registry. */
+export interface CatalogEntry {
+  id: string
+  /** Registry-Name, z. B. com.notion/mcp */
+  name: string
+  title: string
+  description: string
+  version: string | null
+  /** Herausgeber laut Namensraum (Domain bzw. GitHub-Konto, von der Registry geprüft). */
+  publisher: string
+  publisherKind: 'domain' | 'github' | 'other'
+  repository: string | null
+  website: string | null
+  options: CatalogOption[]
+}
+
+export interface CatalogPage {
+  entries: CatalogEntry[]
+  nextCursor: string | null
+}
+
+export interface CatalogInstallInput {
+  registryName: string
+  version?: string | null
+  /** id einer Option des Eintrags; Leitstand löst sie selbst aus der Registry auf. */
+  optionId: string
+  /** Werte für option.inputs (Name → Wert). */
+  values: Record<string, string>
+  /** Eigener Connector-Name (sonst aus dem Registry-Namen). */
+  name?: string
+}
+
 export interface ConnectorImportResult {
   imported: ConnectorView[]
   skipped: { id: string; reason: string }[]
@@ -398,6 +463,10 @@ export interface HubApi {
   'hub.connectors.importApply': (ids: string[]) => ConnectorImportResult
   /** OAuth-Anmeldung im Browser starten und auf die Rückleitung warten (bis 5 min). */
   'hub.connectors.oauthSignIn': (id: string) => ConnectorView
+  /** Offizielle MCP-Registry durchsuchen (leer = Vorschläge). */
+  'hub.catalog.search': (query: string, cursor?: string | null) => CatalogPage
+  /** Connector aus einem Katalog-Eintrag anlegen; startet nichts. needsSignIn: Server verlangt OAuth. */
+  'hub.catalog.install': (input: CatalogInstallInput) => { connector: ConnectorView; needsSignIn: boolean }
   /** OAuth-Token und registrierte Client-Daten löschen. */
   'hub.connectors.oauthSignOut': (id: string) => ConnectorView
 }

@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
 import { applyImport, scanImportCandidates } from './connector-import'
+import { installFromCatalog, searchCatalog } from './connector-catalog'
 import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
 import { checkConnector, connectorsForProject, deleteConnector, listConnectors, saveConnector, setConnectorEnabled, setConnectorInProject, setConnectorScope, setSecretCipher } from './connectors'
 import { addDocComment, createDoc, deleteDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
@@ -156,6 +157,8 @@ export function registerHubIpc(): void {
   handle('hub.connectors.importScan', () => scanImportCandidates())
   handle('hub.connectors.importApply', (ids) => applyImport(ids))
   handle('hub.connectors.oauthSignIn', (id) => signInConnector(id))
+  handle('hub.catalog.search', (query, cursor) => searchCatalog(query, cursor))
+  handle('hub.catalog.install', (input) => installFromCatalog(input))
   handle('hub.connectors.oauthSignOut', (id) => signOutConnector(id))
   handle('hub.connectors.delete', (id) => {
     deleteConnector(id)

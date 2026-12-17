@@ -1,10 +1,11 @@
 // Connectors: eigene MCP-Server (http oder stdio), gelten für alle Harnesses. Werte nur maskiert, nie zurückgelesen.
 import { useState } from 'react'
-import { Download, KeyRound, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
+import { Download, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
 import type { ConnectorAuth, ConnectorImportCandidate, ConnectorInput, ConnectorScope, ConnectorView as Connector } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { selectCls } from '../components/hub/ImportDialog'
+import { CatalogDialog } from '../components/hub/CatalogDialog'
 import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch } from '../components/ui'
 import { act, invoke, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
@@ -304,6 +305,7 @@ export function ConnectorsView() {
   const list = useApi('hub.connectors.list', [])
   const [edit, setEdit] = useState<Connector | null | 'new'>(null)
   const [importing, setImporting] = useState(false)
+  const [catalog, setCatalog] = useState(false)
   const [checking, setChecking] = useState<string | null>(null)
   const items = list.data ?? []
   const s = useStore()
@@ -348,6 +350,9 @@ export function ConnectorsView() {
             <Button className="ml-auto" onClick={() => setImporting(true)}>
               <Download size={14} /> Aus CLIs übernehmen
             </Button>
+            <Button onClick={() => setCatalog(true)}>
+              <LayoutGrid size={14} /> Katalog
+            </Button>
             <Button variant="primary" onClick={() => setEdit('new')}>
               <Plus size={14} /> Connector hinzufügen
             </Button>
@@ -356,7 +361,7 @@ export function ConnectorsView() {
           {list.loading && !list.data && <Spinner />}
           {list.data && items.length === 0 && (
             <Empty title="Noch keine Connectors" icon={<Plug size={18} />}>
-              Trage einen MCP-Server per URL oder als lokalen Befehl ein. Zugangsdaten gibst du selbst ein; sie bleiben verschlüsselt auf diesem Gerät.
+              Wähle einen Server aus dem Katalog oder trage ihn per URL bzw. als lokalen Befehl ein. Zugangsdaten bleiben verschlüsselt auf diesem Gerät.
             </Empty>
           )}
           <div className="flex flex-col">
@@ -431,6 +436,19 @@ export function ConnectorsView() {
           )}
         </div>
       </div>
+      {catalog && (
+        <CatalogDialog
+          onClose={() => setCatalog(false)}
+          onInstalled={(c, needsSignIn) => {
+            setCatalog(false)
+            list.reload()
+            // Entfernte Server mit OAuth: Anmeldung gleich anbieten (öffnet den Browser erst auf Klick)
+            if (needsSignIn) void confirmDialog(`„${c.name}“ verlangt eine Anmeldung beim Anbieter. Jetzt im Browser anmelden?`, { title: 'Anmelden', confirmLabel: 'Anmelden' }).then((ok) => {
+              if (ok) void signIn(c)
+            })
+          }}
+        />
+      )}
       {importing && (
         <ImportDialog
           onClose={() => setImporting(false)}
