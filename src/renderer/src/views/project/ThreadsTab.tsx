@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import type { Artifact, Thread } from '@shared/types'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
+import { useOpenContent } from '../../lib/contentTabs'
 import { DecisionCard } from '../../components/DecisionCard'
 import { Empty, HarnessBadge, StatusIcon } from '../../components/ui'
 import { invoke, useApi } from '../../lib/api'
@@ -40,7 +41,10 @@ export function ThreadsTab() {
   const [q, setQ] = useState('')
   const [collapsed, setCollapsed] = useState<Record<StatusGroup, boolean>>({ needs: false, running: false, review: false, reminder: true, done: true })
   const [artOpen, setArtOpen] = useState(true)
-  const [preview, setPreview] = useState<Artifact | null>(null)
+  const [preview, setPreviewDialog] = useState<Artifact | null>(null)
+  const openContent = useOpenContent()
+  // Im Projekt als Tab im Inhalts-Panel, sonst als Dialog
+  const setPreview = (a: Artifact) => openContent({ kind: 'artifact', artifactId: a.id, title: a.title }) || setPreviewDialog(a)
 
   const groups = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -142,7 +146,7 @@ export function ThreadsTab() {
           </div>
         )
       })}
-      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreview(null)} />}
+      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
     </div>
   )
 }

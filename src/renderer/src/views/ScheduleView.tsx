@@ -1,5 +1,5 @@
 // Geplante Aufgaben: Übersicht (nächster/letzter Lauf, an/aus, jetzt ausführen) und Anlegen/Bearbeiten.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CalendarClock, Pencil, Play, Plus, X } from 'lucide-react'
 import type { ScheduledTask, ScheduleInput } from '@shared/api/hub'
 import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
@@ -121,21 +121,9 @@ function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput;
   )
 }
 
-export function ScheduleView() {
-  const s = useStore()
-  const list = useApi('hub.schedules.list', [null], (e) => e.type === 'thread.updated')
-  const [edit, setEdit] = useState<ScheduleInput | null>(null)
-  const [running, setRunning] = useState<string | null>(null)
-  const tasks = list.data ?? []
-  const projectName = (id: string) => s.projects.find((p) => p.id === id)?.name ?? ''
-
-  // Nächster/letzter Lauf ändern sich durch den Takt im Hauptprozess
-  useEffect(() => {
-    const t = setInterval(list.reload, 30_000)
-    return () => clearInterval(t)
-  }, [list.reload])
-
-  const blank = (): ScheduleInput => ({
+/** Leere Vorlage für eine neue Aufgabe. */
+function blankSchedule(s: ReturnType<typeof useStore>): ScheduleInput {
+  return {
     projectId: s.projectId ?? s.projects.find((p) => !p.archived)?.id ?? '',
     title: '',
     frequency: 'daily',
@@ -146,7 +134,36 @@ export function ScheduleView() {
     harness: null,
     model: null,
     enabled: true
-  })
+  }
+}
+
+/**
+ * Liste der geplanten Aufgaben (eigene Ansicht und Reiter „Geplante Aufgaben“ der Bibliothek).
+ * projectId/q filtern, createSignal > 0 öffnet „Neue Aufgabe“ (jede Erhöhung einmal).
+ */
+export function ScheduleList({ projectId = 'all', q = '', createSignal = 0 }: { projectId?: string; q?: string; createSignal?: number }) {
+  const s = useStore()
+  const list = useApi('hub.schedules.list', [null], (e) => e.type === 'thread.updated')
+  const [edit, setEdit] = useState<ScheduleInput | null>(null)
+  const [running, setRunning] = useState<string | null>(null)
+  const query = q.trim().toLocaleLowerCase('de')
+  const all = list.data ?? []
+  const tasks = all.filter((t) => (projectId === 'all' || t.projectId === projectId) && (!query || t.title.toLocaleLowerCase('de').includes(query)))
+  // Nur Erhöhungen nach dem Einhängen zählen (Reiterwechsel hängt neu ein und darf den Dialog nicht wieder öffnen)
+  const seenSignal = useRef(createSignal)
+  useEffect(() => {
+    if (createSignal > seenSignal.current) setEdit(blankSchedule(s))
+    seenSignal.current = createSignal
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createSignal])
+  const projectName = (id: string) => s.projects.find((p) => p.id === id)?.name ?? ''
+
+  // Nächster/letzter Lauf ändern sich durch den Takt im Hauptprozess
+  useEffect(() => {
+    const t = setInterval(list.reload, 30_000)
+    return () => clearInterval(t)
+  }, [list.reload])
+
   const runNow = async (t: ScheduledTask) => {
     setRunning(t.id)
     const r = await act('hub.schedules.runNow', t.id)
@@ -162,27 +179,17 @@ export function ScheduleView() {
   }
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
-      <div className="drag flex h-12 flex-none items-center px-4">
-        <HeaderLead />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
-          <div className="flex items-center gap-3">
-            <h1 className="m-0 font-serif text-[30px] font-normal">Geplante Aufgaben</h1>
-            <Button variant="primary" className="ml-auto" onClick={() => setEdit(blank())} disabled={s.projects.length === 0}>
-              <Plus size={14} /> Neue Aufgabe
-            </Button>
-          </div>
-          {list.loading && !list.data && <Spinner />}
-          {list.data && tasks.length === 0 && (
-            <Empty title="Noch nichts geplant" icon={<CalendarClock size={18} />}>
-              Wiederkehrende Aufträge, z. B. jeden Morgen einen Statusbericht oder freitags ein Abhängigkeits-Update. Verpasste Läufe holt Leitstand beim nächsten Start einmal nach.
-            </Empty>
-          )}
+    <>
+      {list.loading && !list.data && <Spinner />}
+      {list.data && all.length === 0 && (
+        <Empty title="Noch nichts geplant" icon={<CalendarClock size={18} />}>
+          Wiederkehrende Aufträge, z. B. jeden Morgen einen Statusbericht oder freitags ein Abhängigkeits-Update. Verpasste Läufe holt Leitstand beim nächsten Start einmal nach.
+        </Empty>
+      )}
+      {list.data && all.length > 0 && tasks.length === 0 && <Empty title="Keine geplanten Aufgaben gefunden">Suche oder Projektfilter ändern.</Empty>}
           <div className="flex flex-col">
             {tasks.map((t) => (
-              <div key={t.id} className="flex items-start gap-3 border-b border-[#F0EEEA] py-3.5">
+              <div key={t.id} className="flex items-start gap-3 border-b border-line-soft py-3.5">
                 <div className="pt-0.5">
                   <Switch checked={t.enabled} label={t.enabled ? 'Ausschalten' : 'Einschalten'} onChange={(on) => void act('hub.schedules.setEnabled', t.id, on).then(list.reload)} />
                 </div>
@@ -234,8 +241,6 @@ export function ScheduleView() {
               </div>
             ))}
           </div>
-        </div>
-      </div>
       {edit && (
         <ScheduleDialog
           initial={edit}
@@ -246,6 +251,29 @@ export function ScheduleView() {
           }}
         />
       )}
+    </>
+  )
+}
+
+export function ScheduleView() {
+  const s = useStore()
+  const [createSignal, setCreateSignal] = useState(0)
+  return (
+    <main className="flex min-w-0 flex-1 flex-col">
+      <div className="drag flex h-12 flex-none items-center px-4">
+        <HeaderLead />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
+          <div className="flex items-center gap-3">
+            <h1 className="m-0 font-serif text-[30px] font-normal">Geplante Aufgaben</h1>
+            <Button variant="primary" className="ml-auto" onClick={() => setCreateSignal((n) => n + 1)} disabled={s.projects.length === 0}>
+              <Plus size={14} /> Neue Aufgabe
+            </Button>
+          </div>
+          <ScheduleList createSignal={createSignal} />
+        </div>
+      </div>
     </main>
   )
 }

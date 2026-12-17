@@ -5,7 +5,7 @@ import { HomeTargetPicker, harnessBlocked, homeTargetLabel, type HomeTarget } fr
 import { UsageRing } from '../components/composer/UsageRing'
 import { ArtifactPreview, ArtifactThumb } from '../components/ArtifactPreview'
 import { act, invoke, useApi } from '../lib/api'
-import { usePref } from '../lib/prefs'
+import { getPref, PREF, setPref, usePref } from '../lib/prefs'
 import { toast } from '../lib/toast'
 import { useAllArtifacts, type ArtifactRow } from '../lib/artifacts'
 import { useStore } from '../lib/store'
@@ -30,6 +30,11 @@ export function HomeView() {
   // Noch nichts gewählt (null): mit Projekt der Koordinator, ohne Projekt automatisch
   const [savedTarget, setSavedTarget] = usePref<HomeTarget | null>('homeTarget', null)
   const [model, setModel] = useState<string | null>(null)
+  // Einmaliger Entwurf (z. B. Kachel „Etwas Neues erstellen“ der Bibliothek): übernehmen und sofort verwerfen
+  const [draft] = useState(() => getPref<string | null>(PREF.homeDraft, null))
+  useEffect(() => {
+    if (draft !== null) setPref(PREF.homeDraft, null)
+  }, [draft])
   // Ohne Projekt gibt es keinen Koordinator → automatisch
   const target: HomeTarget = !savedTarget ? (project ? 'coordinator' : 'auto') : !project && savedTarget === 'coordinator' ? 'auto' : savedTarget
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
@@ -108,6 +113,7 @@ export function HomeView() {
           <Composer
             size="lg"
             autoFocus
+            initial={draft ?? undefined}
             placeholder={placeholder}
             onSend={send}
             onFocus={prewarm}

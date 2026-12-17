@@ -1,38 +1,94 @@
-// Bibliothek (Block 5): Reiter, Suche über Titel und Textinhalt mit Hervorhebung, Filter (Quelle mit Logo, Projekt, Typ),
-// Sortierung, Raster/Liste mit echter Vorschau, Aktionen je Kachel, „Neu“-Menü. Filter werden per Pref gemerkt.
+// Bibliothek nach claude.ai: Titel mit Suche (⌘F), Reiter mit Unterstrich und in derselben Zeile Typ, Alle (Projekt/Quelle),
+// Raster/Liste, Sortieren und filtern, „Neu“. „Etwas Neues erstellen“ als Kachelreihe, Raster mit echter Vorschau, Liste,
+// Ordner (lokal), Anpinnen an die Seitenleiste, Kürzel auf der überfahrenen Karte. Docs erscheinen als Art „Dokumente“.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { CalendarClock, ChevronDown, Copy, Download, ExternalLink, FilePlus2, FileUp, FolderOpen, LayoutGrid, Link2, List, MessageSquare, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
-import { ARTIFACT_SOURCE_LABELS, type ArtifactSource, type LibraryItem, type ScheduledTask } from '@shared/api/hub'
-import { THREAD_STATUS_LABELS, type Project, type Thread } from '@shared/types'
+import {
+  CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  CopyPlus,
+  Download,
+  ExternalLink,
+  FilePlus2,
+  FileUp,
+  Folder,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  LayoutGrid,
+  Link2,
+  List,
+  MessageSquare,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Square,
+  SquareCheck,
+  Trash2,
+  X
+} from 'lucide-react'
+import { ARTIFACT_SOURCE_LABELS, type ArtifactSource, type HubDoc, type LibraryItem } from '@shared/api/hub'
+import type { Project, Thread } from '@shared/types'
 import { HarnessLogo, harnessName } from '../components/HarnessLogo'
 import { HeaderLead } from '../components/HeaderLead'
 import { ArtifactDetail } from '../components/hub/ArtifactDetail'
-import { ImportDialog, selectCls, type ImportMode } from '../components/hub/ImportDialog'
-import { Highlight, LibraryCard, LibraryRow } from '../components/hub/LibraryCard'
+import { ImportDialog, type ImportMode } from '../components/hub/ImportDialog'
+import { Highlight } from '../components/hub/LibraryCard'
 import { DOC_TEMPLATES } from '../components/docTemplates'
+import { CreateRow } from '../components/library/CreateRow'
+import { EntryCard, EntryRow, FolderCard, FolderRow } from '../components/library/EntryCard'
+import { noteOpened, refOf, useFolders, useOpened, usePins } from '../components/library/prefs'
+import { CREATE_TILES, TypeIcon, TypeSwatch, type CreateTile } from '../components/library/types'
 import { Menu, MenuButton, useMenuState, withClose, type MenuEntry } from '../components/Menu'
-import { Button, Empty, Field, inputCls, Modal, Spinner } from '../components/ui'
+import { confirmDialog } from '../components/controls'
+import { Button, Empty, Field, inputCls, Modal, ProjectIcon, Spinner } from '../components/ui'
 import { act, invoke, onUiEvent, useApi } from '../lib/api'
-import { KIND_TINT } from '../lib/artifacts'
-import { agoShort, cx, ld } from '../lib/format'
+import { agoShort, cx } from '../lib/format'
 import {
-  DEFAULT_LIBRARY_FILTERS,
+  activeFilterCount,
+  addFolder,
+  docEntry,
   effectiveFilters,
+  emptyContext,
   filterItems,
+  folderIndex,
+  forgetKey,
   gridMove,
   isImported,
+  LIBRARY_TABS,
+  LIBRARY_TYPES,
+  moveToFolder,
+  normalizeFilters,
+  OPENED_LABELS,
+  renameFolder,
+  SORT_LABELS,
   sortItems,
   sourceKeysOf,
+  STATUS_LABELS,
+  syncRefTitles,
   TAB_LABELS,
   titleMatches,
-  visibleTabs,
+  togglePinned,
+  typeOf,
+  TYPE_LABELS,
+  type LibraryEntry,
   type LibraryFilters,
-  type LibraryTab
+  type LibraryFolder,
+  type LibrarySort,
+  type LibraryStatus,
+  type LibraryTab,
+  type LibraryType,
+  type OpenedWithin
 } from '../lib/library'
-import { PREF, usePref } from '../lib/prefs'
+import { PREF, setPref, usePref } from '../lib/prefs'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
-import { Select } from '../components/controls'
+import { ScheduleList } from './ScheduleView'
 
 /** Threads aller Projekte, für Reiter „Chats“ und „Thread öffnen“. */
 function useThreads(projectIds: string[]): Thread[] {
@@ -51,6 +107,25 @@ function useThreads(projectIds: string[]): Thread[] {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tick])
   return list
+}
+
+/** Docs aller Projekte – erscheinen in der Bibliothek als „Dokumente“ und öffnen im Doc-Editor. */
+function useDocs(projects: Project[]): { docs: HubDoc[]; reload: () => void } {
+  const [docs, setDocs] = useState<HubDoc[]>([])
+  const [tick, setTick] = useState(0)
+  useEffect(() => onUiEvent((e) => e.type === 'project.updated' && setTick((t) => t + 1)), [])
+  const key = projects.map((p) => p.id).join(',')
+  useEffect(() => {
+    let alive = true
+    Promise.all(projects.map((p) => invoke('hub.docs.list', p.id).catch(() => [] as HubDoc[]))).then((all) => {
+      if (alive) setDocs(all.flat())
+    })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, tick])
+  return { docs, reload: () => setTick((t) => t + 1) }
 }
 
 /** Inhaltstreffer zur Suche (verzögert), id → Ausschnitt. */
@@ -76,94 +151,134 @@ function useContentHits(q: string, reloadKey: unknown): Map<string, string> {
   return hits
 }
 
-const DAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
-function rhythm(t: ScheduledTask): string {
-  if (t.frequency === 'daily') return `Täglich um ${t.time}`
-  const days = [1, 2, 3, 4, 5, 6, 0].filter((d) => t.weekdays.includes(d)).map((d) => DAYS[d])
-  return `${days.join(', ')} um ${t.time}`
-}
-
 function sourceLabel(key: string): string {
+  if (key === 'imported') return 'Nur Importierte'
+  if (key === 'docs') return 'Docs'
   if (key.startsWith('h:')) return harnessName(key.slice(2))
   return ARTIFACT_SOURCE_LABELS[key as ArtifactSource] ?? key
 }
 
-/** Kacheln „Etwas Neues erstellen“ – nur Funktionen, die es wirklich gibt. */
-const CREATE_TILES: { id: 'doc' | 'html' | 'file' | 'link' | 'schedule'; label: string; mark: ReactNode; bg: string; fg: string }[] = [
-  { id: 'doc', label: 'Doc aus Vorlage', mark: 'D', bg: ld('#DCE7FB', 'rgba(138,168,240,0.16)'), fg: ld('#2F55B5', '#9DB6F2') },
-  { id: 'html', label: 'HTML importieren', mark: 'H', bg: ld('#E3DDF8', 'rgba(167,150,240,0.16)'), fg: ld('#5B46C2', '#B5A8F2') },
-  { id: 'file', label: 'Datei importieren', mark: '↓', bg: ld('#E6E4DF', 'rgba(255,255,255,0.07)'), fg: ld('#33322F', '#DCDAD3') },
-  { id: 'link', label: 'Link speichern', mark: <Link2 size={20} />, bg: ld('#D5EFD9', 'rgba(124,195,154,0.16)'), fg: ld('#2E7D45', '#8FD0AB') },
-  { id: 'schedule', label: 'Geplante Aufgabe', mark: <CalendarClock size={20} />, bg: ld('#F8DCCB', 'rgba(232,165,138,0.16)'), fg: ld('#A8501E', '#E8A58A') }
-]
+const check = (on: boolean) => (on ? <SquareCheck size={15} /> : <Square size={15} className="text-faint" />)
+const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`)
+const tbBtn =
+  'inline-flex h-8 flex-none items-center gap-1 rounded-lg px-2.5 text-[13px] transition-colors duration-[120ms] outline-none hover:bg-hover hover:text-ink focus-visible:shadow-[0_0_0_2px_var(--c-accent)] aria-expanded:bg-hover aria-expanded:text-ink'
+
+type MenuTarget = { type: 'entry'; key: string } | { type: 'folder'; id: string }
+type FolderDialog = { mode: 'new'; moveKey?: string } | { mode: 'rename'; folder: LibraryFolder }
 
 export function LibraryView() {
   const s = useStore()
   const projects = s.projects.filter((p) => !p.archived)
+  const archived = useMemo(() => new Set(s.projects.filter((p) => p.archived).map((p) => p.id)), [s.projects])
   const arts = useApi('hub.artifacts.library', [], (e) => (e.type === 'message.created' && e.message.kind === 'artifact') || e.type === 'project.updated')
-  const schedules = useApi('hub.schedules.list', [null], (e) => e.type === 'thread.updated')
+  const { docs, reload: reloadDocs } = useDocs(s.projects)
   const threads = useThreads(projects.map((p) => p.id))
   const threadById = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads])
-  const items = useMemo(() => arts.data ?? [], [arts.data])
+  const projectName = (id: string) => s.projects.find((p) => p.id === id)?.name ?? ''
+  const items = useMemo<LibraryEntry[]>(
+    () => [...(arts.data ?? []), ...docs.map((d) => docEntry(d, s.projects.find((p) => p.id === d.projectId)?.name ?? ''))],
+    [arts.data, docs, s.projects]
+  )
+  const byKey = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])
 
-  const [saved, setSaved] = usePref<LibraryFilters>(PREF.library, DEFAULT_LIBRARY_FILTERS)
+  const [pins, setPins] = usePins()
+  const [opened, setOpened] = useOpened()
+  const [folders, setFolders] = useFolders()
+  const pinnedKeys = useMemo(() => new Set(pins.map((p) => p.key)), [pins])
+  const openedMap = useMemo(() => new Map(opened.map((o) => [o.key, o.at])), [opened])
+  const folderOf = useMemo(() => folderIndex(folders), [folders])
+
+  const [saved, setSaved] = usePref<unknown>(PREF.library, {})
   const [q, setQ] = useState('')
+  const [folderId, setFolderId] = useState<string | null>(null)
   const [open, setOpen] = useState<LibraryItem | null>(null)
   const [importMode, setImportMode] = useState<ImportMode | null>(null)
-  const [renaming, setRenaming] = useState<LibraryItem | null>(null)
-  const [deleting, setDeleting] = useState<LibraryItem | null>(null)
+  const [renaming, setRenaming] = useState<LibraryEntry | null>(null)
+  const [deleting, setDeleting] = useState<LibraryEntry | null>(null)
+  const [folderDialog, setFolderDialog] = useState<FolderDialog | null>(null)
+  const [scheduleSignal, setScheduleSignal] = useState(0)
+  const [searchFocused, setSearchFocused] = useState(false)
   const actionMenu = useMenuState()
-  const [menuItem, setMenuItem] = useState<LibraryItem | null>(null)
-  const templateMenu = useMenuState()
+  const [menuTarget, setMenuTarget] = useState<MenuTarget | null>(null)
+  const hoverKey = useRef<string | null>(null)
   const cardRefs = useRef<(HTMLDivElement | null)[]>([])
   const searchRef = useRef<HTMLInputElement>(null)
 
-  const counts = {
-    artifacts: items.filter((i) => !isImported(i)).length,
-    imported: items.filter(isImported).length,
-    chats: threads.length,
-    schedules: (schedules.data ?? []).length
-  }
-  const tabs = visibleTabs(counts)
-  const merged = { ...DEFAULT_LIBRARY_FILTERS, ...saved }
-  // Quellen-Chips nur für den gewählten Reiter (unter „Artefakte“ keine Import-Quellen und umgekehrt)
-  const sourceKeys = useMemo(
-    () => sourceKeysOf(items.filter((i) => (merged.tab === 'artifacts' ? !isImported(i) : merged.tab === 'imported' ? isImported(i) : true))),
-    [items, merged.tab]
-  )
-  const f = effectiveFilters(merged, { projectIds: projects.map((p) => p.id), sourceKeys, tabs })
-  const set = (patch: Partial<LibraryFilters>) => setSaved((prev) => ({ ...DEFAULT_LIBRARY_FILTERS, ...prev, ...patch }))
+  const merged = useMemo(() => normalizeFilters(saved), [saved])
+  const sourceKeys = useMemo(() => sourceKeysOf(items), [items])
+  const f = effectiveFilters(merged, { projectIds: projects.map((p) => p.id), sourceKeys })
+  const set = (patch: Partial<LibraryFilters>) => setSaved((prev: unknown) => ({ ...normalizeFilters(prev), ...patch }))
+  const folder = f.tab === 'artifacts' && folderId ? (folders.find((x) => x.id === folderId) ?? null) : null
   const hits = useContentHits(q, arts.data)
-  const list = useMemo(() => filterItems(items, f, q, new Set(hits.keys())), [items, f.tab, f.source, f.projectId, f.kind, f.sort, q, hits]) // eslint-disable-line react-hooks/exhaustive-deps
+  const list = useMemo(
+    () =>
+      f.tab === 'recent' || f.tab === 'artifacts'
+        ? filterItems(items, f, q, emptyContext({ contentHits: new Set(hits.keys()), opened: openedMap, pinned: pinnedKeys, archivedProjects: archived, folderOf, folderId: folder?.id ?? null }))
+        : [],
+    [items, f.tab, f.types.join(), f.source, f.projectId, f.sort, f.opened, f.status, f.pinnedOnly, q, hits, openedMap, pinnedKeys, archived, folderOf, folder?.id] // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  const shownFolders = f.tab === 'artifacts' && !folder ? folders.filter((x) => titleMatches(x.name, q)) : []
   cardRefs.current.length = list.length
-  const artifactTab = f.tab === 'recent' || f.tab === 'artifacts' || f.tab === 'imported'
-  const filtered = f.source !== 'all' || f.projectId !== 'all' || f.kind !== 'all' || !!q.trim()
+  const artifactTab = f.tab === 'recent' || f.tab === 'artifacts'
+  const filterCount = activeFilterCount(f)
+  const filtered = filterCount > 0 || !!q.trim()
   const resetFilters = () => {
-    set({ source: 'all', projectId: 'all', kind: 'all' })
+    set({ types: [], source: 'all', projectId: 'all', opened: 'any', status: 'all', pinnedOnly: false })
     setQ('')
   }
+  const switchTab = (t: LibraryTab) => {
+    setFolderId(null)
+    set({ tab: t })
+  }
 
-  // Aus der Suche (⌘K): Artefakt direkt öffnen
+  // Titel in Seitenleisten-Verweisen aktuell halten (nach Umbenennen), Gelöschtes vergessen
+  useEffect(() => {
+    if (!arts.data) return
+    const titles = new Map(items.map((i) => [i.id, i.title]))
+    const p2 = syncRefTitles(pins, titles)
+    if (p2 !== pins) setPins(p2)
+    const o2 = syncRefTitles(opened, titles)
+    if (o2 !== opened) setOpened(o2)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items])
+
+  // ---------- Öffnen ----------
+  const openEntry = (e: LibraryEntry) => {
+    noteOpened(refOf(e))
+    if (e.docId) return s.openDoc(e.projectId, e.docId)
+    setOpen(e)
+  }
+  // Aus der Suche (⌘K) oder der Seitenleiste: Artefakt direkt öffnen
   const { focus, clearFocus } = s
   useEffect(() => {
     if (focus?.kind !== 'artifact' || !arts.data) return
     const hit = arts.data.find((a) => a.id === focus.id)
-    if (hit) setOpen(hit)
+    if (hit) {
+      noteOpened(refOf(hit))
+      setOpen(hit)
+    } else toast.info('Artefakt gibt es nicht mehr')
     clearFocus()
   }, [focus, arts.data, clearFocus])
   // ⌘F fokussiert die Suche
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         searchRef.current?.focus()
+        searchRef.current?.select()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // ---------- Neu ----------
   const targetProject: Project | undefined = projects.find((p) => p.id === f.projectId) ?? projects.find((p) => p.id === s.projectId) ?? projects[0]
+  const noProject = projects.length === 0 ? 'Erst ein Projekt anlegen' : undefined
+  const startDraft = (tile: CreateTile) => {
+    setPref(PREF.homeDraft, tile.prompt || null)
+    s.go('home')
+  }
   const templateItems = (): MenuEntry[] =>
     targetProject
       ? [
@@ -191,36 +306,128 @@ export function LibraryView() {
           }
         ]
       : [{ label: 'Erst ein Projekt anlegen', disabled: 'Docs und Importe landen in einem Projekt', icon: <FilePlus2 size={15} /> }]
-  const noProject = projects.length === 0 ? 'Erst ein Projekt anlegen' : undefined
-  const newItems = (): MenuEntry[] => [
-    { label: 'Doc aus Vorlage', icon: <FilePlus2 size={15} />, submenu: templateItems(), disabled: noProject },
-    { kind: 'separator' },
-    { label: 'HTML-Datei importieren …', icon: <FileUp size={15} />, onSelect: () => setImportMode('html'), disabled: noProject },
-    { label: 'Datei importieren …', icon: <FileUp size={15} />, onSelect: () => setImportMode('file'), disabled: noProject },
-    { label: 'Link speichern …', icon: <Link2 size={15} />, onSelect: () => setImportMode('link'), disabled: noProject },
-    { kind: 'separator' },
-    { label: 'Geplante Aufgabe …', icon: <CalendarClock size={15} />, onSelect: () => s.go('schedule') }
-  ]
-  const createTile = (id: (typeof CREATE_TILES)[number]['id'], el: HTMLElement) => {
-    if (id === 'schedule') return s.go('schedule')
-    if (!targetProject) return toast.info('Lege zuerst ein Projekt an.')
-    if (id === 'doc') return templateMenu.openAt(el)
-    setImportMode(id)
+  const tileItem = (id: CreateTile['id']): MenuEntry => {
+    const t = CREATE_TILES.find((x) => x.id === id)!
+    return { label: t.label, icon: <TypeSwatch color={t.color} icon={t.icon} size={18} />, onSelect: () => startDraft(t) }
   }
+  const newItems = (): MenuEntry[] => [
+    tileItem('document'),
+    tileItem('slides'),
+    tileItem('table'),
+    tileItem('design'),
+    {
+      label: 'Weitere Typen',
+      icon: <span className="w-[18px]" />,
+      submenu: [
+        tileItem('data'),
+        tileItem('whiteboard'),
+        tileItem('custom'),
+        { kind: 'separator' },
+        { label: 'Doc aus Vorlage', icon: <FilePlus2 size={15} />, submenu: templateItems(), disabled: noProject },
+        {
+          label: 'Geplante Aufgabe …',
+          icon: <CalendarClock size={15} />,
+          onSelect: () => {
+            switchTab('schedules')
+            setScheduleSignal((n) => n + 1)
+          },
+          disabled: noProject
+        }
+      ]
+    },
+    { kind: 'separator' },
+    { label: 'Neuer Ordner', icon: <FolderPlus size={15} />, onSelect: () => setFolderDialog({ mode: 'new' }) },
+    { kind: 'separator' },
+    { label: 'HTML importieren', icon: <FileUp size={15} />, onSelect: () => setImportMode('html'), disabled: noProject },
+    { label: 'Datei importieren', icon: <FileUp size={15} />, onSelect: () => setImportMode('file'), disabled: noProject },
+    { label: 'Link speichern', icon: <Link2 size={15} />, onSelect: () => setImportMode('link'), disabled: noProject }
+  ]
 
   // ---------- Aktionen ----------
-  const copy = async (a: LibraryItem) => {
+  const dataDir = s.info?.dataDir
+  const filePathOf = (a: LibraryEntry): string | null => {
+    if (a.docId || a.kind === 'link' || !dataDir) return null
+    const dir = a.path.includes('/') ? a.path.slice(0, a.path.lastIndexOf('/')) : ''
+    const name = a.fileName ?? a.path.split('/').pop() ?? a.path
+    return `${dataDir}/artifacts/${dir ? dir + '/' : ''}${name}`
+  }
+  const togglePin = (a: LibraryEntry) => {
+    const was = pinnedKeys.has(a.id)
+    setPins(togglePinned(pins, refOf(a), new Date().toISOString()))
+    toast.success(was ? 'Von der Seitenleiste gelöst' : 'An die Seitenleiste angepinnt')
+  }
+  const copyPath = async (a: LibraryEntry) => {
+    const text = a.kind === 'link' ? (a.originUrl ?? a.path) : filePathOf(a)
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(a.kind === 'link' ? 'Link kopiert' : 'Pfad kopiert')
+    } catch {
+      toast.error('Konnte nicht in die Zwischenablage kopieren')
+    }
+  }
+  const copyContent = async (a: LibraryEntry) => {
     const kind = await act('hub.artifacts.copy', a.id)
     if (kind) toast.success(kind === 'image' ? 'Bild kopiert' : kind === 'link' ? 'Link kopiert' : 'Inhalt kopiert')
   }
-  const exportItem = async (a: LibraryItem) => {
+  const exportItem = async (a: LibraryEntry) => {
     const path = await act('hub.artifacts.export', a.id)
     if (path) toast.success(`Exportiert nach ${path}`)
   }
-  const actionItems = (a: LibraryItem): MenuEntry[] => {
-    const thread = a.threadId ? threadById.get(a.threadId) : undefined
+  const duplicate = async (a: LibraryEntry) => {
+    const title = `${a.title} (Kopie)`
+    if (a.docId) {
+      const doc = docs.find((d) => d.id === a.docId)
+      const copy = doc && (await act('hub.docs.create', a.projectId, title))
+      if (!doc || !copy) return
+      await act('hub.docs.save', copy.id, { content: doc.content })
+      reloadDocs()
+    } else if (a.kind === 'link') {
+      if (!(await act('hub.artifacts.importLink', { projectId: a.projectId, url: a.originUrl ?? a.path, title, source: isImported(a) ? a.source : 'link' }))) return
+      arts.reload()
+    } else {
+      const filePath = filePathOf(a)
+      if (!filePath || !(await act('hub.artifacts.importFile', { projectId: a.projectId, filePath, title, source: isImported(a) ? a.source : 'upload' }))) return
+      arts.reload()
+    }
+    toast.success(`„${title}“ angelegt`)
+  }
+  const moveItems = (a: LibraryEntry): MenuEntry[] => {
+    const current = folderOf.get(a.id) ?? null
     return [
-      { label: 'Öffnen', icon: <ExternalLink size={15} />, shortcut: '↵', onSelect: () => setOpen(a) },
+      { label: 'Oberste Ebene', icon: <FolderOpen size={15} />, checked: current === null, onSelect: () => setFolders(moveToFolder(folders, a.id, null)) },
+      ...folders.map<MenuEntry>((x) => ({
+        id: 'f:' + x.id,
+        label: x.name,
+        icon: <Folder size={15} />,
+        checked: current === x.id,
+        onSelect: () => {
+          setFolders(moveToFolder(folders, a.id, x.id))
+          toast.success(`Nach „${x.name}“ verschoben`)
+        }
+      })),
+      { kind: 'separator' },
+      { label: 'Neuer Ordner …', icon: <FolderPlus size={15} />, onSelect: () => setFolderDialog({ mode: 'new', moveKey: a.id }) }
+    ]
+  }
+  const actionItems = (a: LibraryEntry): MenuEntry[] => {
+    const thread = a.threadId ? threadById.get(a.threadId) : undefined
+    const pinned = pinnedKeys.has(a.id)
+    const noFile = a.missing ? 'Dateien fehlen' : undefined
+    return [
+      { label: pinned ? 'Von der Seitenleiste lösen' : 'An die Seitenleiste anpinnen', icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, shortcut: 'P', onSelect: () => togglePin(a) },
+      { label: 'Umbenennen', icon: <Pencil size={15} />, shortcut: 'R', onSelect: () => setRenaming(a) },
+      { label: 'Duplizieren', icon: <CopyPlus size={15} />, onSelect: () => void duplicate(a), disabled: a.docId ? undefined : noFile },
+      {
+        label: a.kind === 'link' && !a.docId ? 'Link kopieren' : 'Pfad kopieren',
+        icon: <Link2 size={15} />,
+        shortcut: 'C',
+        onSelect: () => void copyPath(a),
+        disabled: a.docId ? 'Docs liegen in der Datenbank, nicht als Datei' : undefined
+      },
+      { label: 'Verschieben nach', icon: <FolderInput size={15} />, submenu: moveItems(a) },
+      { kind: 'separator' },
+      { label: 'Öffnen', icon: <ExternalLink size={15} />, shortcut: '↵', onSelect: () => openEntry(a) },
       {
         label: 'Im Projekt zeigen',
         icon: <FolderOpen size={15} />,
@@ -233,21 +440,67 @@ export function LibraryView() {
       ...(a.threadId
         ? [{ label: 'Thread öffnen', icon: <MessageSquare size={15} />, onSelect: () => thread && s.openThread(thread.projectId, thread.id, thread.title), disabled: thread ? undefined : 'Thread gibt es nicht mehr' } as MenuEntry]
         : []),
+      ...(a.docId
+        ? []
+        : ([
+            { label: 'Inhalt kopieren', icon: <Copy size={15} />, onSelect: () => void copyContent(a), disabled: noFile },
+            { label: 'Exportieren …', icon: <Download size={15} />, onSelect: () => void exportItem(a), disabled: noFile }
+          ] as MenuEntry[])),
       { kind: 'separator' },
-      { label: a.kind === 'link' ? 'Link kopieren' : 'Kopieren', icon: <Copy size={15} />, onSelect: () => void copy(a), disabled: a.missing ? 'Dateien fehlen' : undefined },
-      { label: 'Exportieren …', icon: <Download size={15} />, onSelect: () => void exportItem(a), disabled: a.missing ? 'Dateien fehlen' : undefined },
-      { label: 'Umbenennen …', icon: <Pencil size={15} />, onSelect: () => setRenaming(a) },
-      { kind: 'separator' },
-      { label: 'Löschen …', icon: <Trash2 size={15} />, danger: true, shortcut: '⌫', onSelect: () => setDeleting(a) }
+      { label: 'Löschen', icon: <Trash2 size={15} />, danger: true, shortcut: '⌫', onSelect: () => setDeleting(a), disabled: a.docId ? 'Docs lassen sich noch nicht löschen' : undefined }
     ]
   }
-  const openMenu = (a: LibraryItem, anchor: HTMLElement | { x: number; y: number }) => {
-    setMenuItem(a)
+  const removeFolder = async (x: LibraryFolder) => {
+    if (!(await confirmDialog(`Ordner „${x.name}“ löschen? Die ${x.itemIds.length} Einträge darin bleiben erhalten und wandern auf die oberste Ebene.`, { title: 'Ordner löschen', confirmLabel: 'Löschen', danger: true })))
+      return
+    setFolders(folders.filter((y) => y.id !== x.id))
+    if (folderId === x.id) setFolderId(null)
+  }
+  const folderItems = (x: LibraryFolder): MenuEntry[] => [
+    { label: 'Öffnen', icon: <FolderOpen size={15} />, onSelect: () => openFolder(x) },
+    { label: 'Umbenennen', icon: <Pencil size={15} />, shortcut: 'R', onSelect: () => setFolderDialog({ mode: 'rename', folder: x }) },
+    { kind: 'separator' },
+    { label: 'Ordner löschen', icon: <Trash2 size={15} />, danger: true, onSelect: () => void removeFolder(x) }
+  ]
+  const openFolder = (x: LibraryFolder) => {
+    if (f.tab !== 'artifacts') set({ tab: 'artifacts' })
+    setFolderId(x.id)
+    setQ('')
+  }
+  const openMenu = (target: MenuTarget, anchor: HTMLElement | { x: number; y: number }) => {
+    setMenuTarget(target)
     if (anchor instanceof HTMLElement) actionMenu.openAt(anchor)
     else actionMenu.openAtPoint(anchor.x, anchor.y)
   }
+  const closeMenu = () => {
+    actionMenu.close()
+    setMenuTarget(null)
+  }
+  const menuEntry = menuTarget?.type === 'entry' ? byKey.get(menuTarget.key) : undefined
+  const menuFolder = menuTarget?.type === 'folder' ? folders.find((x) => x.id === menuTarget.id) : undefined
 
   // ---------- Tastatur ----------
+  const overlay = !!(open || importMode || renaming || deleting || folderDialog || actionMenu.anchor || s.dialog)
+  // Kürzel auf der überfahrenen bzw. fokussierten Karte: P anpinnen, R umbenennen, C Pfad kopieren
+  useEffect(() => {
+    if (overlay || !artifactTab) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+      const t = e.target as HTMLElement
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return
+      if (document.querySelector('[data-popover-layer], [data-confirm]')) return
+      const a = hoverKey.current ? byKey.get(hoverKey.current) : undefined
+      if (!a) return
+      const k = e.key.toLowerCase()
+      if (k === 'p') togglePin(a)
+      else if (k === 'r') setRenaming(a)
+      else if (k === 'c' && !a.docId) void copyPath(a)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
   const columns = (): number => {
     if (f.layout === 'list') return 1
     const els = cardRefs.current.filter(Boolean) as HTMLDivElement[]
@@ -260,15 +513,15 @@ export function LibraryView() {
     if (!a) return
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
-      return setOpen(a)
+      return openEntry(a)
     }
-    if (e.key === 'Backspace' || e.key === 'Delete') {
+    if ((e.key === 'Backspace' || e.key === 'Delete') && !a.docId) {
       e.preventDefault()
       return setDeleting(a)
     }
     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
       e.preventDefault()
-      return openMenu(a, e.currentTarget)
+      return openMenu({ type: 'entry', key: a.id }, e.currentTarget)
     }
     const next = gridMove(index, e.key, list.length, columns())
     if (next !== index && next >= 0) {
@@ -279,34 +532,119 @@ export function LibraryView() {
   }
 
   const chats = useMemo(
-    () => sortItems(threads.filter((t) => (f.projectId === 'all' || t.projectId === f.projectId) && titleMatches(t.title, q)).map((t) => ({ ...t, createdAt: t.updatedAt })), f.sort),
+    () => sortItems(threads.filter((t) => (f.projectId === 'all' || t.projectId === f.projectId) && titleMatches(t.title, q)).map((t) => ({ ...t, createdAt: t.updatedAt })), f.sort === 'title' ? 'title' : 'edited'),
     [threads, f.projectId, f.sort, q]
   )
-  const tasks = useMemo(
-    () => sortItems((schedules.data ?? []).filter((t) => (f.projectId === 'all' || t.projectId === f.projectId) && titleMatches(t.title, q)).map((t) => ({ ...t, createdAt: t.updatedAt })), f.sort),
-    [schedules.data, f.projectId, f.sort, q]
-  )
-  const projectName = (id: string) => s.projects.find((p) => p.id === id)?.name ?? ''
 
-  const pill = (active: boolean) =>
-    cx('inline-flex h-[30px] items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors', active ? 'border-ink bg-ink text-surface' : 'border-line2 bg-surface text-ink2 hover:bg-hover')
+  // ---------- Werkzeugzeile ----------
+  const typeCounts = useMemo(() => {
+    const m = new Map<LibraryType, number>()
+    for (const i of items) m.set(typeOf(i), (m.get(typeOf(i)) ?? 0) + 1)
+    return m
+  }, [items])
+  const toggleType = (t: LibraryType) => set({ types: f.types.includes(t) ? f.types.filter((x) => x !== t) : [...f.types, t] })
+  const typeItems = (): MenuEntry[] => [
+    ...LIBRARY_TYPES.filter((t) => typeCounts.get(t) || f.types.includes(t) || ['document', 'slides', 'table', 'design', 'data'].includes(t)).map<MenuEntry>((t) => ({
+      id: 't:' + t,
+      label: TYPE_LABELS[t],
+      icon: check(f.types.includes(t)),
+      hint: (
+        <span className="flex items-center gap-1.5">
+          {typeCounts.get(t) ?? 0}
+          <TypeIcon type={t} size={14} />
+        </span>
+      ),
+      keepOpen: true,
+      onSelect: () => toggleType(t)
+    })),
+    ...(f.types.length ? ([{ kind: 'separator' }, { label: 'Alle Typen', icon: <X size={15} />, onSelect: () => set({ types: [] }) }] as MenuEntry[]) : [])
+  ]
+  const projectItems = (): MenuEntry[] => [
+    { label: 'Alle Projekte', checked: f.projectId === 'all', onSelect: () => set({ projectId: 'all' }) },
+    { kind: 'separator' },
+    ...projects.map<MenuEntry>((p) => ({ id: 'p:' + p.id, label: p.name, icon: <ProjectIcon id={p.id} name={p.name} color={p.color} size={16} />, checked: f.projectId === p.id, onSelect: () => set({ projectId: p.id }) }))
+  ]
+  const sourceItems = (): MenuEntry[] => [
+    { label: 'Alle Quellen', checked: f.source === 'all', onSelect: () => set({ source: 'all' }) },
+    { label: 'Nur Importierte', checked: f.source === 'imported', onSelect: () => set({ source: 'imported' }), disabled: items.some(isImported) ? undefined : 'Noch nichts importiert' },
+    { kind: 'separator' },
+    ...sourceKeys.map<MenuEntry>((k) => ({
+      id: 's:' + k,
+      label: sourceLabel(k),
+      icon: k.startsWith('h:') ? <HarnessLogo harness={k.slice(2)} size={15} /> : undefined,
+      checked: f.source === k,
+      onSelect: () => set({ source: k })
+    }))
+  ]
+  const allItems = (): MenuEntry[] => [
+    { label: 'Projekt', icon: <FolderOpen size={15} />, hint: f.projectId === 'all' ? 'Alle' : projectName(f.projectId), submenu: projectItems() },
+    ...(artifactTab ? [{ label: 'Quelle', icon: <SlidersHorizontal size={15} />, hint: f.source === 'all' ? 'Alle' : sourceLabel(f.source), submenu: sourceItems() } as MenuEntry] : [])
+  ]
+  const allLabel = f.projectId !== 'all' && f.source !== 'all' && artifactTab ? '2 Filter' : f.projectId !== 'all' ? projectName(f.projectId) : f.source !== 'all' && artifactTab ? sourceLabel(f.source) : 'Alle'
+  const radio = <T extends string>(labels: Record<T, string>, value: T, onPick: (v: T) => void): MenuEntry[] =>
+    (Object.keys(labels) as T[]).map((k) => ({ id: k, label: labels[k], checked: value === k, onSelect: () => onPick(k) }))
+  const sortItemsMenu = (): MenuEntry[] => [
+    { label: 'Sortieren nach', hint: SORT_LABELS[f.sort], submenu: radio<LibrarySort>(SORT_LABELS, f.sort, (v) => set({ sort: v })) },
+    ...(artifactTab
+      ? ([
+          { label: 'Status', hint: STATUS_LABELS[f.status], submenu: radio<LibraryStatus>(STATUS_LABELS, f.status, (v) => set({ status: v })) },
+          { label: 'Öffnungsdatum', hint: OPENED_LABELS[f.opened], submenu: radio<OpenedWithin>(OPENED_LABELS, f.opened, (v) => set({ opened: v })) },
+          { label: 'Angepinnt', hint: f.pinnedOnly ? 'Nur angepinnte' : 'Alle', icon: undefined, keepOpen: true, checked: f.pinnedOnly, onSelect: () => set({ pinnedOnly: !f.pinnedOnly }) }
+        ] as MenuEntry[])
+      : []),
+    ...(filterCount ? ([{ kind: 'separator' }, { label: 'Filter zurücksetzen', icon: <X size={15} />, onSelect: resetFilters }] as MenuEntry[]) : [])
+  ]
+
+  const entryProps = (a: LibraryEntry, i: number) => ({
+    item: a,
+    q,
+    snippet: q.trim() && !titleMatches(a.title, q) ? hits.get(a.id) : undefined,
+    index: i,
+    openedAt: openedMap.get(a.id),
+    pinned: pinnedKeys.has(a.id),
+    sort: f.sort,
+    menuOpen: menuTarget?.type === 'entry' && menuTarget.key === a.id,
+    onOpen: () => openEntry(a),
+    onMenu: (anchor: HTMLElement | { x: number; y: number }) => openMenu({ type: 'entry', key: a.id }, anchor),
+    onKeyNav,
+    onHover: (on: boolean) => {
+      if (on) hoverKey.current = a.id
+      else if (hoverKey.current === a.id) hoverKey.current = null
+    }
+  })
+  const folderProps = (x: LibraryFolder) => ({
+    folder: x,
+    count: x.itemIds.filter((k) => byKey.has(k)).length,
+    q,
+    menuOpen: menuTarget?.type === 'folder' && menuTarget.id === x.id,
+    onOpen: () => openFolder(x),
+    onMenu: (anchor: HTMLElement | { x: number; y: number }) => openMenu({ type: 'folder', id: x.id }, anchor)
+  })
+  const grid = f.layout === 'grid'
 
   return (
     <main className="flex min-w-0 flex-1 flex-col">
       <div className="drag flex h-12 flex-none items-center px-4">
         <HeaderLead />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
-          <div className="flex items-center gap-3">
-            <h1 className="m-0 font-serif text-[30px] font-normal text-ink">Deine Bibliothek</h1>
-            <label className="ml-auto flex h-[34px] w-[240px] items-center gap-2 rounded-[9px] bg-raised2 px-2.5 text-[13px] text-faint focus-within:shadow-[0_0_0_3px_rgba(201,106,74,0.14)]">
-              <Search size={14} />
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+        <div className="mx-auto flex w-full max-w-[934px] flex-col px-8 pt-3 pb-12">
+          <div className="flex items-center gap-4">
+            <h1 className="m-0 min-w-0 truncate font-serif text-[30px] leading-tight font-normal text-ink">Deine Bibliothek</h1>
+            <label
+              className={cx(
+                'ml-auto flex h-9 w-[220px] flex-none items-center gap-2 rounded-[10px] border px-2.5 text-[14px] text-muted transition-[border-color,box-shadow] duration-[120ms]',
+                searchFocused ? 'border-line3 shadow-[0_0_0_3px_rgba(201,106,74,0.14)]' : 'border-line2 hover:border-line3'
+              )}
+            >
+              <Search size={15} className="flex-none" />
               <input
                 ref={searchRef}
                 aria-label="Suchen"
-                placeholder="Titel und Inhalt suchen"
+                placeholder="Suchen"
                 value={q}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setSearchFocused(false)}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape' && q) {
@@ -318,219 +656,175 @@ export function LibraryView() {
                     cardRefs.current[0]?.focus()
                   }
                 }}
-                className="min-w-0 flex-1 border-0 bg-transparent text-ink outline-none placeholder:text-faint"
+                className="min-w-0 flex-1 border-0 bg-transparent text-ink outline-none placeholder:text-muted"
               />
-              {q && (
-                <button aria-label="Suche leeren" onClick={() => setQ('')} className="text-faint hover:text-ink">
-                  <X size={13} />
+              {q ? (
+                <button aria-label="Suche leeren" onClick={() => setQ('')} className="flex-none text-faint transition-colors hover:text-ink">
+                  <X size={14} />
                 </button>
+              ) : (
+                <kbd className="flex-none rounded-[5px] border border-line2 px-1 font-sans text-[11px] leading-[16px] text-faint">⌘F</kbd>
               )}
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center gap-[18px] border-b border-line-soft">
-            <div role="tablist" aria-label="Bereich" className="flex flex-wrap gap-[18px]">
-              {tabs.map((t) => (
+          <div className="mt-5 flex items-end gap-4 border-b border-line">
+            <div role="tablist" aria-label="Bereich" className="flex min-w-0 flex-none gap-5">
+              {LIBRARY_TABS.map((t) => (
                 <button
                   key={t}
                   role="tab"
                   aria-selected={f.tab === t}
-                  onClick={() => set({ tab: t })}
-                  className={cx('-mb-px border-b-2 pb-2.5 text-[14px] transition-colors', f.tab === t ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}
+                  onClick={() => switchTab(t)}
+                  className={cx(
+                    '-mb-px border-b-2 pt-1 pb-2.5 text-[14px] whitespace-nowrap transition-colors duration-[120ms] outline-none focus-visible:text-ink',
+                    f.tab === t ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink'
+                  )}
                 >
                   {TAB_LABELS[t]}
                 </button>
               ))}
             </div>
-            <span className="ml-auto flex items-center gap-2 pb-2">
+            <div className="ml-auto flex min-w-0 items-center gap-1 pb-1.5 text-text2">
               {artifactTab && (
-                <Select
-                  label="Typ"
-                  size="sm"
-                  className="w-[120px] flex-none text-[13px]"
-                  width={160}
-                  value={f.kind}
-                  onChange={(v) => set({ kind: v as LibraryFilters['kind'] })}
-                  options={[{ value: 'all', label: 'Typ: alle' }, ...Object.entries(KIND_TINT).map(([k, v]) => ({ value: k, label: v.label }))]}
-                />
+                <MenuButton label="Typ" title="Nach Typ filtern" items={typeItems} placement="bottom-end" width={230} className={cx(tbBtn, f.types.length > 0 && 'text-ink')}>
+                  Typ{f.types.length ? <span className="rounded-full bg-active px-1.5 text-[11px] text-ink">{f.types.length}</span> : null}
+                  <ChevronDown size={14} className="text-muted" />
+                </MenuButton>
               )}
-              <MenuButton label="Neu erstellen oder importieren" title="Neu" items={newItems} placement="bottom-end" width={250} className="inline-flex h-8 items-center gap-1 rounded-lg bg-ink px-3 text-[13px] font-medium text-surface hover:opacity-90">
-                <Plus size={14} /> Neu <ChevronDown size={13} />
+              {f.tab !== 'schedules' || projects.length > 1 ? (
+                <MenuButton label="Projekt und Quelle" title="Nach Projekt und Quelle filtern" items={allItems} placement="bottom-end" width={240} className={cx(tbBtn, 'max-w-[170px]', allLabel !== 'Alle' && 'text-ink')}>
+                  <span className="truncate">{allLabel}</span>
+                  <ChevronDown size={14} className="flex-none text-muted" />
+                </MenuButton>
+              ) : null}
+              {artifactTab && <LayoutToggle value={f.layout} onChange={(v) => set({ layout: v })} />}
+              {f.tab !== 'schedules' && (
+                <MenuButton
+                  label="Sortieren und filtern"
+                  items={sortItemsMenu}
+                  placement="bottom-end"
+                  width={270}
+                  className={cx(tbBtn, 'relative w-8 justify-center px-0', (filterCount > 0 || f.pinnedOnly) && 'text-ink')}
+                >
+                  <SlidersHorizontal size={15} />
+                  {f.opened !== 'any' || f.status !== 'all' || f.pinnedOnly ? <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-accent" /> : null}
+                </MenuButton>
+              )}
+              <MenuButton
+                label="Neu erstellen oder importieren"
+                title="Neu"
+                items={newItems}
+                placement="bottom-end"
+                width={240}
+                className="ml-1 inline-flex h-8 flex-none items-center gap-1 rounded-lg bg-ink pr-2 pl-3 text-[13px] font-medium text-surface transition-opacity duration-[120ms] outline-none hover:opacity-90 focus-visible:shadow-[0_0_0_2px_var(--c-bg),0_0_0_4px_var(--c-accent)]"
+              >
+                Neu <ChevronDown size={14} />
               </MenuButton>
-            </span>
+            </div>
           </div>
 
-          {artifactTab && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div role="group" aria-label="Quelle" className="flex flex-wrap gap-1.5">
-                {['all', ...sourceKeys].map((k) => (
-                  <button key={k} aria-pressed={f.source === k} onClick={() => set({ source: k })} className={pill(f.source === k)}>
-                    {k.startsWith('h:') && <HarnessLogo harness={k.slice(2)} size={14} />}
-                    {k === 'all' ? 'Alle' : sourceLabel(k)}
-                  </button>
-                ))}
-              </div>
-              <span className="ml-auto flex items-center gap-1.5">
-                <ProjectFilter projects={projects} value={f.projectId} onChange={(v) => set({ projectId: v })} />
-                <Select
-                  label="Sortierung"
-                  size="sm"
-                  className="w-[120px] flex-none rounded-full text-xs"
-                  value={f.sort}
-                  onChange={(v) => set({ sort: v })}
-                  options={[
-                    { value: 'newest' as LibraryFilters['sort'], label: 'Neueste' },
-                    { value: 'title' as LibraryFilters['sort'], label: 'Titel A–Z' }
-                  ]}
-                />
-                <LayoutToggle value={f.layout} onChange={(v) => set({ layout: v })} />
-              </span>
-            </div>
-          )}
-          {!artifactTab && (
-            <div className="flex items-center gap-1.5">
-              <ProjectFilter projects={projects} value={f.projectId} onChange={(v) => set({ projectId: v })} />
-              <Select
-                label="Sortierung"
-                size="sm"
-                className="w-[120px] flex-none rounded-full text-xs"
-                value={f.sort}
-                onChange={(v) => set({ sort: v })}
-                options={[
-                  { value: 'newest' as LibraryFilters['sort'], label: 'Neueste' },
-                  { value: 'title' as LibraryFilters['sort'], label: 'Titel A–Z' }
-                ]}
+          <div className="mt-6 flex flex-col gap-7">
+            {f.tab === 'recent' && !q.trim() && (
+              <CreateRow
+                onCreate={(t) => {
+                  startDraft(t)
+                }}
               />
-            </div>
-          )}
+            )}
 
-          {artifactTab && !q.trim() && f.tab !== 'artifacts' && (
-            <div className="flex flex-col gap-2.5">
-              <div className="text-[13px] text-muted">Etwas Neues erstellen</div>
-              <div className="grid grid-cols-5 gap-2.5">
-                {CREATE_TILES.map((t) => (
-                  <button key={t.id} onClick={(e) => createTile(t.id, e.currentTarget)} className="group flex flex-col gap-1.5 text-left outline-none">
-                    <span
-                      className="flex h-16 items-center justify-center rounded-[10px] font-serif text-[22px] transition-shadow group-hover:shadow-[0_4px_12px_rgba(0,0,0,0.08)] group-focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
-                      style={{ background: t.bg, color: t.fg }}
-                    >
-                      {t.mark}
-                    </span>
-                    <span className="text-[13px] text-ink">{t.label}</span>
-                  </button>
-                ))}
+            {folder && (
+              <div className="-mb-2 flex items-center gap-1.5 text-[14px]">
+                <button onClick={() => setFolderId(null)} className="rounded-md px-1 text-muted transition-colors hover:bg-hover hover:text-ink">
+                  Artefakte
+                </button>
+                <ChevronRight size={14} className="text-faint" />
+                <Folder size={15} className="text-muted" />
+                <span className="truncate font-medium text-ink">{folder.name}</span>
+                <MenuButton label={`Aktionen für Ordner ${folder.name}`} items={() => folderItems(folder)} width={210} className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-ink">
+                  <MoreHorizontal size={15} />
+                </MenuButton>
               </div>
-            </div>
-          )}
+            )}
 
-          {arts.loading && !arts.data && (
-            <div className="flex justify-center py-10">
-              <Spinner />
-            </div>
-          )}
-          {arts.error && !arts.data && <Empty title="Bibliothek nicht verfügbar">{arts.error}</Empty>}
+            {artifactTab && arts.loading && !arts.data && (
+              <div className="flex justify-center py-10">
+                <Spinner />
+              </div>
+            )}
+            {arts.error && !arts.data && artifactTab && <Empty title="Bibliothek nicht verfügbar">{arts.error}</Empty>}
 
-          {artifactTab && arts.data && list.length === 0 && (
-            <Empty title={items.length === 0 ? 'Noch keine Artefakte' : filtered ? 'Nichts passt zu Suche und Filter' : 'Hier ist noch nichts'} icon={<LayoutGrid size={20} />}>
-              {items.length === 0 ? (
-                'Bitte in einem Thread um eine HTML-Seite, ein Dokument oder einen Entwurf – oder importiere eine Datei oder einen Link. Alle Ergebnisse aus allen Projekten landen hier.'
-              ) : filtered ? (
-                <Button size="sm" variant="ghost" onClick={resetFilters} className="mt-1">
-                  Filter zurücksetzen
-                </Button>
-              ) : null}
-            </Empty>
-          )}
+            {artifactTab && arts.data && list.length === 0 && shownFolders.length === 0 && (
+              <Empty
+                title={items.length === 0 ? 'Noch keine Artefakte' : filtered ? 'Nichts passt zu Suche und Filter' : folder ? 'Dieser Ordner ist leer' : 'Hier ist noch nichts'}
+                icon={folder ? <Folder size={20} /> : <LayoutGrid size={20} />}
+              >
+                {items.length === 0 ? (
+                  'Bitte in einem Thread um eine HTML-Seite, ein Dokument oder einen Entwurf – oder importiere eine Datei oder einen Link. Alle Ergebnisse aus allen Projekten landen hier.'
+                ) : filtered ? (
+                  <Button size="sm" variant="ghost" onClick={resetFilters} className="mt-1">
+                    Filter zurücksetzen
+                  </Button>
+                ) : folder ? (
+                  'Über „Verschieben nach“ im Menü einer Karte legst du Einträge hier ab.'
+                ) : null}
+              </Empty>
+            )}
 
-          {artifactTab && list.length > 0 && (
-            <div
-              role="list"
-              aria-label="Artefakte"
-              className={f.layout === 'grid' ? 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-[18px]' : 'flex flex-col'}
-            >
-              {list.map((a, i) => {
-                const Comp = f.layout === 'grid' ? LibraryCard : LibraryRow
-                const snippet = q.trim() && !titleMatches(a.title, q) ? hits.get(a.id) : undefined
-                return (
-                  <div role="listitem" key={a.id} className="min-w-0">
-                    <Comp
-                      ref={(el) => {
-                        cardRefs.current[i] = el
-                      }}
-                      item={a}
-                      q={q}
-                      snippet={snippet}
-                      index={i}
-                      onOpen={() => setOpen(a)}
-                      onMenu={(anchor) => openMenu(a, anchor)}
-                      onKeyNav={onKeyNav}
-                    />
+            {artifactTab && (list.length > 0 || shownFolders.length > 0) && (
+              <div role="list" aria-label="Artefakte" className={grid ? 'grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-[22px] gap-y-6' : 'flex flex-col gap-px'}>
+                {shownFolders.map((x) => (
+                  <div role="listitem" key={'folder:' + x.id} className="min-w-0">
+                    {grid ? <FolderCard {...folderProps(x)} /> : <FolderRow {...folderProps(x)} />}
                   </div>
-                )
-              })}
-            </div>
-          )}
+                ))}
+                {list.map((a, i) => {
+                  const Comp = grid ? EntryCard : EntryRow
+                  return (
+                    <div role="listitem" key={a.id} className="min-w-0">
+                      <Comp
+                        ref={(el) => {
+                          cardRefs.current[i] = el
+                        }}
+                        {...entryProps(a, i)}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            )}
 
-          {f.tab === 'chats' &&
-            (chats.length === 0 ? (
-              <Empty title="Keine Chats gefunden">{filtered ? 'Suche oder Projektfilter ändern.' : null}</Empty>
-            ) : (
-              <div role="list" aria-label="Chats" className="flex flex-col">
-                {chats.map((t) => (
-                  <button
-                    role="listitem"
-                    key={t.id}
-                    onClick={() => s.openThread(t.projectId, t.id, t.title)}
-                    className="flex items-center gap-3 rounded-lg border-b border-line-soft px-2 py-2.5 text-left outline-none hover:bg-hover focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
-                  >
-                    <HarnessLogo harness={t.harness} size={22} />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[14px] font-medium text-ink">
+            {f.tab === 'chats' &&
+              (chats.length === 0 ? (
+                <Empty title="Keine Chats gefunden">{filtered ? 'Suche oder Projektfilter ändern.' : null}</Empty>
+              ) : (
+                <div role="list" aria-label="Chats" className="flex flex-col gap-px">
+                  {chats.map((t) => (
+                    <button
+                      role="listitem"
+                      key={t.id}
+                      onClick={() => s.openThread(t.projectId, t.id, t.title)}
+                      className="flex min-h-[34px] items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors duration-[120ms] outline-none hover:bg-hover focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
+                    >
+                      <HarnessLogo harness={t.harness} size={16} />
+                      <span className="min-w-0 flex-1 truncate text-[14px] text-ink">
                         <Highlight text={t.title} q={q} />
                       </span>
-                      <span className="truncate text-xs text-muted">
-                        {harnessName(t.harness)} · {projectName(t.projectId)}
+                      <span className="max-w-[40%] flex-none truncate text-[12.5px] text-muted">
+                        {projectName(t.projectId)} · {agoShort(t.updatedAt)}
                       </span>
-                    </span>
-                    <span className="flex-none text-xs text-muted">{THREAD_STATUS_LABELS[t.status]}</span>
-                    <span className="w-[90px] flex-none text-right text-xs text-muted">{agoShort(t.updatedAt)}</span>
-                  </button>
-                ))}
-              </div>
-            ))}
+                    </button>
+                  ))}
+                </div>
+              ))}
 
-          {f.tab === 'schedules' &&
-            (tasks.length === 0 ? (
-              <Empty title="Keine geplanten Aufgaben gefunden">{filtered ? 'Suche oder Projektfilter ändern.' : null}</Empty>
-            ) : (
-              <div role="list" aria-label="Geplante Aufgaben" className="flex flex-col">
-                {tasks.map((t) => (
-                  <button
-                    role="listitem"
-                    key={t.id}
-                    onClick={() => s.go('schedule')}
-                    className="flex items-center gap-3 rounded-lg border-b border-line-soft px-2 py-2.5 text-left outline-none hover:bg-hover focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
-                  >
-                    <CalendarClock size={18} className="flex-none text-text2" />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[14px] font-medium text-ink">
-                        <Highlight text={t.title} q={q} />
-                      </span>
-                      <span className="truncate text-xs text-muted">
-                        {rhythm(t)} · {projectName(t.projectId)}
-                        {t.enabled ? '' : ' · pausiert'}
-                      </span>
-                    </span>
-                    <span className="flex-none text-xs text-muted">{t.nextRunAt ? `nächster Lauf ${new Date(t.nextRunAt).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : '—'}</span>
-                  </button>
-                ))}
-              </div>
-            ))}
+            {f.tab === 'schedules' && <ScheduleList projectId={f.projectId} q={q} createSignal={scheduleSignal} />}
+          </div>
         </div>
       </div>
 
-      {actionMenu.anchor && menuItem && <Menu items={withClose(actionItems(menuItem), actionMenu.close)} anchor={actionMenu.anchor} onClose={actionMenu.close} width={220} label={`Aktionen für ${menuItem.title}`} />}
-      {templateMenu.anchor && <Menu items={withClose(templateItems(), templateMenu.close)} anchor={templateMenu.anchor} onClose={templateMenu.close} width={260} label="Doc aus Vorlage" />}
+      {actionMenu.anchor && menuEntry && <Menu items={withClose(actionItems(menuEntry), closeMenu)} anchor={actionMenu.anchor} onClose={closeMenu} width={250} label={`Aktionen für ${menuEntry.title}`} />}
+      {actionMenu.anchor && menuFolder && <Menu items={withClose(folderItems(menuFolder), closeMenu)} anchor={actionMenu.anchor} onClose={closeMenu} width={210} label={`Aktionen für Ordner ${menuFolder.name}`} />}
 
       {open && (
         <ArtifactDetail
@@ -550,17 +844,49 @@ export function LibraryView() {
           onImported={(a) => {
             setImportMode(null)
             arts.reload()
-            setOpen({ ...a, projectName: projectName(a.projectId), threadTitle: null, threadHarness: null, fileName: null, excerpt: null, missing: false })
+            const item: LibraryItem = { ...a, projectName: projectName(a.projectId), threadTitle: null, threadHarness: null, fileName: null, excerpt: null, missing: false }
+            if (folder) setFolders(moveToFolder(folders, a.id, folder.id))
+            noteOpened(refOf(item))
+            setOpen(item)
           }}
         />
       )}
       {renaming && (
-        <RenameDialog
-          item={renaming}
+        <NameDialog
+          title={renaming.docId ? 'Doc umbenennen' : 'Artefakt umbenennen'}
+          label="Titel"
+          initial={renaming.title}
+          submitLabel="Umbenennen"
           onClose={() => setRenaming(null)}
-          onDone={() => {
+          onSubmit={async (title) => {
+            const r = renaming.docId ? await act('hub.docs.save', renaming.docId, { title }) : await act('hub.artifacts.rename', renaming.id, title)
+            if (!r) return false
             setRenaming(null)
-            arts.reload()
+            if (renaming.docId) reloadDocs()
+            else arts.reload()
+            return true
+          }}
+        />
+      )}
+      {folderDialog && (
+        <NameDialog
+          title={folderDialog.mode === 'new' ? 'Neuer Ordner' : 'Ordner umbenennen'}
+          label="Name"
+          initial={folderDialog.mode === 'rename' ? folderDialog.folder.name : ''}
+          submitLabel={folderDialog.mode === 'new' ? 'Anlegen' : 'Umbenennen'}
+          hint="Ordner gibt es nur auf diesem Gerät; die Einträge bleiben in ihren Projekten."
+          onClose={() => setFolderDialog(null)}
+          onSubmit={(name) => {
+            if (folderDialog.mode === 'rename') setFolders(renameFolder(folders, folderDialog.folder.id, name))
+            else {
+              const id = newId()
+              let next = addFolder(folders, name, id, new Date().toISOString())
+              if (folderDialog.moveKey) next = moveToFolder(next, folderDialog.moveKey, id)
+              setFolders(next)
+              toast.success(folderDialog.moveKey ? `Ordner „${name.trim()}“ angelegt und verschoben` : `Ordner „${name.trim()}“ angelegt`)
+            }
+            setFolderDialog(null)
+            return true
           }}
         />
       )}
@@ -569,26 +895,16 @@ export function LibraryView() {
           item={deleting}
           onClose={() => setDeleting(null)}
           onDone={() => {
+            const key = deleting.id
             setDeleting(null)
+            setPins(forgetKey(pins, key))
+            setOpened(forgetKey(opened, key))
+            if (folderOf.has(key)) setFolders(moveToFolder(folders, key, null))
             arts.reload()
           }}
         />
       )}
     </main>
-  )
-}
-
-function ProjectFilter({ projects, value, onChange }: { projects: Project[]; value: string; onChange: (v: string) => void }) {
-  return (
-    <Select
-      label="Projekt"
-      size="sm"
-      className="flex-none rounded-full text-xs"
-      width={200}
-      value={value}
-      onChange={onChange}
-      options={[{ value: 'all', label: 'Alle Projekte' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
-    />
   )
 }
 
@@ -599,32 +915,50 @@ function LayoutToggle({ value, onChange }: { value: LibraryFilters['layout']; on
       title={label}
       aria-pressed={value === v}
       onClick={() => onChange(v)}
-      className={cx('flex h-[26px] w-[30px] items-center justify-center rounded-full transition-colors', value === v ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(0,0,0,0.12)]' : 'text-muted hover:text-ink')}
+      className={cx(
+        'flex h-[26px] w-[30px] items-center justify-center rounded-[6px] transition-colors duration-[120ms] outline-none focus-visible:shadow-[0_0_0_2px_var(--c-accent)]',
+        value === v ? 'bg-pop text-ink shadow-[0_1px_2px_rgba(0,0,0,0.14)]' : 'text-muted hover:text-ink'
+      )}
     >
       {icon}
     </button>
   )
   return (
-    <span role="group" aria-label="Ansicht" className="flex h-[30px] items-center gap-0.5 rounded-full bg-raised2 p-0.5">
+    <span role="group" aria-label="Ansicht" className="mx-1 flex h-8 flex-none items-center gap-0.5 rounded-lg bg-raised2 p-[3px]">
       {btn('grid', 'Raster', <LayoutGrid size={14} />)}
-      {btn('list', 'Liste', <List size={14} />)}
+      {btn('list', 'Liste', <List size={15} />)}
     </span>
   )
 }
 
-function RenameDialog({ item, onClose, onDone }: { item: LibraryItem; onClose: () => void; onDone: () => void }) {
-  const [title, setTitle] = useState(item.title)
+function NameDialog({
+  title,
+  label,
+  initial,
+  submitLabel,
+  hint,
+  onClose,
+  onSubmit
+}: {
+  title: string
+  label: string
+  initial: string
+  submitLabel: string
+  hint?: string
+  onClose: () => void
+  onSubmit: (value: string) => boolean | Promise<boolean>
+}) {
+  const [value, setValue] = useState(initial)
   const [busy, setBusy] = useState(false)
   const submit = async () => {
-    if (!title.trim() || busy) return
+    if (!value.trim() || busy) return
     setBusy(true)
-    const r = await act('hub.artifacts.rename', item.id, title)
-    setBusy(false)
-    if (r) onDone()
+    const ok = await onSubmit(value.trim())
+    if (!ok) setBusy(false)
   }
   return (
     <Modal
-      title="Artefakt umbenennen"
+      title={title}
       onClose={onClose}
       width={440}
       footer={
@@ -632,18 +966,18 @@ function RenameDialog({ item, onClose, onDone }: { item: LibraryItem; onClose: (
           <Button variant="ghost" onClick={onClose}>
             Abbrechen
           </Button>
-          <Button variant="primary" disabled={!title.trim() || busy} onClick={() => void submit()}>
-            Umbenennen
+          <Button variant="primary" disabled={!value.trim() || busy} onClick={() => void submit()}>
+            {submitLabel}
           </Button>
         </>
       }
     >
-      <Field label="Titel">
+      <Field label={label} hint={hint}>
         <input
           className={inputCls}
-          value={title}
+          value={value}
           maxLength={200}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && void submit()}
           onFocus={(e) => e.currentTarget.select()}
         />
@@ -652,7 +986,7 @@ function RenameDialog({ item, onClose, onDone }: { item: LibraryItem; onClose: (
   )
 }
 
-function DeleteDialog({ item, onClose, onDone }: { item: LibraryItem; onClose: () => void; onDone: () => void }) {
+function DeleteDialog({ item, onClose, onDone }: { item: LibraryEntry; onClose: () => void; onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const submit = async () => {
     setBusy(true)

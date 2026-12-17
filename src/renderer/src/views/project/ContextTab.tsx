@@ -3,6 +3,7 @@ import { FolderOpen, Plus, X } from 'lucide-react'
 import type { Artifact, MemoryDoc } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
+import { useOpenContent } from '../../lib/contentTabs'
 import { MemoryEditor } from '../../components/MemoryEditor'
 import { Button, Empty, textareaCls } from '../../components/ui'
 import { act, useApi } from '../../lib/api'
@@ -27,7 +28,10 @@ export function ContextTab() {
   const [editInstr, setEditInstr] = useState<string | null>(null)
   const [openDoc, setOpenDoc] = useState<MemoryDoc | null>(null)
   const [newDoc, setNewDoc] = useState<string | null>(null)
-  const [preview, setPreview] = useState<Artifact | null>(null)
+  const [preview, setPreviewDialog] = useState<Artifact | null>(null)
+  const openContent = useOpenContent()
+  // Im Projekt als Tab im Inhalts-Panel, sonst als Dialog
+  const setPreview = (a: Artifact) => openContent({ kind: 'artifact', artifactId: a.id, title: a.title }) || setPreviewDialog(a)
   const [hint, setHint] = useState(() => localStorage.getItem(HINT_KEY) !== '0')
 
   const docs = memory.data ?? []
@@ -227,7 +231,7 @@ export function ContextTab() {
       </div>
       <LocationSettings project={project} />
       {openDoc && <MemoryEditor doc={openDoc} onClose={() => setOpenDoc(null)} onSaved={() => memory.reload()} />}
-      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreview(null)} />}
+      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
     </div>
   )
 }

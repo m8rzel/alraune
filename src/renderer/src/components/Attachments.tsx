@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import type { AttachmentInfo, AttachmentPreview } from '@shared/api/ui'
 import { fileName, type MessageAttachment } from '@shared/attachments'
 import { invoke, useApi } from '../lib/api'
+import { useOpenContent } from '../lib/contentTabs'
 import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Markdown } from './Markdown'
@@ -92,8 +93,7 @@ function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }
   )
 }
 
-/** Vorschau eines Anhangs: Bild groß, Text/Markdown lesbar, sonst Öffnen und Finder. */
-function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => void }) {
+function useAttachmentPreview(a: MessageAttachment) {
   const [p, setP] = useState<AttachmentPreview | null | undefined>(a.kind === 'doc' ? { type: 'text', text: a.content, truncated: false } : undefined)
   useEffect(() => {
     if (a.kind === 'doc') return
@@ -110,6 +110,53 @@ function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => vo
     if (a.kind === 'doc') return
     if (!(await invoke('attachments.reveal', a.path).catch(() => false))) toast.error('Datei nicht mehr vorhanden')
   }
+  return { p, name, open, reveal }
+}
+
+/** Inhalt eines Anhangs für das Inhalts-Panel: füllt die Fläche, PDF/Bild/Text wie in der Vorschau. */
+export function AttachmentContent({ a }: { a: MessageAttachment }) {
+  const { p, name, open, reveal } = useAttachmentPreview(a)
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {a.kind !== 'doc' && (
+        <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-3">
+          <button type="button" onClick={reveal} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink">
+            <FolderOpen size={13} /> Im Finder zeigen
+          </button>
+          <button type="button" onClick={open} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink">
+            <ExternalLink size={13} /> Öffnen
+          </button>
+        </div>
+      )}
+      {p === undefined ? (
+        <div className="m-auto">
+          <Spinner />
+        </div>
+      ) : p?.type === 'pdf' ? (
+        <iframe src={p.url} title={name} className="min-h-0 w-full flex-1 border-0 bg-white" />
+      ) : p?.type === 'image' ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
+          <img src={p.dataUrl} alt={name} className="max-h-full max-w-full rounded-lg object-contain" />
+        </div>
+      ) : p?.type === 'text' ? (
+        <div className="min-h-0 flex-1 overflow-auto px-8 py-6">
+          {/\.md$/i.test(name) || a.kind === 'doc' ? (
+            <Markdown text={p.text} className="mx-auto max-w-[760px]" />
+          ) : (
+            <pre className="text-[12.5px] leading-[1.55] break-words whitespace-pre-wrap text-text2">{p.text}</pre>
+          )}
+          {p.truncated && <div className="mt-2 text-xs text-faint">Gekürzt – die ganze Datei über „Öffnen“.</div>}
+        </div>
+      ) : (
+        <div className="m-auto text-center text-[13px] text-muted">Keine Vorschau für diesen Typ. Mit „Öffnen“ startet das passende Programm.</div>
+      )}
+    </div>
+  )
+}
+
+/** Vorschau eines Anhangs: Bild groß, Text/Markdown lesbar, sonst Öffnen und Finder. */
+function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => void }) {
+  const { p, name, open, reveal } = useAttachmentPreview(a)
   return (
     <Modal
       title={<span className="truncate">{name}</span>}
@@ -157,7 +204,13 @@ function PreviewDialog({ a, onClose }: { a: MessageAttachment; onClose: () => vo
 export function MessageAttachments({ list, align = 'end' }: { list: MessageAttachment[]; align?: 'start' | 'end' }) {
   const paths = list.flatMap((a) => (a.kind === 'doc' ? [] : [a.path]))
   const infos = useApi('attachments.info', paths.length ? [paths] : null)
-  const [open, setOpen] = useState<MessageAttachment | null>(null)
+  const [open, setOpenDialog] = useState<MessageAttachment | null>(null)
+  const openContent = useOpenContent()
+  // Im Projekt: als Tab im Inhalts-Panel; Doc-Anhänge (ohne Datei) und außerhalb: Dialog
+  const setOpen = (a: MessageAttachment | null) => {
+    if (a && a.kind !== 'doc' && openContent({ kind: 'attachment', path: a.path, title: a.name ?? fileName(a.path), attachment: a })) return
+    setOpenDialog(a)
+  }
   if (!list.length) return null
   return (
     <div className={cx('flex flex-wrap gap-2', align === 'end' ? 'justify-end' : 'justify-start')}>
@@ -184,7 +237,7 @@ export function MessageAttachments({ list, align = 'end' }: { list: MessageAttac
           </div>
         )
       })}
-      {open && <PreviewDialog a={open} onClose={() => setOpen(null)} />}
+      {open && <PreviewDialog a={open} onClose={() => setOpenDialog(null)} />}
     </div>
   )
 }

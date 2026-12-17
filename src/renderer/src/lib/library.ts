@@ -1,45 +1,128 @@
-// Bibliothek: Filter, Sortierung, Quellen-Schlüssel und Hervorhebung – ohne DOM, damit testbar.
-import type { ArtifactSource, LibraryItem } from '@shared/api/hub'
-import type { Artifact } from '@shared/types'
+// Bibliothek: Typen, Filter, Sortierung, Ordner, Angepinntes, Quellen-Schlüssel und Hervorhebung – ohne DOM, damit testbar.
+import type { ArtifactSource, HubDoc, LibraryItem } from '@shared/api/hub'
 
-export type LibraryTab = 'recent' | 'artifacts' | 'chats' | 'schedules' | 'imported'
-export type LibrarySort = 'newest' | 'title'
+export type LibraryTab = 'recent' | 'artifacts' | 'chats' | 'schedules'
+export type LibrarySort = 'opened' | 'edited' | 'title'
 export type LibraryLayout = 'grid' | 'list'
+/** Inhaltliche Art wie bei claude.ai (Dokumente, Folien, Tabelle, …), abgebildet auf unsere Artefakt-Arten. */
+export type LibraryType = 'document' | 'slides' | 'table' | 'design' | 'data' | 'image' | 'link' | 'other'
+export type OpenedWithin = 'any' | 'today' | '7d' | '30d'
+export type LibraryStatus = 'all' | 'active' | 'archived'
 
 /** Gemerkte Filter (Pref „library“). Suche wird bewusst nicht gemerkt. */
 export interface LibraryFilters {
   tab: LibraryTab
-  /** 'all' | 'h:<harness>' | 'thread' | 'coordinator' | Import-Quelle */
+  /** Leer = alle Arten. */
+  types: LibraryType[]
+  /** 'all' | 'imported' | 'h:<harness>' | 'thread' | 'coordinator' | 'docs' | Import-Quelle */
   source: string
   projectId: string
-  kind: 'all' | Artifact['kind']
   sort: LibrarySort
   layout: LibraryLayout
+  opened: OpenedWithin
+  status: LibraryStatus
+  pinnedOnly: boolean
 }
 
-export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = { tab: 'recent', source: 'all', projectId: 'all', kind: 'all', sort: 'newest', layout: 'grid' }
+export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
+  tab: 'recent',
+  types: [],
+  source: 'all',
+  projectId: 'all',
+  sort: 'opened',
+  layout: 'grid',
+  opened: 'any',
+  status: 'all',
+  pinnedOnly: false
+}
 
+export const LIBRARY_TABS: LibraryTab[] = ['recent', 'artifacts', 'chats', 'schedules']
 export const TAB_LABELS: Record<LibraryTab, string> = {
   recent: 'Neueste',
   artifacts: 'Artefakte',
   chats: 'Chats',
-  schedules: 'Geplante Aufgaben',
-  imported: 'Importiert'
+  schedules: 'Geplante Aufgaben'
+}
+export const LIBRARY_TYPES: LibraryType[] = ['document', 'slides', 'table', 'design', 'data', 'image', 'link', 'other']
+export const TYPE_LABELS: Record<LibraryType, string> = {
+  document: 'Dokumente',
+  slides: 'Folien',
+  table: 'Tabelle',
+  design: 'Design',
+  data: 'Daten',
+  image: 'Bilder',
+  link: 'Links',
+  other: 'Sonstige'
+}
+export const SORT_LABELS: Record<LibrarySort, string> = { opened: 'Zuletzt geöffnet', edited: 'Zuletzt bearbeitet', title: 'Titel A–Z' }
+export const OPENED_LABELS: Record<OpenedWithin, string> = { any: 'Beliebiger Zeitpunkt', today: 'Heute', '7d': 'Letzte 7 Tage', '30d': 'Letzte 30 Tage' }
+export const STATUS_LABELS: Record<LibraryStatus, string> = { all: 'Alle', active: 'Aktive', archived: 'Archiviert' }
+
+/** Eintrag der Bibliothek: Artefakt oder Doc. Docs tragen die id „doc:<docId>“ und docId. */
+export type LibraryEntry = LibraryItem & { docId?: string; updatedAt?: string }
+
+/** Doc als Bibliothekseintrag (Art „Dokument“), damit jedes Doc in der Bibliothek auftaucht und dort öffnet. */
+export function docEntry(d: HubDoc, projectName: string): LibraryEntry {
+  const text = d.content.replace(/\s+\n/g, '\n').trim()
+  return {
+    id: `doc:${d.id}`,
+    docId: d.id,
+    projectId: d.projectId,
+    threadId: null,
+    title: d.title,
+    kind: 'markdown',
+    path: '',
+    version: d.version,
+    createdAt: d.createdAt,
+    updatedAt: d.updatedAt,
+    source: 'coordinator',
+    originUrl: null,
+    commentCount: d.openComments,
+    projectName,
+    threadTitle: null,
+    threadHarness: null,
+    fileName: null,
+    excerpt: text ? text.slice(0, 600) : null,
+    missing: false
+  }
 }
 
 const CREATED_IN_APP: ArtifactSource[] = ['thread', 'coordinator']
-export const isImported = (i: Pick<LibraryItem, 'source'>): boolean => !CREATED_IN_APP.includes(i.source)
+export const isImported = (i: Pick<LibraryEntry, 'source' | 'docId'>): boolean => !i.docId && !CREATED_IN_APP.includes(i.source)
 
-/** Quelle für Filter-Chips: Threads nach Harness getrennt (mit Logo), sonst die gespeicherte Quelle. */
-export function sourceKey(i: Pick<LibraryItem, 'source' | 'threadHarness'>): string {
+const ext = (name: string | null | undefined): string => (name && name.includes('.') ? name.split('.').pop()!.toLowerCase() : '')
+const DOC_EXT = ['pdf', 'doc', 'docx', 'odt', 'rtf', 'txt', 'md', 'markdown', 'pages']
+const SLIDE_EXT = ['ppt', 'pptx', 'key', 'odp']
+const TABLE_EXT = ['xls', 'xlsx', 'csv', 'tsv', 'ods', 'numbers']
+const DATA_EXT = ['json', 'ndjson', 'xml', 'yaml', 'yml', 'sql', 'parquet', 'sqlite', 'db']
+const DESIGN_EXT = ['svg', 'fig', 'sketch', 'psd', 'ai', 'html', 'htm']
+
+/** Inhaltliche Art eines Eintrags. */
+export function typeOf(i: Pick<LibraryEntry, 'kind' | 'fileName' | 'path' | 'docId'>): LibraryType {
+  if (i.docId || i.kind === 'markdown') return 'document'
+  if (i.kind === 'html') return 'design'
+  if (i.kind === 'image') return 'image'
+  if (i.kind === 'link') return 'link'
+  const e = ext(i.fileName) || ext(i.path)
+  if (DOC_EXT.includes(e)) return 'document'
+  if (SLIDE_EXT.includes(e)) return 'slides'
+  if (TABLE_EXT.includes(e)) return 'table'
+  if (DATA_EXT.includes(e)) return 'data'
+  if (DESIGN_EXT.includes(e)) return 'design'
+  return 'other'
+}
+
+/** Quelle für den Filter: Threads nach Harness getrennt, Docs eigen, sonst die gespeicherte Quelle. */
+export function sourceKey(i: Pick<LibraryEntry, 'source' | 'threadHarness' | 'docId'>): string {
+  if (i.docId) return 'docs'
   if (i.source === 'thread') return i.threadHarness ? `h:${i.threadHarness}` : 'thread'
   return i.source
 }
 
-/** Reihenfolge der Chips: Harnesses, Thread ohne Harness, Koordinator, Importe. */
-export function sourceKeysOf(items: Pick<LibraryItem, 'source' | 'threadHarness'>[]): string[] {
+/** Reihenfolge im Filter: Harnesses, Thread ohne Harness, Koordinator, Docs, Importe. */
+export function sourceKeysOf(items: Pick<LibraryEntry, 'source' | 'threadHarness' | 'docId'>[]): string[] {
   const keys = [...new Set(items.map(sourceKey))]
-  const rank = (k: string) => (k.startsWith('h:') ? 0 : k === 'thread' ? 1 : k === 'coordinator' ? 2 : 3)
+  const rank = (k: string) => (k.startsWith('h:') ? 0 : k === 'thread' ? 1 : k === 'coordinator' ? 2 : k === 'docs' ? 3 : 4)
   return keys.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
 }
 
@@ -50,49 +133,217 @@ export function titleMatches(title: string, q: string): boolean {
   return !n || norm(title).includes(n)
 }
 
-/**
- * Filtert und sortiert Artefakte für einen Reiter. contentHits: IDs mit Treffer im Textinhalt (aus hub.artifacts.searchText).
- * Gemerkte Filter, die nicht mehr passen (z. B. gelöschtes Projekt), wirken wie „alle“ – siehe effectiveFilters.
- */
-export function filterItems(items: LibraryItem[], f: LibraryFilters, q: string, contentHits: ReadonlySet<string>): LibraryItem[] {
-  const query = q.trim()
-  const out = items.filter(
-    (i) =>
-      (f.tab !== 'artifacts' || !isImported(i)) &&
-      (f.tab !== 'imported' || isImported(i)) &&
-      (f.source === 'all' || sourceKey(i) === f.source) &&
-      (f.projectId === 'all' || i.projectId === f.projectId) &&
-      (f.kind === 'all' || i.kind === f.kind) &&
-      (!query || titleMatches(i.title, query) || contentHits.has(i.id))
-  )
-  return sortItems(out, f.sort)
+// ---------- Ordner, Angepinntes, Geöffnet (renderer-Prefs, kein Backend) ----------
+
+export interface LibraryFolder {
+  id: string
+  name: string
+  /** Schlüssel der Einträge (Artefakt-ID bzw. „doc:<id>“). */
+  itemIds: string[]
+  createdAt: string
 }
 
-export function sortItems<T extends { title: string; createdAt: string }>(items: T[], sort: LibrarySort): T[] {
+/** Verweis auf einen Eintrag für Seitenleiste (angepinnt, zuletzt geöffnet). */
+export interface LibraryRef {
+  key: string
+  title: string
+  projectId: string
+  type: LibraryType
+  /** Angepinnt bzw. geöffnet am. */
+  at: string
+}
+
+export function folderIndex(folders: LibraryFolder[]): Map<string, string> {
+  const m = new Map<string, string>()
+  for (const f of folders) for (const id of f.itemIds) m.set(id, f.id)
+  return m
+}
+
+/** Legt einen Eintrag in einen Ordner (null = aus allen Ordnern nehmen). Ein Eintrag liegt in höchstens einem Ordner. */
+export function moveToFolder(folders: LibraryFolder[], key: string, folderId: string | null): LibraryFolder[] {
+  return folders.map((f) => {
+    const rest = f.itemIds.filter((x) => x !== key)
+    return { ...f, itemIds: f.id === folderId ? [...rest, key] : rest }
+  })
+}
+
+export function addFolder(folders: LibraryFolder[], name: string, id: string, now: string): LibraryFolder[] {
+  const n = name.trim() || 'Neuer Ordner'
+  return [...folders, { id, name: n, itemIds: [], createdAt: now }]
+}
+
+export function renameFolder(folders: LibraryFolder[], id: string, name: string): LibraryFolder[] {
+  const n = name.trim()
+  return n ? folders.map((f) => (f.id === id ? { ...f, name: n } : f)) : folders
+}
+
+/** Entfernt Einträge aus Ordnern, Angepinntem und „Geöffnet“ (nach dem Löschen). */
+export function forgetKey<T extends { key: string }>(refs: T[], key: string): T[] {
+  return refs.filter((r) => r.key !== key)
+}
+
+export function togglePinned(pins: LibraryRef[], ref: Omit<LibraryRef, 'at'>, now: string): LibraryRef[] {
+  return pins.some((p) => p.key === ref.key) ? pins.filter((p) => p.key !== ref.key) : [...pins, { ...ref, at: now }]
+}
+
+/** Merkt „zuletzt geöffnet“ (neueste zuerst, höchstens max Einträge). */
+export function recordOpened(list: LibraryRef[], ref: Omit<LibraryRef, 'at'>, now: string, max = 60): LibraryRef[] {
+  return [{ ...ref, at: now }, ...list.filter((r) => r.key !== ref.key)].slice(0, max)
+}
+
+/** Hält Titel in Verweisen aktuell (nach Umbenennen) – gibt dieselbe Liste zurück, wenn sich nichts ändert. */
+export function syncRefTitles(refs: LibraryRef[], titles: Map<string, string>): LibraryRef[] {
+  let changed = false
+  const next = refs.map((r) => {
+    const t = titles.get(r.key)
+    if (t === undefined || t === r.title) return r
+    changed = true
+    return { ...r, title: t }
+  })
+  return changed ? next : refs
+}
+
+/** „Letzte Elemente“ der Seitenleiste: Projekte und geöffnete Artefakte gemischt nach Zeit. */
+export function mixRecents<P extends { id: string; at: string }, A extends { key: string; at: string }>(
+  projects: P[],
+  artifacts: A[],
+  limit: number
+): ({ kind: 'project'; item: P } | { kind: 'artifact'; item: A })[] {
+  const all = [...projects.map((p) => ({ kind: 'project' as const, item: p, at: p.at })), ...artifacts.map((a) => ({ kind: 'artifact' as const, item: a, at: a.at }))]
+  all.sort((a, b) => b.at.localeCompare(a.at))
+  return all.slice(0, limit).map(({ kind, item }) => ({ kind, item }) as { kind: 'project'; item: P } | { kind: 'artifact'; item: A })
+}
+
+// ---------- Filter und Sortierung ----------
+
+export interface FilterContext {
+  /** IDs mit Treffer im Textinhalt (aus hub.artifacts.searchText). */
+  contentHits: ReadonlySet<string>
+  /** Schlüssel → zuletzt geöffnet (ISO). */
+  opened: ReadonlyMap<string, string>
+  pinned: ReadonlySet<string>
+  archivedProjects: ReadonlySet<string>
+  /** Schlüssel → Ordner-ID. */
+  folderOf: ReadonlyMap<string, string>
+  /** Geöffneter Ordner (null = oberste Ebene). */
+  folderId: string | null
+  now: number
+}
+
+export const emptyContext = (over: Partial<FilterContext> = {}): FilterContext => ({
+  contentHits: new Set(),
+  opened: new Map(),
+  pinned: new Set(),
+  archivedProjects: new Set(),
+  folderOf: new Map(),
+  folderId: null,
+  now: Date.now(),
+  ...over
+})
+
+export const editedAt = (i: Pick<LibraryEntry, 'createdAt' | 'updatedAt'>): string => i.updatedAt ?? i.createdAt
+
+function openedSince(within: OpenedWithin, now: number): number {
+  if (within === 'today') {
+    const d = new Date(now)
+    d.setHours(0, 0, 0, 0)
+    return d.getTime()
+  }
+  return now - (within === '7d' ? 7 : 30) * 86_400_000
+}
+
+/**
+ * Filtert und sortiert Einträge für die Artefakt-Reiter.
+ * „Neueste“: alles (auch Einträge in Ordnern). „Artefakte“: oberste Ebene ohne Ordner-Inhalt bzw. Inhalt des offenen Ordners.
+ * Mit Suche wird immer über alles gesucht.
+ */
+export function filterItems(items: LibraryEntry[], f: LibraryFilters, q: string, ctx: FilterContext): LibraryEntry[] {
+  const query = q.trim()
+  const since = f.opened === 'any' ? 0 : openedSince(f.opened, ctx.now)
+  const out = items.filter((i) => {
+    if (f.tab === 'artifacts' && !query) {
+      const folder = ctx.folderOf.get(i.id) ?? null
+      if (folder !== ctx.folderId) return false
+    }
+    if (f.source === 'imported' ? !isImported(i) : f.source !== 'all' && sourceKey(i) !== f.source) return false
+    if (f.projectId !== 'all' && i.projectId !== f.projectId) return false
+    if (f.types.length && !f.types.includes(typeOf(i))) return false
+    if (f.status === 'active' && ctx.archivedProjects.has(i.projectId)) return false
+    if (f.status === 'archived' && !ctx.archivedProjects.has(i.projectId)) return false
+    if (f.pinnedOnly && !ctx.pinned.has(i.id)) return false
+    if (since) {
+      const o = ctx.opened.get(i.id)
+      if (!o || new Date(o).getTime() < since) return false
+    }
+    return !query || titleMatches(i.title, query) || ctx.contentHits.has(i.id)
+  })
+  return sortEntries(out, f.sort, ctx.opened)
+}
+
+export function sortEntries<T extends { id: string; title: string; createdAt: string; updatedAt?: string }>(items: T[], sort: LibrarySort, opened: ReadonlyMap<string, string> = new Map()): T[] {
   const copy = [...items]
-  if (sort === 'title') copy.sort((a, b) => a.title.localeCompare(b.title, 'de', { sensitivity: 'base' }) || b.createdAt.localeCompare(a.createdAt))
-  else copy.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const edited = (x: T) => x.updatedAt ?? x.createdAt
+  if (sort === 'title') copy.sort((a, b) => a.title.localeCompare(b.title, 'de', { sensitivity: 'base' }) || edited(b).localeCompare(edited(a)))
+  else if (sort === 'edited') copy.sort((a, b) => edited(b).localeCompare(edited(a)))
+  else {
+    const t = (x: T) => {
+      const o = opened.get(x.id)
+      const e = edited(x)
+      return o && o > e ? o : e
+    }
+    copy.sort((a, b) => t(b).localeCompare(t(a)))
+  }
   return copy
 }
 
-/** Setzt gemerkte Werte zurück, die es nicht mehr gibt (Projekt, Quelle, Reiter ohne Inhalt). */
-export function effectiveFilters(f: LibraryFilters, ctx: { projectIds: string[]; sourceKeys: string[]; tabs: LibraryTab[] }): LibraryFilters {
+/** Sortiert Chats/Aufgaben (ohne „geöffnet“): opened wirkt wie „bearbeitet“. */
+export const sortItems = <T extends { id: string; title: string; createdAt: string; updatedAt?: string }>(items: T[], sort: LibrarySort): T[] => sortEntries(items, sort)
+
+/** Graue Zeile unter dem Titel: „Geöffnet: vor 18 Min.“ bzw. „Bearbeitet: …“. ago formatiert relativ. */
+export function timeLabel(i: Pick<LibraryEntry, 'createdAt' | 'updatedAt'>, openedIso: string | undefined, sort: LibrarySort, ago: (iso: string) => string): string {
+  const edited = editedAt(i)
+  if (sort !== 'edited' && openedIso) return `Geöffnet: ${ago(openedIso)}`
+  return `Bearbeitet: ${ago(edited)}`
+}
+
+/** Liest gemerkte Filter, auch alte Stände (Reiter „Importiert“, Einzel-Typ, Sortierung „newest“). */
+export function normalizeFilters(raw: unknown): LibraryFilters {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const f: LibraryFilters = { ...DEFAULT_LIBRARY_FILTERS }
+  if (typeof r.tab === 'string') {
+    if (r.tab === 'imported') {
+      f.tab = 'artifacts'
+      f.source = 'imported'
+    } else if ((LIBRARY_TABS as string[]).includes(r.tab)) f.tab = r.tab as LibraryTab
+  }
+  if (typeof r.source === 'string' && f.source === 'all') f.source = r.source
+  if (typeof r.projectId === 'string') f.projectId = r.projectId
+  if (Array.isArray(r.types)) f.types = r.types.filter((t): t is LibraryType => (LIBRARY_TYPES as unknown[]).includes(t))
+  else if (typeof r.kind === 'string' && r.kind !== 'all') {
+    const legacy: Record<string, LibraryType> = { markdown: 'document', html: 'design', image: 'image', link: 'link' }
+    if (legacy[r.kind]) f.types = [legacy[r.kind]]
+  }
+  if (r.sort === 'opened' || r.sort === 'edited' || r.sort === 'title') f.sort = r.sort
+  if (r.layout === 'grid' || r.layout === 'list') f.layout = r.layout
+  if (r.opened === 'today' || r.opened === '7d' || r.opened === '30d') f.opened = r.opened
+  if (r.status === 'active' || r.status === 'archived') f.status = r.status
+  if (r.pinnedOnly === true) f.pinnedOnly = true
+  return f
+}
+
+/** Setzt gemerkte Werte zurück, die es nicht mehr gibt (Projekt, Quelle). */
+export function effectiveFilters(f: LibraryFilters, ctx: { projectIds: string[]; sourceKeys: string[] }): LibraryFilters {
   return {
     ...f,
-    tab: ctx.tabs.includes(f.tab) ? f.tab : 'recent',
+    tab: LIBRARY_TABS.includes(f.tab) ? f.tab : 'recent',
     projectId: f.projectId === 'all' || ctx.projectIds.includes(f.projectId) ? f.projectId : 'all',
-    source: f.source === 'all' || ctx.sourceKeys.includes(f.source) ? f.source : 'all'
+    source: f.source === 'all' || f.source === 'imported' || ctx.sourceKeys.includes(f.source) ? f.source : 'all'
   }
 }
 
-/** Nur Reiter mit echten Inhalten; „Neueste“ bleibt immer (leerer Zustand dort). */
-export function visibleTabs(counts: { artifacts: number; imported: number; chats: number; schedules: number }): LibraryTab[] {
-  const tabs: LibraryTab[] = ['recent']
-  if (counts.artifacts > 0) tabs.push('artifacts')
-  if (counts.chats > 0) tabs.push('chats')
-  if (counts.schedules > 0) tabs.push('schedules')
-  if (counts.imported > 0) tabs.push('imported')
-  return tabs
+/** Anzahl gesetzter Filter neben Suche (für Hinweis/„Zurücksetzen“). */
+export function activeFilterCount(f: LibraryFilters): number {
+  return (f.types.length ? 1 : 0) + (f.source !== 'all' ? 1 : 0) + (f.projectId !== 'all' ? 1 : 0) + (f.opened !== 'any' ? 1 : 0) + (f.status !== 'all' ? 1 : 0) + (f.pinnedOnly ? 1 : 0)
 }
 
 /** Zerlegt Text in Stücke mit/ohne Treffer (Groß-/Kleinschreibung egal). */

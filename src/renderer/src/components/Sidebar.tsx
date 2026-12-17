@@ -1,12 +1,11 @@
-// Seitenleiste nach claude.ai: Wortmarke, Ausblenden (mit Symbolleiste), Navigation, „Angepinnt“ und
-// „Letzte Elemente“ (einklappbar), Projektzeilen mit Status und Kontextmenü, Kontozeile mit Kontomenü.
+// Seitenleiste nach claude.ai: Wortmarke, Ausblenden (mit Symbolleiste), Navigation, „Angepinnt“ (Projekte und Artefakte)
+// und „Letzte Elemente“ (Projekte und zuletzt geöffnete Artefakte gemischt, einklappbar), Kontozeile mit Kontomenü.
+// Docs und geplante Aufgaben stehen nicht mehr hier: beide sind Teil der Bibliothek.
 import { useRef, useState, type ReactNode } from 'react'
 import {
-  CalendarClock,
   ChevronDown,
   ChevronRight,
   CircleHelp,
-  FileText,
   FilePlus2,
   FolderOpen,
   Gauge,
@@ -16,11 +15,14 @@ import {
   Monitor,
   MoreHorizontal,
   PanelLeft,
+  Pin,
+  PinOff,
   Plug,
   Plus,
   Search,
   Server,
   Settings,
+  Shapes,
   SquareStack
 } from 'lucide-react'
 import { INBOX_PROJECT_ID, type Project } from '@shared/types'
@@ -39,6 +41,9 @@ import { projectMenuItems } from './projectMenu'
 import { quotaColor, quotaPercent } from './composer/UsageRing'
 import { ProjectIcon } from './ui'
 import { HarnessLogo } from './HarnessLogo'
+import { mixRecents, togglePinned, type LibraryRef } from '../lib/library'
+import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
+import { TypeIcon } from './library/types'
 
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left text-[14px] text-ink transition-colors hover:bg-hover'
 const rowActive = 'bg-active hover:bg-active'
@@ -58,7 +63,12 @@ function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode
 
 /** Statuspunkt einer Projektzeile: braucht dich > läuft > anderes Gerät. */
 function StatusDot({ p, a }: { p: Project; a: ProjectActivity }) {
-  if (a.needsYou) return <span title={`${a.needsYou} Thread(s) brauchen dich`} className="h-[7px] w-[7px] flex-none rounded-full bg-[#D97706]" />
+  if (a.needsYou)
+    return (
+      <span title={`${a.needsYou} Thread(s) brauchen dich`} className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-[#D97706] px-1 text-[11px] leading-none font-semibold text-white tabular-nums">
+        {a.needsYou > 99 ? '99+' : a.needsYou}
+      </span>
+    )
   if (a.running || a.coordinatorBusy)
     return (
       <span title={a.running ? `Läuft · ${a.running} Thread(s)` : 'Koordinator arbeitet'} className="relative flex h-[7px] w-[7px] flex-none">
@@ -92,7 +102,7 @@ function ProjectRow({ p, a, hotkey }: { p: Project; a: ProjectActivity; hotkey?:
       <ProjectIcon id={p.id} name={p.name} color={p.color} size={18} />
       <span className={cx('min-w-0 flex-1 truncate', unread && 'font-semibold')}>{p.name}</span>
       <span className={cx('flex items-center', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
-        {unread && !a.needsYou && !a.running ? <span title="Ungelesen" className="h-[7px] w-[7px] rounded-full bg-accent" /> : <StatusDot p={p} a={a} />}
+        {unread && !a.needsYou && !a.running ? <span title="Ungelesen" className="h-2 w-2 rounded-full bg-info" /> : <StatusDot p={p} a={a} />}
       </span>
       <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
         <MenuButton
@@ -102,6 +112,55 @@ function ProjectRow({ p, a, hotkey }: { p: Project; a: ProjectActivity; hotkey?:
           onOpenChange={setMenuOpen}
           className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink"
         >
+          <MoreHorizontal size={15} />
+        </MenuButton>
+      </span>
+      {ctx.element}
+    </div>
+  )
+}
+
+/** Angepinntes bzw. zuletzt geöffnetes Artefakt/Doc: Typ-Symbol links, kleines Artefakt-Symbol rechts, Menü bei Hover. */
+function ArtifactRow({ r, pinned }: { r: LibraryRef; pinned: boolean }) {
+  const s = useStore()
+  const [pins, setPins] = usePins()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const open = () => {
+    noteOpened({ key: r.key, title: r.title, projectId: r.projectId, type: r.type })
+    const docId = docIdOf(r.key)
+    if (docId) s.openDoc(r.projectId, docId)
+    else s.openArtifact(r.key)
+  }
+  const items = (): MenuEntry[] => [
+    { label: 'Öffnen', icon: <Shapes size={15} />, onSelect: open },
+    {
+      label: pinned ? 'Von der Seitenleiste lösen' : 'An die Seitenleiste anpinnen',
+      icon: pinned ? <PinOff size={15} /> : <Pin size={15} />,
+      onSelect: () => setPins(togglePinned(pins, { key: r.key, title: r.title, projectId: r.projectId, type: r.type }, new Date().toISOString()))
+    },
+    { label: 'In der Bibliothek zeigen', icon: <Library size={15} />, onSelect: () => s.go('library') }
+  ]
+  const ctx = useContextMenu(items, 240)
+  return (
+    <div
+      className={cx(row, (menuOpen || ctx.open) && 'bg-hover')}
+      role="button"
+      tabIndex={0}
+      aria-label={`Artefakt ${r.title}`}
+      title={r.title}
+      onClick={open}
+      onKeyDown={(e) => e.key === 'Enter' && open()}
+      onContextMenu={ctx.onContextMenu}
+    >
+      <span className="flex w-[18px] flex-none justify-center">
+        <TypeIcon type={r.type} size={15} />
+      </span>
+      <span className="min-w-0 flex-1 truncate">{r.title}</span>
+      <span className={cx('flex items-center text-faint', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')} aria-hidden>
+        <Shapes size={13} />
+      </span>
+      <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
+        <MenuButton label="Weitere Optionen" items={items} width={240} onOpenChange={setMenuOpen} className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
           <MoreHorizontal size={15} />
         </MenuButton>
       </span>
@@ -308,12 +367,23 @@ export function Sidebar() {
   const live = s.projects.filter((p) => !p.archived)
   const activity = useProjectActivity(live)
   const [width, setWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
+  const [artPins] = usePins()
+  const [artOpened] = useOpened()
   if (s.sidebarCollapsed) return <Rail />
 
   // Gleiche Reihenfolge wie ⌘1–⌘9 (lib/shortcuts)
   const pinnedIds = pinnedOrder(live)
   const pinned = pinnedIds.map((id) => live.find((p) => p.id === id)!).filter(Boolean)
   const recent = live.filter((p) => !p.pinned).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  // Artefakte nur aus noch vorhandenen Projekten; Angepinntes erscheint nicht zusätzlich unter „Letzte Elemente“
+  const liveIds = new Set(live.map((p) => p.id))
+  const pinnedArts = artPins.filter((r) => liveIds.has(r.projectId))
+  const pinnedArtKeys = new Set(pinnedArts.map((r) => r.key))
+  const recentMixed = mixRecents(
+    recent.map((p) => ({ id: p.id, at: p.updatedAt, p })),
+    artOpened.filter((r) => liveIds.has(r.projectId) && !pinnedArtKeys.has(r.key)),
+    12
+  )
   const libItems = () => templateItems(s)
 
   return (
@@ -354,22 +424,23 @@ export function Sidebar() {
         />
         <NavItem icon={<Server size={16} strokeWidth={1.8} />} label="Harnesses & Abos" active={s.view === 'harness'} onClick={() => s.go('harness')} />
         <NavItem icon={<Plug size={16} strokeWidth={1.8} />} label="Connectors" active={s.view === 'connectors'} onClick={() => s.go('connectors')} />
-        <NavItem icon={<FileText size={16} strokeWidth={1.8} />} label="Docs" active={s.view === 'docs'} onClick={() => s.go('docs')} />
-        <NavItem icon={<CalendarClock size={16} strokeWidth={1.8} />} label="Geplante Aufgaben" active={s.view === 'schedule'} onClick={() => s.go('schedule')} />
       </div>
 
       <InterruptedNotice />
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         <ChatsGroup />
-        <Group id="pinned" label="Angepinnt" count={pinned.length}>
+        <Group id="pinned" label="Angepinnt" count={pinned.length + pinnedArts.length}>
           {pinned.map((p, i) => (
             <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} />
           ))}
-        </Group>
-        <Group id="recent" label="Letzte Elemente" count={recent.length}>
-          {recent.slice(0, 12).map((p) => (
-            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} />
+          {pinnedArts.map((r) => (
+            <ArtifactRow key={'a:' + r.key} r={r} pinned />
           ))}
+        </Group>
+        <Group id="recent" label="Letzte Elemente" count={recentMixed.length}>
+          {recentMixed.map((m) =>
+            m.kind === 'project' ? <ProjectRow key={m.item.id} p={m.item.p} a={activityOf(activity, m.item.id)} /> : <ArtifactRow key={'a:' + m.item.key} r={m.item} pinned={false} />
+          )}
           {recent.length > 12 && (
             <button className={cx(row, 'text-muted')} onClick={() => s.go('projects')}>
               <span className="w-[18px]" />

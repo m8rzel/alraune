@@ -10,6 +10,7 @@ import { MessageShell } from '../../components/MessageActions'
 import { Markdown } from '../../components/Markdown'
 import { RuleDialog } from '../../components/RuleDialog'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
+import { useOpenContent } from '../../lib/contentTabs'
 import { HarnessBadge, HarnessTile, Pill, ProgressRing, StatusIcon } from '../../components/ui'
 import { act, invoke, run, useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
@@ -312,7 +313,10 @@ function DecisionFromMessage({ m }: { m: Message }) {
 
 function ArtifactTiles({ m }: { m: Message }) {
   const { artifacts, artifactsLoaded } = useProjectData()
-  const [open, setOpen] = useState<Artifact | null>(null)
+  const [open, setOpenDialog] = useState<Artifact | null>(null)
+  const openContent = useOpenContent()
+  // Im Panel nur Artefakte dieses Projekts (gewanderte Threads bringen fremde mit → Dialog)
+  const setOpen = (a: Artifact) => (artifacts.some((x) => x.id === a.id) && openContent({ kind: 'artifact', artifactId: a.id, title: a.title })) || setOpenDialog(a)
   const ids = Array.isArray(m.meta.artifactIds) ? (m.meta.artifactIds as string[]) : [str(m.meta.artifactId)].filter((x): x is string => !!x)
   // Nicht im Projekt: nachschlagen (z. B. mit einem Thread in ein anderes Projekt gewandert) – sonst gelöscht
   const notHere = artifactsLoaded ? ids.filter((id) => !artifacts.some((a) => a.id === id)) : []
@@ -354,7 +358,7 @@ function ArtifactTiles({ m }: { m: Message }) {
           )
         )}
       </div>
-      {open && <ArtifactPreview artifact={open} onClose={() => setOpen(null)} />}
+      {open && <ArtifactPreview artifact={open} onClose={() => setOpenDialog(null)} />}
     </>
   )
 }

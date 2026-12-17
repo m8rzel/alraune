@@ -60,6 +60,14 @@ export const PREF = {
   onboardingDone: 'onboardingDone',
   /** Bibliothek: Reiter, Quelle, Projekt, Typ, Sortierung, Raster/Liste (lib/library.ts LibraryFilters). */
   library: 'library',
+  /** Bibliothek: an die Seitenleiste angepinnte Einträge (LibraryRef[]). */
+  libraryPins: 'libraryPins',
+  /** Bibliothek: zuletzt geöffnete Einträge (LibraryRef[], neueste zuerst). */
+  libraryOpened: 'libraryOpened',
+  /** Bibliothek: eigene Ordner (LibraryFolder[]), nur lokal. */
+  libraryFolders: 'libraryFolders',
+  /** Einmaliger Entwurf für das Eingabefeld der Startseite (z. B. aus „Etwas Neues erstellen“). */
+  homeDraft: 'homeDraft',
   /** Breite der Seitenleiste in px (ziehbar). */
   sidebarWidth: 'sidebarWidth',
   /** Breiten des rechten Panels je Ansicht in px; fehlt ein Wert, gilt die Standardbreite. */

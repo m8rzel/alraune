@@ -18,11 +18,15 @@ import { ContextTab } from './ContextTab'
 import { ProjectDataProvider, useProjectData } from './ProjectData'
 import { ThreadsTab } from './ThreadsTab'
 import { ThreadView } from './ThreadView'
+import { ContentPanel, ShowContentButton } from './ContentPanel'
+import { CHAT_COLUMN_DEFAULT, CHAT_COLUMN_MIN, CHAT_COLUMN_PREF, ContentScope, contentVisible, setContentExpanded, setContentHidden, useContent } from '../../lib/contentTabs'
 import { INBOX_PROJECT_ID } from '@shared/types'
 
 function ProjectHeader() {
   const s = useStore()
   const { project, threads } = useProjectData()
+  const content = useContent(project.id)
+  const narrow = contentVisible(content)
   const iconBtn = useRef<HTMLButtonElement>(null)
   const [iconOpen, setIconOpen] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -83,14 +87,28 @@ function ProjectHeader() {
         <MoreHorizontal size={16} />
       </MenuButton>
       <span className="ml-auto flex items-center gap-1">
-        <button className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink" onClick={() => s.setDialog({ kind: 'feedback', projectId: project.id })}>
-          <MessageSquareText size={15} strokeWidth={1.8} /> Feedback senden
+        <ShowContentButton scope={project.id} />
+        {/* Neben offenem Inhalt ist die Chat-Spalte schmal: nur das Symbol */}
+        <button
+          aria-label="Feedback senden"
+          title="Feedback senden"
+          className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
+          onClick={() => s.setDialog({ kind: 'feedback', projectId: project.id })}
+        >
+          <MessageSquareText size={15} strokeWidth={1.8} /> {!narrow && 'Feedback senden'}
         </button>
         <IconButton label="Projekteinstellungen" onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
           <Settings size={16} strokeWidth={1.8} />
         </IconButton>
-        {!s.rightOpen && (
-          <IconButton label={withKeys('Seitenpanel einblenden', 'toggleRight')} onClick={() => s.setRightOpen(true)}>
+        {(!s.rightOpen || narrow) && (
+          <IconButton
+            label={withKeys('Seitenpanel einblenden', 'toggleRight')}
+            onClick={() => {
+              // Threads/Kontext und Inhalt teilen sich die rechte Seite
+              if (narrow) setContentHidden(project.id, true)
+              s.setRightOpen(true)
+            }}
+          >
             <PanelRight size={16} strokeWidth={1.8} />
           </IconButton>
         )}
@@ -227,7 +245,31 @@ export function ProjectView() {
   if (project.id === INBOX_PROJECT_ID)
     return (
       <ProjectDataProvider project={project}>
-        <main className="flex min-w-0 flex-1 flex-col">
+        <ContentScope.Provider value={project.id}>
+          <InboxWorkspace projectId={project.id} />
+        </ContentScope.Provider>
+      </ProjectDataProvider>
+    )
+  return (
+    <ProjectDataProvider project={project}>
+      <ContentScope.Provider value={project.id}>
+        <ProjectWorkspace projectId={project.id} />
+      </ContentScope.Provider>
+    </ProjectDataProvider>
+  )
+}
+
+/** Chat ohne Projekt: der Thread füllt die Fläche; offene Inhalte rechts daneben wie im Projekt. */
+function InboxWorkspace({ projectId }: { projectId: string }) {
+  const s = useStore()
+  const content = useContent(projectId)
+  const visible = contentVisible(content) && !!s.threadId
+  const [chatW, setChatW] = usePref<number>(CHAT_COLUMN_PREF, CHAT_COLUMN_DEFAULT)
+  const chatHidden = visible && content.expanded
+  return (
+    <div className="flex min-w-0 flex-1">
+      {!chatHidden && (
+        <main className={cx('relative flex min-w-0 flex-col', visible ? 'flex-none' : 'flex-1')} style={visible ? { width: Math.max(CHAT_COLUMN_MIN, chatW) } : undefined}>
           {/* Mit offenem Chat ist dessen Kopfzeile die Fensterleiste (eine Zeile wie bei claude.ai) */}
           {!s.threadId && <div className="drag flex h-12 flex-none items-center px-4 text-[13px] text-muted">Chat · ohne Projekt</div>}
           <div className="flex min-h-0 w-full flex-1 flex-col">
@@ -242,21 +284,52 @@ export function ProjectView() {
               )}
             </ErrorBoundary>
           </div>
+          {visible && (
+            <ResizeHandle panel="left" label="Breite der Chat-Spalte" width={Math.max(CHAT_COLUMN_MIN, chatW)} min={CHAT_COLUMN_MIN} max={720} defaultWidth={CHAT_COLUMN_DEFAULT} onWidth={setChatW} />
+          )}
         </main>
-      </ProjectDataProvider>
-    )
+      )}
+      {visible && <ContentPanel scope={projectId} chatHidden={chatHidden} onShowChat={() => setContentExpanded(projectId, false)} />}
+    </div>
+  )
+}
+
+/**
+ * Projekt-Arbeitsfläche. Ohne offenen Inhalt: Projekt-Chat + Seitenpanel (Threads/Kontext). Mit Inhalt wie bei
+ * claude.ai: links das Gespräch schmal (Projekt-Chat, oder der Thread, aus dem der Inhalt kam), rechts das Panel.
+ */
+function ProjectWorkspace({ projectId }: { projectId: string }) {
+  const s = useStore()
+  const content = useContent(projectId)
+  const visible = contentVisible(content)
+  const [chatW, setChatW] = usePref<number>(CHAT_COLUMN_PREF, CHAT_COLUMN_DEFAULT)
+  const chatHidden = visible && content.expanded
+  const conversation = visible && s.threadId ? <ThreadView key={s.threadId} threadId={s.threadId} /> : <ChatPane key={projectId} />
   return (
-    <ProjectDataProvider project={project}>
-      <div className="flex min-w-0 flex-1">
-        <main className="flex min-w-0 flex-1 flex-col">
+    <div className="flex min-w-0 flex-1">
+      {!chatHidden && (
+        <main className={cx('relative flex min-w-0 flex-col', visible ? 'flex-none' : 'flex-1')} style={visible ? { width: Math.max(CHAT_COLUMN_MIN, chatW) } : undefined}>
           <ProjectHeader />
           <LockedBanner />
-          <ErrorBoundary label="Der Projekt-Chat">
-            <ChatPane key={project.id} />
-          </ErrorBoundary>
+          <ErrorBoundary label="Der Projekt-Chat">{conversation}</ErrorBoundary>
+          {visible && (
+            <ResizeHandle
+              panel="left"
+              label="Breite der Chat-Spalte"
+              width={Math.max(CHAT_COLUMN_MIN, chatW)}
+              min={CHAT_COLUMN_MIN}
+              max={720}
+              defaultWidth={CHAT_COLUMN_DEFAULT}
+              onWidth={setChatW}
+            />
+          )}
         </main>
-        {s.rightOpen && <RightPanel />}
-      </div>
-    </ProjectDataProvider>
+      )}
+      {visible ? (
+        <ContentPanel scope={projectId} chatHidden={chatHidden} onShowChat={() => setContentExpanded(projectId, false)} />
+      ) : (
+        s.rightOpen && <RightPanel />
+      )}
+    </div>
   )
 }

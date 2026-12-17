@@ -8,6 +8,7 @@ import {
   Bell,
   Check,
   ChevronDown,
+  Maximize2,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -31,6 +32,7 @@ import type { Artifact, HarnessId, Message } from '@shared/types'
 import { HARNESS_LABELS, INBOX_PROJECT_ID, THREAD_STATUS_LABELS } from '@shared/types'
 import { ActivityCard } from '../../components/ActivityCard'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
+import { useOpenContent } from '../../lib/contentTabs'
 import { Composer } from '../../components/Composer'
 import { HarnessPicker } from '../../components/composer/HarnessPicker'
 import { UsageRing } from '../../components/composer/UsageRing'
@@ -183,7 +185,10 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const [live, setLive] = useState<Record<string, string>>({})
   const [pendingSwitch, setPendingSwitch] = useState<{ harness: HarnessId; mode: 'once' | 'rule' } | null>(null)
   const [pendingModel, setPendingModel] = useState<{ model: string | null; effort: string | null } | null>(null)
-  const [preview, setPreview] = useState<Artifact | null>(null)
+  const [preview, setPreviewDialog] = useState<Artifact | null>(null)
+  const openContent = useOpenContent()
+  // Im Projekt als Tab im Inhalts-Panel, sonst als Dialog
+  const setPreview = (a: Artifact) => openContent({ kind: 'artifact', artifactId: a.id, title: a.title }) || setPreviewDialog(a)
   const [moving, setMoving] = useState(false)
   // Details rechts: bei Chats ohne Projekt zu (ruhige Spalte), bei Projekt-Threads auf Abruf
   const [showDetails, setShowDetails] = useState(false)
@@ -473,7 +478,20 @@ export function ThreadView({ threadId }: { threadId: string }) {
       {tab === 'terminal' ? (
         <TerminalView threadId={threadId} />
       ) : tab === 'changes' && !inbox ? (
-        <ThreadChanges thread={t} />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex flex-none justify-end px-3 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (openContent({ kind: 'changes', threadId, title: `Änderungen · ${t.title}` })) setTab('log')
+              }}
+              className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink"
+            >
+              <Maximize2 size={13} /> Groß im Panel öffnen
+            </button>
+          </div>
+          <ThreadChanges thread={t} />
+        </div>
       ) : (
         <div
           ref={scroller}
@@ -597,7 +615,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       </div>
     </div>
       {showDetails && details}
-      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreview(null)} />}
+      {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
       {moving && <MoveThreadDialog thread={t} onClose={() => setMoving(false)} />}
     </div>
   )
