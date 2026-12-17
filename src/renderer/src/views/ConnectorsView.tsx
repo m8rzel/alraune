@@ -179,7 +179,7 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (impor
   const statusChip = (c: ConnectorImportCandidate) =>
     c.status === 'new' ? null : (
       <span className={cx('rounded-md px-1.5 text-[11px]', c.status === 'duplicate' ? 'bg-[#F3F1EC] text-[#4A4945]' : 'bg-[#FBE3E1] text-[#A33A31]')}>
-        {c.status === 'duplicate' ? `schon da: ${c.duplicateOf}` : 'nicht übernehmbar'}
+        {c.status === 'duplicate' ? (c.duplicateInScan ? `gleich wie: ${c.duplicateOf}` : `schon da: ${c.duplicateOf}`) : 'nicht übernehmbar'}
       </span>
     )
   return (
@@ -206,8 +206,8 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (impor
         {scan.loading && !scan.data && <Spinner />}
         {scan.data && items.length === 0 && <span className="text-[13px] text-muted">Keine MCP-Server in den CLI-Konfigurationen gefunden.</span>}
         {items.map((c) => (
-          <label key={c.id} className={cx('flex items-start gap-2.5 border-b border-[#F0EEEA] py-2.5', c.status !== 'new' && 'opacity-70')}>
-            <input type="checkbox" className="mt-1" disabled={c.status !== 'new'} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
+          <label key={c.id} className={cx('flex items-start gap-2.5 border-b border-[#F0EEEA] py-2.5', c.status !== 'new' && !c.duplicateInScan && 'opacity-70')}>
+            <input type="checkbox" className="mt-1" disabled={c.status !== 'new' && !c.duplicateInScan} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[14px] font-medium">{c.name || c.originalName}</span>

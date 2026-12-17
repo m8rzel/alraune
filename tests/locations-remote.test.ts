@@ -30,6 +30,8 @@ function runPlanLocally(starter: string, input: string): Promise<{ code: number 
     c.stdout.on('data', (d) => (out += d))
     c.stderr.on('data', (d) => (err += d))
     c.on('close', (code) => resolve({ code, out, err }))
+    // Das Skript liest nur so viel stdin, wie es braucht, und endet dann – ein später Schreibversuch ergibt EPIPE (kein Fehler)
+    c.stdin.on('error', () => {})
     c.stdin.end(input)
   })
 }

@@ -5,7 +5,7 @@ import { CLAUDE_MCP_TOOL_TIMEOUT, ClaudeStreamParser, buildClaudeArgs, claudeAll
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CodexJsonParser, buildCodexArgs, codexExtraMcp, codexFallbackModel, codexSecretEnvArgs, isCodexNotice } from '../src/main/harness/codex'
+import { CodexJsonParser, buildCodexArgs, codexAuthHint, codexExtraMcp, codexFallbackModel, codexSecretEnvArgs, isCodexNotice } from '../src/main/harness/codex'
 import { GeminiStreamParser, buildGeminiArgs, geminiSettings } from '../src/main/harness/gemini'
 import { OpenCodeEventParser, OpenCodeSecretFiles, SseParser, opencodeConfig, splitModel } from '../src/main/harness/opencode'
 import type { HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
@@ -159,6 +159,14 @@ describe('Codex', () => {
     const ev = parseAll(['{"type":"error","message":"You\'ve hit your usage limit."}', '{"type":"turn.failed","error":{"message":"stream error"}}'], new CodexJsonParser())
     expect(ev[0]).toMatchObject({ type: 'limit' })
     expect(ev[1]).toEqual({ type: 'result', text: 'stream error', isError: true })
+  })
+  it('abgelaufene Anmeldung (live auf SSH-Ziel gesehen, codex 0.147.0) bekommt einen Login-Hinweis', () => {
+    const raw = 'Your access token could not be refreshed. Please log out and sign in again.'
+    const ev = parseAll([JSON.stringify({ type: 'error', message: raw }), JSON.stringify({ type: 'turn.failed', error: { message: raw } })], new CodexJsonParser())
+    expect(ev[0]).toMatchObject({ type: 'error', message: expect.stringContaining('codex login') })
+    expect(ev[1]).toMatchObject({ type: 'result', isError: true, text: (ev[0] as { message: string }).message })
+    expect(ev.some((e) => e.type === 'limit')).toBe(false)
+    expect(codexAuthHint('stream error')).toBe('stream error')
   })
   it('baut Argumente (neu und fortsetzen)', () => {
     const a = buildCodexArgs({ ...baseInput, model: 'gpt-5-codex', effort: 'high' })

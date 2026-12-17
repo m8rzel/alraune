@@ -149,7 +149,8 @@ describe('Connector-Import', () => {
     const res = applyImport(ids, ctx)
     const names = res.imported.map((c) => c.name).sort()
     expect(names).toEqual(['blender', 'files', 'github-2', 'linear', 'local1', 'local2', 'remote1'])
-    expect(res.skipped.filter((s) => /Schon vorhanden/.test(s.reason)).length).toBe(2)
+    // Dubletten aus anderen Quellen dieses Scans: Original wurde übernommen → übersprungen
+    expect(res.skipped.filter((s) => /Schon übernommen als/.test(s.reason)).length).toBe(2)
     expect(res.imported.find((c) => c.name === 'local2')!.enabled).toBe(false)
     expect(res.imported.find((c) => c.name === 'remote1')!.headers).toEqual([]) // nicht gesetzte Variable ausgelassen
     const db = JSON.stringify(getRepo().db.prepare('SELECT * FROM hub_connectors').all()) + JSON.stringify(getRepo().db.prepare('SELECT * FROM events').all())

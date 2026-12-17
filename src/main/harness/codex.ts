@@ -124,6 +124,12 @@ export function isCodexNotice(msg: string): boolean {
   return /^\s*(warning:|clamping .*hook timeout|model metadata for .* not found\. defaulting to fallback)/i.test(msg)
 }
 
+/** Abgelaufene oder fehlende Anmeldung (z. B. ChatGPT-Token nicht erneuerbar) → deutscher Hinweis mit dem Login-Befehl. */
+export function codexAuthHint(msg: string): string {
+  if (!/access token could not be refreshed|please log out and sign in again|not logged in to (codex|chatgpt)/i.test(msg)) return msg
+  return `${msg}\nCodex ist am Arbeitsort nicht (mehr) angemeldet – dort im Terminal \`codex login\` ausführen (bei SSH auf dem Zielrechner).`
+}
+
 export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check']
   if (input.model) args.push('-m', input.model)
@@ -176,13 +182,13 @@ export class CodexJsonParser {
         break
       }
       case 'turn.failed': {
-        const msg = String(o.error?.message ?? 'Codex-Lauf fehlgeschlagen')
+        const msg = codexAuthHint(String(o.error?.message ?? 'Codex-Lauf fehlgeschlagen'))
         if (/usage limit|rate limit/i.test(msg)) out.push({ type: 'limit', message: msg })
         out.push({ type: 'result', text: msg, isError: true })
         break
       }
       case 'error': {
-        const msg = String(o.message ?? o.error?.message ?? 'Fehler')
+        const msg = codexAuthHint(String(o.message ?? o.error?.message ?? 'Fehler'))
         if (/usage limit|rate limit/i.test(msg)) out.push({ type: 'limit', message: msg })
         else if (!isCodexNotice(msg)) out.push({ type: 'error', message: msg })
         break

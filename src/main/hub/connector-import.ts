@@ -429,6 +429,7 @@ function prepare(ctx: ImportContext, existing: ConnectorView[]): { items: Prepar
         env: Object.entries(r.env).map(([key, v]) => ({ key, masked: maskValue(v), resolved: v.value !== null })),
         status,
         duplicateOf,
+        ...(status === 'duplicate' && !existingPrints.has(fp) ? { duplicateInScan: true } : {}),
         warnings
       }
     })
@@ -470,16 +471,32 @@ export function applyImport(ids: string[], ctx: ImportContext = defaultImportCon
   const imported: ConnectorView[] = []
   const skipped: ConnectorImportResult['skipped'] = []
   for (const id of ids) if (!items.some((x) => x.candidate.id === id)) skipped.push({ id, reason: 'Nicht mehr in der Quelle gefunden' })
+  // Server, die in diesem Durchgang wirklich gespeichert wurden (Fingerabdruck → Name)
+  const importedPrints = new Map<string, string>()
+  const taken = new Set(listConnectors().map((x) => x.name))
   for (const { candidate: c, raw } of items) {
     if (!want.has(c.id)) continue
-    if (c.status !== 'new') {
+    let name = c.name
+    if (c.status === 'duplicate' && c.duplicateInScan) {
+      // Gleicher Server aus einer anderen Quelle: nur übernehmen, wenn er in diesem Durchgang nicht schon gespeichert wurde
+      // (das Original abgewählt oder beim Speichern gescheitert)
+      const done = importedPrints.get(fingerprint(raw))
+      if (done) {
+        skipped.push({ id: c.id, reason: `Schon übernommen als „${done}“` })
+        continue
+      }
+      name = normalizeName(raw.originalName)
+      for (let k = 2; taken.has(name); k++) name = `${normalizeName(raw.originalName).slice(0, 36)}-${k}`
+    } else if (c.status !== 'new') {
       skipped.push({ id: c.id, reason: c.status === 'duplicate' ? `Schon vorhanden als „${c.duplicateOf}“` : c.warnings[0] ?? 'Nicht übernehmbar' })
       continue
     }
+    // Ein ersatzweise übernommener Server kann den vorgeschlagenen Namen eines späteren Kandidaten belegt haben
+    for (let k = 2; taken.has(name); k++) name = `${normalizeName(raw.originalName).slice(0, 36)}-${k}`
     const entries = (o: Record<string, Val>) => Object.entries(o).filter(([k, v]) => v.value !== null && /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(k)).map(([key, v]) => ({ key, value: v.value! }))
     try {
       const saved = saveConnector({
-        name: c.name,
+        name,
         transport: raw.transport as 'http' | 'stdio',
         url: raw.transport === 'http' ? raw.url : null,
         command: raw.transport === 'stdio' ? raw.command : null,
@@ -489,6 +506,8 @@ export function applyImport(ids: string[], ctx: ImportContext = defaultImportCon
         env: raw.transport === 'stdio' ? entries(raw.env).filter((e) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(e.key)) : []
       })
       imported.push(saved)
+      importedPrints.set(fingerprint(raw), saved.name)
+      taken.add(saved.name)
     } catch (err) {
       skipped.push({ id: c.id, reason: (err as Error).message.slice(0, 200) })
     }

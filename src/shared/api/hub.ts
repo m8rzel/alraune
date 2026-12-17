@@ -247,6 +247,8 @@ export interface ConnectorImportCandidate {
   status: 'new' | 'duplicate' | 'unsupported'
   /** Bei duplicate: Name des vorhandenen Connectors bzw. id des gleichen Kandidaten aus einer anderen Quelle. */
   duplicateOf: string | null
+  /** Bei duplicate: true = gleicher Server nur in einer anderen Quelle dieses Scans (noch kein Connector) – darf ersatzweise übernommen werden. */
+  duplicateInScan?: boolean
   warnings: string[]
 }
 
