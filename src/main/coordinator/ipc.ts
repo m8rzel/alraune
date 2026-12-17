@@ -2,7 +2,7 @@
 import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { acceptSuggestion, deleteRule, rejectSuggestion, resolveRouting, saveRule } from '../routing/service'
-import { coordinatorChoiceFor, getCoordinatorDefault, initCoordinator, sendChat, setCoordinatorDefault, setProjectCoordinator, stopChat } from './coordinator'
+import { coordinatorChoiceFor, getCoordinatorDefault, initCoordinator, prewarmChat, sendChat, setCoordinatorDefault, setProjectCoordinator, stopChat } from './coordinator'
 
 export function registerCoordinatorIpc(): void {
   initCoordinator()
@@ -13,6 +13,9 @@ export function registerCoordinatorIpc(): void {
   })
   handle('chat.stop', (projectId) => {
     stopChat(projectId)
+  })
+  handle('chat.prewarm', (projectId) => {
+    prewarmChat(projectId)
   })
 
   handle('coordinator.effective', (projectId) => {

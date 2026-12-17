@@ -5,7 +5,7 @@ import type { HandoffStatus } from '@shared/ipc'
 import type { Device } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx } from '../context'
-import { resumeThread, runningThreadIds, stopThread } from '../threads/manager'
+import { discardWarmRuns, resumeThread, runningThreadIds, stopThread } from '../threads/manager'
 import { recheckHarnesses } from '../harness/registry'
 import { startPeerServer, type PeerServer } from './peer-server'
 import { resumeAfterHandoff } from './resume'
@@ -65,6 +65,9 @@ export async function startHandoff(projectId: string, deviceId: string): Promise
       projectId,
       { baseUrl, name: device.name }
     )
+    // Läuft jetzt drüben: vorgewärmte Prozesse hier (Koordinator, Threads) hätten beim Zurückholen einen alten Sitzungsstand
+    void discardWarmRuns(`coordinator:${projectId}`)
+    for (const t of repo.listThreads(projectId)) void discardWarmRuns(t.id)
   } finally {
     active.delete(projectId)
     emitUi({ type: 'project.updated', projectId })

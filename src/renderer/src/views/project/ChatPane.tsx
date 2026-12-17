@@ -5,7 +5,7 @@ import { Composer } from '../../components/Composer'
 import { CoordinatorFooter } from '../../components/composer/CoordinatorFooter'
 import { Spinner } from '../../components/ui'
 import { VirtualList, type VirtualListHandle } from '../../components/VirtualList'
-import { onUiEvent, run, useApi } from '../../lib/api'
+import { invoke, onUiEvent, run, useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { dayLabel } from '../../lib/format'
 import { ChatMessage } from './ChatCards'
@@ -205,6 +205,7 @@ export function ChatPane() {
           onSend={send}
           busy={busy}
           onStop={() => void run('chat.stop', pid)}
+          onFocus={() => void invoke('chat.prewarm', pid).catch(() => {})}
           disabled={locked}
           autoFocus
           initial={draft}

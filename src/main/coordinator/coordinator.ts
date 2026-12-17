@@ -16,7 +16,7 @@ import { emitUi, internal } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { cachedHarness, getAdapter } from '../harness/registry'
-import type { HarnessEvent, HarnessRun } from '../harness/types'
+import type { HarnessEvent, HarnessRun, HarnessRunInput } from '../harness/types'
 import { getMcpEndpoint } from '../mcp/endpoint'
 import { buildCatchUpNote } from '../routing/handover'
 import { markHarnessLimited } from '../routing/availability'
@@ -97,6 +97,9 @@ export function setProjectCoordinator(projectId: string, choice: { harness: Harn
   const updated = repo.updateProject(projectId, patch)
   const after = coordinatorChoiceFor(updated)
   repo.addEvent('coordinator.choice', { harness: after.harness, model: after.model, effort: after.effort, inherited: after.inherited }, projectId)
+  // Anderes Modell/andere Harness: ein vorgewärmter Prozess passt nicht mehr – gleich beenden statt einen Platz zu halten
+  if (after.harness !== before.harness || after.model !== before.model || after.effort !== before.effort)
+    void Promise.all(HARNESS_IDS.map((id) => getAdapter(id).discardWarm?.(`coordinator:${projectId}`))).catch(() => undefined)
   // Statuszeile nur, wenn es schon einen Verlauf gibt, der übergeben wird
   if (after.harness !== before.harness && repo.listMessages(projectId, null, 1).length) {
     const known = loadSessions(projectId)[after.harness]
@@ -252,6 +255,12 @@ async function drain(projectId: string): Promise<void> {
   } finally {
     setBusy(projectId, false)
   }
+  // Nächster Zug startet ohne Wartezeit (Fehler beim Vorwärmen sind egal: der Zug startet dann normal)
+  try {
+    prewarmChat(projectId)
+  } catch (err) {
+    console.warn('[koordinator] Vorwärmen fehlgeschlagen:', (err as Error).message)
+  }
 }
 
 /** Baut den Prompt eines Zugs: Hinweise, Kontext (wenn geändert), Nachrichten des Nutzers. */
@@ -308,6 +317,46 @@ function emptyCoordinatorDir(projectId: string): string {
   return dir
 }
 
+/** Lauf-Eingabe eines Koordinator-Zugs; Zug und Vorwärmen bauen sie gleich, damit der vorgewärmte Prozess passt. */
+function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: TurnPlan, mcp: { url: string; token: string }, prompt: string): HarnessRunInput {
+  return {
+    threadId: `coordinator:${project.id}`,
+    projectId: project.id,
+    role: 'coordinator',
+    // Der Koordinator läuft immer auf diesem Mac (nur lesend); Threads gehen an den Arbeitsort des Projekts
+    location: { kind: 'local', cwd: existsSync(project.path) ? project.path : emptyCoordinatorDir(project.id) },
+    prompt,
+    systemContext: buildCoordinatorSystemContext(choice.harness, plan.history),
+    model: choice.model,
+    effort: choice.effort,
+    resumeSessionId: plan.resumeSessionId,
+    mcp,
+    extraMcp: []
+  }
+}
+
+/**
+ * Startet den Koordinator-Prozess für den nächsten Zug schon vorab (nur Harnesses mit Vorwärmen, z. B. Claude Code):
+ * beim Fokus auf das Eingabefeld und nach jedem Zug. Passt beim Senden etwas nicht mehr (Harness, Modell, Sitzung),
+ * startet der Zug wie bisher neu.
+ */
+export function prewarmChat(projectId: string): void {
+  const project = getRepo().getProject(projectId)
+  const run = runs.get(projectId)
+  // Gesperrt (läuft auf einem anderen Gerät): kein Zug möglich, also auch nicht vorwärmen
+  if (!project || project.lockedByDevice || run?.busy || run?.queue.length) return
+  const choice = coordinatorChoiceFor(project)
+  const adapter = getAdapter(choice.harness)
+  if (!adapter.prewarm || !harnessPickability(choice.harness, cachedHarness(choice.harness)).pickable) return
+  let mcp: { url: string; token: string }
+  try {
+    mcp = getMcpEndpoint({ projectId, role: 'coordinator' })
+  } catch {
+    return
+  }
+  adapter.prewarm(coordinatorRunInput(project, choice, planTurn(projectId, choice.harness, []), mcp, ''))
+}
+
 async function runTurn(projectId: string, texts: string[]): Promise<void> {
   const repo = getRepo()
   const project = repo.getProject(projectId)
@@ -343,20 +392,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
     const { prompt, contextHash } = buildTurnPrompt(projectId, texts, run)
     const fullPrompt = plan.catchUp ? `${plan.catchUp}\n\n${prompt}` : prompt
     const adapter = getAdapter(harness)
-    const handle = adapter.start({
-      threadId: `coordinator:${projectId}`,
-      projectId,
-      role: 'coordinator',
-      // Der Koordinator läuft immer auf diesem Mac (nur lesend); Threads gehen an den Arbeitsort des Projekts
-      location: { kind: 'local', cwd: existsSync(project.path) ? project.path : emptyCoordinatorDir(projectId) },
-      prompt: fullPrompt,
-      systemContext: buildCoordinatorSystemContext(harness, plan.history),
-      model: choice.model,
-      effort: choice.effort,
-      resumeSessionId: plan.resumeSessionId,
-      mcp,
-      extraMcp: []
-    })
+    const handle = adapter.start(coordinatorRunInput(project, choice, plan, mcp, fullPrompt))
     run.run = handle
 
     let streamId: string | null = null

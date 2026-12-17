@@ -62,8 +62,10 @@ export const CLAUDE_COORDINATOR_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'W
  * Koordinator: nur lesende Werkzeuge plus die Koordinator-Werkzeuge des Leitstands. Keine Rechte-Abfrage – was nicht
  * erlaubt ist, lehnt die CLI im Hintergrundbetrieb ab. Einstellungen nur aus dem Projekt (wie zuvor im Agent SDK).
  */
-export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath?: string): string[] {
+export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath?: string, warm = false): string[] {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
+  // Vorgewärmt: Nachricht kommt später als stream-json-Zeile über stdin
+  if (warm) args.push('--input-format', 'stream-json')
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
   if (input.model) args.push('--model', input.model)
   if (input.effort) args.push('--effort', input.effort)
@@ -315,14 +317,14 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 
   prewarm(input: HarnessRunInput): void {
-    // Nur lokal: entfernte Läufe gehen über eine Boot-Präambel auf stdin
-    if (input.location.kind !== 'local' || isCoordinatorRun(input)) return
+    // Nur lokal: entfernte Läufe gehen über eine Boot-Präambel auf stdin (der Koordinator läuft immer lokal)
+    if (input.location.kind !== 'local') return
     const key = this.warmKey(input)
     const cur = this.warm.get(input.threadId)
     if (cur && cur.key === key && cur.run.alive?.()) return
     void this.discardWarm(input.threadId)
     while (this.warm.size >= CLAUDE_WARM_MAX) void this.discardWarm(this.warm.keys().next().value!)
-    const run = this.spawn(input, true)
+    const run = isCoordinatorRun(input) ? this.startCoordinator(input, true) : this.spawn(input, true)
     if (!run.send) {
       void run.stop()
       return
@@ -394,8 +396,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 
   start(input: HarnessRunInput): HarnessRun {
-    // Koordinator: eigener Aufruf (nur lesend), nie vorgewärmt
-    if (isCoordinatorRun(input)) return this.startCoordinator(input)
+    // Koordinator: eigener Aufruf (nur lesend); vorgewärmt wie Threads, wenn alles außer der Nachricht gleich ist
     const w = this.warm.get(input.threadId)
     if (w) {
       this.warm.delete(input.threadId)
@@ -406,6 +407,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       }
       void w.run.stop().catch(() => {})
     }
+    if (isCoordinatorRun(input)) return this.startCoordinator(input)
     return this.spawn(input, false)
   }
 
@@ -454,7 +456,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 
   /** Koordinator-Lauf: nur Leitstand-MCP (keine Connectors), keine Projekt-Rechte, nur lesend. */
-  private startCoordinator(input: HarnessRunInput): HarnessRun {
+  private startCoordinator(input: HarnessRunInput, warm = false): HarnessRun {
     const parser = new ClaudeStreamParser()
     let cfgDir: string | null = null
     let cfgPath: string | undefined
@@ -466,11 +468,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     return spawnJsonlRun({
       label: 'Claude Code',
       cmd: this.bin() ?? 'claude',
-      args: buildClaudeCoordinatorArgs(input, cfgPath),
+      args: buildClaudeCoordinatorArgs(input, cfgPath, warm),
       cwd: input.location.cwd,
       location: input.location,
       env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...input.env },
-      stdin: input.prompt,
+      ...(warm ? { deferStdin: true } : { stdin: input.prompt }),
       onJson: (o) => parser.parse(o),
       onClose: () => {
         if (cfgDir) rmSync(cfgDir, { recursive: true, force: true })

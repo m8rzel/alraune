@@ -129,6 +129,7 @@ export function registerUiIpc(): void {
     if (active.size) throw new Error(`Im Projekt laufen noch ${active.size} Thread(s). Erst stoppen, dann löschen.`)
     // Vorgewärmte Harness-Prozesse der Threads gleich beenden statt erst nach Ablauf
     for (const t of repo.listThreads(projectId)) void discardWarmRuns(t.id)
+    void discardWarmRuns(`coordinator:${projectId}`)
     repo.db.transaction(() => {
       // Tabellen ohne Fremdschlüssel von Hand, der Rest folgt per ON DELETE CASCADE
       repo.db.prepare('DELETE FROM location_checks WHERE project_id = ?').run(projectId)
