@@ -10,7 +10,8 @@ import { z } from 'zod'
 import { registerAppControlMcpTools } from '../accessibility/mcp-tools'
 import { registerBrowserMcpTools } from '../browser/mcp-tools'
 import { getRepo } from '../context'
-import { MCP_SERVER_NAME, MCP_TOOL_NAMES, setMcpEndpointResolver, type McpEndpoint } from './endpoint'
+import { coordinatorToolDefs } from '../coordinator/tools'
+import { MCP_SERVER_NAME, MCP_TOOL_NAMES, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
 import {
   listArtifactsText,
   messageCoordinator,
@@ -28,13 +29,15 @@ import {
 export interface McpScope {
   projectId: string
   threadId: string | null
+  /** 'coordinator': Werkzeuge des Projekt-Koordinators statt der Thread-Werkzeuge. */
+  role?: 'thread' | 'coordinator'
 }
 
 export interface RunningMcpServer {
   port: number
   token: string
   url: string
-  endpoint(scope: { projectId: string; threadId?: string }): McpEndpoint
+  endpoint(scope: McpEndpointScope): McpEndpoint
   close(): Promise<void>
 }
 
@@ -52,8 +55,23 @@ async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<
   }
 }
 
+/**
+ * Koordinator-Bezug: dieselben Werkzeuge, die der Koordinator jeder Harness bekommt (Threads starten und anschreiben,
+ * Memory, Routing, Checklisten, Entscheidungen, Artefakte, Gerätewechsel). Keine Browser- oder App-Steuerung.
+ */
+export function buildCoordinatorMcpServer(projectId: string): McpServer {
+  const server = new McpServer({ name: MCP_SERVER_NAME, version: '0.1.0' })
+  for (const def of coordinatorToolDefs(projectId)) {
+    server.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema }, async (args: unknown, extra: { signal?: AbortSignal }) =>
+      def.handler(args as never, { signal: extra.signal })
+    )
+  }
+  return server
+}
+
 /** Baut den MCP-Server mit allen Thread-Werkzeugen für einen Bezug (Projekt + optional Thread). */
 export function buildThreadMcpServer(scope: McpScope): McpServer {
+  if (scope.role === 'coordinator') return buildCoordinatorMcpServer(scope.projectId)
   const server = new McpServer({ name: MCP_SERVER_NAME, version: '0.1.0' })
   const needThread = (): string => {
     if (!scope.threadId) throw new ToolError('Dieses Werkzeug braucht einen Thread-Bezug (?thread=… in der MCP-URL).')
@@ -247,16 +265,24 @@ function tokenOk(header: string | undefined, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-/** Leitet aus dem Server-Geheimnis ein Token je Projekt/Thread ab (HMAC-SHA256). */
-export function scopeToken(secret: string, projectId: string | null, threadId: string | null): string {
-  return createHmac('sha256', secret).update(`${projectId ?? ''}|${threadId ?? ''}`).digest('base64url')
+/** Leitet aus dem Server-Geheimnis ein Token je Projekt/Thread (bzw. Koordinator) ab (HMAC-SHA256). */
+export function scopeToken(secret: string, projectId: string | null, threadId: string | null, role: string | null = null): string {
+  const base = `${projectId ?? ''}|${threadId ?? ''}`
+  return createHmac('sha256', secret).update(role === 'coordinator' ? `${base}|coordinator` : base).digest('base64url')
 }
 
 /** Ermittelt den Bezug aus der Query; Projekt notfalls aus dem Thread. */
 function scopeFromUrl(url: URL): McpScope | null {
   const threadId = url.searchParams.get('thread') || null
   let projectId = url.searchParams.get('project') || null
+  const role = url.searchParams.get('role')
   const repo = getRepo()
+  if (role === 'coordinator') {
+    // Koordinator: immer ein Projekt, nie ein Thread
+    if (threadId || !projectId || !repo.getProject(projectId)) return null
+    return { projectId, threadId: null, role: 'coordinator' }
+  }
+  if (role) return null
   if (threadId) {
     const t = repo.getThread(threadId)
     if (!t) return null
@@ -275,7 +301,7 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
       if (url.pathname !== '/mcp') return sendJson(res, 404, { error: 'Nicht gefunden' })
       // Token ist an Projekt+Thread gebunden: ein Thread kann sich nicht als anderer ausgeben
-      if (!tokenOk(req.headers.authorization, scopeToken(token, url.searchParams.get('project'), url.searchParams.get('thread'))))
+      if (!tokenOk(req.headers.authorization, scopeToken(token, url.searchParams.get('project'), url.searchParams.get('thread'), url.searchParams.get('role'))))
         return sendJson(res, 401, { error: 'Nicht berechtigt' })
       if (req.method !== 'POST') {
         // Zustandslos: kein SSE-Kanal per GET, keine Sitzungen zum Löschen
@@ -310,10 +336,12 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
   const port = (http.address() as AddressInfo).port
   const base = `http://127.0.0.1:${port}/mcp`
 
-  const endpoint = (scope: { projectId: string; threadId?: string }): McpEndpoint => {
+  const endpoint = (scope: McpEndpointScope): McpEndpoint => {
     const q = new URLSearchParams({ project: scope.projectId })
-    if (scope.threadId) q.set('thread', scope.threadId)
-    return { url: `${base}?${q.toString()}`, token: scopeToken(token, scope.projectId, scope.threadId ?? null) }
+    const coordinator = scope.role === 'coordinator'
+    if (coordinator) q.set('role', 'coordinator')
+    else if (scope.threadId) q.set('thread', scope.threadId)
+    return { url: `${base}?${q.toString()}`, token: scopeToken(token, scope.projectId, coordinator ? null : (scope.threadId ?? null), coordinator ? 'coordinator' : null) }
   }
 
   return {

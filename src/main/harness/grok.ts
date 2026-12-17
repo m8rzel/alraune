@@ -17,7 +17,7 @@ import type { HarnessInfo } from '@shared/types'
 import { grokPermissionArgs } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
-import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
+import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
 
 /** Plugin-Ordner mit dem Leitstand-MCP für einen Lauf; null ohne MCP oder an entfernten Orten (planRemoteRun überträgt nur Einzeldateien, keinen Ordner). */
@@ -43,7 +43,17 @@ export function buildGrokArgs(input: HarnessRunInput, perms?: ProjectPermissions
   // Kontext als eigene Systemregeln statt im Auftrag (Grok hat dafür --rules); bei Fortsetzung erneut, kostet nichts
   if (input.systemContext.trim()) args.push(`--rules=${input.systemContext.trim()}`)
   if (pluginDir) args.push('--plugin-dir', pluginDir)
-  args.push(...grokPermissionArgs(perms ?? null, !!pluginDir))
+  if (isCoordinatorRun(input)) args.push(...grokCoordinatorPermissionArgs(!!pluginDir))
+  else args.push(...grokPermissionArgs(perms ?? null, !!pluginDir))
+  return args
+}
+
+/** Koordinator: nichts ohne Freigabe (dontAsk), erlaubt sind Lesen, Web und die Leitstand-Werkzeuge; Schreiben und Shell gesperrt. */
+export function grokCoordinatorPermissionArgs(withLeitstandMcp: boolean): string[] {
+  const allow = ['Read', 'WebFetch', 'WebSearch', ...(withLeitstandMcp ? ['MCPTool(leitstand__*)'] : [])]
+  const args = ['--permission-mode', 'dontAsk']
+  for (const a of allow) args.push('--allow', a)
+  for (const d of ['Edit', 'Write', 'Bash']) args.push('--deny', d)
   return args
 }
 
@@ -230,7 +240,7 @@ export class GrokAdapter implements HarnessAdapter {
   start(input: HarnessRunInput): HarnessRun {
     const newSessionId = input.resumeSessionId ? null : randomUUID()
     const parser = new GrokStreamParser(newSessionId)
-    const perms = permissionsForRun(input.projectId)
+    const perms = isCoordinatorRun(input) ? null : permissionsForRun(input.projectId)
     const pluginDir = writeGrokMcpPlugin(input)
     const cleanup = () => {
       if (pluginDir) rmSync(join(pluginDir, '..'), { recursive: true, force: true })

@@ -1,9 +1,10 @@
 // Einstellungen wie claude.ai: links Bereiche, rechts Inhalt. Darstellung (System/Hell/Dunkel), Konto,
 // Nutzung (Kontingente), Tastaturkürzel, Daten (Datenordner, archivierte Projekte).
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ArchiveRestore, FolderOpen, Gauge, Keyboard, Database, Monitor, Moon, Settings2, Sun, User } from 'lucide-react'
 import type { ThemeSource } from '@shared/api/ui'
 import { ShortcutList } from '../components/ShortcutList'
+import { HarnessModelEffortFields, type HarnessModelEffortValue } from '../components/HarnessModelEffortFields'
 import { QuotaPanel } from '../components/phase2/QuotaPanel'
 import { Button, ProjectIcon } from '../components/ui'
 import { act, invoke, useApi } from '../lib/api'
@@ -60,10 +61,48 @@ function ThemeCard({ id, label, icon, current, onPick }: { id: ThemeSource; labe
   )
 }
 
+/** Globaler Standard des Koordinators: gilt für alle Projekte ohne eigene Wahl. */
+function CoordinatorDefault() {
+  const def = useApi('coordinator.default', [], (e) => e.type === 'projects.changed')
+  const [draft, setDraft] = useState<HarnessModelEffortValue | null>(null)
+  const value: HarnessModelEffortValue = draft ?? { harness: def.data?.harness ?? 'claude-code', model: def.data?.model ?? '', effort: def.data?.effort ?? '' }
+  const dirty = !!draft
+  return (
+    <Row label="Koordinator" hint="Standard für alle Projekte ohne eigene Wahl. Jede installierte und angemeldete Harness ist möglich.">
+      <div className="flex max-w-[520px] flex-col gap-2.5">
+        <HarnessModelEffortFields value={value} onChange={(v) => setDraft({ ...v, harness: v.harness || 'claude-code' })} />
+        {dirty && (
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() =>
+                void act('coordinator.setDefault', { harness: value.harness || 'claude-code', model: value.model.trim() || null, effort: value.effort || null }).then((r) => {
+                  if (r) {
+                    setDraft(null)
+                    def.reload()
+                    toast.success('Koordinator-Standard gespeichert')
+                  }
+                })
+              }
+            >
+              Speichern
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
+              Verwerfen
+            </Button>
+          </div>
+        )}
+      </div>
+    </Row>
+  )
+}
+
 function General() {
   const [theme, setTheme] = useTheme()
   return (
     <>
+      <CoordinatorDefault />
       <Row label="Darstellung" hint="System folgt der macOS-Einstellung.">
         <div className="grid max-w-[460px] grid-cols-3 gap-3">
           <ThemeCard id="system" label="System" icon={<Monitor size={14} />} current={theme} onPick={setTheme} />

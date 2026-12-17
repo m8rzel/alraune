@@ -3,8 +3,9 @@
 import type React from 'react'
 import { useId } from 'react'
 import type { HarnessQuota } from '@shared/api/phase2'
-import type { HarnessInfo } from '@shared/types'
+import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
+import { harnessPickability } from '@shared/harness-pick'
 import { BRAND_ICONS, type BrandIcon } from '../lib/brand-icons'
 import { cx, harnessStyle, ld } from '../lib/format'
 
@@ -170,6 +171,7 @@ export function HarnessChoice({
   list,
   autoLabel,
   allowUnavailable,
+  strict,
   exclude = []
 }: {
   value: string
@@ -178,6 +180,8 @@ export function HarnessChoice({
   autoLabel?: string
   /** Auch nicht verbundene wählbar (z. B. für Regeln). */
   allowUnavailable?: boolean
+  /** Auch nicht angemeldete sperren (z. B. Koordinator: dort gibt es keine Login-Karte vor dem Lauf). */
+  strict?: boolean
   exclude?: string[]
 }) {
   const ids = (list?.map((h) => h.id) ?? Object.keys(HARNESS_LABELS)).filter((id) => !exclude.includes(id))
@@ -212,7 +216,10 @@ export function HarnessChoice({
       {ids.map((id) => {
         const info = list?.find((h) => h.id === id)
         const st = harnessState(info)
-        const unavailable = !!info && st !== 'connected' && st !== 'not_logged_in'
+        // Gesperrt nur, was nicht installiert ist. Nicht angemeldet bleibt wählbar (Login-Karte erscheint),
+        // Erkennungsfehler ebenso (mit Hinweis) – der Lauf zeigt, ob es klappt.
+        const pick = harnessPickability(id as HarnessId, info)
+        const unavailable = strict ? !pick.pickable : st === 'not_installed'
         return chip(
           id,
           <>
@@ -221,7 +228,7 @@ export function HarnessChoice({
             {info && st !== 'connected' && <HarnessStateDot state={st} />}
           </>,
           unavailable && !allowUnavailable,
-          info ? HARNESS_STATE_LABEL[st] : undefined
+          info ? [HARNESS_STATE_LABEL[st], pick.hint ?? pick.warning].filter(Boolean).join(' – ') : undefined
         )
       })}
     </div>

@@ -5,6 +5,7 @@ import { Check, ChevronDown, Sparkles, Waypoints } from 'lucide-react'
 import type { HarnessQuota } from '@shared/api/phase2'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
+import { harnessPickability } from '@shared/harness-pick'
 import { cx } from '../../lib/format'
 import { BrandSvg, HARNESS_STATE_LABEL, HarnessLogo, HarnessStateDot, harnessState, modelBrand } from '../HarnessLogo'
 import { Popover } from '../Menu'
@@ -15,14 +16,11 @@ export function homeTargetLabel(t: HomeTarget): string {
   return t === 'coordinator' ? 'Koordinator' : t === 'auto' ? 'Automatisch' : HARNESS_LABELS[t]
 }
 
-/** Nicht wählbar: nicht installiert, nicht angemeldet oder Fehler – mit Grund. */
+/** Nicht wählbar: nur nicht installiert oder nicht angemeldet – mit Grund und Hinweis. Limit und Erkennungsfehler bleiben wählbar. */
 export function harnessBlocked(info: HarnessInfo | undefined, quota: HarnessQuota | undefined): string | null {
   if (!info) return null
-  const st = harnessState(info, quota)
-  if (st === 'not_installed') return 'Nicht installiert'
-  if (st === 'not_logged_in') return 'Nicht angemeldet – unter „Harnesses & Abos“ verbinden'
-  if (st === 'error') return info.detail ?? 'Fehler'
-  return null
+  const pick = harnessPickability(info.id, info, { limited: harnessState(info, quota) === 'limited' })
+  return pick.pickable ? null : `${pick.reason}. ${pick.hint ?? ''}`.trim()
 }
 
 export function HomeTargetPicker(p: {
@@ -30,6 +28,8 @@ export function HomeTargetPicker(p: {
   model: string | null
   /** Mit Projekt gibt es den Eintrag „Koordinator“. */
   withCoordinator: boolean
+  /** Harness, mit der der Koordinator des Projekts läuft (frei wählbar im Projekt-Chat). */
+  coordinatorHarness?: HarnessId | null
   list: HarnessInfo[] | undefined
   quotas: HarnessQuota[] | undefined
   onTarget: (t: HomeTarget) => void
@@ -37,7 +37,7 @@ export function HomeTargetPicker(p: {
 }) {
   const btn = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
-  const harness: HarnessId | null = p.target === 'coordinator' ? 'claude-code' : p.target === 'auto' ? null : p.target
+  const harness: HarnessId | null = p.target === 'coordinator' ? (p.coordinatorHarness ?? null) : p.target === 'auto' ? null : p.target
   const label = [homeTargetLabel(p.target), harness && p.target !== 'coordinator' ? (p.model ?? 'Standard') : null].filter(Boolean).join(' · ')
   const ids = (p.list?.map((h) => h.id) ?? [...HARNESS_IDS]) as HarnessId[]
   const info = harness ? p.list?.find((h) => h.id === harness) : undefined
@@ -85,7 +85,7 @@ export function HomeTargetPicker(p: {
                 p.target === 'coordinator',
                 <Sparkles size={20} className="mx-px flex-none text-accent" />,
                 'Koordinator des Projekts',
-                'Plant und verteilt Aufgaben an Threads',
+                p.coordinatorHarness ? `Plant und verteilt Aufgaben · läuft mit ${HARNESS_LABELS[p.coordinatorHarness]}` : 'Plant und verteilt Aufgaben an Threads',
                 () => {
                   p.onTarget('coordinator')
                   setOpen(false)

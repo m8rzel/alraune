@@ -12,12 +12,15 @@ import type { ProjectPermissions } from '@shared/api/phase2'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { connectorServerPolicy, geminiConnectorConfig, geminiPermissionArgs } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
-import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
+import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
 
 export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {
   const prompt = promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId)
-  const args = [`--prompt=${prompt}`, '--output-format', 'stream-json', '--approval-mode', 'auto_edit', '--skip-trust']
+  // Koordinator: Freigabe-Modus „default“ – im Hintergrundbetrieb lehnt Gemini dann alles ab, was eine Bestätigung
+  // bräuchte (Schreiben, Shell); Lesen und die vertrauten Leitstand-Werkzeuge laufen.
+  const approval = isCoordinatorRun(input) ? 'default' : 'auto_edit'
+  const args = [`--prompt=${prompt}`, '--output-format', 'stream-json', '--approval-mode', approval, '--skip-trust']
   if (input.model) args.push('-m', input.model)
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
   const servers = Object.keys(geminiSettings(input, perms).mcpServers as Record<string, unknown>)
@@ -127,11 +130,13 @@ export class GeminiAdapter implements HarnessAdapter {
     return info
   }
 
-  start(input: HarnessRunInput): HarnessRun {
+  start(runInput: HarnessRunInput): HarnessRun {
     const parser = new GeminiStreamParser()
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-gemini-'))
     const settingsPath = join(dir, 'settings.json')
-    const perms = permissionsForRun(input.projectId)
+    const coordinator = isCoordinatorRun(runInput)
+    const input = coordinator ? { ...runInput, extraMcp: [] } : runInput
+    const perms = coordinator ? null : permissionsForRun(input.projectId)
     writeFileSync(settingsPath, JSON.stringify(geminiSettings(input, perms)), { mode: 0o600 })
     return spawnJsonlRun({
       label: 'Gemini CLI',

@@ -168,8 +168,15 @@ export function ThreadView({ threadId }: { threadId: string }) {
       else if (h.loggedIn === false && h.detail?.startsWith('Login vermutlich')) warn[h.harness] = `Auf ${host}: Login vermutlich abgelaufen`
       else if (h.loggedIn === false) out[h.harness] = `Auf ${host} nicht angemeldet`
     }
+    // Technische Grenzen am entfernten Ort: wählbar lassen, aber klar benennen
+    const loc = project?.location ?? 'local'
+    if (loc !== 'local') {
+      const where = loc.startsWith('ssh:') ? `auf ${loc.slice(4)}` : loc.startsWith('docker:') ? `im Container ${loc.slice(7)}` : loc
+      if (!out.opencode && !warn.opencode) warn.opencode = `OpenCode läuft bisher nur lokal – ${where} bricht der Lauf ab`
+      if (!out.grok && !warn.grok) warn.grok = `Grok ${where} ohne Leitstand-Werkzeuge (Checkliste, Entscheidungen, Artefakte)`
+    }
     return [out, warn]
-  }, [remoteCheck.data, sshLoc])
+  }, [remoteCheck.data, sshLoc, project?.location])
   const [tab, setTab] = useState<'log' | 'terminal' | 'changes'>('log')
   const costs = useApi('threads.costs', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const [live, setLive] = useState<Record<string, string>>({})

@@ -11,9 +11,8 @@ import { toast } from '../lib/toast'
 import { PROJECT_SYMBOLS } from './project-symbols'
 import { ShortcutList } from './ShortcutList'
 import { Button, Field, inputCls, Modal, ProjectIcon, Spinner, textareaCls } from './ui'
-import { Select } from './controls'
-import { BrandSvg, modelBrand } from './HarnessLogo'
 import { ProjectConnectors, ProjectGithub } from './project/ProjectIntegrations'
+import { HarnessModelEffortFields, type HarnessModelEffortValue } from './HarnessModelEffortFields'
 
 function useProject(id: string): Project | undefined {
   return useStore().projects.find((p) => p.id === id)
@@ -224,16 +223,16 @@ export function SymbolColorPicker({ project, onChanged }: { project: Project; on
 export function ProjectSettingsDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const s = useStore()
   const p = useProject(projectId)
-  const harness = useApi('harness.list', [])
   const [name, setName] = useState(p?.name ?? '')
   const [instructions, setInstructions] = useState(p?.instructions ?? '')
-  const [model, setModel] = useState(p?.coordinatorModel ?? '')
+  const [coord, setCoord] = useState<HarnessModelEffortValue>({ harness: p?.coordinatorHarness ?? '', model: p?.coordinatorModel ?? '', effort: p?.coordinatorEffort ?? '' })
   const [busy, setBusy] = useState(false)
   if (!p) return null
-  const models = [...new Set([...(harness.data?.find((h) => h.id === 'claude-code')?.models ?? []), ...(p.coordinatorModel ? [p.coordinatorModel] : [])])]
   const save = async () => {
     setBusy(true)
-    const res = await act('projects.update', p.id, { name: name.trim() || p.name, instructions, coordinatorModel: model || null })
+    let res = await act('projects.update', p.id, { name: name.trim() || p.name, instructions })
+    const changed = (coord.harness || null) !== p.coordinatorHarness || (coord.model.trim() || null) !== p.coordinatorModel || (coord.effort || null) !== p.coordinatorEffort
+    if (res && changed) res = await act('coordinator.set', p.id, { harness: coord.harness || null, model: coord.model.trim() || null, effort: coord.effort || null })
     setBusy(false)
     if (res) {
       s.reloadProjects()
@@ -267,13 +266,8 @@ export function ProjectSettingsDialog({ projectId, onClose }: { projectId: strin
         <Field label="Anweisungen für den Koordinator">
           <textarea className={cx(textareaCls, 'min-h-[110px]')} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="z. B. „Kurze Antworten, E-Mails nur nach Freigabe“" />
         </Field>
-        <Field label="Modell des Koordinators" hint="Gilt ab dem nächsten Zug im Projekt-Chat.">
-          <Select
-            label="Modell"
-            value={model}
-            onChange={setModel}
-            options={[{ value: '', label: 'Standardmodell' }, ...models.map((m) => ({ value: m, label: m, icon: modelBrand(m) ? <BrandSvg id={modelBrand(m)!} size={13} /> : undefined }))]}
-          />
+        <Field label="Koordinator" hint="Harness, Modell und Aufwand – gilt ab dem nächsten Zug im Projekt-Chat. Ein Wechsel behält den Chat.">
+          <HarnessModelEffortFields value={coord} onChange={setCoord} inheritLabel="Standard aus den Einstellungen" />
         </Field>
         <Field label="Arbeitsordner">
           <div className="flex items-center gap-2">

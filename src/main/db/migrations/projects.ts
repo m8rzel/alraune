@@ -13,5 +13,15 @@ export const migrations: FeatureMigration[] = [
         PRIMARY KEY (project_id, path)
       );
     `
+  },
+  {
+    // Koordinator je Projekt mit frei wählbarer Harness und Aufwand. Bisher war er fest Claude Code: wer schon ein
+    // Koordinator-Modell gesetzt hatte, behält Claude Code; alle anderen folgen dem globalen Standard (NULL).
+    name: 'projects-2-coordinator-harness',
+    sql: `
+      ALTER TABLE projects ADD COLUMN coordinator_harness TEXT;
+      ALTER TABLE projects ADD COLUMN coordinator_effort TEXT;
+      UPDATE projects SET coordinator_harness = 'claude-code' WHERE coordinator_model IS NOT NULL;
+    `
   }
 ]

@@ -34,6 +34,7 @@ export function HomeView() {
   const target: HomeTarget = !savedTarget ? (project ? 'coordinator' : 'auto') : !project && savedTarget === 'coordinator' ? 'auto' : savedTarget
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+  const coordinator = useApi('coordinator.effective', project ? [project.id] : null, (e) => e.type === 'projects.changed' || e.type === 'project.updated')
 
   const { rows } = useAllArtifacts(active)
   const [preview, setPreview] = useState<ArtifactRow | null>(null)
@@ -69,7 +70,7 @@ export function HomeView() {
     if (!t) return false
     s.openThread(projectId, t.id, t.title)
   }
-  const ringHarness = target === 'coordinator' ? 'claude-code' : target === 'auto' ? null : target
+  const ringHarness = target === 'coordinator' ? (coordinator.data?.harness ?? null) : target === 'auto' ? null : target
   const placeholder =
     project && target === 'coordinator'
       ? `Was steht in ${project.name} an?`
@@ -102,6 +103,7 @@ export function HomeView() {
                   target={target}
                   model={model}
                   withCoordinator={!!project}
+                  coordinatorHarness={coordinator.data?.harness ?? null}
                   list={harness.data}
                   quotas={quotas.data}
                   onTarget={(t) => {

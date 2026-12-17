@@ -1,5 +1,7 @@
-// Composer-Fußzeile im Projekt-Chat und auf der Startseite: Koordinator (Claude Code) + Modell, Nutzungsring.
-import type { Project } from '@shared/types'
+// Composer-Fußzeile im Projekt-Chat: Koordinator (jede installierte und angemeldete Harness) + Modell + Aufwand, Nutzungsring.
+// Ein Harness-Wechsel behält den Chat: der Verlauf geht als Übergabe an die neue Harness.
+import type { HarnessId, Project } from '@shared/types'
+import { HARNESS_LABELS } from '@shared/types'
 import { act, useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
@@ -10,32 +12,41 @@ export function CoordinatorFooter({ project, disabled }: { project: Project | un
   const s = useStore()
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
-  const info = harness.data?.find((h) => h.id === 'claude-code')
+  const choice = useApi('coordinator.effective', project ? [project.id] : null, (e) => e.type === 'projects.changed' || (e.type === 'project.updated' && e.projectId === project?.id))
+  const h: HarnessId = choice.data?.harness ?? project?.coordinatorHarness ?? 'claude-code'
+  const info = harness.data?.find((x) => x.id === h)
+  const set = (next: { harness: HarnessId; model: string | null; effort: string | null }, msg: string) => {
+    if (!project) return
+    void act('coordinator.set', project.id, next).then((r) => {
+      if (r) {
+        s.reloadProjects()
+        choice.reload()
+        toast.success(msg)
+      }
+    })
+  }
+  const cur = { harness: h, model: choice.data?.model ?? null, effort: choice.data?.effort ?? null }
   return (
     <>
       <HarnessPicker
-        harness="claude-code"
-        currentHarness="claude-code"
-        model={project?.coordinatorModel ?? null}
-        effort={null}
+        harness={h}
+        currentHarness={h}
+        harnessMode="direct"
+        model={cur.model}
+        effort={cur.effort}
         list={harness.data}
         quotas={quotas.data}
         disabled={disabled || !project}
-        harnessLocked="Der Koordinator läuft immer mit Claude Code (Agent SDK). Threads wählen ihre Harness per Routing."
-        note="Koordinator des Projekts. Threads wählen ihre Harness automatisch über das Routing."
+        note={`Koordinator des Projekts${choice.data?.inherited ? ' · folgt dem Standard aus den Einstellungen' : ''}. Ein Wechsel behält den Chat – der Verlauf geht als Übergabe mit. Threads wählen ihre Harness über das Routing.`}
         allowCustomModel
-        effortReason="Der Koordinator hat keine Aufwand-Einstellung."
-        onModel={(m) => {
-          if (!project) return
-          void act('projects.update', project.id, { coordinatorModel: m }).then((r) => {
-            if (r) {
-              s.reloadProjects()
-              toast.success(`Koordinator-Modell: ${m ?? 'Standard'}`)
-            }
-          })
+        onHarness={(next) => {
+          if (next === h) return
+          set({ harness: next, model: null, effort: null }, `Koordinator: ${HARNESS_LABELS[next]}`)
         }}
+        onModel={(m) => set({ ...cur, model: m }, `Koordinator-Modell: ${m ?? 'Standard'}`)}
+        onEffort={(e) => set({ ...cur, effort: e }, `Koordinator-Aufwand: ${e ?? 'Standard'}`)}
       />
-      <UsageRing harness="claude-code" quota={quotas.data?.find((q) => q.harness === 'claude-code')} plan={info?.plan} />
+      <UsageRing harness={h} quota={quotas.data?.find((q) => q.harness === h)} plan={info?.plan} />
     </>
   )
 }

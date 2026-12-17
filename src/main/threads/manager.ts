@@ -723,7 +723,8 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
     title: opts.title.trim() || clip(splitAttachments(opts.prompt).text.trim(), 60) || 'Neuer Thread',
     harness: routing.harness,
     model: routing.model ?? opts.model ?? null,
-    effort: routing.effort,
+    // Ausdrücklich gewählter Aufwand vor dem der Routing-Regel, sofern die Harness ihn kennt
+    effort: opts.effort && HARNESS_EFFORTS[routing.harness].includes(opts.effort) ? opts.effort : routing.effort,
     taskKind: routing.taskKind ?? opts.taskKind ?? null
   })
   startClock(t.id, t0)

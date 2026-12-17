@@ -100,15 +100,16 @@ export interface OllamaStatus {
 
 /** Aufwand-Stufen je Harness (leer = die CLI kennt keine Aufwand-Option). */
 export const HARNESS_EFFORTS: Record<HarnessId, string[]> = {
-  'claude-code': ['low', 'medium', 'high'],
-  codex: ['low', 'medium', 'high'],
+  // Wie die CLIs sie anbieten: claude --effort (low … max), Codex model_reasoning_effort (Modell-Liste im models_cache)
+  'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'],
+  codex: ['low', 'medium', 'high', 'xhigh', 'max'],
   gemini: [],
   opencode: ['low', 'medium', 'high'],
   // Grok kennt mehr Stufen (none … max), Leitstand bietet die drei gemeinsamen an (--reasoning-effort)
   grok: ['low', 'medium', 'high']
 }
 
-export const EFFORT_LABELS: Record<string, string> = { low: 'Niedrig', medium: 'Mittel', high: 'Hoch' }
+export const EFFORT_LABELS: Record<string, string> = { low: 'Niedrig', medium: 'Mittel', high: 'Hoch', xhigh: 'Sehr hoch', max: 'Maximum' }
 
 export interface ThreadSessionInfo {
   harness: HarnessId

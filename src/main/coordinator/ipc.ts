@@ -2,7 +2,7 @@
 import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { acceptSuggestion, deleteRule, rejectSuggestion, resolveRouting, saveRule } from '../routing/service'
-import { initCoordinator, sendChat, stopChat } from './coordinator'
+import { coordinatorChoiceFor, getCoordinatorDefault, initCoordinator, sendChat, setCoordinatorDefault, setProjectCoordinator, stopChat } from './coordinator'
 
 export function registerCoordinatorIpc(): void {
   initCoordinator()
@@ -14,6 +14,15 @@ export function registerCoordinatorIpc(): void {
   handle('chat.stop', (projectId) => {
     stopChat(projectId)
   })
+
+  handle('coordinator.effective', (projectId) => {
+    const p = getRepo().getProject(projectId)
+    if (!p) throw new Error('Projekt nicht gefunden')
+    return coordinatorChoiceFor(p)
+  })
+  handle('coordinator.set', (projectId, choice) => setProjectCoordinator(projectId, choice))
+  handle('coordinator.default', () => getCoordinatorDefault())
+  handle('coordinator.setDefault', (choice) => setCoordinatorDefault(choice))
 
   handle('routing.rules', (projectId) => getRepo().listRules(projectId))
   handle('routing.saveRule', (rule) => saveRule(rule, 'user'))

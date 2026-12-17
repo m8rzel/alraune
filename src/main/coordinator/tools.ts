@@ -1,5 +1,5 @@
-// Werkzeuge des Koordinators als In-Process-MCP-Server (Agent SDK).
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk'
+// Werkzeuge des Koordinators – unabhängig von der Harness. Der lokale Leitstand-MCP-Server bietet sie im
+// Koordinator-Bezug (?role=coordinator) an; so nutzt jede Harness (Claude Code, Codex, Gemini, OpenCode, Grok) dieselben.
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { HarnessId } from '@shared/types'
@@ -15,6 +15,23 @@ import { sendToThread, startThread } from '../threads/manager'
 import { postMessage } from './chat'
 
 export const COORDINATOR_MCP_NAME = 'leitstand'
+
+/** Ein Werkzeug in neutraler Form: Name, Beschreibung, zod-Felder, Handler. */
+export interface CoordinatorToolDef {
+  name: string
+  description: string
+  inputSchema: z.ZodRawShape
+  handler: (args: never, extra: { signal?: AbortSignal }) => Promise<CallToolResult>
+}
+
+function tool<S extends z.ZodRawShape>(
+  name: string,
+  description: string,
+  inputSchema: S,
+  handler: (args: z.infer<z.ZodObject<S>>, extra: { signal?: AbortSignal }) => Promise<CallToolResult>
+): CoordinatorToolDef {
+  return { name, description, inputSchema, handler: handler as CoordinatorToolDef['handler'] }
+}
 
 const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] })
 async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<CallToolResult> {
@@ -32,12 +49,8 @@ function threadOfProject(projectId: string, threadId: string) {
   return t
 }
 
-export function buildCoordinatorTools(projectId: string, signal: () => AbortSignal | undefined) {
-  return createSdkMcpServer({ name: COORDINATOR_MCP_NAME, version: '0.1.0', tools: coordinatorToolDefs(projectId, signal) })
-}
-
-/** Die Werkzeuge des Koordinators als Liste (für den MCP-Server und für Tests). */
-export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal | undefined) {
+/** Die Werkzeuge des Koordinators als Liste (für den MCP-Server und für Tests). signal: Abbruch von außen, falls der Aufruf keinen eigenen mitbringt. */
+export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal | undefined = () => undefined): CoordinatorToolDef[] {
   return [
     tool(
       'thread_start',
@@ -47,7 +60,8 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
         prompt: z.string().min(1).describe('Vollständiger Auftrag an den Thread'),
         task_kind: z.string().optional().describe(`Aufgabenart: ${Object.keys(TASK_KIND_LABELS).join(', ')}`),
         harness: z.enum(HARNESS_IDS).optional(),
-        model: z.string().optional()
+        model: z.string().optional(),
+        effort: z.string().optional().describe('Nur, wenn der Nutzer einen Aufwand nennt (low, medium, high …)')
       },
       async (a) =>
         run(async () => {
@@ -58,6 +72,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
             prompt: a.prompt,
             harness: res.harness,
             model: res.model ?? undefined,
+            effort: a.effort?.trim() || undefined,
             taskKind: res.taskKind,
             routing: res,
             startedBy: 'coordinator'
@@ -112,9 +127,9 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
       'decision_request',
       'Fragt den Nutzer mit einer Entscheidungs-Karte im Projekt-Chat und wartet auf die Antwort. Nur für echte Weichenstellungen; einfache Rückfragen stellst du direkt im Text.',
       { question: z.string().min(1), options: z.array(z.string().min(1)).min(1), recommendation: z.string().optional() },
-      async (a) =>
+      async (a, extra) =>
         run(async () => {
-          const r = await requestDecisionAndWait({ projectId, question: a.question, options: a.options, recommendation: a.recommendation }, signal())
+          const r = await requestDecisionAndWait({ projectId, question: a.question, options: a.options, recommendation: a.recommendation }, extra.signal ?? signal())
           return text(`Antwort des Nutzers: ${r.label}`)
         })
     ),
@@ -288,21 +303,5 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
   ]
 }
 
-export const COORDINATOR_TOOL_NAMES = [
-  'thread_start',
-  'thread_message',
-  'thread_list',
-  'decision_request',
-  'memory_read',
-  'memory_write',
-  'checklist_set',
-  'artifact_list',
-  'artifact_read',
-  'artifact_publish',
-  'artifact_update',
-  'routing_resolve',
-  'routing_rule_save',
-  'routing_suggest',
-  'routing_feedback',
-  'handoff_start'
-].map((n) => `mcp__${COORDINATOR_MCP_NAME}__${n}`)
+/** Namen aller Koordinator-Werkzeuge (ohne Präfix; je Harness z. B. mcp__leitstand__thread_start oder leitstand__thread_start). */
+export { COORDINATOR_MCP_TOOL_NAMES as COORDINATOR_TOOL_NAMES } from '../mcp/endpoint'

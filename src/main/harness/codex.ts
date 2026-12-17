@@ -16,7 +16,7 @@ import { codexConnectorConfig, codexPermissionArgs, connectorServerPolicy } from
 import { permissionsForRun } from '../permissions/store'
 import { reportUsage } from '../quota/sink'
 import { noteRemoteLoginFailure } from '../locations/remote-harness'
-import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
+import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse } from './util'
 
 const TOKEN_ENV = 'LEITSTAND_MCP_TOKEN'
@@ -134,14 +134,41 @@ export function codexAuthHint(msg: string): string {
   return `${msg}\nCodex ist am Arbeitsort nicht (mehr) angemeldet – dort im Terminal \`codex login\` ausführen (bei SSH auf dem Zielrechner).`
 }
 
+/** Namen der MCP-Server aus der Codex-Konfiguration (nur lesend; [mcp_servers.<name>] bzw. [mcp_servers."<name>"] – Inline-Tabellen und '…'-Namen erkennt das nicht). */
+export function codexConfiguredMcpServers(toml: string): string[] {
+  const names = new Set<string>()
+  for (const m of toml.matchAll(/^\s*\[mcp_servers\.(?:"([^"]+)"|([A-Za-z0-9_-]+))(?:\]|\.)/gm)) names.add(m[1] ?? m[2])
+  names.delete(MCP_SERVER_NAME)
+  return [...names]
+}
+
+/**
+ * Schaltet für den Koordinator alle MCP-Server des Nutzers ab: die aus config.toml per enabled=false, die aus Plugins
+ * und Apps über die Feature-Schalter (per `codex mcp list` geprüft; Plugin-Server lassen sich nicht einzeln abschalten).
+ */
+export function codexUserMcpOffArgs(codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')): string[] {
+  let toml = ''
+  try {
+    toml = readFileSync(join(codexHome, 'config.toml'), 'utf8')
+  } catch {
+    /* keine Konfiguration */
+  }
+  const args = ['-c', 'features.plugins=false', '-c', 'features.apps=false']
+  for (const n of codexConfiguredMcpServers(toml)) args.push('-c', `mcp_servers.${/^[A-Za-z0-9_-]+$/.test(n) ? n : tomlStr(n)}.enabled=false`)
+  return args
+}
+
 export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermissions | null): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check']
   if (input.model) args.push('-m', input.model)
   // Docker: der Container ist die Grenze. Codex' eigene Sandbox (bwrap) braucht Namespaces, die ein Container ohne
   // Zusatzrechte nicht hat (belegt mit codex exec im Container) → dort ohne eigene Sandbox. Lokal und SSH: workspace-write.
-  const sandbox = input.location.kind === 'docker' ? 'danger-full-access' : 'workspace-write'
+  // Koordinator: nur lesen (Codex-Sandbox read-only); seine Arbeit läuft über die Leitstand-Werkzeuge
+  const sandbox = isCoordinatorRun(input) ? 'read-only' : input.location.kind === 'docker' ? 'danger-full-access' : 'workspace-write'
   args.push('-c', `sandbox_mode="${sandbox}"`, '-c', 'approval_policy="never"')
   if (input.effort) args.push('-c', `model_reasoning_effort=${tomlStr(input.effort)}`)
+  // Koordinator: MCP-Server des Nutzers aus (die read-only-Sandbox gilt nicht für MCP-Aufrufe) – nur die Leitstand-Werkzeuge
+  if (isCoordinatorRun(input)) args.push(...codexUserMcpOffArgs())
   // Projekt-Rechte, soweit Codex sie ohne Rückfrage abbilden kann (Schreibordner, Netzwerk)
   if (perms) args.push(...codexPermissionArgs(perms))
   if (input.mcp?.url) {
@@ -295,10 +322,13 @@ export class CodexAdapter implements HarnessAdapter {
     return info
   }
 
-  start(input: HarnessRunInput): HarnessRun {
+  start(runInput: HarnessRunInput): HarnessRun {
     const parser = new CodexJsonParser()
+    // Koordinator: keine Connectors und keine Projekt-Rechte (die gelten für Threads, die schreiben)
+    const coordinator = isCoordinatorRun(runInput)
+    const input = coordinator ? { ...runInput, extraMcp: [] } : runInput
     const model = input.model ?? codexFallbackModel(process.env.CODEX_HOME || join(homedir(), '.codex'))
-    const perms = permissionsForRun(input.projectId)
+    const perms = coordinator ? null : permissionsForRun(input.projectId)
     return spawnJsonlRun({
       label: 'Codex',
       cmd: this.bin() ?? 'codex',

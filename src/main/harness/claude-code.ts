@@ -8,12 +8,12 @@ import { dirname, join } from 'node:path'
 import type { McpServerSpec } from '@shared/api/hub'
 import type { HarnessInfo } from '@shared/types'
 import { getRepo } from '../context'
-import { MCP_SERVER_NAME, MCP_TOOL_NAMES } from '../mcp/endpoint'
+import { COORDINATOR_MCP_TOOL_NAMES, MCP_SERVER_NAME, MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { type ClaudePermissionArgs, claudePermissionArgs } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { parseClaudeRateLimitEvent } from '../quota/parse'
 import { reportQuota, reportUsage } from '../quota/sink'
-import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
+import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
 
 /**
@@ -51,6 +51,31 @@ export function claudeMcpConfig(input: HarnessRunInput): string {
 /** Braucht der Lauf eine MCP-Konfigurationsdatei (Leitstand oder Connectors)? */
 export function claudeNeedsMcpConfig(input: HarnessRunInput): boolean {
   return !!input.mcp?.url || Object.keys(claudeExtraMcpServers(input.extraMcp)).length > 0
+}
+
+/** Eingebaute Werkzeuge des Koordinators: nur lesen und recherchieren. */
+export const CLAUDE_COORDINATOR_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch']
+
+/**
+ * Koordinator: nur lesende Werkzeuge plus die Koordinator-Werkzeuge des Leitstands. Keine Rechte-Abfrage – was nicht
+ * erlaubt ist, lehnt die CLI im Hintergrundbetrieb ab. Einstellungen nur aus dem Projekt (wie zuvor im Agent SDK).
+ */
+export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath?: string): string[] {
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
+  if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
+  if (input.model) args.push('--model', input.model)
+  if (input.effort) args.push('--effort', input.effort)
+  if (input.systemContext.trim()) args.push('--append-system-prompt', input.systemContext)
+  if (input.mcp?.url) {
+    if (!mcpConfigPath) throw new Error('MCP-Konfigurationsdatei fehlt')
+    args.push('--mcp-config', mcpConfigPath, '--strict-mcp-config')
+  }
+  args.push('--setting-sources', 'project', '--permission-mode', 'default')
+  args.push('--tools', CLAUDE_COORDINATOR_TOOLS.join(','))
+  args.push('--disallowedTools', 'Bash,Edit,Write,MultiEdit,NotebookEdit')
+  const mcp = input.mcp?.url ? COORDINATOR_MCP_TOOL_NAMES.map((n) => `mcp__${MCP_SERVER_NAME}__${n}`) : []
+  args.push('--allowedTools', [...CLAUDE_COORDINATOR_TOOLS, ...mcp].join(','))
+  return args
 }
 
 /**
@@ -285,7 +310,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   prewarm(input: HarnessRunInput): void {
     // Nur lokal: entfernte Läufe gehen über eine Boot-Präambel auf stdin
-    if (input.location.kind !== 'local') return
+    if (input.location.kind !== 'local' || isCoordinatorRun(input)) return
     const key = this.warmKey(input)
     const cur = this.warm.get(input.threadId)
     if (cur && cur.key === key && cur.run.alive?.()) return
@@ -359,6 +384,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 
   start(input: HarnessRunInput): HarnessRun {
+    // Koordinator: eigener Aufruf (nur lesend), nie vorgewärmt
+    if (isCoordinatorRun(input)) return this.startCoordinator(input)
     const w = this.warm.get(input.threadId)
     if (w) {
       this.warm.delete(input.threadId)
@@ -410,6 +437,33 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       onJson: (o) => parser.parse(o),
       onClose: () => {
         cleanup()
+        return []
+      }
+    })
+  }
+
+  /** Koordinator-Lauf: nur Leitstand-MCP (keine Connectors), keine Projekt-Rechte, nur lesend. */
+  private startCoordinator(input: HarnessRunInput): HarnessRun {
+    const parser = new ClaudeStreamParser()
+    let cfgDir: string | null = null
+    let cfgPath: string | undefined
+    if (input.mcp?.url) {
+      cfgDir = mkdtempSync(join(tmpdir(), 'leitstand-mcp-'))
+      cfgPath = join(cfgDir, 'mcp.json')
+      writeFileSync(cfgPath, claudeMcpConfig({ ...input, extraMcp: [] }), { mode: 0o600 })
+    }
+    return spawnJsonlRun({
+      label: 'Claude Code',
+      cmd: this.bin() ?? 'claude',
+      args: buildClaudeCoordinatorArgs(input, cfgPath),
+      cwd: input.location.cwd,
+      location: input.location,
+      env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...input.env },
+      stdin: input.prompt,
+      onJson: (o) => parser.parse(o),
+      onClose: () => {
+        if (cfgDir) rmSync(cfgDir, { recursive: true, force: true })
+        cfgDir = null
         return []
       }
     })

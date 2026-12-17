@@ -1,44 +1,187 @@
-// Koordinator: pro Projekt ein Agent-SDK-Lauf (Claude), der mit dir spricht, Threads startet,
-// zusammenfasst und Memory pflegt. Er selbst liest nur; Arbeit am Projekt geht über Threads.
-import { assertProjectUnlocked } from '../services/locks'
-import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+// Koordinator: pro Projekt ein Agent, der mit dir spricht, Threads startet, zusammenfasst und Memory pflegt.
+// Er läuft mit jeder Harness über deren CLI-Adapter (wie Threads) und arbeitet ausschließlich über die Werkzeuge des
+// lokalen Leitstand-MCP-Servers im Koordinator-Bezug. Selbst liest er nur; Arbeit am Projekt geht über Threads.
+//
+// Harness-Wechsel: Der Projekt-Chat bleibt. Gab es mit der neuen Harness schon eine Sitzung, wird sie fortgesetzt
+// (mit Kurzfassung dessen, was inzwischen passiert ist); sonst startet eine neue Sitzung mit dem Verlauf als Übergabe.
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import type { HarnessId, Message, Project } from '@shared/types'
+import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
+import type { CoordinatorChoice } from '@shared/api/coordinator'
+import { HARNESS_EFFORTS } from '@shared/api/phase2'
+import { harnessPickability } from '@shared/harness-pick'
 import { emitUi, internal } from '../bus'
-import { getRepo } from '../context'
-import { newId } from '../db/db'
+import { getCtx, getRepo } from '../context'
+import { newId, nowIso } from '../db/db'
+import { cachedHarness, getAdapter } from '../harness/registry'
+import type { HarnessEvent, HarnessRun } from '../harness/types'
+import { getMcpEndpoint } from '../mcp/endpoint'
+import { buildCatchUpNote } from '../routing/handover'
+import { markHarnessLimited } from '../routing/availability'
 import { buildProjectContext } from '../services/memory'
+import { assertProjectUnlocked } from '../services/locks'
 import { postMessage, pushCoordinatorNote, takeCoordinatorNotes } from './chat'
-import { buildCoordinatorTools, COORDINATOR_MCP_NAME } from './tools'
-import { claudeSdkExecutable } from './sdk-path'
+import { buildCoordinatorSystemContext } from './prompt'
 
-/** Eingebaute Werkzeuge des Koordinators: nur lesend. */
-export const READ_ONLY_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch']
+export { COORDINATOR_ROLE } from './prompt'
 
-export const COORDINATOR_ROLE = `Du bist der Koordinator dieses Projekts im Leitstand. Du sprichst Deutsch.
+/** Sitzungen des Koordinators je Harness (für Anzeige und Tests). */
+export function coordinatorSessions(projectId: string): SessionMap {
+  return loadSessions(projectId)
+}
 
-Deine Rolle:
-- Du führst das Projekt: Du verstehst das Ziel (Zielbild), hältst den Überblick und sagst ehrlich, wo es steht.
-- Du verteilst Arbeit auf Threads (thread_start). Ein Thread ist eine abgegrenzte Aufgabe mit eigenem Auftrag; der Router wählt die Harness nach den Routing-Regeln. Gib harness nur vor, wenn der Nutzer es in dieser Nachricht ausdrücklich verlangt.
-- In Git-Repos arbeitet jeder Thread in einem eigenen Worktree auf eigenem Branch: parallele Threads sehen die Änderungen der anderen nicht, bis sie zusammengeführt werden. Was thread_start dazu zurückmeldet, gilt – behaupte nichts anderes.
-- Du änderst selbst keine Dateien und führst keine Befehle aus. Du darfst lesen (Read, Glob, Grep) und recherchieren, um gute Aufträge zu formulieren. Alles, was das Projekt verändert, geht über Threads.
-- Du fasst Ergebnisse von Threads kurz zusammen, wenn sie fertig sind, und schlägst den nächsten Schritt vor.
-- Du pflegst das Memory (memory_write): dauerhaftes Wissen, Entscheidungen, Konventionen. Kurz und aktuell, keine Protokolle.
-- Artefakte gehören dem Projekt, egal welche Harness sie gemacht hat: artifact_list/artifact_read zum Nachsehen, artifact_update für Änderungen (neue Version), artifact_publish nur für Neues. Soll eine bestimmte Harness ein Artefakt weiterbearbeiten, starte einen Thread mit ihr und nenne die Artefakt-id.
-- Ist ein Auftrag unklar oder gibt es eine echte Weichenstellung, fragst du nach – im Text oder mit decision_request.
-- Sagt der Nutzer, welche Harness wofür genommen werden soll („Nimm für Recherche immer Gemini“), rufst du routing_rule_save auf. Fällt dir ein Muster auf, schlägst du es mit routing_suggest vor – nie still als Regel.
-- Antworte knapp und konkret. Markdown ist erlaubt.
+// ---------------------------------------------------------------------------------------------
+// Einstellungen: Harness, Modell, Aufwand – je Projekt, sonst globaler Standard
 
-Hinweise im Block <hinweise> kommen vom Leitstand (z. B. Thread fertig, Nachricht eines Threads), nicht vom Nutzer.
-Der Block <kontext> enthält den aktuellen Stand von Anweisungen, Zielbild und Memory; er ersetzt frühere Fassungen.`
+export type { CoordinatorChoice }
+
+const DEFAULT_KEY = 'coordinator.default'
+const FALLBACK_CHOICE: CoordinatorChoice = { harness: 'claude-code', model: null, effort: null }
+const sessionsKey = (projectId: string) => `coordinator.sessions.${projectId}`
+const lastHarnessKey = (projectId: string) => `coordinator.lastHarness.${projectId}`
+
+function validEffort(h: HarnessId, e: string | null | undefined): string | null {
+  return e && HARNESS_EFFORTS[h].includes(e) ? e : null
+}
+
+function assertChoice(c: CoordinatorChoice): CoordinatorChoice {
+  if (!HARNESS_IDS.includes(c.harness)) throw new Error(`Unbekannte Harness: ${c.harness}`)
+  // Gesperrt ist nur, was wirklich nicht geht (laut letzter Erkennung nicht installiert oder nicht angemeldet)
+  const pick = harnessPickability(c.harness, cachedHarness(c.harness))
+  if (!pick.pickable) throw new Error(`${pick.reason}. ${pick.hint ?? ''}`.trim())
+  const effort = c.effort?.trim() || null
+  if (effort && !validEffort(c.harness, effort))
+    throw new Error(`Aufwand „${effort}“ gibt es bei ${HARNESS_LABELS[c.harness]} nicht (möglich: ${HARNESS_EFFORTS[c.harness].join(', ') || 'keiner'})`)
+  return { harness: c.harness, model: c.model?.trim() || null, effort }
+}
+
+/** Globaler Standard für Projekte ohne eigene Wahl. */
+export function getCoordinatorDefault(): CoordinatorChoice {
+  const raw = getRepo().getSetting<Partial<CoordinatorChoice> | null>(DEFAULT_KEY, null)
+  if (!raw?.harness || !HARNESS_IDS.includes(raw.harness)) return { ...FALLBACK_CHOICE }
+  return { harness: raw.harness, model: raw.model ?? null, effort: validEffort(raw.harness, raw.effort) }
+}
+
+export function setCoordinatorDefault(choice: CoordinatorChoice): CoordinatorChoice {
+  const c = assertChoice(choice)
+  getRepo().setSetting(DEFAULT_KEY, c)
+  getRepo().addEvent('coordinator.default', { ...c })
+  emitUi({ type: 'projects.changed' })
+  return c
+}
+
+/** Wirksame Wahl eines Projekts: eigene Harness (mit eigenem Modell/Aufwand) oder der globale Standard. */
+export function coordinatorChoiceFor(project: Pick<Project, 'coordinatorHarness' | 'coordinatorModel' | 'coordinatorEffort'>): CoordinatorChoice & { inherited: boolean } {
+  if (project.coordinatorHarness && HARNESS_IDS.includes(project.coordinatorHarness))
+    return { harness: project.coordinatorHarness, model: project.coordinatorModel, effort: validEffort(project.coordinatorHarness, project.coordinatorEffort), inherited: false }
+  return { ...getCoordinatorDefault(), inherited: true }
+}
+
+/**
+ * Koordinator eines Projekts einstellen. harness null = wieder dem globalen Standard folgen.
+ * Ein Harness-Wechsel steht als Statuszeile im Chat; der Verlauf bleibt und geht beim nächsten Zug als Übergabe mit.
+ */
+export function setProjectCoordinator(projectId: string, choice: { harness: HarnessId | null; model?: string | null; effort?: string | null }): Project {
+  const repo = getRepo()
+  const project = repo.getProject(projectId)
+  if (!project) throw new Error('Projekt nicht gefunden')
+  const before = coordinatorChoiceFor(project)
+  let patch: Partial<Project>
+  if (choice.harness === null) patch = { coordinatorHarness: null, coordinatorModel: null, coordinatorEffort: null }
+  else {
+    const c = assertChoice({ harness: choice.harness, model: choice.model ?? null, effort: choice.effort ?? null })
+    patch = { coordinatorHarness: c.harness, coordinatorModel: c.model, coordinatorEffort: c.effort }
+  }
+  const updated = repo.updateProject(projectId, patch)
+  const after = coordinatorChoiceFor(updated)
+  repo.addEvent('coordinator.choice', { harness: after.harness, model: after.model, effort: after.effort, inherited: after.inherited }, projectId)
+  // Statuszeile nur, wenn es schon einen Verlauf gibt, der übergeben wird
+  if (after.harness !== before.harness && repo.listMessages(projectId, null, 1).length) {
+    const known = loadSessions(projectId)[after.harness]
+    postMessage({
+      projectId,
+      role: 'system',
+      kind: 'status',
+      content: `Koordinator wechselt von ${HARNESS_LABELS[before.harness]} zu ${HARNESS_LABELS[after.harness]}. ${known ? 'Die frühere Sitzung wird mit einer Kurzfassung des Zwischenstands fortgesetzt.' : 'Der Verlauf dieses Chats geht beim nächsten Zug als Übergabe mit.'}`,
+      meta: { coordinatorSwitch: true, from: before.harness, to: after.harness }
+    })
+  }
+  emitUi({ type: 'project.updated', projectId })
+  emitUi({ type: 'projects.changed' })
+  return updated
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sitzungen je Harness
+
+type SessionMap = Partial<Record<HarnessId, { sessionId: string; updatedAt: string }>>
+
+function loadSessions(projectId: string): SessionMap {
+  const repo = getRepo()
+  const map = { ...repo.getSetting<SessionMap>(sessionsKey(projectId), {}) }
+  // Bestand: bisher nur eine Claude-Sitzung am Projekt
+  // Das Projektfeld zieht beim Gerätewechsel mit und gewinnt (die Einstellungen bleiben auf dem Gerät)
+  const legacy = repo.getProject(projectId)?.coordinatorSessionId
+  if (legacy && map['claude-code']?.sessionId !== legacy) map['claude-code'] = { sessionId: legacy, updatedAt: map['claude-code']?.updatedAt ?? repo.getProject(projectId)!.updatedAt }
+  return map
+}
+
+function saveSession(projectId: string, harness: HarnessId, sessionId: string): void {
+  const repo = getRepo()
+  const map = loadSessions(projectId)
+  map[harness] = { sessionId, updatedAt: nowIso() }
+  repo.setSetting(sessionsKey(projectId), map)
+  // Projektfeld nur für Claude Code: der Gerätewechsel nimmt dessen Transkript mit (handoff/bundle.ts)
+  if (harness === 'claude-code' && repo.getProject(projectId)?.coordinatorSessionId !== sessionId) {
+    repo.updateProject(projectId, { coordinatorSessionId: sessionId })
+    emitUi({ type: 'project.updated', projectId })
+  }
+}
+
+function dropSession(projectId: string, harness: HarnessId): void {
+  const repo = getRepo()
+  const map = loadSessions(projectId)
+  delete map[harness]
+  repo.setSetting(sessionsKey(projectId), map)
+  if (harness === 'claude-code') repo.updateProject(projectId, { coordinatorSessionId: null })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Verlauf als Übergabe
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+
+/** Kurzfassung des Projekt-Chats für eine neue Sitzung (andere Harness oder verlorene Sitzung). */
+export function buildCoordinatorHistory(messages: Message[], maxChars = 9000): string {
+  const lines: string[] = []
+  for (const m of messages) {
+    if (!m.content.trim()) continue
+    if (m.kind === 'text') {
+      const who = m.role === 'user' ? 'Nutzer' : m.role === 'coordinator' ? 'Koordinator' : m.role === 'thread' ? 'Thread' : 'Leitstand'
+      lines.push(`${who}: ${clip(m.content.trim(), 900)}`)
+    } else if (m.kind === 'thread_card') lines.push(`(Thread gestartet) ${clip(m.content, 200)}${m.meta.threadId ? ` [${String(m.meta.threadId)}]` : ''}`)
+    else if (m.kind === 'decision_card') lines.push(`(Entscheidung) ${clip(m.content, 300)}`)
+    else if (m.kind === 'routing_card') lines.push(`(Routing) ${clip(m.content, 200)}`)
+    else if (m.kind === 'error') lines.push(`(Fehler) ${clip(m.content, 300)}`)
+  }
+  let text = lines.join('\n')
+  if (text.length > maxChars) text = '[… ältere Einträge gekürzt]\n' + text.slice(text.length - maxChars)
+  return text
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lauf
 
 interface ProjectRun {
   busy: boolean
-  abort: AbortController | null
+  run: HarnessRun | null
   queue: string[]
-  /** Hash des zuletzt mitgeschickten Kontexts (nur neu senden, wenn geändert). */
+  /** Hash des zuletzt mitgeschickten Kontexts (nur neu senden, wenn geändert) – gilt für die laufende Sitzung. */
   contextHash: string | null
+  /** Harness, für die contextHash gilt. */
+  contextHarness: HarnessId | null
   stopped: boolean
 }
 
@@ -46,7 +189,7 @@ const runs = new Map<string, ProjectRun>()
 const getRun = (projectId: string): ProjectRun => {
   let r = runs.get(projectId)
   if (!r) {
-    r = { busy: false, abort: null, queue: [], contextHash: null, stopped: false }
+    r = { busy: false, run: null, queue: [], contextHash: null, contextHarness: null, stopped: false }
     runs.set(projectId, r)
   }
   return r
@@ -54,6 +197,12 @@ const getRun = (projectId: string): ProjectRun => {
 
 export function isCoordinatorBusy(projectId: string): boolean {
   return runs.get(projectId)?.busy ?? false
+}
+
+/** Für Tests: wartet, bis der Koordinator des Projekts fertig ist. */
+export async function waitForCoordinatorIdle(projectId: string, timeoutMs = 20_000): Promise<void> {
+  const t0 = Date.now()
+  while (isCoordinatorBusy(projectId) && Date.now() - t0 < timeoutMs) await new Promise((r) => setTimeout(r, 10))
 }
 
 function setBusy(projectId: string, busy: boolean): void {
@@ -80,9 +229,9 @@ export function stopChat(projectId: string): void {
   const run = runs.get(projectId)
   if (!run) return
   run.queue = []
-  if (run.abort) {
+  if (run.run) {
     run.stopped = true
-    run.abort.abort()
+    void run.run.stop().catch(() => undefined)
   }
 }
 
@@ -93,7 +242,12 @@ async function drain(projectId: string): Promise<void> {
   try {
     while (run.queue.length) {
       const texts = run.queue.splice(0)
-      await runTurn(projectId, texts)
+      try {
+        await runTurn(projectId, texts)
+      } catch (err) {
+        console.error('[koordinator] Zug fehlgeschlagen:', err)
+        postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator konnte nicht antworten: ${(err as Error).message}` })
+      }
     }
   } finally {
     setBusy(projectId, false)
@@ -112,135 +266,222 @@ export function buildTurnPrompt(projectId: string, texts: string[], run: Pick<Pr
   return { prompt: parts.join('\n\n'), contextHash: hash }
 }
 
+interface TurnPlan {
+  resumeSessionId: string | null
+  /** Vorangestellte Kurzfassung (Rückkehr zu einer früheren Sitzung nach einem Wechsel). */
+  catchUp: string | null
+  /** Verlauf als Übergabe (neue Sitzung). */
+  history: string | null
+}
+
+/** Wie startet der Zug mit dieser Harness: Sitzung fortsetzen (ggf. mit Kurzfassung) oder neu mit Übergabe? */
+function planTurn(projectId: string, harness: HarnessId, pending: string[]): TurnPlan {
+  const repo = getRepo()
+  const sessions = loadSessions(projectId)
+  const last = repo.getSetting<HarnessId | null>(lastHarnessKey(projectId), null)
+  // Die gerade gesendeten Nachrichten sind der Auftrag selbst, nicht Teil des Verlaufs (die jüngsten passenden entfernen)
+  const history = repo.listMessages(projectId, null, 100_000)
+  const open = [...pending]
+  for (let i = history.length - 1; i >= 0 && open.length; i--) {
+    const m = history[i]
+    const k = m.role === 'user' ? open.lastIndexOf(m.content) : -1
+    if (k >= 0) {
+      open.splice(k, 1)
+      history.splice(i, 1)
+    }
+  }
+  const prev = sessions[harness]
+  if (prev) {
+    // Alles, was diese Sitzung noch nicht gesehen hat: Züge einer anderen Harness oder auf einem anderen Gerät
+    const since = history.filter((m) => m.createdAt > prev.updatedAt)
+    if (since.length) return { resumeSessionId: prev.sessionId, catchUp: buildCatchUpNote(last && last !== harness ? last : harness, since, 12).replace('in diesem Thread', 'im Projekt-Chat') || null, history: null }
+    return { resumeSessionId: prev.sessionId, catchUp: null, history: null }
+  }
+  const text = buildCoordinatorHistory(history)
+  return { resumeSessionId: null, catchUp: null, history: text || null }
+}
+
+/** Projektordner fehlt (z. B. SSH-Projekt): leerer eigener Ordner statt Home – dort lägen Schlüssel und ~/.claude-Einstellungen. */
+function emptyCoordinatorDir(projectId: string): string {
+  const dir = join(getCtx().dataDir, 'coordinator-cwd', projectId.replace(/[^A-Za-z0-9_-]/g, '_'))
+  mkdirSync(dir, { recursive: true })
+  return dir
+}
+
 async function runTurn(projectId: string, texts: string[]): Promise<void> {
   const repo = getRepo()
   const project = repo.getProject(projectId)
   if (!project) return
   const run = getRun(projectId)
-  const { prompt, contextHash } = buildTurnPrompt(projectId, texts, run)
   run.stopped = false
+  const choice = coordinatorChoiceFor(project)
+  const harness = choice.harness
 
-  const attempt = async (resume: string | undefined): Promise<{ ok: boolean; gotMessages: boolean; error?: string }> => {
-    const abort = new AbortController()
-    run.abort = abort
-    let gotMessages = false
+  // Nur was wirklich nicht geht, hält den Zug auf: nicht installiert oder nicht angemeldet
+  const pick = harnessPickability(harness, cachedHarness(harness))
+  if (!pick.pickable) {
+    postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator kann nicht antworten: ${pick.reason}. ${pick.hint ?? ''}`.trim(), meta: { harness } })
+    return
+  }
+
+  let mcp: { url: string; token: string }
+  try {
+    mcp = getMcpEndpoint({ projectId, role: 'coordinator' })
+  } catch {
+    postMessage({ projectId, role: 'system', kind: 'error', content: 'Die Leitstand-Werkzeuge (MCP) sind gerade nicht erreichbar – ohne sie kann der Koordinator keine Threads starten. Bitte gleich noch einmal versuchen.' })
+    return
+  }
+
+  // Kontext-Hash gilt nur innerhalb derselben Harness-Sitzung
+  if (run.contextHarness !== harness) {
+    run.contextHash = null
+    run.contextHarness = harness
+  }
+
+  const attempt = async (plan: TurnPlan): Promise<{ ok: boolean; error?: string; sessionLost?: boolean }> => {
+    if (!plan.resumeSessionId) run.contextHash = null
+    const { prompt, contextHash } = buildTurnPrompt(projectId, texts, run)
+    const fullPrompt = plan.catchUp ? `${plan.catchUp}\n\n${prompt}` : prompt
+    const adapter = getAdapter(harness)
+    const handle = adapter.start({
+      threadId: `coordinator:${projectId}`,
+      projectId,
+      role: 'coordinator',
+      // Der Koordinator läuft immer auf diesem Mac (nur lesend); Threads gehen an den Arbeitsort des Projekts
+      location: { kind: 'local', cwd: existsSync(project.path) ? project.path : emptyCoordinatorDir(projectId) },
+      prompt: fullPrompt,
+      systemContext: buildCoordinatorSystemContext(harness, plan.history),
+      model: choice.model,
+      effort: choice.effort,
+      resumeSessionId: plan.resumeSessionId,
+      mcp,
+      extraMcp: []
+    })
+    run.run = handle
+
     let streamId: string | null = null
     let streamBuf = ''
+    let lastPosted = ''
     let retryNoted = false
-    const flushPartial = (stopped: boolean) => {
-      if (streamId && streamBuf.trim()) {
-        postMessage({ projectId, role: 'coordinator', content: streamBuf, meta: { streamId, ...(stopped ? { stopped: true } : {}) } })
+    let limitNoted = false
+    let result: { text: string; isError: boolean; costUsd?: number; inputTokens?: number; outputTokens?: number } | null = null
+    const errors: string[] = []
+    let exitCode: number | null = null
+    const flush = (finalText?: string, stopped = false) => {
+      const content = (finalText ?? streamBuf).trim() ? (finalText ?? streamBuf) : ''
+      if (content) {
+        postMessage({ projectId, role: 'coordinator', content, meta: { harness, ...(streamId ? { streamId } : {}), ...(stopped ? { stopped: true } : {}) } })
+        lastPosted = content
       }
       streamId = null
       streamBuf = ''
     }
-    try {
-      const q = query({
-        prompt,
-        options: {
-          cwd: existsSync(project.path) ? project.path : homedir(),
-          resume,
-          model: project.coordinatorModel ?? undefined,
-          // In der gepackten App liegt die SDK-Binary in app.asar.unpacked (sonst spawn ENOTDIR)
-          pathToClaudeCodeExecutable: claudeSdkExecutable(),
-          systemPrompt: { type: 'preset', preset: 'claude_code', append: COORDINATOR_ROLE },
-          tools: READ_ONLY_TOOLS,
-          // Kein allowedTools: jede Freigabe läuft über canUseTool (nur lesend + eigene Werkzeuge)
-          disallowedTools: ['Bash', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'],
-          canUseTool: async (toolName, toolInput) =>
-            READ_ONLY_TOOLS.includes(toolName) || toolName.startsWith(`mcp__${COORDINATOR_MCP_NAME}__`)
-              ? { behavior: 'allow', updatedInput: toolInput }
-              : { behavior: 'deny', message: 'Der Koordinator arbeitet nur lesend. Starte für Änderungen einen Thread (thread_start).' },
-          mcpServers: { [COORDINATOR_MCP_NAME]: buildCoordinatorTools(projectId, () => abort.signal) },
-          includePartialMessages: true,
-          abortController: abort,
-          settingSources: ['project']
-        }
-      })
-      for await (const m of q as AsyncIterable<SDKMessage>) {
-        gotMessages = true
-        if (m.type === 'system' && m.subtype === 'init') {
-          saveSession(projectId, m.session_id)
-        } else if (m.type === 'system' && m.subtype === 'api_retry') {
-          // Ohne Netz wiederholt die CLI minutenlang – einmal je Zug sagen, warum keine Antwort kommt
+    const onEvent = (e: HarnessEvent) => {
+      switch (e.type) {
+        case 'session':
+          if (e.sessionId) saveSession(projectId, harness, e.sessionId)
+          break
+        case 'text':
+          if (e.partial) {
+            if (!streamId) streamId = newId('stm')
+            streamBuf += e.text
+            emitUi({ type: 'message.delta', projectId, threadId: null, messageId: streamId, text: e.text })
+          } else flush(e.text)
+          break
+        case 'tool_use':
+          // Werkzeug-Aufrufe zeigen sich über ihre Folgen (Thread-Karte, Routing-Karte, Entscheidung); Text davor abschließen
+          if (streamBuf.trim()) flush()
+          break
+        case 'retry':
           if (!retryNoted) {
             retryNoted = true
             postMessage({
               projectId,
               role: 'system',
               kind: 'status',
-              content: `Der Koordinator erreicht die API gerade nicht und versucht es erneut (bis zu ${m.max_retries}×). Prüfe Netz, VPN oder Proxy – mit Stopp brichst du ab.`,
+              content: `Der Koordinator erreicht die API gerade nicht und versucht es erneut${e.maxRetries ? ` (bis zu ${e.maxRetries}×)` : ''}. Prüfe Netz, VPN oder Proxy – mit Stopp brichst du ab.`,
               meta: { retry: true }
             })
           }
-        } else if (m.type === 'stream_event') {
-          if (m.parent_tool_use_id !== null) continue
-          const ev = m.event as { type: string; delta?: { type: string; text?: string } }
-          if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && ev.delta.text) {
-            if (!streamId) streamId = newId('stm')
-            streamBuf += ev.delta.text
-            emitUi({ type: 'message.delta', projectId, threadId: null, messageId: streamId, text: ev.delta.text })
+          break
+        case 'limit':
+          if (!limitNoted) {
+            limitNoted = true
+            try {
+              markHarnessLimited(harness, e.resetsAt)
+            } catch {
+              /* Routing optional */
+            }
+            postMessage({
+              projectId,
+              role: 'system',
+              kind: 'error',
+              content: `${HARNESS_LABELS[harness]} ist im Limit: ${e.message}. Wähle unten eine andere Harness für den Koordinator – der Verlauf geht mit.`,
+              meta: { limit: true, harness, resetsAt: e.resetsAt ?? null }
+            })
           }
-        } else if (m.type === 'assistant') {
-          if (m.parent_tool_use_id !== null) continue
-          const content = (m.message.content ?? []) as Array<{ type: string; text?: string }>
-          const textOut = content
-            .filter((b) => b.type === 'text' && b.text)
-            .map((b) => b.text)
-            .join('\n')
-          if (textOut.trim()) {
-            postMessage({ projectId, role: 'coordinator', content: textOut, meta: streamId ? { streamId } : {} })
-            streamId = null
-            streamBuf = ''
-          }
-        } else if (m.type === 'result') {
-          saveSession(projectId, m.session_id)
-          if (m.subtype !== 'success') {
-            flushPartial(false)
-            const errs = 'errors' in m && Array.isArray(m.errors) ? (m.errors as string[]).join('; ') : ''
-            return { ok: false, gotMessages, error: `${m.subtype}${errs ? `: ${errs}` : ''}` }
-          }
+          break
+        case 'error':
+          errors.push(e.message)
+          break
+        case 'result':
+          result = { text: e.text, isError: !!e.isError, costUsd: e.costUsd, inputTokens: e.inputTokens, outputTokens: e.outputTokens }
+          break
+        case 'exit':
+          exitCode = e.code
+          break
+        default:
+          break
+      }
+    }
+    try {
+      for await (const e of handle.events) {
+        try {
+          onEvent(e)
+        } catch (err) {
+          console.error('[koordinator] Event nicht verarbeitet:', e.type, err)
         }
       }
-      flushPartial(false)
-      return { ok: true, gotMessages }
-    } catch (err) {
-      flushPartial(run.stopped)
-      if (run.stopped || abort.signal.aborted) return { ok: true, gotMessages }
-      return { ok: false, gotMessages, error: err instanceof Error ? err.message : String(err) }
     } finally {
-      run.abort = null
+      run.run = null
     }
+    if (run.stopped) {
+      flush(undefined, true)
+      return { ok: true }
+    }
+    const res = result as { text: string; isError: boolean; costUsd?: number; inputTokens?: number; outputTokens?: number } | null
+    if (res && !res.isError && res.text.trim() && res.text.trim() !== lastPosted.trim() && !streamBuf.trim()) flush(res.text)
+    else flush()
+    const failed = res ? res.isError : exitCode !== 0 || errors.length > 0
+    if (failed) {
+      if (limitNoted) return { ok: true } // Limit ist schon gemeldet
+      const error = [res?.isError ? res.text : '', ...errors].filter((x) => x?.trim()).join('; ') || `${HARNESS_LABELS[harness]} beendet mit Code ${exitCode}`
+      return { ok: false, error, sessionLost: !!plan.resumeSessionId && /session|resume|conversation|thread .*not found|no rollout/i.test(error) }
+    }
+    run.contextHash = contextHash
+    repo.addEvent('coordinator.turn', { messages: texts.length, harness, model: choice.model, costUsd: res?.costUsd, inputTokens: res?.inputTokens, outputTokens: res?.outputTokens }, projectId)
+    return { ok: true }
   }
 
-  const resume = repo.getProject(projectId)?.coordinatorSessionId ?? undefined
-  let res = await attempt(resume)
-  // Sitzung nicht mehr fortsetzbar (z. B. nach Gerätewechsel ohne Verlauf) → einmal frisch starten
-  if (!res.ok && resume && !run.stopped && /session|resume|conversation/i.test(res.error ?? '')) {
-    repo.updateProject(projectId, { coordinatorSessionId: null })
-    run.contextHash = null
-    res = await attempt(undefined)
+  let plan = planTurn(projectId, harness, texts.map((t) => t.trim()))
+  let res = await attempt(plan)
+  // Sitzung nicht mehr fortsetzbar (z. B. nach Gerätewechsel) → einmal frisch starten, mit dem Verlauf als Übergabe
+  if (!res.ok && res.sessionLost && !run.stopped) {
+    dropSession(projectId, harness)
+    plan = planTurn(projectId, harness, texts.map((t) => t.trim()))
+    res = await attempt(plan)
   }
+  repo.setSetting(lastHarnessKey(projectId), harness)
+  // Stand der Sitzung: alles bis hier hat sie gesehen (sonst käme die eigene Antwort beim nächsten Zug als Nachtrag)
+  const seen = loadSessions(projectId)[harness]
+  if (seen) saveSession(projectId, harness, seen.sessionId)
   if (run.stopped) {
     postMessage({ projectId, role: 'system', kind: 'status', content: 'Gestoppt.' })
     return
   }
-  if (res.ok) {
-    run.contextHash = contextHash
-    repo.addEvent('coordinator.turn', { messages: texts.length }, projectId)
-  } else {
+  if (!res.ok) {
     console.error('[koordinator] Zug fehlgeschlagen:', res.error)
-    postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator konnte nicht antworten: ${res.error ?? 'unbekannter Fehler'}` })
-  }
-}
-
-function saveSession(projectId: string, sessionId: string | undefined): void {
-  if (!sessionId) return
-  const repo = getRepo()
-  const p = repo.getProject(projectId)
-  if (p && p.coordinatorSessionId !== sessionId) {
-    repo.updateProject(projectId, { coordinatorSessionId: sessionId })
-    emitUi({ type: 'project.updated', projectId })
+    postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator (${HARNESS_LABELS[harness]}) konnte nicht antworten: ${res.error ?? 'unbekannter Fehler'}`, meta: { harness } })
   }
 }
 

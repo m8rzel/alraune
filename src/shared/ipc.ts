@@ -21,6 +21,7 @@ import type {
   UiEvent
 } from './types'
 import type { BrowserApi } from './api/browser'
+import type { CoordinatorChoice } from './api/coordinator'
 import type { DictationApi } from './api/dictation'
 import type { GithubApi } from './api/github'
 import type { HubApi } from './api/hub'
@@ -48,6 +49,8 @@ export interface StartThreadInput {
   /** Explizite Vorgabe; sonst entscheidet der Router. */
   harness?: HarnessId
   model?: string
+  /** Aufwand (z. B. low, high); nur wenn die gewählte Harness ihn kennt, sonst gilt der Wert aus dem Routing. */
+  effort?: string
   taskKind?: string
 }
 
@@ -88,6 +91,13 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubAp
   'chat.list': (projectId: string) => Message[]
   'chat.send': (projectId: string, text: string) => void
   'chat.stop': (projectId: string) => void
+
+  /** Koordinator: Harness, Modell, Aufwand. Jede installierte und angemeldete Harness ist wählbar. */
+  'coordinator.effective': (projectId: string) => CoordinatorChoice & { inherited: boolean }
+  /** harness null = dem globalen Standard folgen. Ein Wechsel behält den Chat und übergibt mit Kurzfassung. */
+  'coordinator.set': (projectId: string, choice: { harness: HarnessId | null; model?: string | null; effort?: string | null }) => Project
+  'coordinator.default': () => CoordinatorChoice
+  'coordinator.setDefault': (choice: CoordinatorChoice) => CoordinatorChoice
 
   'threads.list': (projectId: string) => Thread[]
   'threads.get': (threadId: string) => ThreadDetail

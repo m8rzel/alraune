@@ -17,6 +17,7 @@ export interface WorkLocation {
 }
 
 export interface HarnessRunInput {
+  /** Thread-ID; beim Koordinator eine Pseudo-ID (coordinator:<projectId>). */
   threadId: string
   projectId: string
   location: WorkLocation
@@ -34,7 +35,14 @@ export interface HarnessRunInput {
   extraMcp?: McpServerSpec[]
   /** Für Gerätewechsel/Tests: andere Umgebungsvariablen. */
   env?: Record<string, string>
+  /**
+   * 'coordinator': Lauf des Projekt-Koordinators. Er liest nur (keine Datei-Änderungen, keine Befehle) und arbeitet
+   * ausschließlich über die Leitstand-Werkzeuge in input.mcp. Jeder Adapter bildet das so gut ab, wie seine CLI es kann.
+   */
+  role?: 'thread' | 'coordinator'
 }
+
+export const isCoordinatorRun = (input: Pick<HarnessRunInput, 'role'>): boolean => input.role === 'coordinator'
 
 /** Gemeinsames Event-Format aller Harnesses. */
 export type HarnessEvent =

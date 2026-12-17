@@ -35,6 +35,26 @@ export const MCP_TOOL_NAMES = {
   permissionRequest: 'permission_request'
 } as const
 
+/** Werkzeuge im Koordinator-Bezug (?role=coordinator); Umsetzung in src/main/coordinator/tools.ts. */
+export const COORDINATOR_MCP_TOOL_NAMES = [
+  'thread_start',
+  'thread_message',
+  'thread_list',
+  'decision_request',
+  'memory_read',
+  'memory_write',
+  'checklist_set',
+  'artifact_list',
+  'artifact_read',
+  'artifact_publish',
+  'artifact_update',
+  'routing_resolve',
+  'routing_rule_save',
+  'routing_suggest',
+  'routing_feedback',
+  'handoff_start'
+] as const
+
 export interface McpEndpoint {
   /** Streamable-HTTP-URL inkl. Thread-Bezug, z. B. http://127.0.0.1:51234/mcp?thread=thr_x */
   url: string
@@ -42,13 +62,23 @@ export interface McpEndpoint {
   token: string
 }
 
-let resolver: ((scope: { projectId: string; threadId?: string }) => McpEndpoint) | null = null
+/**
+ * Bezug einer MCP-Anbindung: ein Thread (Thread-Werkzeuge) oder der Koordinator eines Projekts
+ * (role 'coordinator': Koordinator-Werkzeuge wie thread_start, routing_rule_save). Das Token ist an den Bezug gebunden.
+ */
+export interface McpEndpointScope {
+  projectId: string
+  threadId?: string
+  role?: 'thread' | 'coordinator'
+}
+
+let resolver: ((scope: McpEndpointScope) => McpEndpoint) | null = null
 
 export function setMcpEndpointResolver(fn: typeof resolver): void {
   resolver = fn
 }
 
-export function getMcpEndpoint(scope: { projectId: string; threadId?: string }): McpEndpoint {
+export function getMcpEndpoint(scope: McpEndpointScope): McpEndpoint {
   if (!resolver) throw new Error('MCP-Server läuft noch nicht')
   return resolver(scope)
 }

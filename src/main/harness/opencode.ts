@@ -18,7 +18,7 @@ import { askHarnessPermission } from '../permissions/bridge'
 import { opencodePermissionConfig, opencodeToolToMcp } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
-import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
+import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { AsyncQueue, childPathEnv, extractVersion, findBinary, runQuiet, summarizeToolUse } from './util'
 
 export interface OpenCodeConfigExtras {
@@ -101,6 +101,24 @@ export function opencodeExtraMcp(extra: McpServerSpec[] = [], secret: SecretRef 
       }
   }
   return out
+}
+
+/**
+ * Koordinator: alles verboten außer Lesen, Web und den Leitstand-Werkzeugen – so laufen auch MCP-Server aus der
+ * globalen OpenCode-Konfiguration des Nutzers nicht (die gelten sonst ohne Rückfrage). Spätere Schlüssel gewinnen.
+ */
+export const OPENCODE_COORDINATOR_PERMISSION: Record<string, unknown> = {
+  '*': 'deny',
+  read: 'allow',
+  glob: 'allow',
+  grep: 'allow',
+  list: 'allow',
+  webfetch: 'allow',
+  websearch: 'allow',
+  [`${MCP_SERVER_NAME}_*`]: 'allow',
+  edit: 'deny',
+  bash: 'deny',
+  external_directory: 'deny'
 }
 
 export function opencodeConfig(input: HarnessRunInput, extras: OpenCodeConfigExtras = {}, secret: SecretRef = plain): Record<string, unknown> {
@@ -320,7 +338,10 @@ export class OpenCodeAdapter implements HarnessAdapter {
     return info
   }
 
-  start(input: HarnessRunInput): HarnessRun {
+  start(runInput: HarnessRunInput): HarnessRun {
+    // Koordinator: keine Connectors, nur lesen (Schreiben und Shell lehnt die Konfiguration ab)
+    const coordinator = isCoordinatorRun(runInput)
+    const input = coordinator ? { ...runInput, extraMcp: [] } : runInput
     const q = new AsyncQueue<HarnessEvent>()
     const bin = this.bin() ?? 'opencode'
     let child: ChildProcess | null = null
@@ -366,6 +387,11 @@ export class OpenCodeAdapter implements HarnessAdapter {
       const { toolName, input: toolInput } = opencodePermissionToTool(p, connectorServers)
       let reply: 'once' | 'reject' = 'reject'
       let message: string | undefined
+      if (coordinator) {
+        // Der Koordinator ändert nichts selbst; eine Rückfrage heißt: Schreiben oder Shell → ablehnen, ohne Karte
+        await api(`/permission/${encodeURIComponent(id)}/reply`, { reply, message: 'Der Koordinator arbeitet nur lesend. Starte für Änderungen einen Thread (thread_start).' }).catch(() => undefined)
+        return
+      }
       try {
         const ans = await askHarnessPermission({ projectId: input.projectId, threadId: input.threadId }, toolName, toolInput, abort.signal)
         if (ans.behavior === 'allow') reply = 'once'
@@ -386,10 +412,10 @@ export class OpenCodeAdapter implements HarnessAdapter {
       if (input.location.kind !== 'local') return fail(`OpenCode läuft bisher nur lokal (Arbeitsort „${input.location.kind}${input.location.host ? ':' + input.location.host : ''}“).`)
       const port = await freePort()
       base = `http://127.0.0.1:${port}`
-      const perms = permissionsForRun(input.projectId)
+      const perms = coordinator ? null : permissionsForRun(input.projectId)
       const ol = await ollamaStatus().catch(() => null)
       const extras: OpenCodeConfigExtras = {
-        permission: perms ? opencodePermissionConfig(perms, connectorServers) : undefined,
+        permission: coordinator ? OPENCODE_COORDINATOR_PERMISSION : perms ? opencodePermissionConfig(perms, connectorServers) : undefined,
         ollamaModels: ol?.running ? ol.models : undefined,
         ollamaBaseUrl: ol?.baseUrl,
         // Passwort aus der Umgebung des Servers tilgen, bevor Shell-Befehle laufen (siehe OPENCODE_ENV_SCRUB_PLUGIN)

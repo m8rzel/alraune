@@ -1,11 +1,13 @@
 // EIN Popover in der Composer-Fußzeile: Harness (mit Logo und Status) + Modell + Aufwand, z. B. „Codex · gpt-5 · Mittel“.
-// Projekt-Chat: Harness fest Claude Code (Koordinator), Modell = Koordinator-Modell, Aufwand nicht verfügbar.
+// Projekt-Chat: Harness, Modell und Aufwand des Koordinators – jede installierte und angemeldete Harness ist wählbar.
 // Thread: Harness-Wechsel (nur diesmal / als Regel, Login-Karte bei fehlender Anmeldung), Modell, Aufwand.
+// Gesperrt ist nur, was wirklich nicht geht (nicht installiert, nicht angemeldet); Einschränkungen stehen als Hinweis da.
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { EFFORT_LABELS, HARNESS_EFFORTS, type HarnessQuota } from '@shared/api/phase2'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
+import { harnessPickability } from '@shared/harness-pick'
 import { cx } from '../../lib/format'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../HarnessLoginCard'
 import { BrandSvg, HARNESS_STATE_LABEL, HarnessLogo, HarnessStateDot, harnessState, modelBrand } from '../HarnessLogo'
@@ -17,9 +19,9 @@ export interface HarnessPickerProps {
   effort: string | null
   list: HarnessInfo[] | undefined
   quotas: HarnessQuota[] | undefined
-  /** Gesetzt = Harness nicht wählbar, Text ist der Grund (Tooltip). */
-  harnessLocked?: string
-  /** Thread: Harness wechseln. mode null = zurück zur aktuellen. */
+  /** 'direct' (Koordinator): Wahl gilt sofort, ohne „nur diesmal / als Regel“. Standard: wie im Thread. */
+  harnessMode?: 'thread' | 'direct'
+  /** Thread: Harness wechseln. mode null = zurück zur aktuellen bzw. direkte Wahl. */
   onHarness?: (h: HarnessId, mode: 'once' | 'rule' | null) => void
   /** Aktuelle Harness des Threads (für „zurück“ und Wechselhinweis). */
   currentHarness?: HarnessId
@@ -78,10 +80,11 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
   useLoginRecheck(loginHint ? [loginHint.harness] : [])
   useEffect(() => {
     if (login && loginHints.data && !loginHint && p.list?.find((x) => x.id === login)?.status === 'connected') {
-      setAsk(login)
+      if (p.harnessMode === 'direct') p.onHarness?.(login, null)
+      else setAsk(login)
       setLogin(null)
     }
-  }, [login, loginHint, loginHints.data, p.list])
+  }, [login, loginHint, loginHints.data, p.list, p.harnessMode, p.onHarness])
 
   const info = p.list?.find((h) => h.id === p.harness)
   const models = [...new Set([...(info?.models ?? []), ...(p.model ? [p.model] : [])])]
@@ -137,8 +140,10 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
         const q = p.quotas?.find((x) => x.harness === id)
         const st = harnessState(hi, q)
         const selected = id === p.harness
-        const away = p.unavailable?.[id] ?? (p.warnings?.[id] ? `${p.warnings[id]} · trotzdem versuchen` : undefined)
-        const reason = p.harnessLocked && !selected ? p.harnessLocked : p.unavailable?.[id] ? p.unavailable[id] : st === 'not_installed' ? 'Nicht installiert' : st === 'error' ? (hi?.detail ?? 'Fehler') : undefined
+        const pick = harnessPickability(id, hi, { limited: st === 'limited' })
+        const away = p.unavailable?.[id] ?? (p.warnings?.[id] ? `${p.warnings[id]} · trotzdem versuchen` : undefined) ?? (pick.pickable && st !== 'limited' ? (pick.warning ?? undefined) : undefined)
+        // Nicht angemeldet bleibt anklickbar: es öffnet die Login-Karte mit dem Befehl
+        const reason = p.unavailable?.[id] ? p.unavailable[id] : st === 'not_installed' ? `${pick.reason ?? 'Nicht installiert'}. ${pick.hint ?? ''}`.trim() : undefined
         const disabled = !!reason && !(id === p.currentHarness)
         return (
           <button
@@ -148,8 +153,8 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
             aria-pressed={selected}
             onClick={() => {
               if (selected) return
-              if (id === p.currentHarness) p.onHarness?.(id, null)
-              else if (st === 'not_logged_in') setLogin(id)
+              if (st === 'not_logged_in') setLogin(id)
+              else if (id === p.currentHarness || p.harnessMode === 'direct') p.onHarness?.(id, null)
               else setAsk(id)
             }}
             className={cx('flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left disabled:cursor-not-allowed disabled:opacity-45', !disabled && 'hover:bg-hover')}
@@ -167,7 +172,6 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
                     {hi?.plan && st === 'connected' ? ` · ${hi.plan}` : ''}
                   </>
                 )}
-                {p.harnessLocked && !selected ? ' · ' + 'nicht wählbar' : ''}
               </span>
             </span>
             {selected && <Check size={15} className="flex-none" />}

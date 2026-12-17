@@ -8,7 +8,8 @@ import { cx, PROJECT_COLORS } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Button, Field, HarnessBadge, inputCls, Modal, ProgressRing, ProjectIcon, Spinner, textareaCls } from './ui'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
-import { BrandSvg, HarnessChoice, HarnessLogo } from './HarnessLogo'
+import { BrandSvg, HarnessLogo } from './HarnessLogo'
+import { HarnessModelEffortFields, type HarnessModelEffortValue } from './HarnessModelEffortFields'
 import { Select } from './controls'
 import { RepoPicker } from './github/RepoPicker'
 
@@ -315,11 +316,11 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
 
 export function NewThreadDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const s = useStore()
-  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const loginHints = useLoginHints()
   const [title, setTitle] = useState('')
   const [prompt, setPrompt] = useState('')
-  const [h, setH] = useState<HarnessId | ''>('')
+  const [choice, setChoice] = useState<HarnessModelEffortValue>({ harness: '', model: '', effort: '' })
+  const h = choice.harness
   const [taskKind, setTaskKind] = useState('')
   const [preview, setPreview] = useState<RoutingResolution | null>(null)
   const [previewErr, setPreviewErr] = useState<string | null>(null)
@@ -352,6 +353,8 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
       title: title.trim() || prompt.trim().split('\n')[0].slice(0, 60),
       prompt: prompt.trim(),
       harness: h || undefined,
+      model: (h && choice.model.trim()) || undefined,
+      effort: (h && choice.effort) || undefined,
       taskKind: taskKind || undefined
     })
     setBusy(false)
@@ -398,7 +401,7 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
           />
         </Field>
         <Field label="Harness">
-          <HarnessChoice value={h} onChange={(v) => setH(v as HarnessId | '')} list={harness.data} autoLabel="Router entscheidet" />
+          <HarnessModelEffortFields value={choice} onChange={setChoice} inheritLabel="Router entscheidet" strict={false} />
         </Field>
         <div className="flex gap-3">
           <Field label="Aufgabenart">

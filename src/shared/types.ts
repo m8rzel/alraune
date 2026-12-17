@@ -40,6 +40,9 @@ export interface Project {
   instructions: string
   coordinatorSessionId: string | null
   coordinatorModel: string | null
+  /** Harness des Koordinators; null = globaler Standard (Einstellung „coordinator.default“). */
+  coordinatorHarness: HarnessId | null
+  coordinatorEffort: string | null
   /** Gesetzt, wenn das Projekt auf ein anderes Gerät umgezogen ist: Gerätename. */
   lockedByDevice: string | null
   lockedAt: string | null
