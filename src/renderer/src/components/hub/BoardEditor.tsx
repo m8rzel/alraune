@@ -17,7 +17,12 @@ import {
   Type,
   Undo2,
   MessageSquarePlus,
-  MessagesSquare
+  MessagesSquare,
+  Shapes,
+  AlignHorizontalJustifyStart,
+  AlignHorizontalJustifyCenter,
+  AlignHorizontalJustifyEnd,
+  StretchHorizontal
 } from 'lucide-react'
 import type { ArtifactComment, DesignBoard, DesignView } from '@shared/api/hub'
 import { CommentCard, CommentComposer } from './DesignComments'
@@ -28,6 +33,16 @@ import { Select } from '../controls'
 import { Button, IconButton } from '../ui'
 
 type Tool = 'select' | 'text' | 'box' | 'comment'
+const MULTI_ID = '*multi'
+/** Weitere Formen, die sofort ins gewählte Element (sonst in die Seite) eingefügt werden */
+const SHAPES: { kind: string; label: string }[] = [
+  { kind: 'ellipse', label: 'Kreis' },
+  { kind: 'line', label: 'Linie' },
+  { kind: 'button', label: 'Knopf' },
+  { kind: 'image', label: 'Bild-Platzhalter' },
+  { kind: 'frame', label: 'Rahmen (Auto-Layout)' },
+  { kind: 'note', label: 'Notiz' }
+]
 type Zoom = 'fit' | 0.5 | 1
 type TreeNode = { id: string; tag: string; text: string; cls: string; depth: number; leaf: boolean; generated: boolean }
 type Info = {
@@ -55,6 +70,7 @@ type Msg =
   | { type: 'error'; message: string }
   | { type: 'pin'; anchor: string | null; target: string | null; x: number; y: number; cx: number; cy: number }
   | { type: 'pinClick'; id: string; cx: number; cy: number }
+  | { type: 'multi'; ids: string[] }
 
 const TOOLS: Tool[] = ['select', 'text', 'box', 'comment']
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
@@ -109,6 +125,8 @@ function cleanMsg(raw: unknown): Msg | null {
       return { type: 'pin', anchor: str(d.anchor, 64) || null, target: str(d.target, 160) || null, x: num(d.x), y: num(d.y), cx: num(d.cx), cy: num(d.cy) }
     case 'pinClick':
       return { type: 'pinClick', id: str(d.id, 64), cx: num(d.cx), cy: num(d.cy) }
+    case 'multi':
+      return Array.isArray(d.ids) ? { type: 'multi', ids: d.ids.slice(0, 200).map((x) => str(x, 64)).filter(Boolean) } : null
   }
   return null
 }
@@ -187,6 +205,8 @@ export function BoardEditor({
   const [zoom, setZoom] = useState<Zoom>('fit')
   const [tab, setTab] = useState<'layers' | 'boards'>('layers')
   const [panel, setPanel] = useState<'props' | 'code' | 'vars'>('props')
+  /** Mehrfachauswahl (Umschalt-Klick); leer = höchstens ein Element */
+  const [multi, setMulti] = useState<string[]>([])
   const [code, setCode] = useState<{ id: string; html: string | null } | null>(null)
   const [vars, setVars] = useState<{ name: string; value: string }[] | null>(null)
   const [state, setState] = useState<'saved' | 'dirty' | 'saving' | 'conflict'>('saved')
@@ -213,6 +233,7 @@ export function BoardEditor({
   useEffect(() => {
     base.current = view.version
     setSel(null)
+    setMulti([])
     setTree([])
     setState('saved')
   }, [board.id, session])
@@ -332,6 +353,9 @@ export function BoardEditor({
         case 'select':
           setSel(d.info)
           break
+        case 'multi':
+          setMulti(d.ids)
+          break
         case 'history':
           setHist({ canUndo: !!d.canUndo, canRedo: !!d.canRedo })
           break
@@ -361,7 +385,7 @@ export function BoardEditor({
           if (askFor.current && askFor.current.id === d.id) {
             const el = askFor.current
             askFor.current = null
-            onAskChatRef.current({ id: el.id, label: el.label, html: d.html })
+            onAskChatRef.current({ id: el.id === MULTI_ID ? multiRef.current.join(', ') : el.id, label: el.label, html: d.html })
           }
           break
         case 'vars':
@@ -412,7 +436,13 @@ export function BoardEditor({
   const askFor = useRef<{ id: string; label: string } | null>(null)
   const onAskChatRef = useRef(onAskChat)
   onAskChatRef.current = onAskChat
+  const multiRef = useRef(multi)
+  multiRef.current = multi
   const askChat = () => {
+    if (multi.length > 1) {
+      askFor.current = { id: MULTI_ID, label: `${multi.length} Elemente` }
+      return send({ cmd: 'codeMany', ids: multi })
+    }
     if (!sel) return
     askFor.current = { id: sel.id, label: sel.label }
     send({ cmd: 'getCode', id: sel.id })
@@ -518,6 +548,14 @@ export function BoardEditor({
               <button type="button" aria-label="Rechteck einfügen" aria-pressed={tool === 'box'} data-tip="Rechteck (R) – ins angeklickte Element" className={tbtn(tool === 'box')} onClick={() => pickTool('box')}>
                 <Square size={14} />
               </button>
+              <MenuButton
+                label="Weitere Formen"
+                width={200}
+                className={tbtn(false)}
+                items={SHAPES.map((x) => ({ id: x.kind, label: x.label, onSelect: () => send({ cmd: 'insert', kind: x.kind, id: sel && !sel.generated ? sel.id : undefined }) }))}
+              >
+                <Shapes size={14} />
+              </MenuButton>
               <button type="button" aria-label="Kommentar" aria-pressed={tool === 'comment'} data-tip="Kommentar (C) – ans angeklickte Element" className={tbtn(tool === 'comment')} onClick={() => pickTool('comment')}>
                 <MessageSquarePlus size={14} />
               </button>
@@ -607,7 +645,14 @@ export function BoardEditor({
               </button>
             ))}
           </div>
-          {panel === 'props' && (
+          {panel === 'props' && !readOnly && (multi.length > 1 || (sel && !sel.isBody && !sel.generated)) && (
+            <AlignRow
+              count={multi.length > 1 ? multi.length : 1}
+              onAlign={(how) => send({ cmd: 'align', how, ids: multi.length > 1 ? multi : [sel!.id] })}
+              onDelete={multi.length > 1 ? () => send({ cmd: 'deleteMany', ids: multi }) : undefined}
+            />
+          )}
+          {panel === 'props' && multi.length <= 1 && (
             <Properties
               key={sel?.id ?? ''}
               info={sel}
@@ -894,6 +939,35 @@ function VarsPanel({ vars, onSet }: { vars: { name: string; value: string }[] | 
           <TextProp key={x.name} label={x.name} value={x.value} onCommit={(v) => onSet(x.name, v)} />
         )
       )}
+    </div>
+  )
+}
+
+/** Im Elternelement ausrichten; bei Mehrfachauswahl für alle (ein Rückgängig-Schritt) */
+function AlignRow({ count, onAlign, onDelete }: { count: number; onAlign: (how: 'left' | 'center' | 'right' | 'stretch') => void; onDelete?: () => void }) {
+  const opts = [
+    { how: 'left', label: 'Links ausrichten', icon: <AlignHorizontalJustifyStart size={14} /> },
+    { how: 'center', label: 'Mittig ausrichten', icon: <AlignHorizontalJustifyCenter size={14} /> },
+    { how: 'right', label: 'Rechts ausrichten', icon: <AlignHorizontalJustifyEnd size={14} /> },
+    { how: 'stretch', label: 'Volle Breite', icon: <StretchHorizontal size={14} /> }
+  ] as const
+  return (
+    <div className="flex flex-none flex-col gap-2 border-b border-line-soft px-3 py-3">
+      {count > 1 && <div className="text-[13px] font-medium text-ink">{count} Elemente ausgewählt</div>}
+      <div className="flex items-center gap-1">
+        <span className="mr-auto text-[11px] font-medium tracking-wide text-faint uppercase">Ausrichten</span>
+        {opts.map((o) => (
+          <IconButton key={o.how} label={o.label} className="h-7 w-7 text-muted" onClick={() => onAlign(o.how)}>
+            {o.icon}
+          </IconButton>
+        ))}
+      </div>
+      {onDelete && (
+        <Button size="sm" className="justify-center" onClick={onDelete}>
+          <Trash2 size={13} /> Alle löschen
+        </Button>
+      )}
+      {count > 1 && <div className="text-[12px] text-muted">Umschalt-Klick fügt hinzu oder entfernt, Esc hebt die Mehrfachauswahl auf.</div>}
     </div>
   )
 }

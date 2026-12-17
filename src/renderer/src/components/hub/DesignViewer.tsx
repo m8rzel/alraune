@@ -156,8 +156,8 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
     const html = el.html ?? ''
     askChat({
       label: `${(view?.title ?? '')} · ${b.name} · ${el.label}`,
-      content: `${boardRef(b)}.\nAusgewähltes Element: ${el.label} (data-ls-id="${el.id}").\n${
-        html ? `HTML des Elements${html.length > 8000 ? ' (gekürzt)' : ''}:\n${html.slice(0, 8000)}\n` : ''
+      content: `${boardRef(b)}.\n${el.id.includes(',') ? `Ausgewählte Elemente (data-ls-id): ${el.id}` : `Ausgewähltes Element: ${el.label} (data-ls-id="${el.id}")`}.\n${
+        html ? `HTML ${el.id.includes(',') ? 'der Elemente' : 'des Elements'}${html.length > 8000 ? ' (gekürzt)' : ''}:\n${html.slice(0, 8000)}\n` : ''
       }Ändern mit design_set_board – vorher design_read lesen, damit nichts anderes verloren geht.`
     })
   }

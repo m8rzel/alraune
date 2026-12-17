@@ -20,6 +20,7 @@ const SCRIPT = String.raw`(function () {
   function post(m) { m.__ls = 1; parentWin.postMessage(m, '*') }
   var tool = 'select'
   var selected = null
+  var extra = [] // weitere gewählte Elemente (Umschalt-Klick); selected bleibt das erste
   var editing = null
   var undo = []
   var redo = []
@@ -93,7 +94,7 @@ const SCRIPT = String.raw`(function () {
   css.setAttribute(MARK, '')
   css.textContent = '[' + MARK + '-box]{position:fixed;pointer-events:none;z-index:2147483646;box-sizing:border-box;display:none}' +
     '[' + MARK + '-box=hover]{outline:1px solid #2f7cf6}' +
-    '[' + MARK + '-box=sel]{outline:2px solid #2f7cf6}' +
+    '[' + MARK + '-box=sel],[' + MARK + '-box=more]{outline:2px solid #2f7cf6}' +
     '[' + MARK + '-box=sel] span{position:absolute;left:-2px;top:-20px;font:500 11px/18px -apple-system,system-ui,sans-serif;color:#fff;background:#2f7cf6;padding:0 5px;border-radius:3px 3px 0 0;white-space:nowrap}' +
     'html[' + MARK + '-tool=select] body *,html[' + MARK + '-tool=select] body{cursor:default!important}' +
     'html[' + MARK + '-tool=text] body *,html[' + MARK + '-tool=text] body{cursor:text!important}' +
@@ -152,10 +153,28 @@ const SCRIPT = String.raw`(function () {
     })
     root.appendChild(pinLayer)
   }
+  var moreBoxes = []
   function refresh() {
     place(selBox, selected)
-    if (selected && selBox.firstChild) selBox.firstChild.textContent = name(selected)
+    if (selected && selBox.firstChild) selBox.firstChild.textContent = extra.length ? extra.length + 1 + ' Elemente' : name(selected)
+    while (moreBoxes.length < extra.length) moreBoxes.push(box('more'))
+    for (var i = 0; i < moreBoxes.length; i++) place(moreBoxes[i], extra[i] || null)
   }
+  function multi() {
+    extra = extra.filter(function (x) { return x.isConnected && x !== selected })
+    refresh()
+    post({ type: 'multi', ids: selected && extra.length ? [selected].concat(extra).map(function (x) { return x.getAttribute('data-ls-id') }) : [] })
+  }
+  /** Umschalt-Klick: Element zur Auswahl dazu oder wieder heraus */
+  function toggle(e) {
+    if (!e || e === document.body || !srcOf(e)) return
+    if (!selected || selected === document.body) { select(e); return }
+    if (e === selected) { selected = extra.shift() || null; post({ type: 'select', info: info(selected) }) }
+    else if (extra.indexOf(e) >= 0) extra.splice(extra.indexOf(e), 1)
+    else extra.push(e)
+    multi()
+  }
+  function chosen() { return selected ? [selected].concat(extra) : [] }
   window.addEventListener('scroll', refresh, true)
   window.addEventListener('resize', refresh)
 
@@ -207,6 +226,8 @@ const SCRIPT = String.raw`(function () {
   }
   function restore(s) {
     var keep = selected && selected.getAttribute('data-ls-id')
+    extra = []
+    multi()
     document.body.innerHTML = s.html
     setStyleAttr(document.body, s.style)
     srcDoc.body.innerHTML = s.src
@@ -229,6 +250,7 @@ const SCRIPT = String.raw`(function () {
   }
   function select(e, quiet) {
     selected = e && e.isConnected ? e : null
+    if (extra.length) { extra = []; multi() }
     refresh()
     post({ type: 'select', info: info(selected) })
   }
@@ -243,6 +265,17 @@ const SCRIPT = String.raw`(function () {
       changed()
     } else undo.pop()
   }
+  // Formen zum Einfügen: Tag, Stil, Text
+  var SHAPES = {
+    text: ['p', 'margin:0', 'Neuer Text'],
+    box: ['div', 'width:160px;height:96px;background:#e8e6e1;border-radius:8px'],
+    ellipse: ['div', 'width:96px;height:96px;background:#e8e6e1;border-radius:50%'],
+    line: ['hr', 'width:100%;height:0;border:0;border-top:1px solid #c9c6bf;margin:8px 0'],
+    button: ['button', 'padding:10px 18px;border:0;border-radius:8px;background:#1f1e1c;color:#fff;font:inherit;font-weight:600', 'Knopf'],
+    image: ['div', 'width:240px;height:150px;background:#eeece7 linear-gradient(135deg,transparent 49.5%,#d6d3cc 49.5%,#d6d3cc 50.5%,transparent 50.5%);border:1px solid #d6d3cc;border-radius:8px'],
+    frame: ['div', 'display:flex;flex-direction:column;gap:12px;padding:16px;min-height:80px;border:1px solid #d6d3cc;border-radius:10px'],
+    note: ['div', 'padding:12px 14px;background:#fdf0b0;color:#4a3f10;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.15);font-size:13px;max-width:220px', 'Notiz']
+  }
   function insert(kind, into) {
     var c = into || selected || document.body
     if (isLeaf(c) && c !== document.body) c = c.parentElement || document.body
@@ -253,14 +286,10 @@ const SCRIPT = String.raw`(function () {
     var n
     function make(doc) {
       var x
-      if (kind === 'text') {
-        x = doc.createElement('p')
-        x.textContent = 'Neuer Text'
-        x.setAttribute('style', 'margin:0')
-      } else {
-        x = doc.createElement('div')
-        x.setAttribute('style', 'width:160px;height:96px;background:#e8e6e1;border-radius:8px')
-      }
+      var shape = SHAPES[kind] || SHAPES.box
+      x = doc.createElement(shape[0])
+      if (shape[2]) x.textContent = shape[2]
+      x.setAttribute('style', shape[1])
       x.setAttribute('data-ls-id', id)
       return x
     }
@@ -269,6 +298,7 @@ const SCRIPT = String.raw`(function () {
     sc.appendChild(make(srcDoc))
     changed()
     select(n)
+    if (n.scrollIntoView) n.scrollIntoView({ block: 'nearest' }) // Eingefügtes sichtbar machen (z. B. unten an der Seite)
     setTool('select')
     post({ type: 'tool', tool: 'select' })
   }
@@ -305,6 +335,7 @@ const SCRIPT = String.raw`(function () {
       return
     }
     if (tool === 'text' || tool === 'box') return insert(tool, e)
+    if (ev.shiftKey) return toggle(e)
     select(e)
   }, true)
   document.addEventListener('dblclick', function (ev) {
@@ -332,7 +363,9 @@ const SCRIPT = String.raw`(function () {
     var mod = ev.metaKey || ev.ctrlKey
     if (mod && ev.key.toLowerCase() === 'z') { ev.preventDefault(); ev.shiftKey ? cmd({ cmd: 'redo' }) : cmd({ cmd: 'undo' }); return }
     if (mod && ev.key.toLowerCase() === 'd' && selected) { ev.preventDefault(); cmd({ cmd: 'duplicate', id: selected.getAttribute('data-ls-id') }); return }
+    if ((ev.key === 'Delete' || ev.key === 'Backspace') && extra.length) { ev.preventDefault(); cmd({ cmd: 'deleteMany', ids: chosen().map(function (x) { return x.getAttribute('data-ls-id') }) }); return }
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && selected && selected !== document.body) { ev.preventDefault(); cmd({ cmd: 'delete', id: selected.getAttribute('data-ls-id') }); return }
+    if (ev.key === 'Escape' && extra.length) { ev.preventDefault(); extra = []; multi(); return }
     if (ev.key === 'Escape') {
       ev.preventDefault()
       if (!selected) post({ type: 'key', key: 'Escape' }) // nichts gewählt: zurück zur Leinwand
@@ -373,6 +406,14 @@ const SCRIPT = String.raw`(function () {
     generated = new WeakSet()
     idSource(srcDoc.body, {})
     match(document.body, srcDoc.body)
+  }
+
+  // Ausrichten im Elternelement (Fluss-Layout): Ränder für Blöcke, align-self für Flex-Kinder
+  var ALIGN = {
+    left: { marginLeft: '0', marginRight: 'auto', alignSelf: 'flex-start' },
+    center: { marginLeft: 'auto', marginRight: 'auto', alignSelf: 'center' },
+    right: { marginLeft: 'auto', marginRight: '0', alignSelf: 'flex-end' },
+    stretch: { marginLeft: '', marginRight: '', alignSelf: 'stretch' }
   }
 
   // ---------- Befehle vom Renderer ----------
@@ -456,8 +497,44 @@ const SCRIPT = String.raw`(function () {
         if (lsib) { if (m.dir < 0) lsib.before(e); else lsib.after(e) }
         changed()
         break
-      case 'insert': insert(m.kind === 'box' ? 'box' : 'text', e); break
+      case 'insert': insert(SHAPES[m.kind] ? m.kind : 'box', e); break
+      case 'deleteMany':
+      case 'align':
+        var list = (Array.isArray(m.ids) ? m.ids : []).slice(0, 200).map(byId).filter(function (x) { return x && x !== document.body && srcOf(x) })
+        var st = m.cmd === 'align' ? ALIGN[m.how] : null
+        if (!list.length || (m.cmd === 'align' && !st)) break // vor dem Checkpoint prüfen: Wiederholen bleibt erhalten
+        checkpoint()
+        if (m.cmd === 'deleteMany') {
+          var after = selectable(list[0].parentElement)
+          list.forEach(function (x) { var sx = srcOf(x); x.remove(); if (sx) sx.remove() })
+          changed()
+          select(after)
+          break
+        }
+        list.forEach(function (x) {
+          ;[x, srcOf(x)].forEach(function (t) {
+            for (var k in st) {
+              var v = String(st[k] == null ? '' : st[k])
+              if (/[<>{};]/.test(v)) continue
+              if (v) t.style.setProperty(kebab(k), v)
+              else t.style.removeProperty(kebab(k))
+            }
+            if (!t.getAttribute('style')) t.removeAttribute('style')
+          })
+        })
+        changed()
+        multi()
+        break
       case 'getCode': if (e) code(e); break
+      case 'codeMany':
+        post({
+          type: 'code', id: '*multi',
+          html: (Array.isArray(m.ids) ? m.ids : []).slice(0, 50).map(byId).filter(Boolean).map(function (x) {
+            var sx = srcOf(x)
+            return sx ? '<!-- ' + x.getAttribute('data-ls-id') + ' -->' + String.fromCharCode(10) + sx.outerHTML : ''
+          }).filter(Boolean).join(String.fromCharCode(10))
+        })
+        break
       case 'setCode':
         var html = String(m.html || '')
         if (e === document.body) {
