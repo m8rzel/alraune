@@ -307,6 +307,8 @@ export function remoteWorktreeScript(projectPath: string, threadId: string, bran
     REMOTE_PATH_EXPORT,
     `[ -d ${p} ] || { echo "R=nofolder"; exit 0; }`,
     `top=$(git -C ${p} rev-parse --show-toplevel 2>/dev/null) || { echo "R=norepo"; exit 0; }`,
+    // Ablage .leitstand/ nie mitcommitten (wie lokal excludeLeitstandDir)
+    `ex=$(cd ${p} && cd "$(git rev-parse --git-common-dir 2>/dev/null)" && pwd -P) && { mkdir -p "$ex/info" && { grep -qxF '.leitstand/' "$ex/info/exclude" 2>/dev/null || echo '.leitstand/' >> "$ex/info/exclude"; }; }`,
     `git -C ${p} rev-parse --verify --quiet HEAD >/dev/null || { echo "R=nocommit"; exit 0; }`,
     `real=$(cd ${p} && pwd -P); topreal=$(cd "$top" && pwd -P)`,
     'sub=${real#"$topreal"}; sub=${sub#/}',

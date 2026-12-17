@@ -153,9 +153,10 @@ Wiederherstellen legen immer eine neue Version an. Der Gerätewechsel nimmt Date
   `artifact_read` (HTML bzw. Markdown-Quelle, 1 MB), `artifact_update` (neue Version). Scope: nur Artefakte des eigenen Projekts.
 - **Ohne Leitstand-Werkzeuge** (z. B. Grok an Docker-Orten; Thread-Regeln dann ohne MCP): Harness legt Dateien direkt unter
   `.leitstand/artifacts/` im Arbeitsordner ab; der Thread zeigt „Als Artefakt übernehmen“ (gleiche Datei → neue Version,
-  Herkunft in `hub_artifact_meta.origin_url = workdir:<thread>/<pfad>`; Symlinks nie, auch nicht als Ordner). Nur lokale
-  und Docker-Orte – am SSH-Ziel wird die Ablage (noch) nicht gelesen. `.leitstand/` steht in `info/exclude` des Repos
-  (lokal, unversioniert; gesetzt bei jedem Thread-Start in einem Git-Repo), wird also nicht mitcommittet.
+  Herkunft in `hub_artifact_meta.origin_url = workdir:<thread>/<pfad>`; Symlinks nie, auch nicht als Ordner). Am SSH-Ziel
+  listet `hub/workdir-remote.ts` die Ablage per Skript (Größe, Zeit, SHA-1; gleiche Symlink-Regeln) und holt eine Datei erst
+  beim Übernehmen (base64, max. 20 MB). `.leitstand/` steht in `info/exclude` des Repos (lokal wie am SSH-Ziel, unversioniert;
+  gesetzt bei jedem Thread-Start in einem Git-Repo), wird also nicht mitcommittet.
 - **Ansicht:** Versionen (Ansehen, Vergleichen nebeneinander, Wiederherstellen), Kommentare (gehen mit id und Werkzeug-Hinweis
   an den Thread bzw. Koordinator), „Weiterbearbeiten“ mit frei wählbarer Harness (neuer Thread mit Auftrag, der auf
   `artifact_read`/`artifact_update` verweist). Import aus ChatGPT/Gemini/v0/Datei/Link bleibt manuell.

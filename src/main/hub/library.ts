@@ -377,7 +377,7 @@ function threadWorkdir(threadId: string): string {
   if (!t) throw new Error('Thread nicht gefunden')
   const project = getRepo().getProject(t.projectId)
   // SSH: der Arbeitsordner liegt auf dem Ziel – gleicher Pfad hier wäre die falsche Kopie (Docker-Worktrees liegen lokal)
-  if ((project?.location ?? '').startsWith('ssh:')) throw new Error('Ablage am SSH-Ziel wird (noch) nicht gelesen')
+  if ((project?.location ?? '').startsWith('ssh:')) throw new Error('Ablage am SSH-Ziel: über workdir-remote.ts lesen')
   const dir = t.worktreePath ?? project?.path
   if (!dir) throw new Error('Der Thread hat keinen Arbeitsordner')
   return dir
@@ -446,7 +446,14 @@ export function adoptWorkdirArtifact(threadId: string, relPath: string): HubArti
   const abs = join(root, name)
   if (join(WORKDIR_ARTIFACTS_DIR, name) !== join(relPath)) throw new Error('Nur Dateien direkt unter .leitstand/artifacts/')
   if (!existsSync(abs) || !lstatSync(abs).isFile()) throw new Error('Datei nicht gefunden (Verknüpfungen werden nicht übernommen)')
-  const t = getRepo().getThread(threadId)!
+  return adoptFromFile(threadId, name, abs)
+}
+
+/** Übernahme einer schon lokal vorliegenden Datei (aus der lokalen Ablage oder vom SSH-Ziel geholt). */
+export function adoptFromFile(threadId: string, name: string, abs: string): HubArtifact {
+  const relPath = join(WORKDIR_ARTIFACTS_DIR, name)
+  const t = getRepo().getThread(threadId)
+  if (!t) throw new Error('Thread nicht gefunden')
   const key = originKey(threadId, join(WORKDIR_ARTIFACTS_DIR, name))
   const m = db().prepare('SELECT artifact_id FROM hub_artifact_meta WHERE origin_url = ?').get(key) as Row | undefined
   const existing = m ? getRepo().getArtifact(m.artifact_id) : undefined
@@ -461,4 +468,26 @@ export function adoptWorkdirArtifact(threadId: string, relPath: string): HubArti
   repo.addEvent('artifact.published', { artifactId: id, title, from: relPath }, t.projectId, threadId)
   notifyArtifact(art)
   return getHubArtifact(id)
+}
+
+/** Für die SSH-Variante: übernommenes Artefakt zu einer Ablage-Datei und Hash seiner gespeicherten Kopie. */
+export function workdirOrigin(threadId: string, name: string): { artifactId: string | null; storedHash: string | null } {
+  const relPath = join(WORKDIR_ARTIFACTS_DIR, name)
+  const m = db().prepare('SELECT artifact_id FROM hub_artifact_meta WHERE origin_url = ?').get(originKey(threadId, relPath)) as Row | undefined
+  const art = m ? getRepo().getArtifact(m.artifact_id) : undefined
+  if (!art) return { artifactId: null, storedHash: null }
+  const copy = storedCopy(art, relPath)
+  return { artifactId: art.id, storedHash: existsSync(copy) ? fileHash(copy) : null }
+}
+
+/** SSH-Ort des Threads (Host und Arbeitsordner am Ziel) oder null bei lokalen/Docker-Orten. */
+export function sshWorkdir(threadId: string): { host: string; dir: string; status: string } | null {
+  const t = getRepo().getThread(threadId)
+  if (!t) throw new Error('Thread nicht gefunden')
+  const project = getRepo().getProject(t.projectId)
+  const loc = project?.location ?? ''
+  if (!loc.startsWith('ssh:')) return null
+  const dir = t.worktreePath ?? project?.path
+  if (!dir) throw new Error('Der Thread hat keinen Arbeitsordner')
+  return { host: loc.slice(4), dir, status: t.status }
 }

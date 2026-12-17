@@ -9,10 +9,8 @@ import { checkConnector, deleteConnector, listConnectors, saveConnector, setConn
 import { addDocComment, createDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
   addComment,
-  adoptWorkdirArtifact,
   importFile,
   importLink,
-  listWorkdirArtifacts,
   listComments,
   listHubArtifacts,
   listVersions,
@@ -33,6 +31,7 @@ import {
   setImageThumbnailer
 } from './library-browse'
 import { deleteSchedule, listSchedules, runScheduleNow, saveSchedule, setScheduleEnabled } from './scheduler'
+import { adoptWorkdirArtifactAny, listWorkdirArtifactsAny } from './workdir-remote'
 
 /** Werte von Connectors über den Schlüsselbund (safeStorage) verschlüsseln. */
 function installSafeStorageCipher(): void {
@@ -74,8 +73,8 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.versions', (id) => listVersions(id))
   handle('hub.artifacts.uploadVersion', (id, filePath, note) => uploadVersion(id, filePath, note))
   handle('hub.artifacts.restoreVersion', (id, version) => restoreVersion(id, version))
-  handle('hub.artifacts.workdirList', (threadId) => listWorkdirArtifacts(threadId))
-  handle('hub.artifacts.adoptWorkdir', (threadId, relPath) => adoptWorkdirArtifact(threadId, relPath))
+  handle('hub.artifacts.workdirList', (threadId) => listWorkdirArtifactsAny(threadId))
+  handle('hub.artifacts.adoptWorkdir', (threadId, relPath) => adoptWorkdirArtifactAny(threadId, relPath))
   handle('hub.artifacts.versionPreview', (id, version) => versionPreview(id, version))
   handle('hub.artifacts.comments', (id) => listComments(id))
   handle('hub.artifacts.comment', (id, body) => addComment(id, body))

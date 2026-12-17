@@ -149,14 +149,12 @@ const THREAD_RULES_NO_MCP = `# Regeln für diesen Thread (Leitstand)
 
 const ABLAGE_LOCAL = `- Ergebnisse zum Ansehen (HTML-Seite oder Markdown) legst du als Datei direkt unter .leitstand/artifacts/ im Arbeitsordner
   ab; der Nutzer übernimmt sie mit einem Klick als Artefakt ins Projekt. Gleicher Dateiname = neue Version.`
-// Am SSH-Ziel liest Leitstand die Ablage (noch) nicht – dort gehört das Ergebnis in die Zusammenfassung
-const ABLAGE_REMOTE = '- Ergebnisse zum Ansehen beschreibst bzw. fügst du in deine Zusammenfassung ein; lege dafür keine Dateien unter .leitstand/ ab.'
 
 function buildSystemContext(
   t: Thread,
-  opts: { reason?: string | null; workdirNote?: string | null; history?: string | null; withMcp: boolean; remote?: boolean }
+  opts: { reason?: string | null; workdirNote?: string | null; history?: string | null; withMcp: boolean }
 ): string {
-  const parts = [buildProjectContext(t.projectId), opts.withMcp ? THREAD_RULES : THREAD_RULES_NO_MCP.replace('{ABLAGE}', opts.remote ? ABLAGE_REMOTE : ABLAGE_LOCAL)]
+  const parts = [buildProjectContext(t.projectId), opts.withMcp ? THREAD_RULES : THREAD_RULES_NO_MCP.replace('{ABLAGE}', ABLAGE_LOCAL)]
   const info = [`Thread: ${t.title}`]
   if (t.worktreePath) info.push(`Arbeitsordner: ${t.worktreePath}`)
   if (t.branch) info.push(`Branch: ${t.branch}`)
@@ -282,7 +280,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     projectId: t.projectId,
     location,
     prompt: opts.prompt,
-    systemContext: buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local'), remote: location.kind === 'ssh' }),
+    systemContext: buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local') }),
     model: t.model,
     effort: t.effort,
     resumeSessionId,
