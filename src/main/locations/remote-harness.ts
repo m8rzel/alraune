@@ -33,8 +33,9 @@ export function remoteHarnessScript(): string {
     '  a="${CODEX_HOME:-$HOME/.codex}/auth.json"; if [ -r "$a" ]; then e codex mode "$(sed -n \'s/.*"auth_mode"[ ]*:[ ]*"\\([^"]*\\)".*/\\1/p\' "$a" | head -n 1)"; e codex refreshed "$(sed -n \'s/.*"last_refresh"[ ]*:[ ]*"\\([^"]*\\)".*/\\1/p\' "$a" | head -n 1)"; fi; fi',
     'if p=$(command -v gemini 2>/dev/null); then e gemini path "$p"; e gemini version "$(q 10 gemini --version | head -n 1)"; [ -f "$HOME/.gemini/oauth_creds.json" ] && e gemini creds yes; fi',
     'if p=$(command -v opencode 2>/dev/null); then e opencode path "$p"; e opencode version "$(q 10 opencode --version | head -n 1)"; [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json" ] && e opencode creds yes; fi',
-    // Grok: kein Status-Befehl – nur prüfen, ob die Login-Datei existiert (Inhalt wird nie gelesen)
-    'if p=$(command -v grok 2>/dev/null); then e grok path "$p"; e grok version "$(q 10 grok --version | head -n 1)"; [ -f "${GROK_HOME:-$HOME/.grok}/auth.json" ] && e grok creds yes; fi',
+    // Grok: kein Status-Befehl – Login-Datei muss existieren und darf nicht nur „{}“ sein (Grok leert sie nach abgelaufenem Login);
+    // geprüft werden nur die ersten Zeichen, ausgegeben wird nichts davon
+    'if p=$(command -v grok 2>/dev/null); then e grok path "$p"; e grok version "$(q 10 grok --version | head -n 1)"; ga="${GROK_HOME:-$HOME/.grok}/auth.json"; [ -s "$ga" ] && [ "$(tr -d " \\t\\r\\n" < "$ga" | head -c 3)" != "{}" ] && e grok creds yes; fi',
     'exit 0'
   ].join('\n')
 }

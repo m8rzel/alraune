@@ -3,8 +3,8 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { GrokAdapter, GrokStreamParser, buildGrokArgs, writeGrokMcpPlugin } from '../src/main/harness/grok'
+import { afterAll, describe, expect, it } from 'vitest'
+import { GrokAdapter, GrokStreamParser, buildGrokArgs, grokAuthHasEntry, writeGrokMcpPlugin } from '../src/main/harness/grok'
 import type { HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
 import { parseJsonLine } from '../src/main/harness/util'
 import { enforcementFor, grokPermissionArgs } from '../src/main/permissions/harness-args'
@@ -134,6 +134,7 @@ describe('Grok Build: Argumente und Rechte', () => {
 describe('Grok Build: Lauf gegen Fake-CLI', () => {
   // Fake-CLI: schreibt ihre Argumente und GROK_DISABLE_AUTOUPDATER in eine Datei und gibt NDJSON aus
   const dir = mkdtempSync(join(tmpdir(), 'leitstand-grok-fake-'))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
   const bin = join(dir, 'grok')
   const ndjson = join(dir, 'out.ndjson')
   writeFileSync(ndjson, LINES.join('\n') + '\n')
@@ -222,5 +223,29 @@ describe('Grok Build am SSH-Ziel (nur lesend)', () => {
     const out = ['H\tgrok\tpath\t/home/u/.local/bin/grok', 'H\tgrok\tversion\tgrok 0.1.42', 'H\tgrok\tcreds\tyes'].join('\n')
     expect(parseRemoteHarnesses(out).find((h) => h.harness === 'grok')).toEqual({ harness: 'grok', installed: true, path: '/home/u/.local/bin/grok', version: '0.1.42', loggedIn: true, detail: null })
     expect(parseRemoteHarnesses('').find((h) => h.harness === 'grok')).toMatchObject({ installed: false, detail: 'grok ist am Ziel nicht installiert' })
+  })
+})
+
+describe('Grok Build: Login-Erkennung', () => {
+  it('leere auth.json ({}) zählt als nicht angemeldet, Einträge als angemeldet', () => {
+    const d = mkdtempSync(join(tmpdir(), 'leitstand-grok-auth-'))
+    try {
+      const f = join(d, 'auth.json')
+      expect(grokAuthHasEntry(f)).toBe(false)
+      writeFileSync(f, '{}')
+      expect(grokAuthHasEntry(f)).toBe(false)
+      writeFileSync(f, '{"x":{}}')
+      expect(grokAuthHasEntry(f)).toBe(true)
+      writeFileSync(f, 'kein json')
+      expect(grokAuthHasEntry(f)).toBe(true)
+    } finally {
+      rmSync(d, { recursive: true, force: true })
+    }
+  })
+  it('„Not signed in“ wird zu einem deutschen Hinweis mit grok login', () => {
+    const p = new GrokStreamParser(null)
+    const ev = p.parse({ type: 'error', message: 'Not signed in. To authenticate without a browser, run: grok login --device-code' })
+    expect(ev).toEqual([{ type: 'error', message: expect.stringContaining('grok login') }])
+    expect(JSON.stringify(ev)).not.toContain('Not signed in')
   })
 })

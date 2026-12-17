@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { isLocationSupported, UnsupportedLocationError, workLocationFor } from '../src/main/harness/types'
 import { mountsCover, parseContainers } from '../src/main/locations/docker'
 import { parseProbe, planRemoteRun, remoteWorktreeScript, shq, terminalCommand } from '../src/main/locations/remote'
+import { remoteHarnessScript } from '../src/main/locations/remote-harness'
 import { parseSshConfigHosts } from '../src/main/locations/service'
 
 const SCRATCH = process.env.LEITSTAND_TEST_SCRATCH ?? '/private/tmp/claude-501/s/379929353252/scratchpad'
@@ -149,6 +150,20 @@ describe('Parser', () => {
     await runPlanLocally(`sh -c ${shq(script)}`, '')
     const ex = await git('cat .git/info/exclude')
     expect(ex.out.split('\n').filter((l) => l === '.leitstand/')).toHaveLength(1)
+  })
+  it('Harness-Probe: Grok mit leerer auth.json ({}) gilt nicht als angemeldet', async () => {
+    const home = join(tmp, 'grokhome')
+    const bin = join(tmp, 'grokbin')
+    mkdirSync(home, { recursive: true })
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'grok'), '#!/bin/sh\necho "grok 1.0.0"\n', { mode: 0o755 })
+    const probe = () => runPlanLocally(`PATH=${shq(bin)}:/usr/bin:/bin GROK_HOME=${shq(home)} sh -c ${shq(remoteHarnessScript())}`, '')
+    writeFileSync(join(home, 'auth.json'), '{ }\n')
+    expect((await probe()).out).not.toContain('grok\tcreds')
+    writeFileSync(join(home, 'auth.json'), '{"k":{"v":1}}')
+    const r = await probe()
+    expect(r.out).toContain('grok\tcreds\tyes')
+    expect(r.out).not.toContain('"v"')
   })
   it('Worktree-Skript schreibt info/exclude auch bei Projekt im Unterordner ins Repo', async () => {
     const repo = join(tmp, 'sub repo')

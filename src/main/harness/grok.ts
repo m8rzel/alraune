@@ -1,5 +1,5 @@
 // Adapter für Grok Build, die offizielle CLI von xAI: `grok --single=… --output-format streaming-json`.
-// Argumente gegen `grok --help` 1.0.100 abgeglichen; ein echter Lauf (kostet Kontingent) steht noch aus. Gebaut nach der offiziellen Doku
+// Argumente gegen `grok --help` 1.0.100 abgeglichen; echte Fehlerausgabe („Not signed in“ als NDJSON-error) geprüft, ein Lauf mit Antwort steht noch aus. Gebaut nach der offiziellen Doku
 // (docs.grok.com/build/cli/headless-scripting und github.com/xai-org/grok-build, user-guide 02, 05, 07, 14, 22;
 // Apache-2.0) und gegen eine Fake-CLI getestet (tests/harness-grok.test.ts).
 // streaming-json: NDJSON mit text, thought, tool_call, tool_call_update, usage, plan, available_commands,
@@ -9,7 +9,7 @@
 // (geprüft mit 1.0.100). Der Ordner liegt im Temp-Verzeichnis (0700, Datei 0600) und wird nach dem Lauf gelöscht.
 // Connectors bindet der Adapter weiterhin nicht an.
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ProjectPermissions } from '@shared/api/phase2'
@@ -143,7 +143,8 @@ export class GrokStreamParser {
       }
       case 'error': {
         this.sawError = true
-        const msg = String(o.message ?? 'Grok-Fehler')
+        const raw = String(o.message ?? 'Grok-Fehler')
+        const msg = /not signed in/i.test(raw) ? 'Grok ist nicht (mehr) angemeldet – im Terminal `grok login` ausführen, dann erneut senden.' : raw
         out.push(LIMIT_RE.test(msg) ? { type: 'limit', message: msg } : { type: 'error', message: msg })
         break
       }
@@ -168,6 +169,17 @@ export class GrokStreamParser {
       // thought, usage, available_commands, auto_compact_* und Unbekanntes: nichts anzeigen
     }
     return out
+  }
+}
+
+/** true, wenn die Login-Datei existiert und mindestens einen Eintrag hat (nur die Schlüssel zählen). */
+export function grokAuthHasEntry(file: string): boolean {
+  if (!existsSync(file)) return false
+  try {
+    const d = JSON.parse(readFileSync(file, 'utf8'))
+    return !!d && typeof d === 'object' && Object.keys(d).length > 0
+  } catch {
+    return true // unbekanntes Format: lieber „angemeldet“ annehmen, der Lauf meldet es sonst
   }
 }
 
@@ -202,9 +214,9 @@ export class GrokAdapter implements HarnessAdapter {
     info.binaryPath = bin
     const v = await runQuiet(bin, ['--version'])
     info.version = v ? extractVersion(v.stdout) : null
-    // Annahme: Grok hat keinen dokumentierten Status-Befehl. Angemeldet = auth.json vorhanden oder XAI_API_KEY gesetzt.
-    // Nur die Existenz wird geprüft – der Inhalt wird nie gelesen oder geloggt.
-    const oauth = existsSync(join(grokHome(), 'auth.json'))
+    // Annahme: Grok hat keinen dokumentierten Status-Befehl. Angemeldet = auth.json mit mindestens einem Eintrag oder XAI_API_KEY.
+    // Nach einem abgelaufenen Login leert Grok die Datei selbst auf „{}“ – deshalb zählen nur die Einträge; die Werte werden nicht ausgewertet, gespeichert oder geloggt.
+    const oauth = grokAuthHasEntry(join(grokHome(), 'auth.json'))
     const key = !!process.env.XAI_API_KEY
     info.loggedIn = oauth || key
     info.plan = oauth ? 'xAI-Konto' : key ? 'API-Key' : null
