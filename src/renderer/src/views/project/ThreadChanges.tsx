@@ -1,9 +1,10 @@
 // Tab „Änderungen“ der Thread-Ansicht: Dateiliste und Unified-Diff je Datei (Thread-Branch inkl. uncommitteter
 // Änderungen gegenüber dem Basis-Commit), dazu Übernehmen, Verwerfen und Pull Request.
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, Copy, GitMerge, GitPullRequest, RefreshCw, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, Copy, GitMerge, RefreshCw, Trash2 } from 'lucide-react'
 import type { DiffFileSummary, ThreadDiff, ThreadFileDiff } from '@shared/api/review'
 import type { Thread } from '@shared/types'
+import { BrandSvg } from '../../components/HarnessLogo'
 import { Button, Empty, Spinner } from '../../components/ui'
 import { DiscardDialog, FileStatusMark, MergeDialog, PlusMinus, PrDialog } from '../../components/review/ReviewDialogs'
 import { friendlyError, invoke, useApi } from '../../lib/api'
@@ -137,8 +138,15 @@ export function ThreadChanges({ thread }: { thread: Thread }) {
       </Button>
       {gh.data?.available && (
         <Button size="sm" disabled={!d?.files.length || running} onClick={() => setDialog('pr')}>
-          <GitPullRequest size={13} /> Pull Request erstellen
+          <BrandSvg id="github" size={13} className="fill-current" /> Pull Request erstellen
         </Button>
+      )}
+      {gh.data?.unsupported && (
+        <span title={gh.data.reason ?? undefined}>
+          <Button size="sm" disabled>
+            <BrandSvg id="github" size={13} className="fill-current" /> Pull Request
+          </Button>
+        </span>
       )}
       <Button size="sm" variant="danger" disabled={running || discarded} onClick={() => setDialog('discard')}>
         <Trash2 size={13} /> Verwerfen
@@ -192,8 +200,10 @@ export function ThreadChanges({ thread }: { thread: Thread }) {
                   <span className="text-faint" title={d.base ?? undefined}>
                     · Basis {d.base?.slice(0, 8)}
                   </span>
+                  {d.location && <span className="text-faint">· am Ziel {d.location.replace(/^ssh:/, '')}</span>}
                 </div>
                 {actions}
+                {gh.data?.unsupported && gh.data.reason && <div className="rounded-lg bg-raised2 px-3 py-1.5 text-xs text-muted">{gh.data.reason}</div>}
                 {gh.data && !gh.data.available && gh.data.loginCommand && (
                   <div className="flex items-center gap-2 rounded-lg bg-raised2 px-3 py-1.5 text-xs text-muted">
                     <span className="flex-1">Für Pull Requests: gh ist nicht angemeldet. Im Terminal ausführen:</span>

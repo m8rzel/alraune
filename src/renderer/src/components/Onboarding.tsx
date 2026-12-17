@@ -2,7 +2,7 @@
 // Erscheint nur bei leerer Projektliste (frische Datenbank) oder auf Wunsch (Palette „Einrichtung erneut zeigen“).
 // Überspringbar; „erledigt“ steht in den lokalen Einstellungen. Leitstand meldet nie selbst an: Login-Befehle nur anzeigen/kopieren.
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, FolderOpen, RefreshCw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, FolderOpen, FolderSearch, RefreshCw, RotateCcw } from 'lucide-react'
 import type { HarnessLoginHint } from '@shared/api/harness-login'
 import type { Project } from '@shared/types'
 import { act, useApi } from '../lib/api'
@@ -11,6 +11,7 @@ import { PREF, usePref } from '../lib/prefs'
 import { keysOf } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
+import { useBinaryPicker } from './HarnessConnect'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
 import { HARNESS_STATE_LABEL, HarnessLogo, HarnessStateDot, harnessName, harnessState } from './HarnessLogo'
 import { Button, inputCls, Spinner } from './ui'
@@ -124,6 +125,7 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
     hints.reload()
     setBusy(false)
   }
+  const binary = useBinaryPicker(() => (list.reload(), hints.reload()))
   const rows = list.data ?? []
   const ready = rows.filter((h) => h.status === 'connected').length
   return (
@@ -156,6 +158,19 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
                 </span>
               </div>
               {hint && h.status === 'not_logged_in' && <HarnessLoginCard hint={hint} compact />}
+              {!h.installed && (
+                <div className="flex flex-wrap items-center gap-2 pl-[42px] text-xs text-muted" data-testid={`onboarding-pick-${h.id}`}>
+                  <span className="min-w-0 flex-1">{binary.custom(h.id) ? `Eigener Pfad nicht nutzbar: ${binary.custom(h.id)}` : 'Liegt die CLI woanders? Dann den Pfad selbst wählen.'}</span>
+                  <Button size="sm" onClick={() => void binary.pickBinary(h.id)}>
+                    <FolderSearch size={13} /> Pfad zur CLI wählen …
+                  </Button>
+                  {binary.custom(h.id) && (
+                    <Button size="sm" variant="ghost" onClick={() => void binary.resetBinary(h.id)}>
+                      <RotateCcw size={13} /> Eigenen Pfad entfernen
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           )
         })}

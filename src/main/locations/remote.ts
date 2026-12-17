@@ -87,13 +87,13 @@ export interface ScriptResult {
 }
 
 /** Führt ein kurzes Skript am Ziel aus. null = Befehl (ssh/docker) fehlt oder Zeitlimit. */
-export function runRemoteScript(t: RemoteTarget, script: string, opts: { timeoutMs?: number; stdin?: string; sshOpts?: string[] } = {}): Promise<ScriptResult | null> {
+export function runRemoteScript(t: RemoteTarget, script: string, opts: { timeoutMs?: number; stdin?: string; sshOpts?: string[]; maxBuffer?: number } = {}): Promise<ScriptResult | null> {
   const { cmd, args } = scriptCommand(t, script, opts.sshOpts)
   return new Promise((resolve) => {
     const child = execFile(
       cmd,
       args,
-      { timeout: opts.timeoutMs ?? 20000, env: { ...process.env, PATH: childPathEnv() }, maxBuffer: 4 * 1024 * 1024 },
+      { timeout: opts.timeoutMs ?? 20000, env: { ...process.env, PATH: childPathEnv() }, maxBuffer: opts.maxBuffer ?? 4 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err && (err as NodeJS.ErrnoException).code === 'ENOENT') return resolve(null)
         if (err && err.killed) return resolve(null)

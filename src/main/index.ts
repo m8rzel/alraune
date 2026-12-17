@@ -20,6 +20,7 @@ import { registerPhase2Ipc } from './permissions/ipc'
 import { registerProjectToolsIpc } from './projects/ipc'
 import { registerReviewIpc } from './review/ipc'
 import { registerThreadIpc } from './threads/ipc'
+import { rememberRunningAtQuit } from './threads/interrupted'
 import { runningCount, stopAllThreads } from './threads/manager'
 import { closeAllPtys } from './threads/pty'
 
@@ -118,6 +119,8 @@ function installQuitHook(): void {
     if (quitting || runningCount() === 0) return
     quitting = true
     e.preventDefault()
+    // Für den Hinweis nach dem Neustart: welche Threads liefen gerade
+    rememberRunningAtQuit()
     void stopAllThreads().finally(() => app.quit())
   })
 }

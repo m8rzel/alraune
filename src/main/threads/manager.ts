@@ -20,6 +20,7 @@ import { getActiveConnectors } from '../hub/connectors'
 import { assertLocationSupported, type HarnessEvent, type HarnessRun, workLocationFor } from '../harness/types'
 import { getMcpEndpoint } from '../mcp/endpoint'
 import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
+import { savedRemoteHarnesses } from '../locations/remote-harness'
 import { fallbackStatusText, pickFallbackHarness } from '../routing/fallback'
 import { buildCatchUpNote, buildHandoverContext, gitChanges } from '../routing/handover'
 import { DEFAULT_ORDER } from '../routing/router'
@@ -606,7 +607,7 @@ async function planLimitFallback(t: Thread, opts: RunOptions, resetsAt: string |
   const order = repo.getSetting<HarnessId[] | null>(fallbackKey(t.id), null) ?? (rule ? [rule.harness, ...rule.fallback] : DEFAULT_ORDER)
   let to: HarnessId | null = null
   try {
-    to = pickFallbackHarness(t.harness, order, availabilityForLocation(await getHarnessAvailability(), repo.getProject(t.projectId)?.location), tried)
+    to = pickFallbackHarness(t.harness, order, availabilityForLocation(await getHarnessAvailability(), repo.getProject(t.projectId)?.location, savedRemoteHarnesses(t.projectId, repo.getProject(t.projectId)?.location)), tried)
   } catch (err) {
     console.error('[threads] Ausweich nicht ermittelbar:', err)
   }

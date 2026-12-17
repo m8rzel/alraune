@@ -14,6 +14,7 @@ import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { codexConnectorConfig, codexPermissionArgs, connectorServerPolicy } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { reportUsage } from '../quota/sink'
+import { noteRemoteLoginFailure } from '../locations/remote-harness'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
 import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse } from './util'
 
@@ -125,8 +126,10 @@ export function isCodexNotice(msg: string): boolean {
 }
 
 /** Abgelaufene oder fehlende Anmeldung (z. B. ChatGPT-Token nicht erneuerbar) → deutscher Hinweis mit dem Login-Befehl. */
+const CODEX_AUTH_RE = /access token could not be refreshed|please log out and sign in again|not logged in to (codex|chatgpt)/i
+
 export function codexAuthHint(msg: string): string {
-  if (!/access token could not be refreshed|please log out and sign in again|not logged in to (codex|chatgpt)/i.test(msg)) return msg
+  if (!CODEX_AUTH_RE.test(msg)) return msg
   return `${msg}\nCodex ist am Arbeitsort nicht (mehr) angemeldet – dort im Terminal \`codex login\` ausführen (bei SSH auf dem Zielrechner).`
 }
 
@@ -301,7 +304,13 @@ export class CodexAdapter implements HarnessAdapter {
       location: input.location,
       env: { ...input.env, ...codexExtraMcp(input.extraMcp, perms).env, ...(input.mcp?.url ? { [TOKEN_ENV]: input.mcp.token } : {}) },
       stdin: promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId),
-      onJson: (o) => parser.parse(o)
+      onJson: (o) => {
+        const evs = parser.parse(o)
+        // SSH: abgelaufener Login am Ziel → im Prüfergebnis vermerken, damit das Routing Codex dort nicht mehr wählt
+        if (input.location.kind === 'ssh' && input.location.host && evs.some((e) => (e.type === 'error' && CODEX_AUTH_RE.test(e.message)) || (e.type === 'result' && e.isError && CODEX_AUTH_RE.test(e.text))))
+          noteRemoteLoginFailure(input.projectId, `ssh:${input.location.host}`, 'codex', 'Letzter Lauf am Ziel: Login abgelaufen – dort im Terminal `codex login` ausführen')
+        return evs
+      }
     })
   }
 }

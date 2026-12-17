@@ -91,6 +91,22 @@ Senden: `internal.emit('thread.finished', { projectId, threadId, status, summary
   Leitstand meldet nie selbst bei gh an.
 - `costs.ts`: nur gemeldete Token/Kosten aus `thread.run`-Ereignissen, sonst „unbekannt“.
 - Ereignisse in `events` (und als Statuszeile im Projekt-Chat): `thread.merged`, `thread.discarded`, `thread.pr`.
+- SSH-Projekte: dieselben Schritte laufen am Ziel über `remote-git.ts` (`GitHost`: lokal `execFile`, am Ziel
+  `runRemoteScript` aus `locations/remote.ts`, alle Argumente gequotet). Thread-Worktree am Ziel ist nur
+  `<repo>.leitstand-worktrees/<threadId>` mit gleichem common-dir und eigenem Branch, nie der Projektordner.
+  PR über SSH ist aus (`gh.ts` meldet `unsupported`, `createPr` bricht bei `wd.remote` ab). Docker: deaktiviert.
+
+## Harness-Status am Ziel und Hinweis nach Neustart
+
+- `locations/remote-harness.ts`: bei „Prüfen“ eines SSH-Orts nur lesend `--version` und Login-Status der CLIs am Ziel
+  (Codex: `login status` plus `auth_mode`/`last_refresh` aus `auth.json`, nie Tokens; älter als 30 Tage gilt als
+  „vermutlich abgelaufen“). Gespeichert in `location_checks`; Routing (`routing/availability.ts`) und Harness-Wahl im
+  Thread meiden am Ziel nicht nutzbare Harnesses. Ohne Prüfung bleibt alles wählbar.
+- `threads/interrupted.ts`: beim Beenden merkt `rememberRunningAtQuit` laufende Threads, beim Start sammelt
+  `collectInterruptedAtStartup` sie (plus Absturz-Reste) als Hinweis in der Seitenleiste; fortgesetzte, einzeln
+  angesehene oder für den Gerätewechsel angehaltene Threads fallen heraus.
+- Lange Listen (Thread-Verlauf, Projekt-Chat) laufen über `components/VirtualList.tsx` (`@tanstack/react-virtual`);
+  Zustand, der das Aushängen überleben muss (aufgeklappte Werkzeuggruppen, Freitext in Karten), liegt außerhalb der Zeile.
 
 ## Abmachungen Koordinator / Routing / MCP
 

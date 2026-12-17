@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { DockerContainer, LocationCheck, SshHostOption } from '@shared/api/locations'
 import type { Project } from '@shared/types'
+import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { nowIso } from '../db/db'
 import { slugify } from '../db/repo'
@@ -13,6 +14,7 @@ import { workLocationFor } from '../harness/types'
 import { findBinary } from '../harness/util'
 import { createProjectContainer, dockerStatus, inspectContainer, LOGIN_MOUNT_ROOT, mountsCover } from './docker'
 import { ensureRemoteFolder, probeContainer, probeSsh, REMOTE_CLIS } from './remote'
+import { probeRemoteHarnesses } from './remote-harness'
 
 /** Host-Aliasse aus einer ssh_config (ohne Muster wie * ? !). Include wird nicht verfolgt. */
 export function parseSshConfigHosts(text: string): string[] {
@@ -101,6 +103,8 @@ export async function checkLocation(projectId: string, location: string): Promis
   } else if (loc.kind === 'ssh') {
     const p = await probeSsh(loc.host!, project.path)
     r = { ...base, ...p }
+    // Harness-Status am Ziel (installiert, Version, angemeldet?) – nur lesend
+    if (p.reachable) r.harnesses = (await probeRemoteHarnesses({ kind: 'ssh', host: loc.host! })) ?? undefined
   } else r = { ...base, detail: 'Arbeitsort „cloud“ wird noch nicht unterstützt.' }
 
   r.ok = r.reachable && r.folder === 'exists' && r.clis.length > 0 && (loc.kind !== 'docker' || r.mounted === true)
@@ -119,6 +123,8 @@ function saveCheck(projectId: string, r: LocationCheck): void {
         'INSERT INTO location_checks (project_id, location, result_json, checked_at) VALUES (?, ?, ?, ?) ON CONFLICT(project_id, location) DO UPDATE SET result_json = excluded.result_json, checked_at = excluded.checked_at'
       )
       .run(projectId, r.location, JSON.stringify(r), r.checkedAt)
+    // Offene Threads/Einstellungen laden den Ziel-Status neu
+    emitUi({ type: 'project.updated', projectId })
   } catch (err) {
     console.error('[locations] Prüfung nicht gespeichert:', err)
   }

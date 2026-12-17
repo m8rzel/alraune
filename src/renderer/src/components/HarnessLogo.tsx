@@ -1,23 +1,59 @@
-// Harness-Logos (simple-icons, CC0) in einheitlicher Kachel, mit Name und Status.
-// Ohne Symbol (z. B. Codex/OpenAI, nicht in simple-icons): die bisherige Initialen-Kachel.
+// Harness- und Anbieter-Logos in einheitlicher Kachel, mit Name und Status.
+// Symbole aus den Icon-Paketen (siehe lib/brand-icons.ts und docs/MARKEN.md); ohne Symbol: Initialen-Kachel.
 import type React from 'react'
+import { useId } from 'react'
 import type { HarnessQuota } from '@shared/api/phase2'
 import type { HarnessInfo } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
-import { BRAND_ICONS } from '../lib/brand-icons'
+import { BRAND_ICONS, type BrandIcon } from '../lib/brand-icons'
 import { cx, harnessStyle, ld } from '../lib/format'
 
-/** Markenfarbe je Symbol, im Dunkeln aufgehellt bzw. Textfarbe bei schwarzen Marken. */
-const ICON_COLOR: Record<string, string> = {
-  'claude-code': ld('#D97757', '#E08A6D'),
-  claude: ld('#D97757', '#E08A6D'),
-  gemini: ld('#7B61B0', '#B4A2E0'),
-  opencode: 'var(--c-ink)',
-  ollama: 'var(--c-ink)'
+/** Füllfarbe einfarbiger Symbole: fast schwarze Marken in Textfarbe, sonst Markenfarbe (im Dunkeln etwas heller). */
+function monoFill(icon: BrandIcon): string {
+  const h = icon.hex.replace('#', '')
+  const lum = (parseInt(h.slice(0, 2), 16) + parseInt(h.slice(2, 4), 16) + parseInt(h.slice(4, 6), 16)) / 3
+  if (lum < 60) return 'var(--c-ink)'
+  return ld(icon.hex, `color-mix(in srgb, ${icon.hex} 75%, white)`)
+}
+
+/** Nur das Symbol als SVG (Markup statisch aus brand-icons.ts, kein Fremdinhalt). */
+export function BrandSvg({ id, size, className }: { id: string; size: number; className?: string }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const icon = BRAND_ICONS[id]
+  if (!icon) return null
+  // Verlaufs-IDs je Instanz eindeutig (doppelte IDs im DOM: Chromium nähme die erste, auch aus verborgenen Zweigen)
+  const inner = icon.inner.includes('id="') ? icon.inner.replace(/(id="|url\(#)(ld-[a-z0-9-]+)/g, `$1$2-${uid}`) : icon.inner
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      aria-hidden
+      className={cx('flex-none', className)}
+      fill={icon.kind === 'mono' ? monoFill(icon) : undefined}
+      // lobe-icons sind mit evenodd gezeichnet, simple-icons mit der Standardregel
+      fillRule={icon.source.startsWith('@lobehub') ? 'evenodd' : undefined}
+      dangerouslySetInnerHTML={{ __html: inner }}
+    />
+  )
+}
+
+/** Anbieter-Symbol zu einem Modellnamen (z. B. „openrouter/…“, „gpt-5“, „grok-4.6“), sonst null. */
+export function modelBrand(model: string): string | null {
+  const m = model.toLowerCase()
+  const prefix = m.includes('/') ? m.split('/')[0] : ''
+  if (prefix === 'openrouter') return 'openrouter'
+  if (prefix === 'ollama') return 'ollama'
+  if (prefix === 'xai' || /(^|\/)grok/.test(m)) return 'grok'
+  if (prefix === 'anthropic' || /(^|\/)(claude|opus|sonnet|haiku)/.test(m)) return 'claude'
+  if (prefix === 'google' || /(^|\/)gemini/.test(m)) return 'gemini'
+  if (prefix === 'openai' || /(^|\/)(gpt|o\d|codex)/.test(m)) return 'openai'
+  return null
 }
 
 export function harnessName(id: string): string {
   if (id === 'ollama') return 'Ollama'
+  if (!(id in HARNESS_LABELS) && BRAND_ICONS[id]) return BRAND_ICONS[id].title
   return HARNESS_LABELS[id as keyof typeof HARNESS_LABELS] ?? id
 }
 
@@ -38,11 +74,7 @@ export function HarnessLogo({ harness, size = 20, plain, className, title }: { h
       </span>
     )
   }
-  const svg = (
-    <svg viewBox="0 0 24 24" width={plain ? size : Math.round(size * 0.64)} height={plain ? size : Math.round(size * 0.64)} aria-hidden fill={ICON_COLOR[harness] ?? 'var(--c-ink)'}>
-      <path d={icon.path} />
-    </svg>
-  )
+  const svg = <BrandSvg id={harness} size={plain ? size : Math.round(size * 0.64)} />
   if (plain)
     return (
       <span title={title ?? icon.title} className={cx('flex flex-none', className)}>

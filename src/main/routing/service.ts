@@ -8,6 +8,7 @@ import { getCtx, getRepo } from '../context'
 import { postMessage } from '../coordinator/chat'
 import { syncRoutingDoc } from '../services/memory'
 import { availabilityForLocation, getHarnessAvailability, markHarnessLimited } from './availability'
+import { savedRemoteHarnesses } from '../locations/remote-harness'
 import { classifyTask } from './classify'
 import { MIN_DETECTED_CONFIDENCE, resolve, ruleLabel } from './router'
 
@@ -32,7 +33,7 @@ export async function resolveRouting(input: ResolveInput): Promise<RoutingResolu
   const repo = getRepo()
   const project = repo.getProject(input.projectId)
   const taskKind = input.taskKind?.trim() || classifyTask(input.prompt).taskKind
-  const availability = availabilityForLocation(await getHarnessAvailability(), project?.location)
+  const availability = availabilityForLocation(await getHarnessAvailability(), project?.location, savedRemoteHarnesses(project?.id, project?.location))
   let device: string | undefined
   try {
     device = getCtx().deviceName

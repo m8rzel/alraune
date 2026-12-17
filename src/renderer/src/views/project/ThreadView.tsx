@@ -38,6 +38,7 @@ import { Markdown } from '../../components/Markdown'
 import { MenuButton, type MenuEntry } from '../../components/Menu'
 import { MessageShell } from '../../components/MessageActions'
 import { MoveThreadDialog } from '../../components/MoveThreadDialog'
+import { VirtualList } from '../../components/VirtualList'
 import { TerminalView } from '../../components/TerminalView'
 import { Chip, Empty, HarnessBadge, IconButton, Spinner } from '../../components/ui'
 import { act, invoke, onUiEvent, run, useApi } from '../../lib/api'
@@ -62,14 +63,14 @@ function group(messages: Message[]): Item[] {
   return out
 }
 
-function ToolGroup({ list }: { list: Message[] }) {
-  const [open, setOpen] = useState(false)
+/** open/onToggle von außen: der Zustand überlebt das Aus- und Einhängen durch die Virtualisierung. */
+function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; onToggle: () => void }) {
   const uses = list.filter((m) => m.kind === 'tool_use')
   const names = [...new Set(uses.map((m) => (typeof m.meta.name === 'string' ? m.meta.name : m.content.split(/[\s(]/)[0])))]
   const shown = names.slice(0, 3)
   return (
     <div className="flex flex-col gap-1">
-      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-[13px] text-muted hover:bg-hover hover:text-ink">
+      <button onClick={onToggle} aria-expanded={open} className="flex items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-[13px] text-muted hover:bg-hover hover:text-ink">
         <Wrench size={13} />
         <span>
           Verwendet {shown.join(', ') || 'Werkzeuge'}
@@ -135,6 +136,18 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const detail = useApi('threads.get', [threadId], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || e.type === 'decision.updated' || e.type === 'message.created') && 'threadId' in e && e.threadId === threadId)
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+  // SSH-Ort: zuletzt geprüfter Harness-Status am Ziel (installiert/angemeldet) für die Auswahl
+  const sshLoc = project?.location?.startsWith('ssh:') ? project.location : null
+  const remoteCheck = useApi('locations.lastCheck', sshLoc && project ? [project.id, sshLoc] : null, (e) => e.type === 'harness.updated' || (e.type === 'project.updated' && e.projectId === project?.id))
+  const remoteUnavailable = useMemo(() => {
+    const out: Partial<Record<HarnessId, string>> = {}
+    const host = sshLoc?.slice(4)
+    for (const h of remoteCheck.data?.harnesses ?? []) {
+      if (!h.installed) out[h.harness] = `Auf ${host} nicht installiert`
+      else if (h.loggedIn === false) out[h.harness] = h.detail?.startsWith('Login vermutlich') ? `Auf ${host}: Login vermutlich abgelaufen` : `Auf ${host} nicht angemeldet`
+    }
+    return out
+  }, [remoteCheck.data, sshLoc])
   const [tab, setTab] = useState<'log' | 'terminal' | 'changes'>('log')
   const costs = useApi('threads.costs', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const [live, setLive] = useState<Record<string, string>>({})
@@ -144,6 +157,9 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const [moving, setMoving] = useState(false)
   const sessions = useApi('threads.sessions', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const scroller = useRef<HTMLDivElement>(null)
+  // Unten kleben, solange der Nutzer nicht nach oben gescrollt hat (Thread-Wechsel/Reiter: wieder unten)
+  const stick = useRef(true)
+  const [openTools, setOpenTools] = useState<Set<string>>(() => new Set())
 
   useEffect(() => {
     setTab(takeThreadTab(threadId) ?? 'log')
@@ -182,8 +198,11 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const d = detail.data
   const items = useMemo(() => group(d?.messages ?? []), [d?.messages])
   useEffect(() => {
+    stick.current = true
+  }, [threadId, tab])
+  useEffect(() => {
     const el = scroller.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (el && stick.current) el.scrollTop = el.scrollHeight
   }, [items.length, live, tab])
 
   if (detail.error && !d)
@@ -424,15 +443,48 @@ export function ThreadView({ threadId }: { threadId: string }) {
       ) : tab === 'changes' ? (
         <ThreadChanges thread={t} />
       ) : (
-        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref={scroller}
+          className="min-h-0 flex-1 overflow-y-auto"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+          }}
+        >
           <div className="flex flex-col gap-4 px-[22px] py-[18px]">
             {items.length === 0 && d.checklist.length === 0 && <div className="text-[13px] text-muted">Noch kein Verlauf. Der Thread startet gleich.</div>}
-            {items.map((it, i) => (
-              <div key={it.type === 'msg' ? it.m.id : 'tools-' + it.list[0].id} className="flex flex-col gap-4">
-                {it.type === 'tools' ? <ToolGroup list={it.list} /> : renderMsg(it.m, i)}
-                {i === Math.max(0, firstUserIdx) && <Checklist items={d.checklist} running={t.status === 'running'} />}
-              </div>
-            ))}
+            {items.length > 0 && (
+              <VirtualList
+                key={threadId}
+                items={items}
+                scrollRef={scroller}
+                stickRef={stick}
+                gap={16}
+                estimate={90}
+                itemKey={(it) => (it.type === 'msg' ? it.m.id : 'tools-' + it.list[0].id)}
+                render={(it, i) => (
+                  <div className="flex flex-col gap-4">
+                    {it.type === 'tools' ? (
+                      <ToolGroup
+                        list={it.list}
+                        open={openTools.has(it.list[0].id)}
+                        onToggle={() =>
+                          setOpenTools((prev) => {
+                            const n = new Set(prev)
+                            if (n.has(it.list[0].id)) n.delete(it.list[0].id)
+                            else n.add(it.list[0].id)
+                            return n
+                          })
+                        }
+                      />
+                    ) : (
+                      renderMsg(it.m, i)
+                    )}
+                    {i === Math.max(0, firstUserIdx) && <Checklist items={d.checklist} running={t.status === 'running'} />}
+                  </div>
+                )}
+              />
+            )}
             {items.length === 0 && <Checklist items={d.checklist} running={t.status === 'running'} />}
             {looseDecisions.map((x) => (
               <DecisionCard key={x.id} decision={x} onAnswered={detail.reload} />
@@ -485,6 +537,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 list={harness.data}
                 quotas={quotas.data}
                 disabled={!!lockedBy}
+                unavailable={remoteUnavailable}
+                note={sshLoc ? (remoteCheck.data?.harnesses ? `Status am Ziel ${sshLoc.slice(4)} (geprüft ${new Date(remoteCheck.data.checkedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}).` : `Arbeitsort ${sshLoc.slice(4)}: Harness-Status am Ziel noch nicht geprüft (Projekt → Arbeitsort → Prüfen).`) : undefined}
                 allowCustomModel
                 onHarness={(h, mode) => {
                   setPendingModel(null)

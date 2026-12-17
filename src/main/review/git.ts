@@ -53,3 +53,23 @@ export function parsePorcelainZ(out: string): string[] {
   }
   return files
 }
+
+// ---------------------------------------------------------------------------------------------
+// Ausführungsort für git: lokal (execFile) oder am SSH-Ziel (je Aufruf ein `ssh -T`, Argumente gequotet).
+
+export type GitRunner = (cwd: string, args: string[], env?: Record<string, string>, timeoutMs?: number) => Promise<GitResult>
+
+export interface GitHost {
+  /** null = lokal; sonst z. B. "ssh:mini". */
+  location: string | null
+  run: GitRunner
+}
+
+export const LOCAL_GIT: GitHost = { location: null, run: git }
+
+/** Wie gitOut, aber am gegebenen Ort. */
+export async function gitOutAt(host: GitHost, cwd: string, args: string[], env?: Record<string, string>): Promise<string> {
+  const r = await host.run(cwd, args, env)
+  if (!r.ok) throw new Error(`git ${args[0]} fehlgeschlagen: ${r.err.split('\n')[0] || 'unbekannter Fehler'}`)
+  return r.out.replace(/\n$/, '')
+}

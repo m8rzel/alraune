@@ -1,7 +1,9 @@
+import type React from 'react'
 import { useState } from 'react'
-import { Container, Laptop, Server } from 'lucide-react'
+import { Laptop, Server } from 'lucide-react'
 import type { LocationCheck, LocationKind } from '@shared/api/locations'
 import type { Project } from '@shared/types'
+import { BrandSvg } from '../HarnessLogo'
 import { Button, Modal, Spinner } from '../ui'
 import { act } from '../../lib/api'
 import { cx } from '../../lib/format'
@@ -11,9 +13,10 @@ import { DockerPanel } from './DockerPanel'
 import { joinLocation, splitLocation } from './format'
 import { SshPanel } from './SshPanel'
 
-const KINDS: { id: LocationKind; label: string; icon: typeof Laptop }[] = [
+const DockerIcon = ({ size }: { size?: number }) => <BrandSvg id="docker" size={size ?? 14} />
+const KINDS: { id: LocationKind; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
   { id: 'local', label: 'Lokal', icon: Laptop },
-  { id: 'docker', label: 'Docker', icon: Container },
+  { id: 'docker', label: 'Docker', icon: DockerIcon },
   { id: 'ssh', label: 'SSH', icon: Server }
 ]
 

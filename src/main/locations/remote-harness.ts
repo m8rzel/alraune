@@ -1,0 +1,123 @@
+// Harness-Status an einem SSH-Ziel: installiert, Version, angemeldet? – nur lesend, nie ein Login.
+// Ein Aufruf per runRemoteScript (derselbe Weg wie Prüfung und Läufe). Ausgabe zeilenweise „H<TAB>harness<TAB>key<TAB>wert“.
+// Geheimnisse verlassen das Ziel nie: von Login-Dateien wird nur geprüft, ob sie da sind, bei Codex zusätzlich
+// auth_mode und last_refresh (Zeitstempel) gelesen.
+import type { RemoteHarnessStatus } from '@shared/api/locations'
+import { getRepo } from '../context'
+import { REMOTE_PATH_EXPORT, runRemoteScript, type RemoteTarget } from './remote'
+
+type Hid = RemoteHarnessStatus['harness']
+const ORDER: { id: Hid; bin: string }[] = [
+  { id: 'claude-code', bin: 'claude' },
+  { id: 'codex', bin: 'codex' },
+  { id: 'gemini', bin: 'gemini' },
+  { id: 'opencode', bin: 'opencode' }
+]
+
+/**
+ * `codex login status` meldet „Logged in“ auch, wenn das ChatGPT-Token längst nicht mehr erneuert werden kann.
+ * Wurde es länger als so viele Tage nicht erneuert, gilt der Login als vermutlich abgelaufen.
+ */
+export const CODEX_STALE_DAYS = 30
+
+/** Skript am Ziel (nur lesend). Jede CLI-Abfrage mit eigenem Zeitlimit per Hintergrundprozess + kill. */
+export function remoteHarnessScript(): string {
+  return [
+    REMOTE_PATH_EXPORT,
+    // q <sek> <befehl…>: Befehl mit Zeitlimit, stdin geschlossen (nie interaktiv)
+    'q() { s=$1; shift; o=$(mktemp "${TMPDIR:-/tmp}/leitstand-h-XXXXXX") || return 1; "$@" </dev/null >"$o" 2>&1 & p=$!; ( sleep "$s"; kill -9 $p 2>/dev/null ) >/dev/null 2>&1 & w=$!; wait $p; r=$?; kill $w 2>/dev/null; head -c 2000 "$o"; rm -f "$o"; return $r; }',
+    'e() { printf "H\\t%s\\t%s\\t%s\\n" "$1" "$2" "$(printf %s "$3" | tr "\\t\\n" "  ")"; }',
+    'if p=$(command -v claude 2>/dev/null); then e claude-code path "$p"; e claude-code version "$(q 10 claude --version | head -n 1)"; e claude-code auth "$(q 10 claude auth status --json)"; fi',
+    'if p=$(command -v codex 2>/dev/null); then e codex path "$p"; e codex version "$(q 10 codex --version | head -n 1)"; out=$(q 10 codex login status); e codex login "$?:$out";',
+    '  a="${CODEX_HOME:-$HOME/.codex}/auth.json"; if [ -r "$a" ]; then e codex mode "$(sed -n \'s/.*"auth_mode"[ ]*:[ ]*"\\([^"]*\\)".*/\\1/p\' "$a" | head -n 1)"; e codex refreshed "$(sed -n \'s/.*"last_refresh"[ ]*:[ ]*"\\([^"]*\\)".*/\\1/p\' "$a" | head -n 1)"; fi; fi',
+    'if p=$(command -v gemini 2>/dev/null); then e gemini path "$p"; e gemini version "$(q 10 gemini --version | head -n 1)"; [ -f "$HOME/.gemini/oauth_creds.json" ] && e gemini creds yes; fi',
+    'if p=$(command -v opencode 2>/dev/null); then e opencode path "$p"; e opencode version "$(q 10 opencode --version | head -n 1)"; [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/opencode/auth.json" ] && e opencode creds yes; fi',
+    'exit 0'
+  ].join('\n')
+}
+
+function version(s: string | undefined): string | null {
+  const m = (s ?? '').match(/\d+\.\d+(?:\.\d+)?(?:[-+][\w.]+)?/)
+  return m ? m[0] : null
+}
+
+/** Ausgabe des Skripts auswerten. now für Tests. */
+export function parseRemoteHarnesses(out: string, now = Date.now()): RemoteHarnessStatus[] {
+  const kv = new Map<Hid, Record<string, string>>()
+  for (const line of out.split('\n')) {
+    const [tag, id, key, ...rest] = line.split('\t')
+    if (tag !== 'H' || !ORDER.some((o) => o.id === id) || !key) continue
+    const m = kv.get(id as Hid) ?? {}
+    m[key] = rest.join('\t').trim()
+    kv.set(id as Hid, m)
+  }
+  return ORDER.map(({ id, bin }) => {
+    const m = kv.get(id)
+    if (!m?.path) return { harness: id, installed: false, path: null, version: null, loggedIn: false, detail: `${bin} ist am Ziel nicht installiert` }
+    const st: RemoteHarnessStatus = { harness: id, installed: true, path: m.path, version: version(m.version), loggedIn: null, detail: null }
+    if (id === 'claude-code') {
+      try {
+        const j = JSON.parse(m.auth || 'null')
+        if (j && typeof j.loggedIn === 'boolean') st.loggedIn = j.loggedIn
+      } catch {
+        /* unbekannt */
+      }
+      if (st.loggedIn === false) st.detail = 'Am Ziel nicht angemeldet – dort im Terminal `claude` starten und anmelden'
+      else if (st.loggedIn === null) st.detail = 'Anmeldung am Ziel nicht prüfbar'
+    } else if (id === 'codex') {
+      const [code, ...txt] = (m.login ?? '').split(':')
+      const said = txt.join(':')
+      if (code === '0' && /logged in/i.test(said) && !/not logged in/i.test(said)) st.loggedIn = true
+      else if (m.login !== undefined) st.loggedIn = false
+      if (st.loggedIn === false) st.detail = 'Am Ziel nicht angemeldet – dort im Terminal `codex login` ausführen'
+      else if (st.loggedIn && m.mode === 'chatgpt' && m.refreshed) {
+        const t = Date.parse(m.refreshed)
+        const days = Number.isFinite(t) ? Math.floor((now - t) / 86_400_000) : null
+        if (days !== null && days > CODEX_STALE_DAYS) {
+          st.loggedIn = false
+          st.detail = `Login vermutlich abgelaufen (zuletzt vor ${days} Tagen erneuert; \`codex login status\` meldet trotzdem angemeldet) – am Ziel \`codex login\` ausführen`
+        }
+      }
+    } else if (m.creds === 'yes') st.loggedIn = true
+    else st.detail = 'Anmeldung am Ziel nicht prüfbar (keine Login-Datei gefunden, ggf. API-Key)'
+    return st
+  })
+}
+
+/** Harness-Status am SSH-Ziel abfragen. null = Ziel nicht erreichbar. */
+export async function probeRemoteHarnesses(t: RemoteTarget): Promise<RemoteHarnessStatus[] | null> {
+  const r = await runRemoteScript(t, remoteHarnessScript(), { timeoutMs: 60000 })
+  if (!r || r.code !== 0) return null
+  return parseRemoteHarnesses(r.stdout)
+}
+
+/** Zuletzt gespeicherter Harness-Status eines Projekts an seinem (entfernten) Ort; null = nie geprüft/lokal. */
+export function savedRemoteHarnesses(projectId: string | null | undefined, location: string | null | undefined): RemoteHarnessStatus[] | null {
+  if (!projectId || !location || !location.startsWith('ssh:')) return null
+  try {
+    const row = getRepo().db.prepare('SELECT result_json FROM location_checks WHERE project_id = ? AND location = ?').get(projectId, location) as { result_json: string } | undefined
+    const j = row ? JSON.parse(row.result_json) : null
+    return Array.isArray(j?.harnesses) ? (j.harnesses as RemoteHarnessStatus[]) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Lauf am Ziel ist an einem abgelaufenen Login gescheitert: im gespeicherten Prüfergebnis vermerken, damit das Routing
+ * die Harness dort nicht mehr wählt (bis zur nächsten Prüfung).
+ */
+export function noteRemoteLoginFailure(projectId: string, location: string, harness: Hid, detail: string): void {
+  if (!location.startsWith('ssh:')) return
+  try {
+    const db = getRepo().db
+    const row = db.prepare('SELECT result_json FROM location_checks WHERE project_id = ? AND location = ?').get(projectId, location) as { result_json: string } | undefined
+    if (!row) return
+    const j = JSON.parse(row.result_json)
+    if (!Array.isArray(j.harnesses)) return
+    j.harnesses = (j.harnesses as RemoteHarnessStatus[]).map((h) => (h.harness === harness ? { ...h, loggedIn: false, detail } : h))
+    db.prepare('UPDATE location_checks SET result_json = ? WHERE project_id = ? AND location = ?').run(JSON.stringify(j), projectId, location)
+  } catch (err) {
+    console.error('[locations] Login-Fehler nicht vermerkt:', err)
+  }
+}

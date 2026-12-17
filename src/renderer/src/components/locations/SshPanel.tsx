@@ -1,3 +1,4 @@
+import { BrandSvg } from '../HarnessLogo'
 import { Field, inputCls } from '../ui'
 import { useApi } from '../../lib/api'
 
@@ -26,6 +27,7 @@ export function SshPanel({ value, onChange }: { value: string; onChange: (host: 
               onClick={() => onChange(h.host)}
               title={h.source === 'tailscale' ? `Tailscale${h.os ? ' · ' + h.os : ''}` : '~/.ssh/config'}
             >
+              {h.source === 'tailscale' && <BrandSvg id="tailscale" size={11} className="mr-1 inline-block fill-current align-[-1px]" />}
               {h.source === 'tailscale' ? h.label.replace(' (Tailscale)', '') : h.host}
               {h.online === false ? ' ·  offline' : ''}
             </button>

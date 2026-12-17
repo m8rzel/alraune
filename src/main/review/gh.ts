@@ -72,6 +72,14 @@ export async function prStatus(threadId: string): Promise<GhStatus> {
     title: thread?.title ?? '',
     body: ''
   }
+  // Entfernte Orte: der Branch liegt am Ziel, gh und Push liefen dort – bewusst nicht angeboten
+  const project = thread ? getRepo().getProject(thread.projectId) : null
+  if (project && (project.location ?? 'local') !== 'local')
+    return {
+      ...base,
+      unsupported: true,
+      reason: `Pull Requests gibt es für Projekte am Arbeitsort „${project.location}“ noch nicht – den Branch ${thread?.branch ?? ''} dort selbst pushen oder die Änderungen übernehmen.`
+    }
   let wd
   try {
     wd = await resolveThreadWorkdir(threadId)
@@ -114,6 +122,8 @@ export async function createPr(threadId: string, input: PrInput): Promise<PrResu
   if (!title) throw new Error('Titel fehlt')
   if (!baseBranch || baseBranch.startsWith('-') || !SAFE_REF.test(baseBranch)) throw new Error('Ungültiger Ziel-Branch')
   const wd = await resolveThreadWorkdir(threadId)
+  // SSH: der Pfad gilt am Ziel – lokale git-Befehle träfen den gleichnamigen Ordner hier
+  if (wd.remote) throw new Error('Pull Requests für SSH-Projekte gibt es noch nicht.')
   if (!wd.branch.startsWith('leitstand/') || !SAFE_REF.test(wd.branch)) throw new Error('Thread-Branch ist kein leitstand/*-Branch')
   if (baseBranch === wd.branch) throw new Error('Ziel-Branch ist der Thread-Branch selbst')
   await commitWorktreeChanges(wd)

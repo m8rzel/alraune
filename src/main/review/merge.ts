@@ -8,8 +8,11 @@ import type { MergeMode, MergePreview, MergeResult } from '@shared/api/review'
 import type { MessageRole } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
-import { baseCommit, diffFiles, resolveThreadWorkdir, ReviewUnavailable, snapshotWorktree, worktreeRootFor, type ThreadWorkdir } from './diff'
-import { git, gitOut, parsePorcelainZ } from './git'
+import { baseCommit, diffFiles, resolveThreadWorkdir, ReviewUnavailable, snapshotFor, worktreeRootFor, type ThreadWorkdir } from './diff'
+import { git, gitOut, gitOutAt, parsePorcelainZ, type GitHost } from './git'
+import { workLocationFor } from '../harness/types'
+import { targetOf } from '../locations/remote'
+import { probeRemoteWorkdir, remoteGitHost } from './remote-git'
 import { closeThreadPty } from '../threads/pty'
 import { isThreadActive } from '../threads/manager'
 
@@ -38,8 +41,8 @@ export function parseMergeTree(out: string, code: number): { tree: string | null
   return { tree, conflicts }
 }
 
-async function mergeTree(repoTop: string, ours: string, theirs: string): Promise<{ tree: string | null; conflicts: string[] }> {
-  const r = await git(repoTop, ['merge-tree', '--write-tree', '--name-only', '--no-messages', ours, theirs])
+async function mergeTree(host: GitHost, repoTop: string, ours: string, theirs: string): Promise<{ tree: string | null; conflicts: string[] }> {
+  const r = await host.run(repoTop, ['merge-tree', '--write-tree', '--name-only', '--no-messages', ours, theirs])
   if (r.code !== 0 && r.code !== 1) throw new Error(`Konfliktprüfung fehlgeschlagen: ${r.err.split('\n')[0]}`)
   return parseMergeTree(r.out, r.code)
 }
@@ -76,17 +79,21 @@ async function prepare(threadId: string): Promise<Prepared | { unavailable: stri
   const out: Prepared = { wd, preview, projectHead: null, source: null, tree: null }
   const block = (msg: string) => ((preview.blocker = msg), out)
 
-  const status = await gitOut(wd.repoTop, ['status', '--porcelain', '-z', '--untracked-files=all'])
+  const h = wd.host
+  const [status, target, snap, projectHead] = await Promise.all([
+    gitOutAt(h, wd.repoTop, ['status', '--porcelain', '-z', '--untracked-files=all']),
+    h.run(wd.repoTop, ['symbolic-ref', '--short', '-q', 'HEAD']),
+    snapshotFor(wd),
+    gitOutAt(h, wd.repoTop, ['rev-parse', 'HEAD'])
+  ])
   preview.dirtyFiles = parsePorcelainZ(status)
-  const target = await git(wd.repoTop, ['symbolic-ref', '--short', '-q', 'HEAD'])
   preview.targetBranch = target.ok ? target.out.trim() : null
-  const snap = await snapshotWorktree(wd.root)
   preview.worktreeUncommitted = snap.dirtyFiles.length
-  const projectHead = await gitOut(wd.repoTop, ['rev-parse', 'HEAD'])
   out.projectHead = projectHead
-  const base = await baseCommit(wd.repoTop, snap.tip)
-  preview.files = await diffFiles(wd.root, base, snap.tree)
-  preview.commits = Number(await gitOut(wd.root, ['rev-list', '--count', `${base}..${snap.tip}`])) || 0
+  const base = await baseCommit(wd.repoTop, snap.tip, h)
+  const [files, count] = await Promise.all([diffFiles(wd.root, base, snap.tree, h), gitOutAt(h, wd.root, ['rev-list', '--count', `${base}..${snap.tip}`])])
+  preview.files = files
+  preview.commits = Number(count) || 0
 
   if (RUNNING.has(wd.thread.status) || isThreadActive(wd.thread.id)) return block('Der Thread arbeitet noch – erst nach dem Lauf übernehmen.')
   if (!preview.targetBranch) return block('Im Projektordner ist kein Branch ausgecheckt (losgelöster HEAD).')
@@ -95,13 +102,13 @@ async function prepare(threadId: string): Promise<Prepared | { unavailable: stri
   if (!preview.files.length) return block('Keine Änderungen gegenüber dem Projekt.')
 
   // Probe-Commit für uncommittete Worktree-Änderungen: nur ein Objekt, keine Referenz wird verändert
-  out.source = snap.dirtyFiles.length ? await gitOut(wd.root, ['commit-tree', snap.tree, '-p', snap.tip, '-m', 'Leitstand-Probe'], PROBE_ENV) : snap.tip
-  const mt = await mergeTree(wd.repoTop, projectHead, out.source)
+  out.source = snap.dirtyFiles.length ? await gitOutAt(h, wd.root, ['commit-tree', snap.tree, '-p', snap.tip, '-m', 'Leitstand-Probe'], PROBE_ENV) : snap.tip
+  const mt = await mergeTree(h, wd.repoTop, projectHead, out.source)
   preview.conflicts = mt.conflicts
   out.tree = mt.tree
   if (mt.conflicts.length) return block(`Konflikt in ${mt.conflicts.length} ${mt.conflicts.length === 1 ? 'Datei' : 'Dateien'} – Übernehmen nicht möglich.`)
   // Ergebnis gleich dem Projektstand (z. B. nach einem Squash schon übernommen): kein leerer Commit
-  if (mt.tree === (await gitOut(wd.repoTop, ['rev-parse', `${projectHead}^{tree}`]))) return block('Die Änderungen sind im Projekt schon enthalten.')
+  if (mt.tree === (await gitOutAt(h, wd.repoTop, ['rev-parse', `${projectHead}^{tree}`]))) return block('Die Änderungen sind im Projekt schon enthalten.')
   preview.ok = true
   return out
 }
@@ -118,11 +125,12 @@ export async function mergePreview(threadId: string): Promise<MergePreview> {
 
 /** Uncommittete Änderungen im Worktree als Commit auf dem Thread-Branch festhalten (nur dieser Branch). */
 export async function commitWorktreeChanges(wd: ThreadWorkdir): Promise<boolean> {
-  const status = parsePorcelainZ(await gitOut(wd.root, ['status', '--porcelain', '-z', '--untracked-files=all']))
+  const h = wd.host
+  const status = parsePorcelainZ(await gitOutAt(h, wd.root, ['status', '--porcelain', '-z', '--untracked-files=all']))
   if (!status.length) return false
-  await gitOut(wd.root, ['add', '-A', '--', '.'])
+  await gitOutAt(h, wd.root, ['add', '-A', '--', '.'])
   // Hilfs-Commit ohne Hooks: im Worktree fehlen oft node_modules (husky/lint-staged), Auto-Fix-Hooks würden den Stand nach der Vorschau ändern
-  const r = await git(wd.root, ['commit', '-q', '--no-verify', '-m', `Leitstand: offene Änderungen aus Thread „${wd.thread.title}“`])
+  const r = await h.run(wd.root, ['commit', '-q', '--no-verify', '-m', `Leitstand: offene Änderungen aus Thread „${wd.thread.title}“`])
   if (!r.ok) throw new Error(`Offene Änderungen im Worktree ließen sich nicht committen: ${r.err.split('\n').slice(0, 3).join(' ')}`)
   return true
 }
@@ -142,23 +150,23 @@ export async function mergeThread(threadId: string, mode: MergeMode, message?: s
   const title = wd.thread.title
   const msg = (message?.trim() || (mode === 'squash' ? title : `Thread „${title}“ übernehmen (${wd.branch})`)) + `\n\nLeitstand-Thread ${wd.thread.id}, Branch ${wd.branch}`
   const parents = mode === 'merge' ? ['-p', p.projectHead, '-p', p.source] : ['-p', p.projectHead]
-  const commit = await gitOut(wd.repoTop, ['commit-tree', p.tree, ...parents, '-m', msg])
+  const commit = await gitOutAt(wd.host, wd.repoTop, ['commit-tree', p.tree, ...parents, '-m', msg])
   // Nur vorspulen: scheitert ohne Änderung, falls der Projektordner sich inzwischen bewegt hat
-  const ff = await git(wd.repoTop, ['merge', '--ff-only', '-q', commit])
+  const ff = await wd.host.run(wd.repoTop, ['merge', '--ff-only', '-q', commit])
   if (!ff.ok) return { ok: false, commit: null, conflicts: [], message: `Projektordner unverändert – Vorspulen nicht möglich: ${ff.err.split('\n')[0]}` }
-  const head = await gitOut(wd.repoTop, ['rev-parse', 'HEAD'])
+  const head = await gitOutAt(wd.host, wd.repoTop, ['rev-parse', 'HEAD'])
   if (head !== commit) return { ok: false, commit: null, conflicts: [], message: 'Unerwarteter Stand nach dem Übernehmen – bitte im Projektordner prüfen.' }
 
   const repo = getRepo()
   const target = p.preview.targetBranch
-  repo.addEvent('thread.merged', { mode, target, commit, branch: wd.branch, files: p.preview.files.length }, wd.project.id, wd.thread.id)
+  repo.addEvent('thread.merged', { mode, target, commit, branch: wd.branch, files: p.preview.files.length, ...(wd.host.location ? { location: wd.host.location } : {}) }, wd.project.id, wd.thread.id)
   const t = repo.updateThread(wd.thread.id, { status: 'done', stepText: `Übernommen in ${target}` })
   emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
   postChatEvent(
     wd.project.id,
     wd.thread.id,
     title,
-    `Änderungen aus „${title}“ übernommen: ${p.preview.files.length} ${p.preview.files.length === 1 ? 'Datei' : 'Dateien'} per ${mode === 'squash' ? 'Squash' : 'Merge'} in ${target} (${commit.slice(0, 8)}).`,
+    `Änderungen aus „${title}“ übernommen: ${p.preview.files.length} ${p.preview.files.length === 1 ? 'Datei' : 'Dateien'} per ${mode === 'squash' ? 'Squash' : 'Merge'} in ${target}${wd.remote ? ` auf ${wd.remote.host}` : ''} (${commit.slice(0, 8)}).`,
     { event: 'thread.merged', commit, target, mode }
   )
   return { ok: true, commit, conflicts: [], message: `Übernommen in ${target}` }
@@ -210,11 +218,49 @@ export async function discardThread(threadId: string): Promise<void> {
         }
       }
     }
-  } else if (!local) notes.push('Arbeitsort nicht lokal – Worktree und Branch bleiben am Ziel')
-  if (!existsSync(join(root, '.git')) && !notes.length) notes.push('kein eigener Worktree')
+  } else if (!local) notes.push(...(await discardRemote(project.location ?? '', project.path, thread.worktreePath, thread.id, branch)))
+  if (local && !existsSync(join(root, '.git')) && !notes.length) notes.push('kein eigener Worktree')
 
   repo.addEvent('thread.discarded', { branch, notes }, project.id, thread.id)
   const t = repo.updateThread(thread.id, { status: 'done', stepText: 'Verworfen' })
   emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
   postChatEvent(project.id, thread.id, thread.title, `Thread „${thread.title}“ verworfen${notes.length ? ': ' + notes.join(', ') : ''}.`, { event: 'thread.discarded', branch })
+}
+
+/**
+ * SSH: Worktree am Ziel entfernen (nur <repo>.leitstand-worktrees/<threadId>, nur wenn git ihn als Neben-Worktree kennt)
+ * und den eigenen leitstand/*-Branch löschen. Docker: nichts anfassen.
+ */
+async function discardRemote(location: string, projectPath: string, worktreePath: string | null, threadId: string, branch: string | null): Promise<string[]> {
+  let target = null
+  try {
+    target = targetOf(workLocationFor(location, projectPath))
+  } catch {
+    target = null
+  }
+  if (!target || target.kind !== 'ssh') return ['Arbeitsort nicht lokal – Worktree und Branch bleiben am Ziel']
+  const notes: string[] = []
+  const host: GitHost = remoteGitHost(target)
+  const p = await probeRemoteWorkdir(target, projectPath, worktreePath, threadId, branch ?? '')
+  if (p.state === 'unreachable') throw new Error(`${target.host} ist nicht erreichbar – nichts verworfen (${p.detail ?? 'unbekannt'}).`)
+  if (!p.repoTop) return [`Projektordner auf ${target.host} ist kein Git-Repo – nichts angefasst`]
+  if ((p.state === 'ok' || p.state === 'wrongbranch') && p.root && p.root !== p.repoTop) {
+    const list = await gitOutAt(host, p.repoTop, ['worktree', 'list', '--porcelain'])
+    const paths = list.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9))
+    if (paths[0] !== p.root && paths.includes(p.root)) {
+      const rm = await host.run(p.repoTop, ['worktree', 'remove', '--force', p.root])
+      if (!rm.ok) throw new Error(`Worktree auf ${target.host} ließ sich nicht entfernen: ${rm.err.split('\n')[0]}`)
+      notes.push(`Worktree auf ${target.host} entfernt`)
+    } else notes.push(`Worktree auf ${target.host} nicht als Worktree des Repos registriert – nicht angefasst`)
+  } else if (p.state === 'foreign') notes.push(`Worktree auf ${target.host} gehört nicht zu diesem Thread – nicht angefasst`)
+  if (branch && branch.startsWith('leitstand/')) {
+    const exists = await host.run(p.repoTop, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
+    if (exists.ok) {
+      const del = await host.run(p.repoTop, ['branch', '-D', '--', branch])
+      if (!del.ok) throw new Error(`Branch ${branch} auf ${target.host} ließ sich nicht löschen: ${del.err.split('\n')[0]}`)
+      notes.push(`Branch ${branch} auf ${target.host} gelöscht`)
+    }
+  }
+  if (!notes.length) notes.push(`kein eigener Worktree auf ${target.host}`)
+  return notes
 }

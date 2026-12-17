@@ -4,6 +4,7 @@
 //           fehlt die Datei, liefert der Glob nichts und der Build bricht nicht.
 // Fehlt beides, gelten alle Harnesses als verfügbar.
 // Limits meldet markHarnessLimited (z. B. aus einem 'limit'-HarnessEvent oder routing_feedback).
+import type { RemoteHarnessStatus } from '@shared/api/locations'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { availabilityFromInfos, type HarnessAvailability } from './router'
 
@@ -29,10 +30,17 @@ export function markHarnessLimited(h: HarnessId, until?: string | number): void 
 }
 /** Harnesses, die nur lokal laufen (OpenCode startet seinen Server selbst), für entfernte Arbeitsorte sperren. */
 export const LOCAL_ONLY_HARNESSES: HarnessId[] = ['opencode']
-export function availabilityForLocation(av: HarnessAvailability, location: string | null | undefined): HarnessAvailability {
+export function availabilityForLocation(av: HarnessAvailability, location: string | null | undefined, remote?: RemoteHarnessStatus[] | null): HarnessAvailability {
   const kind = (location || 'local').split(':')[0]
   if (kind === 'local') return av
   const out: HarnessAvailability = { ...av }
+  // SSH: zuletzt am Ziel geprüfter Stand (installiert/angemeldet) ersetzt den lokalen; Limits bleiben (gelten je Konto)
+  for (const r of remote ?? []) {
+    if (av[r.harness]?.reason === 'limit') continue
+    if (!r.installed) out[r.harness] = { available: false, reason: 'not_installed', detail: r.detail ?? 'am Ziel nicht installiert' }
+    else if (r.loggedIn === false) out[r.harness] = { available: false, reason: 'not_logged_in', detail: r.detail ?? 'am Ziel nicht angemeldet' }
+    else out[r.harness] = { available: true }
+  }
   for (const h of LOCAL_ONLY_HARNESSES) out[h] = { available: false, reason: 'error', detail: 'läuft bisher nur lokal' }
   return out
 }

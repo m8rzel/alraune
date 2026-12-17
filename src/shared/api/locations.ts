@@ -25,7 +25,20 @@ export interface LocationCheck {
   image?: string | null
   /** Docker: CLIs, deren Login read-only eingehängt ist (z. B. ['codex']). */
   logins?: string[]
+  /** SSH: Harness-Status am Ziel (installiert, Version, angemeldet?) – nur lesend ermittelt. */
+  harnesses?: RemoteHarnessStatus[]
   checkedAt: string
+}
+
+/** Harness am entfernten Ort. loggedIn null = unbekannt. */
+export interface RemoteHarnessStatus {
+  harness: 'claude-code' | 'codex' | 'gemini' | 'opencode'
+  installed: boolean
+  path: string | null
+  version: string | null
+  loggedIn: boolean | null
+  /** Hinweis in einem Satz (z. B. „Login vermutlich abgelaufen“). */
+  detail: string | null
 }
 
 /** Login-Datei, die auf Wunsch read-only in einen Container eingehängt wird. */

@@ -4,6 +4,7 @@ import type { Message } from '@shared/types'
 import { Composer } from '../../components/Composer'
 import { CoordinatorFooter } from '../../components/composer/CoordinatorFooter'
 import { Spinner } from '../../components/ui'
+import { VirtualList, type VirtualListHandle } from '../../components/VirtualList'
 import { onUiEvent, run, useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { dayLabel } from '../../lib/format'
@@ -36,6 +37,7 @@ export function ChatPane() {
   const [seenAt] = useState(() => localStorage.getItem(SEEN_KEY(pid)))
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  const list = useRef<VirtualListHandle>(null)
   const [showJump, setShowJump] = useState(false)
   const [draft, setDraft] = useState<string | undefined>(undefined)
   useEffect(() => {
@@ -143,29 +145,41 @@ export function ChatPane() {
               {chat.missing && <div className="text-xs text-faint">Der Koordinator ist noch nicht verbunden – Nachrichten werden später zugestellt.</div>}
             </div>
           )}
-          {messages.map((m, i) => {
-            const prev = messages[i - 1]
-            const showDay = !prev || new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() > 3 * 3600_000
-            return (
-              <FragmentRow key={m.id}>
-                {showDay && <div className="text-center text-xs text-faint">{dayLabel(m.createdAt)}</div>}
-                {i === firstNewIdx && i > 0 && <NewDivider />}
-                <ChatMessage
-                  m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m}
-                  streaming={live[m.id] !== undefined}
-                  onEdit={locked ? undefined : setDraft}
-                  onRetry={
-                    locked || m.role !== 'coordinator'
-                      ? undefined
-                      : () => {
-                          const prevUser = [...messages.slice(0, i)].reverse().find((x) => x.role === 'user' && x.kind === 'text')
-                          if (prevUser) void send(prevUser.content)
-                        }
-                  }
-                />
-              </FragmentRow>
-            )
-          })}
+          {messages.length > 0 && (
+            <VirtualList
+              key={pid}
+              ref={list}
+              items={messages}
+              scrollRef={scroller}
+              stickRef={stick}
+              gap={22}
+              estimate={110}
+              itemKey={(m) => m.id}
+              render={(m, i) => {
+                const prev = messages[i - 1]
+                const showDay = !prev || new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() > 3 * 3600_000
+                return (
+                  <div className="flex flex-col gap-[22px]">
+                    {showDay && <div className="text-center text-xs text-faint">{dayLabel(m.createdAt)}</div>}
+                    {i === firstNewIdx && i > 0 && <NewDivider />}
+                    <ChatMessage
+                      m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m}
+                      streaming={live[m.id] !== undefined}
+                      onEdit={locked ? undefined : setDraft}
+                      onRetry={
+                        locked || m.role !== 'coordinator'
+                          ? undefined
+                          : () => {
+                              const prevUser = [...messages.slice(0, i)].reverse().find((x) => x.role === 'user' && x.kind === 'text')
+                              if (prevUser) void send(prevUser.content)
+                            }
+                      }
+                    />
+                  </div>
+                )
+              }}
+            />
+          )}
           {busy && Object.keys(live).length === 0 && (
             <div className="flex items-center gap-2 text-[13px] text-muted animate-fade-in">
               <Spinner /> Koordinator denkt nach …
@@ -178,8 +192,8 @@ export function ChatPane() {
           aria-label="Zum Ende"
           className="absolute bottom-[130px] left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-surface shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:bg-hover"
           onClick={() => {
-            const el = scroller.current
-            if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+            list.current?.scrollToEnd()
+            setShowJump(false)
           }}
         >
           <ChevronDown size={16} />
@@ -202,6 +216,3 @@ export function ChatPane() {
   )
 }
 
-function FragmentRow({ children }: { children: React.ReactNode }) {
-  return <>{children}</>
-}

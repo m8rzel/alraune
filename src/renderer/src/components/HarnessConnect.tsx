@@ -10,11 +10,10 @@ import { CommandLine, HarnessLoginCard, useLoginRecheck } from './HarnessLoginCa
 import { MenuButton, type MenuEntry } from './Menu'
 import { Button, HarnessTile, Modal } from './ui'
 
-export function HarnessConnectMenu({ harnesses, onChanged }: { harnesses: HarnessInfo[]; onChanged: () => void }) {
+/** Eigener CLI-Pfad je Harness: wählen (Dateidialog im Hauptprozess), entfernen, aktueller Wert. Auch im Onboarding. */
+export function useBinaryPicker(onChanged: () => void) {
   const paths = useApi('harness.binaryPaths', [], (e) => e.type === 'harness.updated')
-  const [login, setLogin] = useState<HarnessId | null>(null)
   const custom = (id: HarnessId) => paths.data?.find((p) => p.harness === id)?.custom ?? null
-
   const pickBinary = async (id: HarnessId) => {
     const res = await act('harness.pickBinary', id)
     if (!res) return
@@ -31,6 +30,12 @@ export function HarnessConnectMenu({ harnesses, onChanged }: { harnesses: Harnes
     onChanged()
     toast.success(`${HARNESS_LABELS[id]}: wieder automatische Suche`)
   }
+  return { custom, pickBinary, resetBinary }
+}
+
+export function HarnessConnectMenu({ harnesses, onChanged }: { harnesses: HarnessInfo[]; onChanged: () => void }) {
+  const [login, setLogin] = useState<HarnessId | null>(null)
+  const { custom, pickBinary, resetBinary } = useBinaryPicker(onChanged)
   const recheck = async (id: HarnessId) => {
     const res = await act('harness.recheck', [id])
     if (!res) return

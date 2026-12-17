@@ -8,7 +8,7 @@ import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { cx } from '../../lib/format'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../HarnessLoginCard'
-import { HARNESS_STATE_LABEL, HarnessLogo, HarnessStateDot, harnessState } from '../HarnessLogo'
+import { BrandSvg, HARNESS_STATE_LABEL, HarnessLogo, HarnessStateDot, harnessState, modelBrand } from '../HarnessLogo'
 import { Popover } from '../Menu'
 
 export interface HarnessPickerProps {
@@ -32,6 +32,8 @@ export interface HarnessPickerProps {
   /** Eingabe für eigenes Modell anbieten. */
   allowCustomModel?: boolean
   disabled?: boolean
+  /** Entfernter Arbeitsort: Harnesses, die dort nicht nutzbar sind, mit Grund (z. B. „am Ziel nicht angemeldet“). */
+  unavailable?: Partial<Record<HarnessId, string>>
 }
 
 export function HarnessPicker(p: HarnessPickerProps) {
@@ -133,7 +135,8 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
         const q = p.quotas?.find((x) => x.harness === id)
         const st = harnessState(hi, q)
         const selected = id === p.harness
-        const reason = p.harnessLocked && !selected ? p.harnessLocked : st === 'not_installed' ? 'Nicht installiert' : st === 'error' ? (hi?.detail ?? 'Fehler') : undefined
+        const away = p.unavailable?.[id]
+        const reason = p.harnessLocked && !selected ? p.harnessLocked : away ? away : st === 'not_installed' ? 'Nicht installiert' : st === 'error' ? (hi?.detail ?? 'Fehler') : undefined
         const disabled = !!reason && !(id === p.currentHarness)
         return (
           <button
@@ -153,9 +156,15 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-[14px]">{HARNESS_LABELS[id]}</span>
               <span className="flex items-center gap-1.5 truncate text-xs text-muted">
-                {hi && <HarnessStateDot state={st} />}
-                {hi ? HARNESS_STATE_LABEL[st] : 'Status unbekannt'}
-                {hi?.plan && st === 'connected' ? ` · ${hi.plan}` : ''}
+                {away ? (
+                  <span className="truncate">{away}</span>
+                ) : (
+                  <>
+                    {hi && <HarnessStateDot state={st} />}
+                    {hi ? HARNESS_STATE_LABEL[st] : 'Status unbekannt'}
+                    {hi?.plan && st === 'connected' ? ` · ${hi.plan}` : ''}
+                  </>
+                )}
                 {p.harnessLocked && !selected ? ' · ' + 'nicht wählbar' : ''}
               </span>
             </span>
@@ -171,7 +180,8 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
           {!p.model && <Check size={15} />}
         </button>
         {models.map((m) => (
-          <button key={m} className="flex items-center rounded-lg px-2.5 py-[6px] text-left font-mono text-[12.5px] hover:bg-hover" onClick={() => p.onModel(m)}>
+          <button key={m} className="flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-left font-mono text-[12.5px] hover:bg-hover" onClick={() => p.onModel(m)}>
+            {modelBrand(m) ? <BrandSvg id={modelBrand(m)!} size={13} /> : <span className="w-[13px] flex-none" />}
             <span className="min-w-0 flex-1 truncate">{m}</span>
             {m === p.model && <Check size={15} />}
           </button>

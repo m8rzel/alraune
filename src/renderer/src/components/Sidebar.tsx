@@ -32,6 +32,7 @@ import { keysOf, pinnedKey, pinnedOrder, withKeys } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { DOC_TEMPLATES } from './docTemplates'
+import { InterruptedNotice } from './InterruptedNotice'
 import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from './Menu'
 import { projectMenuItems } from './projectMenu'
 import { quotaColor, quotaPercent } from './composer/UsageRing'
@@ -318,6 +319,7 @@ export function Sidebar() {
         <NavItem icon={<CalendarClock size={16} strokeWidth={1.8} />} label="Geplante Aufgaben" active={s.view === 'schedule'} onClick={() => s.go('schedule')} />
       </div>
 
+      <InterruptedNotice />
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
         <Group id="pinned" label="Angepinnt" count={pinned.length}>
           {pinned.map((p, i) => (

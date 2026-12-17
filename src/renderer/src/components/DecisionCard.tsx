@@ -4,14 +4,23 @@ import type { Decision } from '@shared/types'
 import { run } from '../lib/api'
 import { cx } from '../lib/format'
 
+/** Angefangene Freitexte je Entscheidung: überleben das Aushängen der Karte in virtualisierten Listen. */
+const drafts = new Map<string, string | null>()
+
 /** Entscheidungs-Karte mit Optionen als Knöpfe; Empfehlung ist markiert. */
 export function DecisionCard({ decision, compact, onAnswered }: { decision: Decision; compact?: boolean; onAnswered?: () => void }) {
   const [sending, setSending] = useState<string | null>(null)
-  const [free, setFree] = useState<string | null>(null)
+  const [free, setFreeState] = useState<string | null>(() => drafts.get(decision.id) ?? null)
+  const setFree = (v: string | null) => {
+    if (v === null) drafts.delete(decision.id)
+    else drafts.set(decision.id, v)
+    setFreeState(v)
+  }
   const open = decision.status === 'open'
   const answer = async (a: string) => {
     setSending(a)
     await run('decisions.answer', decision.id, a)
+    drafts.delete(decision.id)
     setSending(null)
     onAnswered?.()
   }

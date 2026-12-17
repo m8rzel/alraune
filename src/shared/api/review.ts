@@ -39,6 +39,8 @@ export interface ThreadDiff {
   /** Commits auf dem Thread-Branch seit der Basis. */
   commits: number
   outcome: ThreadOutcome | null
+  /** Entfernter Arbeitsort (z. B. "ssh:mini"), wenn die Änderungen am Ziel liegen; sonst null/fehlt. */
+  location?: string | null
 }
 
 export type DiffLineKind = 'context' | 'add' | 'del' | 'hunk' | 'meta'
@@ -105,6 +107,8 @@ export interface GhStatus {
   /** Vorschlag Titel/Text. */
   title: string
   body: string
+  /** true = Pull Request an diesem Ort grundsätzlich nicht angeboten (z. B. SSH); reason erklärt warum. */
+  unsupported?: boolean
 }
 
 export interface PrInput {

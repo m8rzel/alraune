@@ -1,4 +1,5 @@
-import type { LocationCheck } from '@shared/api/locations'
+import type { LocationCheck, RemoteHarnessStatus } from '@shared/api/locations'
+import { HARNESS_LABELS } from '@shared/types'
 import { Pill } from '../ui'
 import { agoShort, ld } from '../../lib/format'
 
@@ -38,11 +39,34 @@ export function CheckResult({ check }: { check: LocationCheck }) {
           {check.os && <span className="ml-auto text-xs text-faint">{check.os}</span>}
         </div>
       )}
+      {check.reachable && check.harnesses && check.harnesses.length > 0 && <RemoteHarnessList list={check.harnesses} />}
       <span className="selectable font-mono text-xs text-muted">{check.folderPath}</span>
       {check.detail && <span className="leading-normal text-[#A33A31]">{check.detail}</span>}
-      {check.reachable && check.clis.length > 0 && (
+      {check.reachable && check.clis.length > 0 && !check.harnesses && (
         <span className="text-xs leading-normal text-muted">Angemeldet sein müssen die CLIs am Ort selbst – der Leitstand kopiert keine Logins.</span>
       )}
+    </div>
+  )
+}
+
+/** Harnesses am SSH-Ziel: installiert, Version, angemeldet (nur lesend geprüft). */
+export function RemoteHarnessList({ list }: { list: RemoteHarnessStatus[] }) {
+  return (
+    <div className="flex flex-col gap-1" data-testid="remote-harnesses">
+      <span className="text-xs text-muted">Harnesses am Ziel</span>
+      {list.map((h) => {
+        const tone = !h.installed ? neutral : h.loggedIn === false ? bad : h.loggedIn ? ok : neutral
+        const state = !h.installed ? 'nicht installiert' : h.loggedIn === false ? 'nicht angemeldet' : h.loggedIn ? 'angemeldet' : 'Anmeldung unbekannt'
+        return (
+          <div key={h.harness} className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
+            <span className="w-[92px] text-ink2">{HARNESS_LABELS[h.harness]}</span>
+            <Pill {...tone}>{state}</Pill>
+            {h.version && <span className="font-mono text-[11.5px] text-muted">{h.version}</span>}
+            {h.detail && h.installed && <span className="basis-full pl-[98px] text-xs leading-snug text-muted">{h.detail}</span>}
+          </div>
+        )
+      })}
+      <span className="text-xs leading-normal text-muted">Anmelden musst du dich am Ziel selbst – der Leitstand löst dort keinen Login aus.</span>
     </div>
   )
 }

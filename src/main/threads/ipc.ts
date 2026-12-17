@@ -4,6 +4,7 @@ import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { listHarnesses, refreshHarnesses } from '../harness/registry'
 import { handle } from '../ipc/handle'
+import { dismissInterrupted, interruptedNotice, resumeInterrupted } from './interrupted'
 import { resumeThread, sendToThread, startThread, stopThread } from './manager'
 import { closePty, openPty, resizePty, writePty } from './pty'
 
@@ -25,6 +26,9 @@ export function registerThreadIpc(): void {
   handle('threads.send', (threadId, text, opts) => sendToThread(threadId, text, { ...opts, from: 'user' }))
   handle('threads.stop', (threadId) => stopThread(threadId))
   handle('threads.resume', (threadId) => resumeThread(threadId))
+  handle('threads.interruptedNotice', () => interruptedNotice())
+  handle('threads.dismissInterrupted', (threadIds) => dismissInterrupted(threadIds))
+  handle('threads.resumeInterrupted', (threadIds) => resumeInterrupted(threadIds))
   handle('threads.setStatus', (threadId, status) => {
     const t = getRepo().updateThread(threadId, { status })
     getRepo().addEvent('thread.status', { status, by: 'user' }, t.projectId, threadId)
