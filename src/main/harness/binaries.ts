@@ -9,7 +9,7 @@ import { getRepo } from '../context'
 import { setBinaryOverride } from './util'
 
 /** Programmname, unter dem die Adapter die CLI suchen (findBinary). */
-export const BINARY_NAMES: Record<HarnessId, string> = { 'claude-code': 'claude', codex: 'codex', gemini: 'gemini', opencode: 'opencode' }
+export const BINARY_NAMES: Record<HarnessId, string> = { 'claude-code': 'claude', codex: 'codex', gemini: 'gemini', opencode: 'opencode', grok: 'grok' }
 const KEY = 'harness.binaryPaths'
 
 export function isHarnessId(id: unknown): id is HarnessId {

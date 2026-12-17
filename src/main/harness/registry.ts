@@ -6,6 +6,7 @@ import { emitUi } from '../bus'
 import { ClaudeCodeAdapter } from './claude-code'
 import { CodexAdapter } from './codex'
 import { GeminiAdapter } from './gemini'
+import { GrokAdapter } from './grok'
 import { OpenCodeAdapter } from './opencode'
 import { diffLogin } from './login'
 import type { HarnessAdapter } from './types'
@@ -16,7 +17,8 @@ const builtin: Record<HarnessId, HarnessAdapter> = {
   'claude-code': new ClaudeCodeAdapter(),
   codex: new CodexAdapter(),
   gemini: new GeminiAdapter(),
-  opencode: new OpenCodeAdapter()
+  opencode: new OpenCodeAdapter(),
+  grok: new GrokAdapter()
 }
 const overrides = new Map<HarnessId, HarnessAdapter>()
 

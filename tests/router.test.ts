@@ -28,6 +28,12 @@ function rule(p: Partial<RoutingRule> & Pick<RoutingRule, 'taskKind' | 'harness'
 }
 const input = (p: Partial<RouterInput> = {}): RouterInput => ({ projectId: 'p1', prompt: 'Recherchiere Anbieter', taskKind: 'research', ...p })
 
+describe('Router: Grok nur ausdrücklich', () => {
+  it('Grok (ohne Leitstand-Werkzeuge) ist nie Standard oder automatischer Ausweich', () => {
+    expect(resolve([], input()).fallback).not.toContain('grok')
+  })
+})
+
 describe('Router: Vorrang', () => {
   it('ohne Regeln → Standard Claude Code', () => {
     const r = resolve([], input())
@@ -192,14 +198,14 @@ describe('Router: Ausweich', () => {
 
   it('nichts verfügbar → bleibt bei der ersten Wahl und sagt es', () => {
     const none: HarnessAvailability = Object.fromEntries(
-      (['claude-code', 'codex', 'gemini', 'opencode'] as const).map((h) => [h, { available: false, reason: 'not_installed' as const }])
+      (['claude-code', 'codex', 'gemini', 'opencode', 'grok'] as const).map((h) => [h, { available: false, reason: 'not_installed' as const }])
     )
     const res = resolve([r()], input({ taskKind: 'data' }), none)
     expect(res).toMatchObject({ harness: 'codex', fallbackUsed: false, ruleId: expect.any(String) })
     expect(res.reason).toContain('keine andere Harness verfügbar')
     // die Gründe der übrigen stehen dabei, damit klar ist, warum nichts ausweicht
     const mixed = resolve([r()], input({ taskKind: 'data' }), { ...none, 'claude-code': { available: false, reason: 'limit' } })
-    expect(mixed.reason).toContain('(Claude Code im Limit, Gemini CLI nicht installiert, OpenCode nicht installiert)')
+    expect(mixed.reason).toContain('(Claude Code im Limit, Gemini CLI nicht installiert, OpenCode nicht installiert, Grok Build nicht installiert)')
   })
 
   it('Verfügbarkeit aus HarnessInfo', () => {

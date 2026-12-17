@@ -3,7 +3,8 @@ import { BookText, Laptop, ListTodo, Maximize2, MessageSquareText, Minimize2, Mo
 import { SymbolColorPicker } from '../../components/appDialogs'
 import { MenuButton, Popover, type MenuEntry } from '../../components/Menu'
 import { projectMenuItems } from '../../components/projectMenu'
-import { usePref } from '../../lib/prefs'
+import { PREF, usePref } from '../../lib/prefs'
+import { ResizeHandle } from '../../components/ResizeHandle'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { HeaderLead } from '../../components/HeaderLead'
 import { Button, IconButton, ProjectIcon } from '../../components/ui'
@@ -113,13 +114,41 @@ function LockedBanner() {
   )
 }
 
+const RIGHT_MIN = 340
+const RIGHT_COLLAPSE = 260
+
+/** Breite der Arbeitsfläche (Chat + Panel), neu bei Fenstergröße. */
+function useAvailableWidth(ref: React.RefObject<HTMLElement | null>): number {
+  const [w, setW] = useState(() => window.innerWidth)
+  useEffect(() => {
+    const el = ref.current?.parentElement
+    if (!el) return
+    const ro = new ResizeObserver(() => setW(el.clientWidth))
+    ro.observe(el)
+    setW(el.clientWidth)
+    return () => ro.disconnect()
+  }, [ref])
+  return w
+}
+
 function RightPanel() {
   const s = useStore()
   const { project, threads } = useProjectData()
   const [expanded, setExpanded] = usePref<boolean>('rightExpanded', false)
+  const [widths, setWidths] = usePref<Record<string, number>>(PREF.rightWidths, {})
+  const aside = useRef<HTMLElement>(null)
+  const avail = useAvailableWidth(aside)
+  const key = s.threadId ? 'thread' : s.rightTab
   const base = s.threadId ? 560 : s.rightTab === 'context' ? 500 : 420
+  // Dem Chat bleiben mindestens 480 px
+  const max = Math.max(RIGHT_MIN, avail - 480)
+  const custom = widths[key]
   // Erweitert: breit, aber dem Chat bleiben mindestens 480 px (Prozent bezieht sich auf die Arbeitsfläche).
-  const width = expanded ? `max(${base}px, min(900px, calc(100% - 480px)))` : base
+  const width = expanded ? `max(${base}px, min(900px, calc(100% - 480px)))` : custom ? Math.min(max, Math.max(RIGHT_MIN, custom)) : base
+  const setWidth = (w: number) => {
+    if (expanded) setExpanded(false)
+    setWidths((prev) => ({ ...prev, [key]: w }))
+  }
   const open = threads.filter((t) => t.status === 'needs_you').length
   const tab = (k: 'threads' | 'context', label: string, icon: ReactNode) => (
     <button
@@ -137,7 +166,19 @@ function RightPanel() {
     </button>
   )
   return (
-    <aside aria-label="Threads und Kontext" className="flex min-w-0 flex-none flex-col border-l border-line bg-surface transition-[width] duration-200" style={{ width }}>
+    <aside ref={aside} aria-label="Threads und Kontext" className="resizable-col relative flex min-w-0 flex-none flex-col border-l border-line bg-surface transition-[width] duration-200" style={{ width }}>
+      <ResizeHandle
+        panel="right"
+        label="Breite des Seitenpanels"
+        width={typeof width === 'number' ? width : (aside.current?.getBoundingClientRect().width ?? base)}
+        min={RIGHT_MIN}
+        max={max}
+        defaultWidth={base}
+        collapseBelow={RIGHT_COLLAPSE}
+        onCollapse={() => s.setRightOpen(false)}
+        measure={() => aside.current?.getBoundingClientRect().width ?? base}
+        onWidth={setWidth}
+      />
       <div className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2.5" role="tablist">
         {tab('threads', 'Threads', <ListTodo size={14} />)}
         {tab('context', 'Kontext', <BookText size={14} />)}
@@ -145,7 +186,15 @@ function RightPanel() {
           <IconButton label={withKeys('Neuer Thread', 'new')} className="h-7 w-7 text-muted" onClick={() => s.setDialog({ kind: 'newThread', projectId: project.id })}>
             <Plus size={16} />
           </IconButton>
-          <IconButton label={expanded ? 'Verkleinern' : 'Erweitern'} className="h-7 w-7 text-muted" onClick={() => setExpanded(!expanded)}>
+          <IconButton
+            label={expanded ? 'Verkleinern' : 'Erweitern'}
+            className="h-7 w-7 text-muted"
+            onClick={() => {
+              // Erweitern/Verkleinern ersetzt eine gezogene Breite
+              if (custom) setWidths((prev) => ({ ...prev, [key]: 0 }))
+              setExpanded(!expanded)
+            }}
+          >
             {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </IconButton>
           <IconButton label={withKeys('Seitenpanel ausblenden', 'toggleRight')} className="h-7 w-7 text-muted" onClick={() => s.setRightOpen(false)}>

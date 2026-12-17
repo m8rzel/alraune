@@ -1,14 +1,15 @@
 // Gemeinsame Domänentypen für Hauptprozess und Oberfläche.
 // Zeitstempel sind immer ISO-Strings (UTC), IDs sind kurze Zufalls-Strings.
 
-export const HARNESS_IDS = ['claude-code', 'codex', 'gemini', 'opencode'] as const
+export const HARNESS_IDS = ['claude-code', 'codex', 'gemini', 'opencode', 'grok'] as const
 export type HarnessId = (typeof HARNESS_IDS)[number]
 
 export const HARNESS_LABELS: Record<HarnessId, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
   gemini: 'Gemini CLI',
-  opencode: 'OpenCode'
+  opencode: 'OpenCode',
+  grok: 'Grok Build'
 }
 
 /** Aufgabenarten, nach denen das Routing entscheidet. Frei erweiterbar, das sind die Standards. */
@@ -319,5 +320,5 @@ export type UiEvent =
   | { type: 'routing.updated'; projectId: string | null }
   | { type: 'harness.updated' }
   | { type: 'devices.updated' }
-  | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string }
+  | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }

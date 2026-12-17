@@ -11,6 +11,7 @@ import { agoShort, cx } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { keysOf } from '../lib/shortcuts'
+import { Select } from '../components/controls'
 
 type Side = 'comments' | 'versions'
 type Mode = 'split' | 'edit' | 'preview'
@@ -25,14 +26,15 @@ function NewComment({ quote, threads, onCancel, onSave }: { quote: string; threa
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-white p-3 shadow-[0_6px_18px_rgba(0,0,0,0.07)]">
       {quote && <blockquote className="m-0 line-clamp-3 border-l-2 border-[#C96A4A] pl-2 text-xs text-muted">{quote}</blockquote>}
       <textarea aria-label="Kommentar" autoFocus rows={3} className={textareaCls} placeholder="Kommentar" value={body} onChange={(e) => setBody(e.target.value)} />
-      <select aria-label="An Thread schicken" className={cx(selectCls, 'h-8 text-[13px]')} value={threadId} onChange={(e) => setThreadId(e.target.value)}>
-        <option value="">Nur hier speichern</option>
-        {threads.map((t) => (
-          <option key={t.id} value={t.id}>
-            An Thread: {t.title}
-          </option>
-        ))}
-      </select>
+      <Select
+        label="An Thread schicken"
+        size="sm"
+        className="h-8"
+        width={240}
+        value={threadId}
+        onChange={setThreadId}
+        options={[{ value: '', label: 'Nur hier speichern' }, ...threads.map((t) => ({ value: t.id, label: `An Thread: ${t.title}` }))]}
+      />
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onCancel}>
           Abbrechen
@@ -70,14 +72,16 @@ function CommentItem({ c, content, threads, onSelect, onChanged }: { c: HubDocCo
       </span>
       {!c.sentAt && threads.length > 0 && (
         <div className="flex gap-1.5">
-          <select aria-label="Thread" className={cx(selectCls, 'h-7 min-w-0 flex-1 text-xs')} value={target} onChange={(e) => setTarget(e.target.value)}>
-            <option value="">An Thread schicken …</option>
-            {threads.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
+          <Select
+            label="Thread"
+            size="sm"
+            className="h-7 min-w-0 flex-1 text-xs"
+            width={240}
+            value={target}
+            onChange={setTarget}
+            placeholder="An Thread schicken …"
+            options={[{ value: '', label: 'An Thread schicken …' }, ...threads.map((t) => ({ value: t.id, label: t.title }))]}
+          />
           <Button
             size="sm"
             className="h-7 px-2"

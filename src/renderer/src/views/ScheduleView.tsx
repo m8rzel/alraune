@@ -11,6 +11,7 @@ import { act, useApi } from '../lib/api'
 import { cx, relTime } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
+import { confirmDialog, Select, TimeSelect } from '../components/controls'
 
 const DAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -64,13 +65,18 @@ function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput;
         </div>
         <div className="flex gap-3">
           <Field label="Rhythmus">
-            <select className={selectCls} value={v.frequency} onChange={(e) => set({ frequency: e.target.value as ScheduleInput['frequency'] })}>
-              <option value="daily">Täglich</option>
-              <option value="weekly">Wöchentlich</option>
-            </select>
+            <Select
+              label="Häufigkeit"
+              value={v.frequency}
+              onChange={(fr) => set({ frequency: fr })}
+              options={[
+                { value: 'daily' as ScheduleInput['frequency'], label: 'Täglich' },
+                { value: 'weekly' as ScheduleInput['frequency'], label: 'Wöchentlich' }
+              ]}
+            />
           </Field>
           <Field label="Uhrzeit">
-            <input type="time" className={inputCls} value={v.time} onChange={(e) => set({ time: e.target.value })} />
+            <TimeSelect value={v.time} onChange={(t) => set({ time: t })} />
           </Field>
         </div>
         {v.frequency === 'weekly' && (
@@ -87,10 +93,15 @@ function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput;
           </div>
         )}
         <Field label="Ausführen als">
-          <select className={selectCls} value={v.mode} onChange={(e) => set({ mode: e.target.value as ScheduleInput['mode'] })}>
-            <option value="coordinator">Auftrag an den Koordinator (Projekt-Chat)</option>
-            <option value="thread">Direkt einen Thread starten</option>
-          </select>
+          <Select
+            label="Art"
+            value={v.mode}
+            onChange={(m) => set({ mode: m })}
+            options={[
+              { value: 'coordinator' as ScheduleInput['mode'], label: 'Auftrag an den Koordinator (Projekt-Chat)' },
+              { value: 'thread' as ScheduleInput['mode'], label: 'Direkt einen Thread starten' }
+            ]}
+          />
         </Field>
         {v.mode === 'thread' && (
           <div className="flex gap-3">
@@ -145,7 +156,7 @@ export function ScheduleView() {
     else if (r) toast.success(t.mode === 'thread' ? 'Thread gestartet' : 'An den Koordinator geschickt')
   }
   const remove = async (t: ScheduledTask) => {
-    if (!window.confirm(`„${t.title}“ wirklich löschen?`)) return
+    if (!(await confirmDialog(`„${t.title}“ wirklich löschen?`, { title: 'Aufgabe löschen', confirmLabel: 'Löschen', danger: true }))) return
     await act('hub.schedules.delete', t.id)
     list.reload()
   }

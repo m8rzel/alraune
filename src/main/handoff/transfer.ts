@@ -53,7 +53,8 @@ export interface LockInfo {
 export const fetchLock = (baseUrl: string, projectId: string, o?: PeerCallOptions) =>
   call<LockInfo>(baseUrl, 'GET', `/leitstand/handoff/lock?projectId=${encodeURIComponent(projectId)}`, undefined, o)
 
-export const fetchHello = (baseUrl: string, o?: PeerCallOptions) => call<{ app: string; deviceName: string }>(baseUrl, 'GET', '/leitstand/hello', undefined, o)
+export const fetchHello = (baseUrl: string, o?: PeerCallOptions) =>
+  call<{ app: string; deviceName: string; version?: number; protocol?: number }>(baseUrl, 'GET', '/leitstand/hello', undefined, o)
 
 export const requestReturn = (baseUrl: string, projectId: string, o?: PeerCallOptions) =>
   call<{ accepted: boolean }>(baseUrl, 'POST', '/leitstand/handoff/request-return', { projectId }, o)

@@ -3,7 +3,7 @@
 // `tailscale whois` → gleicher Login wie dieses Gerät).
 //
 // Endpunkte (alle unter /leitstand):
-//   GET  /hello                         → { app, version, deviceName }
+//   GET  /hello                         → { app, version, protocol, deviceName }
 //   GET  /handoff/lock?projectId=       → Sperr-Info des Projekts auf diesem Gerät
 //   POST /handoff/offer                 → { transferId, data, manifest } → fehlende Inhalte (sha256, offset)
 //   PUT  /handoff/blob?projectId&sha256&offset   (Header x-chunk-sha256) → Teil einer großen Datei
@@ -15,9 +15,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { Repo } from '../db/repo'
-import { clearBlobDir, computeMissing, importBundle, planImport, type ImportResult } from './bundle'
-import { sha256File } from './files'
-import { CHUNK_SIZE, type BundleData, type ImportPlan, type ManifestEntry, type PeerIdentity, type PeerVerifier, type TargetRoots } from './types'
+import { checkFreeSpace, clearBlobDir, computeMissing, importBundle, planImport, schemaGaps, type ImportResult } from './bundle'
+import { formatBytes, sha256File } from './files'
+import { CHUNK_SIZE, HANDOFF_PROTOCOL, type BundleData, type ImportPlan, type ManifestEntry, type PeerIdentity, type PeerVerifier, type TargetRoots } from './types'
 
 export interface PeerServerOptions {
   /** Eigene Tailscale-IPv4 (Tests: 127.0.0.1). */
@@ -91,7 +91,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     const p = url.pathname
     const m = req.method ?? 'GET'
 
-    if (m === 'GET' && p === '/leitstand/hello') return send(res, 200, { app: 'leitstand', version: 1, deviceName: opts.deviceName })
+    if (m === 'GET' && p === '/leitstand/hello') return send(res, 200, { app: 'leitstand', version: HANDOFF_PROTOCOL, protocol: HANDOFF_PROTOCOL, deviceName: opts.deviceName })
 
     if (m === 'GET' && p === '/leitstand/handoff/lock') {
       const id = url.searchParams.get('projectId') ?? ''
@@ -105,7 +105,24 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       const manifest = body.manifest
       if (!data || !Array.isArray(manifest) || !body.transferId || !ID_RE.test(data.projectId)) throw new HttpError(400, 'Angebot unvollständig')
       if (busy.has(data.projectId)) throw new HttpError(409, 'Für dieses Projekt läuft gerade ein Import')
-      checkConflict(opts.repo, data)
+      // Ablehnungen auch hier melden: nach einer eigenen Rückhol-Anfrage wartet die Oberfläche sonst ewig
+      const refuse = (err: HttpError): never => {
+        opts.onProgress?.(data.projectId, 'failed', 0, err.message)
+        throw err
+      }
+      try {
+        checkConflict(opts.repo, data)
+      } catch (err) {
+        if (err instanceof HttpError) refuse(err)
+        throw err
+      }
+      const gaps = schemaGaps(opts.repo, data)
+      if (gaps.length)
+        refuse(new HttpError(
+          409,
+          `Leitstand auf ${opts.deviceName} ist älter als auf ${data.sourceDevice} und kann nicht alles speichern (${gaps.slice(0, 6).join(', ')}${gaps.length > 6 ? ' …' : ''}). Bitte Leitstand hier zuerst aktualisieren.`,
+          { schemaGaps: gaps }
+        ))
       // Gleiches Projekt schon angeboten (Abbruch/Wiederaufnahme): Zielpfade beibehalten.
       let previous: Offer | null = null
       try {
@@ -118,13 +135,21 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       mkdirSync(blobDir(data.projectId), { recursive: true })
       const offer: Offer = { transferId: body.transferId, data, manifest, plan, from: who, sizeBySha: sizeMap(manifest) }
       const missing = await computeMissing(manifest, plan, blobDir(data.projectId))
+      const missingBytes = missing.reduce((s, x) => s + x.size - x.offset, 0)
+      const space = checkFreeSpace(plan, opts.dataDir, missingBytes)
+      if (!space.ok)
+        refuse(new HttpError(
+          507,
+          `Zu wenig Platz auf ${opts.deviceName}: gebraucht ${formatBytes(space.needed)} (inkl. Reserve), frei ${formatBytes(space.free)}. Platz schaffen und erneut versuchen.`,
+          { needed: space.needed, free: space.free }
+        ))
       offers.set(data.projectId, offer)
       writeFileSync(join(stagingDir(data.projectId), 'offer.json'), JSON.stringify({ transferId: offer.transferId, data, manifest, plan, from: who }))
       opts.onProgress?.(data.projectId, 'transferring', 0, `Empfange von ${data.sourceDevice}`)
       return send(res, 200, {
         missing,
         totalBytes: manifest.reduce((s, e) => s + (e.type === 'file' ? e.size : 0), 0),
-        missingBytes: missing.reduce((s, x) => s + x.size - x.offset, 0),
+        missingBytes,
         projectPath: plan.projectPath
       })
     }

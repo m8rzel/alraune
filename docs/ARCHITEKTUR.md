@@ -46,7 +46,10 @@ tests/                     vitest (läuft unter Electron-Node: `npm test`)
   Schema-Änderungen eines Bereichs als **neuer Eintrag am Ende** seiner Datei `src/main/db/migrations/<bereich>.ts`
   (`{ name, sql }`, Name eindeutig und dauerhaft; gemerkt in der Tabelle `applied_migrations`). `schema.ts` nicht mehr erweitern.
 - **Neue Tabellen und der Gerätewechsel:** jede Tabelle muss in `handoff/types.ts` entweder exportiert werden oder in der
-  Ausschlussliste mit Begründung stehen – ein Test schlägt sonst fehl.
+  Ausschlussliste mit Begründung stehen – ein Test schlägt sonst fehl. Kann ein älteres Ziel den neuen Stand nicht mehr
+  vollständig speichern, `HANDOFF_PROTOCOL` erhöhen: die Quelle bricht dann vor dem Anhalten ab („zu alt“), und das Ziel lehnt
+  Angebote mit unbekannten Tabellen/Feldern ab (`schemaGaps`), statt sie still zu verwerfen. Vor dem Empfang prüft das Ziel
+  den freien Platz (Zwischenlager + Einspielen + 256 MB Reserve; `LEITSTAND_HANDOFF_FREE_BYTES` simuliert eine volle Platte).
 - Vertragsdateien (`threads/manager.ts`, `routing/service.ts`, `handoff/service.ts`, `mcp/endpoint.ts`): Signaturen stabil halten,
   nur der Besitzer füllt die Rümpfe.
 - Hintergrunddienst starten: in eigener Datei `registerStarter('name', fn)` aus `services/startup.ts` aufrufen und in
@@ -107,6 +110,30 @@ Senden: `internal.emit('thread.finished', { projectId, threadId, status, summary
   angesehene oder für den Gerätewechsel angehaltene Threads fallen heraus.
 - Lange Listen (Thread-Verlauf, Projekt-Chat) laufen über `components/VirtualList.tsx` (`@tanstack/react-virtual`);
   Zustand, der das Aushängen überleben muss (aufgeklappte Werkzeuggruppen, Freitext in Karten), liegt außerhalb der Zeile.
+
+## Grok-Adapter (src/main/harness/grok.ts)
+
+Quelle: offizielle Doku von Grok Build (docs.grok.com/build/cli/headless-scripting; github.com/xai-org/grok-build,
+`crates/codegen/xai-grok-pager/docs/user-guide/` 02, 05, 07, 14, 22; Apache-2.0). Nicht gegen die echte CLI geprüft,
+nur gegen eine Fake-CLI (tests/harness-grok.test.ts).
+
+- Aufruf: `grok --single=<auftrag> --output-format streaming-json --cwd <pfad> --no-auto-update` (plus
+  `GROK_DISABLE_AUTOUPDATER=1`), `-m`, `--reasoning-effort`, Kontext als `--rules=…`. Neue Läufe bekommen eine eigene
+  `--session-id` (UUID), damit die Sitzung auch nach einem Abbruch fortsetzbar ist; Folgeläufe `--resume <id>`.
+- Ereignisse: `text` (Stücke), `tool_call`/`tool_call_update` (Dateiänderungen aus `locations` bei kind edit/delete/move),
+  `plan` → Checkliste, `end` → Ergebnis mit Kosten/Token, `error`. Unbekannte Typen werden ignoriert.
+- Rechte: headless kann Grok nicht nachfragen → `--permission-mode dontAsk`, Schreiben im Arbeitsordner und in erlaubten
+  Ordnern per `--allow Edit/Write(…/**)`, ausführungsrelevante Dateien per `--deny`, sichere Muster als
+  `--allow "Bash(<präfix> *)"`, „immer fragen“ und „abgelehnt“ als `--deny`. Kein `--trust`: Projekt-Konfiguration
+  (`.grok/config.toml` mit MCP-Servern, Hooks) wird so nicht ungefragt aktiv.
+- Annahmen: (1) Login-Erkennung = `$GROK_HOME/auth.json` existiert oder `XAI_API_KEY` gesetzt (kein Status-Befehl;
+  Inhalt wird nie gelesen). (2) Limit-Format ist nicht dokumentiert: Fehlertexte mit rate limit/quota/429 gelten als Limit.
+  (3) `dontAsk` und die Edit/Write-Muster wie dokumentiert.
+- MCP: nicht angebunden. Grok liest MCP-Server nur aus `~/.grok/config.toml`, Projekt-`.grok/config.toml`, `~/.claude.json`,
+  `.cursor/mcp.json` und `.mcp.json`; das `GROK_CONFIG`-Overlay darf laut Doku keine `mcp_servers` setzen, eine eigene
+  `GROK_HOME` je Lauf verlöre den Login (Token-Erneuerung schreibt `auth.json` per rename). Späterer Weg: ACP-Modus
+  (`grok agent stdio`, `mcpServers` in `session/new`). Connector-Import liest `~/.grok/config.toml` nur lesend.
+- Orte: SSH ja (Status am Ziel nur lesend: Version, Existenz von auth.json); Docker ohne eingehängten Login.
 
 ## Abmachungen Koordinator / Routing / MCP
 

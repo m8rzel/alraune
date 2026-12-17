@@ -6,6 +6,7 @@ import { agoShort, cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Markdown } from './Markdown'
 import { Button, Modal } from './ui'
+import { confirmDialog } from './controls'
 
 /** Markdown-Editor mit Vorschau und Versionsliste für ein Memory-Dokument. */
 export function MemoryEditor({ doc, onClose, onSaved }: { doc: MemoryDoc; onClose: () => void; onSaved?: (d: MemoryDoc) => void }) {
@@ -47,7 +48,8 @@ export function MemoryEditor({ doc, onClose, onSaved }: { doc: MemoryDoc; onClos
         </span>
       }
       onClose={() => {
-        if (!dirty || confirm('Änderungen verwerfen?')) onClose()
+        if (!dirty) return onClose()
+        void confirmDialog('Ungespeicherte Änderungen verwerfen?', { title: 'Änderungen verwerfen', confirmLabel: 'Verwerfen', danger: true }).then((ok) => ok && onClose())
       }}
       width={Math.min(1080, window.innerWidth - 80)}
       footer={

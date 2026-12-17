@@ -229,7 +229,7 @@ export interface ConnectorOAuthState {
 export interface ConnectorImportCandidate {
   /** Stabil je Quelle/Ort/Name, für importApply. */
   id: string
-  source: 'claude-code' | 'codex' | 'gemini' | 'opencode'
+  source: 'claude-code' | 'codex' | 'gemini' | 'opencode' | 'grok'
   /** Wo gefunden, z. B. „~/.claude.json (global)“ oder „Projekt …/.mcp.json“. */
   origin: string
   /** Name in der Quelle */

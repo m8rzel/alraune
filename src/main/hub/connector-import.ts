@@ -3,6 +3,7 @@
 //   Codex:       $CODEX_HOME/config.toml bzw. ~/.codex/config.toml ([mcp_servers.*])
 //   Gemini CLI:  ~/.gemini/settings.json und <projekt>/.gemini/settings.json (mcpServers)
 //   OpenCode:    ~/.config/opencode/opencode.json[c] bzw. config.json und <projekt>/opencode.json[c] (mcp)
+//   Grok Build:  $GROK_HOME/config.toml bzw. ~/.grok/config.toml und <projekt>/.grok/config.toml ([mcp_servers.*])
 // Werte von Kopfzeilen/Umgebung gehen nur in den verschlüsselten Speicher (saveConnector), nie in DB-Klartext, Logs oder
 // an die Oberfläche (Vorschau maskiert). Verweise auf Umgebungsvariablen (${VAR}, $VAR, {env:VAR}, env_http_headers …)
 // werden beim Übernehmen aus der Umgebung der App aufgelöst. Argumente/URLs, die wie Geheimnisse aussehen, werden nicht
@@ -38,6 +39,7 @@ export interface ImportContext {
   projectPaths: string[]
   env: Record<string, string | undefined>
   codexHome?: string
+  grokHome?: string
 }
 
 export function defaultImportContext(): ImportContext {
@@ -50,7 +52,7 @@ export function defaultImportContext(): ImportContext {
   } catch {
     /* ohne Kontext keine Projekte */
   }
-  return { home: homedir(), projectPaths, env: process.env, codexHome: process.env.CODEX_HOME }
+  return { home: homedir(), projectPaths, env: process.env, codexHome: process.env.CODEX_HOME, grokHome: process.env.GROK_HOME }
 }
 
 // ---------- Werte, Verweise, Geheimnisse ----------
@@ -60,7 +62,9 @@ const REF_SYNTAX: Record<Source, { braces: boolean; dollar: boolean; opencode: b
   'claude-code': { braces: true, dollar: false, opencode: false },
   gemini: { braces: true, dollar: true, opencode: false },
   opencode: { braces: false, dollar: false, opencode: true },
-  codex: { braces: false, dollar: false, opencode: false }
+  codex: { braces: false, dollar: false, opencode: false },
+  // Grok expandiert ${VAR} und ${VAR:-x} in url, command, args, env und headers (user-guide 07)
+  grok: { braces: true, dollar: false, opencode: false }
 }
 
 /** Verweise auflösen (Schreibweise je Quelle). value null = ein Verweis ist nicht auflösbar. */
@@ -258,6 +262,42 @@ function readCodex(ctx: ImportContext): RawServer[] {
   return out
 }
 
+function readGrok(ctx: ImportContext): RawServer[] {
+  const out: RawServer[] = []
+  const files = [join(ctx.grokHome || join(ctx.home, '.grok'), 'config.toml'), ...ctx.projectPaths.map((p) => join(p, '.grok', 'config.toml'))]
+  for (const f of files) {
+    if (!existsSync(f)) continue
+    const t = parseFile(f, ctx.home, parseTomlLite) as Record<string, any>
+    const origin = tilde(f, ctx.home)
+    for (const [name, def] of Object.entries((t.mcp_servers ?? {}) as Record<string, any>)) {
+      if (!def || typeof def !== 'object') continue
+      const warnings: string[] = []
+      const headers = vals(def.headers, ctx.env, 'grok')
+      if (def.bearer_token_env_var) {
+        const v = envRef(String(def.bearer_token_env_var), ctx.env)
+        headers.Authorization = { ...v, raw: `Bearer $${def.bearer_token_env_var}`, value: v.value === null ? null : `Bearer ${v.value}` }
+      }
+      if (def.bearer_token_file) warnings.push('bearer_token_file (Token aus Datei) wird nicht übernommen')
+      if (def.cwd) warnings.push('Eigener Arbeitsordner (cwd) wird nicht übernommen')
+      if (def.tool_timeouts || def.tools) warnings.push('Werkzeug-Einstellungen der Quelle werden nicht übernommen (Rechte je Projekt im Leitstand)')
+      out.push({
+        source: 'grok',
+        origin,
+        originalName: name,
+        transport: def.url ? (String(def.transport ?? def.type ?? '') === 'sse' ? 'sse' : 'http') : def.command ? 'stdio' : 'unknown',
+        url: def.url ? String(def.url) : null,
+        command: def.command ? String(def.command) : null,
+        args: strs(def.args),
+        headers,
+        env: vals(def.env, ctx.env, 'grok'),
+        warnings,
+        disabled: def.enabled === false
+      })
+    }
+  }
+  return out
+}
+
 function readGemini(ctx: ImportContext): RawServer[] {
   const out: RawServer[] = []
   const files = [join(ctx.home, '.gemini', 'settings.json'), ...ctx.projectPaths.map((p) => join(p, '.gemini', 'settings.json'))]
@@ -342,7 +382,8 @@ function readAll(ctx: ImportContext): { raws: RawServer[]; errors: string[] } {
     ['Claude Code', readClaude],
     ['Codex', readCodex],
     ['Gemini CLI', readGemini],
-    ['OpenCode', readOpenCode]
+    ['OpenCode', readOpenCode],
+    ['Grok Build', readGrok]
   ] as const) {
     try {
       raws.push(...fn(ctx))
@@ -382,7 +423,7 @@ function prepare(ctx: ImportContext, existing: ConnectorView[]): { items: Prepar
       status = 'unsupported'
       warnings.push('Ein Argument sieht nach einem Geheimnis aus und stünde im Klartext in der Datenbank – bitte als Umgebungsvariable eintragen')
     }
-    const refRe = r.source === 'gemini' ? /\$\{?[A-Za-z_]/ : r.source === 'claude-code' ? /\$\{[A-Za-z_]/ : r.source === 'opencode' ? /\{env:/ : null
+    const refRe = r.source === 'gemini' ? /\$\{?[A-Za-z_]/ : r.source === 'claude-code' || r.source === 'grok' ? /\$\{[A-Za-z_]/ : r.source === 'opencode' ? /\{env:/ : null
     if (refRe && r.args.some((a) => refRe.test(a))) {
       status = 'unsupported'
       warnings.push('Ein Argument verweist auf eine Umgebungsvariable – wird beim Start nicht aufgelöst')

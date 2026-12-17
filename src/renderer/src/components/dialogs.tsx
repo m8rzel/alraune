@@ -9,6 +9,7 @@ import { toast } from '../lib/toast'
 import { Button, Field, HarnessBadge, inputCls, Modal, ProgressRing, ProjectIcon, Spinner, textareaCls } from './ui'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
 import { HarnessChoice, HarnessLogo } from './HarnessLogo'
+import { Select } from './controls'
 
 export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void; initialPath?: string }) {
   const s = useStore()
@@ -105,6 +106,25 @@ const PHASE_LABELS: Record<string, string> = {
   failed: 'Fehlgeschlagen'
 }
 
+/**
+ * Meldet das Ende eines empfangenen Gerätewechsels (auch einer Rückholung) global – das Projekt kann
+ * gerade nicht geöffnet sein, und ein Fehler am Ziel wäre sonst unsichtbar (Banner bliebe einfach stehen).
+ */
+export function HandoffNotices() {
+  const s = useStore()
+  useEffect(
+    () =>
+      onUiEvent((e) => {
+        if (e.type !== 'handoff.progress' || e.role !== 'receive') return
+        const name = s.projects.find((p) => p.id === e.projectId)?.name ?? 'Projekt'
+        if (e.phase === 'failed') toast.error(`Gerätewechsel „${name}“ fehlgeschlagen: ${e.detail ?? 'unbekannter Fehler'}`)
+        else if (e.phase === 'done') toast.success(`${name}: ${e.detail ?? 'übernommen'}`)
+      }),
+    [s.projects]
+  )
+  return null
+}
+
 export function HandoffDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const s = useStore()
   const project = s.projects.find((p) => p.id === projectId)
@@ -113,6 +133,10 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
   const moving = (threads.data ?? []).filter((t) => t.status !== 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   const [target, setTarget] = useState<string | null>(null)
   const [progress, setProgress] = useState<{ phase: string; percent: number; detail?: string } | null>(null)
+  // Beim Öffnen frisch suchen: die gespeicherte Liste kann bis zu 60 s alt sein (Leitstand dort inzwischen beendet)
+  useEffect(() => {
+    void invoke('devices.refresh').catch(() => undefined)
+  }, [])
 
   useEffect(
     () =>
@@ -320,14 +344,12 @@ export function NewThreadDialog({ projectId, onClose }: { projectId: string; onC
         </Field>
         <div className="flex gap-3">
           <Field label="Aufgabenart">
-            <select className={inputCls} value={taskKind} onChange={(e) => setTaskKind(e.target.value)}>
-              <option value="">Automatisch erkennen</option>
-              {TASK_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {TASK_KIND_LABELS[k]}
-                </option>
-              ))}
-            </select>
+            <Select
+              label="Aufgabenart"
+              value={taskKind}
+              onChange={setTaskKind}
+              options={[{ value: '', label: 'Automatisch erkennen' }, ...TASK_KINDS.map((k) => ({ value: k as string, label: TASK_KIND_LABELS[k] }))]}
+            />
           </Field>
         </div>
         {loginHint && <HarnessLoginCard hint={loginHint} compact />}

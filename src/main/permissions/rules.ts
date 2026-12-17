@@ -581,9 +581,9 @@ function programRisk(name: string, args: ShellWord[]): string | null {
 //  .pre-commit-config.yaml, lefthook (Git-Hooks), .envrc (direnv beim Betreten des Ordners), .npmrc/.yarnrc*
 //  (script-shell, yarnPath = JS beim nächsten yarn), .pnpmfile.cjs, .vscode/tasks.json (runOn: folderOpen),
 //  .claude/settings*.json + .claude/hooks (Hooks, Rechte der Claude-CLI), .mcp.json (MCP-Server = Programme),
-//  .codex/, .gemini/settings.json, opencode.json/.opencode/ (Konfiguration und Plugins der anderen CLIs).
+//  .codex/, .gemini/settings.json, opencode.json/.opencode/, .grok/ (Konfiguration, MCP-Server und Plugins der anderen CLIs).
 // Makefile u. ä. bewusst nicht: deren Inhalt läuft nur über einen Befehl, der selbst geprüft wird.
-const PROTECTED_DIRS = new Set(['.git', '.husky', '.githooks', '.codex', '.opencode'])
+const PROTECTED_DIRS = new Set(['.git', '.husky', '.githooks', '.codex', '.opencode', '.grok'])
 const PROTECTED_FILES = new Set([
   '.gitattributes',
   '.gitmodules',

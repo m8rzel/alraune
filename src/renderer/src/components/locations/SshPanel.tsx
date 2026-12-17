@@ -1,5 +1,6 @@
 import { BrandSvg } from '../HarnessLogo'
-import { Field, inputCls } from '../ui'
+import { Field } from '../ui'
+import { Combobox } from '../controls'
 import { useApi } from '../../lib/api'
 
 /** SSH-Ziel wählen: Host aus ~/.ssh/config, Tailscale-Gerät oder frei eingetragen. */
@@ -8,15 +9,18 @@ export function SshPanel({ value, onChange }: { value: string; onChange: (host: 
   return (
     <div className="flex flex-col gap-3">
       <Field label="Host" hint="Anmeldung per vorhandenem SSH-Schlüssel (ohne Passwortabfrage). Der Projektordner liegt am Ziel unter demselben Pfad.">
-        <input className={inputCls} list="leitstand-ssh-hosts" placeholder="z. B. mini" value={value} onChange={(e) => onChange(e.target.value.trim())} />
-        <datalist id="leitstand-ssh-hosts">
-          {hosts.data?.map((h) => (
-            <option key={h.source + h.host} value={h.host}>
-              {h.label}
-              {h.online === false ? ' · offline' : ''}
-            </option>
-          ))}
-        </datalist>
+        <Combobox
+          label="Host"
+          placeholder="z. B. mini"
+          value={value}
+          onChange={(v) => onChange(v.trim())}
+          suggestions={(hosts.data ?? []).map((h) => ({
+            value: h.host,
+            label: h.label,
+            description: `${h.source === 'tailscale' ? 'Tailscale' : '~/.ssh/config'}${h.online === false ? ' · offline' : ''}`,
+            icon: h.source === 'tailscale' ? <BrandSvg id="tailscale" size={12} className="fill-current" /> : undefined
+          }))}
+        />
       </Field>
       {!!hosts.data?.length && (
         <div className="flex flex-wrap gap-1.5">

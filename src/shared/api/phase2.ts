@@ -103,7 +103,9 @@ export const HARNESS_EFFORTS: Record<HarnessId, string[]> = {
   'claude-code': ['low', 'medium', 'high'],
   codex: ['low', 'medium', 'high'],
   gemini: [],
-  opencode: ['low', 'medium', 'high']
+  opencode: ['low', 'medium', 'high'],
+  // Grok kennt mehr Stufen (none … max), Leitstand bietet die drei gemeinsamen an (--reasoning-effort)
+  grok: ['low', 'medium', 'high']
 }
 
 export const EFFORT_LABELS: Record<string, string> = { low: 'Niedrig', medium: 'Mittel', high: 'Hoch' }

@@ -6,6 +6,7 @@ import type { HarnessId } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
 import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { getRepo } from '../context'
+import { resolveDevice } from '../handoff/devices'
 import { startHandoff } from '../handoff/service'
 import { readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, writeMemory } from '../mcp/tools'
 import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule, suggestRule } from '../routing/service'
@@ -245,18 +246,14 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'handoff_start',
-      'Zieht dieses Projekt auf ein anderes Gerät um (Gerätewechsel). device = Name oder ID des Geräts. Nur auf ausdrücklichen Wunsch des Nutzers.',
+      'Zieht dieses Projekt auf ein anderes Gerät um (Gerätewechsel). device = Name, Teil des Namens (z. B. „Mac mini“) oder ID des Geräts; ist die Angabe unklar, nennt die Antwort die bekannten Geräte. Nur auf ausdrücklichen Wunsch des Nutzers.',
       { device: z.string().min(1) },
       async (a) =>
         run(async () => {
-          const q = a.device.trim().toLowerCase()
-          const dev = getRepo()
-            .listDevices()
-            .find((d) => d.id === a.device || d.name.toLowerCase() === q || d.hostname.toLowerCase() === q)
-          if (!dev) throw new ToolError(`Gerät „${a.device}“ nicht gefunden.`)
-          if (dev.isSelf) throw new ToolError('Das ist dieses Gerät.')
-          await startHandoff(projectId, dev.id)
-          return text(`Gerätewechsel zu ${dev.name} gestartet.`)
+          const m = resolveDevice(getRepo().listDevices(), a.device)
+          if ('error' in m) throw new ToolError(m.error)
+          await startHandoff(projectId, m.device.id)
+          return text(`Gerätewechsel zu ${m.device.name} abgeschlossen – das Projekt läuft jetzt dort und ist hier gesperrt.`)
         })
     )
   ]

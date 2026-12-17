@@ -32,7 +32,7 @@ export interface LocationCheck {
 
 /** Harness am entfernten Ort. loggedIn null = unbekannt. */
 export interface RemoteHarnessStatus {
-  harness: 'claude-code' | 'codex' | 'gemini' | 'opencode'
+  harness: 'claude-code' | 'codex' | 'gemini' | 'opencode' | 'grok'
   installed: boolean
   path: string | null
   version: string | null

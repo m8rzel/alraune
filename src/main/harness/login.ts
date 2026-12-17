@@ -9,7 +9,8 @@ export const LOGIN_COMMANDS: Record<HarnessId, { command: string; after: string 
   'claude-code': { command: 'claude', after: 'Im Programm „/login“ eingeben und im Browser bestätigen.' },
   codex: { command: 'codex login', after: 'Im Browser mit deinem ChatGPT-Konto bestätigen.' },
   gemini: { command: 'gemini', after: 'Beim ersten Start „Login with Google“ wählen und im Browser bestätigen.' },
-  opencode: { command: 'opencode auth login', after: 'Anbieter wählen und den Anweisungen folgen.' }
+  opencode: { command: 'opencode auth login', after: 'Anbieter wählen und den Anweisungen folgen.' },
+  grok: { command: 'grok login', after: 'Im Browser mit deinem xAI-Konto bestätigen (ohne Browser: `grok login --device-auth`).' }
 }
 
 /**

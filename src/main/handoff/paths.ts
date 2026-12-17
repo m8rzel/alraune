@@ -50,7 +50,8 @@ export function rewriteText(text: string, rules: PathRule[]): string {
   if (!rules.length) return text
   const active = rules.filter((r) => r.from !== r.to)
   if (!active.length) return text
-  const pattern = new RegExp(active.map((r) => escapeRegExp(r.from)).join('|') + '(?=$|[/"\'\\s\\\\:,;)\\]}])', 'g')
+  // Gruppe um die Alternativen: die Grenzprüfung gilt für jede Regel, nicht nur für die letzte
+  const pattern = new RegExp('(?:' + active.map((r) => escapeRegExp(r.from)).join('|') + ')(?=$|[/"\'\\s\\\\:,;)\\]}])', 'g')
   const map = new Map(active.map((r) => [r.from, r.to]))
   return text.replace(pattern, (m) => map.get(m) ?? m)
 }

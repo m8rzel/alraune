@@ -27,7 +27,8 @@ import type { Project } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
 import { activityOf, useProjectActivity, type ProjectActivity } from '../lib/activity'
 import { cx, initials } from '../lib/format'
-import { PREF, usePref } from '../lib/prefs'
+import { PREF, SIDEBAR_WIDTH, usePref } from '../lib/prefs'
+import { ResizeHandle } from './ResizeHandle'
 import { keysOf, pinnedKey, pinnedOrder, withKeys } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
@@ -157,9 +158,12 @@ function AccountRow({ collapsed }: { collapsed?: boolean }) {
   const btn = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const name = account.data?.fullName ?? account.data?.userName ?? s.info?.deviceName ?? 'Du'
-  const plan = connected.length === 1 ? (connected[0].plan ?? connected[0].label) : `${connected.length} Abos`
+  // Nichts angemeldet: Hinweis statt „0 Abos“, Klick führt zu Harnesses & Abos (dort „Verbinden“)
+  const none = !!harness.data && connected.length === 0
+  const plan = none ? 'Kein Abo verbunden – verbinden' : connected.length === 1 ? (connected[0].plan ?? connected[0].label) : `${connected.length} Abos`
   const items: MenuEntry[] = [
     { kind: 'label', label: account.data ? `${name} · ${s.info?.deviceName ?? ''}` : name },
+    ...(none ? [{ label: 'Abos verbinden', description: 'Claude, Codex, Gemini … anmelden', icon: <Plug size={15} />, onSelect: () => s.go('harness') } as MenuEntry] : []),
     { label: 'Einstellungen', icon: <Settings size={15} />, shortcut: keysOf('settings'), onSelect: () => s.openSettings('general') },
     { label: 'Nutzung', description: 'Abos und Füllstände', icon: <Gauge size={15} />, onSelect: () => s.openSettings('usage') },
     {
@@ -194,7 +198,7 @@ function AccountRow({ collapsed }: { collapsed?: boolean }) {
           <>
             <span className="flex min-w-0 flex-1 flex-col leading-tight">
               <span className="truncate text-[14px] font-medium">{name}</span>
-              <span className="truncate text-xs text-muted">{harness.data ? plan : '…'}</span>
+              <span className={cx('truncate text-xs', none ? 'text-[#B45309]' : 'text-muted')}>{harness.data ? plan : '…'}</span>
             </span>
             <ChevronDown size={14} className="flex-none text-muted" />
           </>
@@ -280,6 +284,7 @@ export function Sidebar() {
   usePref<Record<string, boolean>>(PREF.projectUnread, {})
   const live = s.projects.filter((p) => !p.archived)
   const activity = useProjectActivity(live)
+  const [width, setWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
   if (s.sidebarCollapsed) return <Rail />
 
   // Gleiche Reihenfolge wie ⌘1–⌘9 (lib/shortcuts)
@@ -289,7 +294,18 @@ export function Sidebar() {
   const libItems = () => templateItems(s)
 
   return (
-    <nav aria-label="Navigation" className="flex h-full w-[264px] flex-none flex-col border-r border-line bg-sidebar">
+    <nav aria-label="Navigation" className="relative flex h-full flex-none flex-col border-r border-line bg-sidebar" style={{ width }}>
+      <ResizeHandle
+        panel="left"
+        label="Breite der Seitenleiste"
+        width={width}
+        min={SIDEBAR_WIDTH.min}
+        max={SIDEBAR_WIDTH.max}
+        defaultWidth={SIDEBAR_WIDTH.default}
+        collapseBelow={SIDEBAR_WIDTH.collapseBelow}
+        onCollapse={s.toggleSidebar}
+        onWidth={setWidth}
+      />
       <div className="drag flex h-[48px] flex-none items-center gap-2 pr-2 pl-[84px]">
         <span className="font-serif text-[21px] font-medium tracking-[-0.01em]">Leitstand</span>
         <button aria-label="Seitenleiste ausblenden" title={withKeys('Seitenleiste ausblenden', 'toggleSidebar')} className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink" onClick={s.toggleSidebar}>

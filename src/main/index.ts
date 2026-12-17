@@ -32,7 +32,7 @@ registerArtifactScheme()
 adoptLoginShellPath()
 
 /**
- * Aus dem Finder gestartet erbt die App nur einen kargen PATH; die CLIs (claude, codex, gemini, opencode)
+ * Aus dem Finder gestartet erbt die App nur einen kargen PATH; die CLIs (claude, codex, gemini, opencode, grok)
  * liegen aber oft in Ordnern, die erst die Login-Shell setzt. Deshalb deren PATH einmal übernehmen.
  */
 function adoptLoginShellPath(): void {

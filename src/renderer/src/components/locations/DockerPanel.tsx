@@ -3,6 +3,8 @@ import { Download, Play, Plus } from 'lucide-react'
 import { Button, Field, inputCls, Spinner } from '../ui'
 import { act, run, useApi } from '../../lib/api'
 import { toast } from '../../lib/toast'
+import { Checkbox, Combobox, Select } from '../controls'
+import { BrandSvg } from '../HarnessLogo'
 
 /**
  * Docker-Ort wählen: vorhandenen Container nehmen oder aus einem lokalen Image einen anlegen.
@@ -58,15 +60,21 @@ export function DockerPanel({ projectId, value, onChange }: { projectId: string;
         {status.data.context ? ` · ${status.data.context}` : ''}
       </span>
       <Field label="Container" hint="Der Projektordner muss im Container unter demselben Pfad eingebunden sein.">
-        <select className={inputCls} value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value="">– Container wählen –</option>
-          {containers.data?.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name} · {c.image} · {c.running ? 'läuft' : 'gestoppt'}
-              {c.leitstandProject === projectId ? ' · für dieses Projekt' : ''}
-            </option>
-          ))}
-        </select>
+        <Select
+          label="Container"
+          value={value}
+          onChange={onChange}
+          placeholder="– Container wählen –"
+          options={[
+            { value: '', label: '– Container wählen –' },
+            ...(containers.data ?? []).map((c) => ({
+              value: c.name,
+              label: c.name,
+              icon: <BrandSvg id="docker" size={13} />,
+              description: `${c.image} · ${c.running ? 'läuft' : 'gestoppt'}${c.leitstandProject === projectId ? ' · für dieses Projekt' : ''}`
+            }))
+          ]}
+        />
       </Field>
       {selected && !selected.running && (
         <Button size="sm" className="self-start" onClick={start} disabled={busy !== null}>
@@ -75,17 +83,16 @@ export function DockerPanel({ projectId, value, onChange }: { projectId: string;
       )}
       <div className="flex flex-col gap-2 rounded-xl border border-[#F0EEEA] bg-[#FCFBF9] p-3">
         <Field label="Neuer Container aus Image" hint="Projektordner und Worktrees werden eingebunden. Die CLIs müssen im Image installiert und dort angemeldet sein.">
-          <input className={inputCls} list="leitstand-docker-images" placeholder="z. B. node:22-bookworm" value={image} onChange={(e) => setImage(e.target.value)} />
-          <datalist id="leitstand-docker-images">
-            {images.data?.map((i) => (
-              <option key={i.ref} value={i.ref}>
-                {i.size}
-              </option>
-            ))}
-          </datalist>
+          <Combobox
+            label="Image"
+            placeholder="z. B. node:22-bookworm"
+            value={image}
+            onChange={setImage}
+            suggestions={(images.data ?? []).map((i) => ({ value: i.ref, label: i.ref, description: i.size, icon: <BrandSvg id="docker" size={13} /> }))}
+          />
         </Field>
         <label className="flex items-start gap-2 text-xs leading-normal text-[#4A4945]">
-          <input type="checkbox" className="mt-[2px]" checked={mountLogins} onChange={(e) => setMountLogins(e.target.checked)} data-testid="docker-mount-logins" />
+          <Checkbox className="mt-[2px]" checked={mountLogins} onChange={setMountLogins} testId="docker-mount-logins" />
           <span className="flex flex-col gap-1">
             <span>
               <b className="font-medium text-ink">Meine Logins read-only einhängen</b> – nur die Login-Dateien, schreibgeschützt, nie ins Image kopiert. Wer im Container

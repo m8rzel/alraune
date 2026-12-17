@@ -30,7 +30,7 @@ export function shq(s: string): string {
 
 /** Typische CLI-Ordner am Ziel; nicht-interaktive SSH-Sitzungen haben nur /usr/bin:/bin. */
 export const REMOTE_PATH_EXPORT =
-  'PATH="$HOME/.local/bin:$HOME/.claude/local:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.volta/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH'
+  'PATH="$HOME/.local/bin:$HOME/.claude/local:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.opencode/bin:$HOME/.grok/bin:$HOME/.volta/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH'
 
 /**
  * Docker: read-only eingehängte Login-Dateien (siehe loginMountCandidates in docker.ts) für die CLIs sichtbar machen.
@@ -63,7 +63,7 @@ export function dockerLoginLinks(adapterEnv: Iterable<string> = []): string {
 export const DOCKER_LOGIN_LINKS = dockerLoginLinks()
 
 /** CLIs, nach denen am Ziel gesucht wird. */
-export const REMOTE_CLIS = ['claude', 'codex', 'gemini', 'opencode'] as const
+export const REMOTE_CLIS = ['claude', 'codex', 'gemini', 'opencode', 'grok'] as const
 
 export const SSH_BASE_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4']
 

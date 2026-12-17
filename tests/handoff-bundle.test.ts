@@ -20,6 +20,8 @@ describe('Pfad-Werkzeuge', () => {
     expect(rewritePath('/home/a/other', rules)).toBe('/home/b/other')
     expect(rewritePath('/home/ab', rules)).toBe('/home/ab')
     expect(rewriteText('{"cwd":"/home/a/proj","p":"/home/ab"}', rules)).toBe('{"cwd":"/x/proj","p":"/home/ab"}')
+    // Grenze gilt für jede Regel (nicht nur die letzte der Alternation): Geschwisterordner bleiben unberührt
+    expect(rewriteText('/home/a/proj-2/x und /home/a/proj/y', rules)).toBe('/home/b/proj-2/x und /x/proj/y')
   })
   it('weist Ausbruchsversuche im Manifest ab', () => {
     expect(() => splitManifestPath('project/../../etc/passwd')).toThrow()
@@ -34,6 +36,16 @@ describe('Arbeitsstand packen und einspielen', () => {
     const A = makeDevice(root, 'A')
     const B = makeDevice(root, 'B')
     const src = setupSource(A)
+    // Werkzeug-Nachricht mit Pfaden im Text und in eingebettetem JSON (meta.input ist selbst eine JSON-Zeichenkette)
+    const wtFile = join(src.worktreePath, 'src', 'app.ts')
+    const toolMsg = A.repo.addMessage({
+      projectId: src.projectId,
+      threadId: src.threadId,
+      role: 'thread',
+      kind: 'tool_result',
+      content: `Datei ${wtFile} geschrieben; ${src.projectPath}-fremd bleibt`,
+      meta: { name: 'Write', input: JSON.stringify({ file_path: wtFile }), cwd: src.projectPath }
+    })
     const bundle = await exportBundle({ repo: A.repo, projectId: src.projectId, dataDir: A.dataDir, home: A.home, deviceName: 'A' })
 
     expect(bundle.data.roots.map((r) => r.kind).sort()).toEqual(['artifacts', 'claude', 'claude', 'project', 'worktree'])
@@ -62,6 +74,13 @@ describe('Arbeitsstand packen und einspielen', () => {
     expect(B.repo.getProject(src.projectId)!.path).toBe(target.projectPath)
     expect(git(target.projectPath, 'status', '--porcelain')).toBe(git(src.projectPath, 'status', '--porcelain'))
     expect(B.repo.getDocBySlug(null, 'globale-notiz')!.content).toBe('Gilt überall')
+    const wtB = B.repo.getThread(src.threadId)!.worktreePath!
+    const moved = B.repo.db.prepare('SELECT content, meta FROM messages WHERE id = ?').get(toolMsg.id) as { content: string; meta: string }
+    // Geschwisterordner „demo-fremd“ ist nicht das Projekt → nur die Home-Regel greift
+    expect(moved.content).toBe(`Datei ${join(wtB, 'src', 'app.ts')} geschrieben; ${join(B.home, 'Projekte', 'demo')}-fremd bleibt`)
+    const meta = JSON.parse(moved.meta) as { input: string; cwd: string }
+    expect(meta.cwd).toBe(target.projectPath)
+    expect(JSON.parse(meta.input)).toEqual({ file_path: join(wtB, 'src', 'app.ts') })
     expect(B.repo.listDocs(null).filter((d) => d.slug === 'globale-notiz')).toHaveLength(1)
 
     // Erneuter Abgleich: nichts fehlt mehr außer angepassten Verweisen/Transkripten und dem von git status aufgefrischten Index

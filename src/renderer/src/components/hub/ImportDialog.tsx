@@ -6,6 +6,7 @@ import type { Project } from '@shared/types'
 import { act } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { Button, Field, inputCls, Modal } from '../ui'
+import { Select } from '../controls'
 
 export type ImportMode = 'html' | 'file' | 'link'
 type Mode = ImportMode
@@ -16,13 +17,7 @@ export const selectCls = inputCls + ' appearance-none pr-8'
 export function ProjectSelect({ projects, value, onChange, label = 'Projekt' }: { projects: Project[]; value: string; onChange: (id: string) => void; label?: string }) {
   return (
     <Field label={label}>
-      <select className={selectCls} value={value} onChange={(e) => onChange(e.target.value)}>
-        {projects.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </select>
+      <Select label="Projekt" value={value} onChange={onChange} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
     </Field>
   )
 }
@@ -125,13 +120,12 @@ export function ImportDialog({
             <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} />
           </Field>
           <Field label="Quelle">
-            <select className={selectCls} value={source} onChange={(e) => setSource(e.target.value as ArtifactSource)}>
-              {IMPORT_SOURCES.map((s) => (
-                <option key={s} value={s}>
-                  {ARTIFACT_SOURCE_LABELS[s]}
-                </option>
-              ))}
-            </select>
+            <Select
+              label="Quelle"
+              value={source}
+              onChange={(v) => setSource(v as ArtifactSource)}
+              options={IMPORT_SOURCES.map((s) => ({ value: s as string, label: ARTIFACT_SOURCE_LABELS[s] }))}
+            />
           </Field>
         </div>
       </div>

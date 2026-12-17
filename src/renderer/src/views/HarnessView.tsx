@@ -13,6 +13,7 @@ import { act, run, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
 import { cx, ld } from '../lib/format'
 import { toast } from '../lib/toast'
+import { confirmDialog } from '../components/controls'
 
 const STATE_CHIP: Record<HarnessInfo['status'], { label: string; bg: string; fg: string }> = {
   connected: { label: 'Angemeldet', bg: ld('#E3F1EA', 'rgba(124,195,154,0.15)'), fg: ld('#2E6B4C', '#8FD0AB') },
@@ -42,6 +43,9 @@ function HarnessRow({ h, first }: { h: HarnessInfo; first: boolean }) {
           {hint}
         </span>
         {h.models.length > 0 && <span className="truncate text-xs text-faint">Modelle: {h.models.slice(0, 4).join(', ')}</span>}
+        {h.id === 'grok' && (
+          <span className="text-xs text-[#B45309]">Ohne Leitstand-Werkzeuge (Entscheidungen, Checkliste, Memory) – wird nur gewählt, wenn du Grok ausdrücklich nimmst.</span>
+        )}
       </div>
       <span className="flex-none rounded-full px-[9px] py-[3px] text-xs font-medium" style={{ background: chip.bg, color: chip.fg }}>
         {chip.label}
@@ -103,7 +107,7 @@ export function HarnessView() {
             )}
             {harness.missing && (
               <div className="p-4">
-                <Empty title="Harness-Erkennung ist noch nicht verfügbar">Sobald der Dienst läuft, siehst du hier Claude Code, Codex, Gemini CLI und OpenCode mit Login-Status.</Empty>
+                <Empty title="Harness-Erkennung ist noch nicht verfügbar">Sobald der Dienst läuft, siehst du hier Claude Code, Codex, Gemini CLI, OpenCode und Grok Build mit Login-Status.</Empty>
               </div>
             )}
             {harness.data?.map((h, i) => <HarnessRow key={h.id} h={h} first={i === 0} />)}
@@ -192,7 +196,7 @@ export function HarnessView() {
                             label="Löschen"
                             className="h-7 w-7 hover:text-[#A33A31]"
                             onClick={async () => {
-                              if (!confirm('Regel löschen? Neue Threads entscheidet dann wieder der Router.')) return
+                              if (!(await confirmDialog('Regel löschen? Neue Threads entscheidet dann wieder der Router.', { title: 'Regel löschen', confirmLabel: 'Löschen', danger: true }))) return
                               if (await run('routing.deleteRule', r.id)) {
                                 toast.info('Regel gelöscht')
                                 reloadRouting()

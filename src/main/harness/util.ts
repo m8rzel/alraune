@@ -76,6 +76,7 @@ export function searchPath(): string[] {
     join(home, '.npm-global/bin'),
     join(home, '.bun/bin'),
     join(home, '.opencode/bin'),
+    join(home, '.grok/bin'),
     join(home, '.volta/bin'),
     join(home, 'Library/pnpm'),
     join(home, '.orbstack/bin'),

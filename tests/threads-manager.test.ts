@@ -235,7 +235,7 @@ describe('ThreadManager', () => {
     const repo = getRepo()
     // Nur Claude Code verfügbar: kein Ausweich (und nie eine echte CLI aus der Erkennung)
     const info = (id: HarnessId, status: HarnessInfo['status']): HarnessInfo => ({ id, label: id, installed: status !== 'not_installed', binaryPath: null, version: '1', loggedIn: status === 'connected', plan: null, status, detail: null, models: [] })
-    setHarnessInfoProvider(() => [info('claude-code', 'connected'), info('codex', 'not_installed'), info('gemini', 'not_installed'), info('opencode', 'not_installed')])
+    setHarnessInfoProvider(() => [info('claude-code', 'connected'), info('codex', 'not_installed'), info('gemini', 'not_installed'), info('opencode', 'not_installed'), info('grok', 'not_installed')])
     offs.push(() => {
       setHarnessInfoProvider(null)
       clearHarnessLimit()

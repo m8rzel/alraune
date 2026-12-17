@@ -132,7 +132,12 @@
 }
 
 @layer base {
-html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+/* clip statt hidden: hidden lässt sich per focus()/scrollIntoView verschieben – dann rutscht die ganze Oberfläche
+   nach oben und unten bleibt ein leerer Streifen. clip ist kein Scroll-Container. */
+html, body, #root { height: 100%; margin: 0; overflow: clip; }
+/* Während Spalten gezogen werden: Cursor überall, kein Markieren, keine Breiten-Animation */
+body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
+body.col-resizing .resizable-col { transition: none !important; }
 body {
   font-family: var(--font-sans);
   color: var(--c-ink);

@@ -1,7 +1,7 @@
 // Dateisystem-Helfer: Bäume einlesen, Prüfsummen (mit Cache nach Größe+Änderungszeit).
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, lstatSync, readdirSync, readlinkSync, type Stats } from 'node:fs'
-import { join } from 'node:path'
+import { createReadStream, existsSync, lstatSync, readdirSync, readlinkSync, statfsSync, statSync, type Stats } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { DEFAULT_EXCLUDE_FILES, type ManifestEntry } from './types'
 
 const hashCache = new Map<string, string>()
@@ -102,4 +102,41 @@ export async function fileMatches(abs: string, size: number, sha: string): Promi
   } catch {
     return false
   }
+}
+
+/** Nächster existierender Ordner auf dem Weg nach oben (Zielordner gibt es vor dem Import oft noch nicht). */
+function existingAncestor(p: string): string {
+  let cur = p
+  while (!existsSync(cur)) {
+    const up = dirname(cur)
+    if (up === cur) break
+    cur = up
+  }
+  return cur
+}
+
+export interface VolumeSpace {
+  /** Gerätenummer des Dateisystems (gleiches Volume = gleiche Nummer). */
+  dev: number
+  free: number
+}
+
+/**
+ * Freier Platz auf dem Volume, auf dem `p` liegt (bzw. liegen wird).
+ * LEITSTAND_HANDOFF_FREE_BYTES ersetzt den gemessenen Wert – nur zum Simulieren einer vollen Platte.
+ */
+export function volumeSpace(p: string, env: NodeJS.ProcessEnv = process.env): VolumeSpace {
+  const dir = existingAncestor(p)
+  const dev = statSync(dir).dev
+  const fake = Number(env.LEITSTAND_HANDOFF_FREE_BYTES)
+  if (env.LEITSTAND_HANDOFF_FREE_BYTES && Number.isFinite(fake) && fake >= 0) return { dev, free: fake }
+  const fs = statfsSync(dir)
+  return { dev, free: Number(fs.bavail) * Number(fs.bsize) }
+}
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  if (n < 1024 ** 3) return `${(n / 1024 / 1024).toFixed(1)} MB`
+  return `${(n / 1024 ** 3).toFixed(2)} GB`
 }

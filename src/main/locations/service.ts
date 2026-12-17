@@ -110,7 +110,7 @@ export async function checkLocation(projectId: string, location: string): Promis
   r.ok = r.reachable && r.folder === 'exists' && r.clis.length > 0 && (loc.kind !== 'docker' || r.mounted === true)
   if (r.reachable && !r.detail) {
     if (r.folder === 'missing') r.detail = `Arbeitsordner ${project.path} fehlt am Ort.`
-    else if (!r.clis.length) r.detail = 'Keine CLI gefunden (claude, codex, gemini, opencode).'
+    else if (!r.clis.length) r.detail = 'Keine CLI gefunden (claude, codex, gemini, opencode, grok).'
   }
   saveCheck(projectId, r)
   return r

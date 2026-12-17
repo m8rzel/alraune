@@ -32,6 +32,7 @@ import {
 import { PREF, usePref } from '../lib/prefs'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
+import { Select } from '../components/controls'
 
 /** Threads aller Projekte, für Reiter „Chats“ und „Thread öffnen“. */
 function useThreads(projectIds: string[]): Thread[] {
@@ -343,14 +344,15 @@ export function LibraryView() {
             </div>
             <span className="ml-auto flex items-center gap-2 pb-2">
               {artifactTab && (
-                <select aria-label="Typ" className={cx(selectCls, 'h-[30px] flex-none rounded-lg text-[13px]')} style={{ width: 120 }} value={f.kind} onChange={(e) => set({ kind: e.target.value as LibraryFilters['kind'] })}>
-                  <option value="all">Typ: alle</option>
-                  {Object.entries(KIND_TINT).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  label="Typ"
+                  size="sm"
+                  className="w-[120px] flex-none text-[13px]"
+                  width={160}
+                  value={f.kind}
+                  onChange={(v) => set({ kind: v as LibraryFilters['kind'] })}
+                  options={[{ value: 'all', label: 'Typ: alle' }, ...Object.entries(KIND_TINT).map(([k, v]) => ({ value: k, label: v.label }))]}
+                />
               )}
               <MenuButton label="Neu erstellen oder importieren" title="Neu" items={newItems} placement="bottom-end" width={250} className="inline-flex h-8 items-center gap-1 rounded-lg bg-ink px-3 text-[13px] font-medium text-surface hover:opacity-90">
                 <Plus size={14} /> Neu <ChevronDown size={13} />
@@ -370,10 +372,17 @@ export function LibraryView() {
               </div>
               <span className="ml-auto flex items-center gap-1.5">
                 <ProjectFilter projects={projects} value={f.projectId} onChange={(v) => set({ projectId: v })} />
-                <select aria-label="Sortierung" className={cx(selectCls, 'h-[30px] flex-none rounded-full text-xs')} style={{ width: 120 }} value={f.sort} onChange={(e) => set({ sort: e.target.value as LibraryFilters['sort'] })}>
-                  <option value="newest">Neueste</option>
-                  <option value="title">Titel A–Z</option>
-                </select>
+                <Select
+                  label="Sortierung"
+                  size="sm"
+                  className="w-[120px] flex-none rounded-full text-xs"
+                  value={f.sort}
+                  onChange={(v) => set({ sort: v })}
+                  options={[
+                    { value: 'newest' as LibraryFilters['sort'], label: 'Neueste' },
+                    { value: 'title' as LibraryFilters['sort'], label: 'Titel A–Z' }
+                  ]}
+                />
                 <LayoutToggle value={f.layout} onChange={(v) => set({ layout: v })} />
               </span>
             </div>
@@ -381,10 +390,17 @@ export function LibraryView() {
           {!artifactTab && (
             <div className="flex items-center gap-1.5">
               <ProjectFilter projects={projects} value={f.projectId} onChange={(v) => set({ projectId: v })} />
-              <select aria-label="Sortierung" className={cx(selectCls, 'h-[30px] flex-none rounded-full text-xs')} style={{ width: 120 }} value={f.sort} onChange={(e) => set({ sort: e.target.value as LibraryFilters['sort'] })}>
-                <option value="newest">Neueste</option>
-                <option value="title">Titel A–Z</option>
-              </select>
+              <Select
+                label="Sortierung"
+                size="sm"
+                className="w-[120px] flex-none rounded-full text-xs"
+                value={f.sort}
+                onChange={(v) => set({ sort: v })}
+                options={[
+                  { value: 'newest' as LibraryFilters['sort'], label: 'Neueste' },
+                  { value: 'title' as LibraryFilters['sort'], label: 'Titel A–Z' }
+                ]}
+              />
             </div>
           )}
 
@@ -564,14 +580,15 @@ export function LibraryView() {
 
 function ProjectFilter({ projects, value, onChange }: { projects: Project[]; value: string; onChange: (v: string) => void }) {
   return (
-    <select aria-label="Projekt" className={cx(selectCls, 'h-[30px] flex-none rounded-full text-xs')} style={{ width: 170 }} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="all">Alle Projekte</option>
-      {projects.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.name}
-        </option>
-      ))}
-    </select>
+    <Select
+      label="Projekt"
+      size="sm"
+      className="flex-none rounded-full text-xs"
+      width={200}
+      value={value}
+      onChange={onChange}
+      options={[{ value: 'all', label: 'Alle Projekte' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+    />
   )
 }
 

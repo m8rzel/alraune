@@ -4,8 +4,10 @@ import type { HandoffStatus } from '@shared/ipc'
 import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import { exportBundle } from './bundle'
+import { formatBytes } from './files'
 import { newTransferId } from './peer-server'
-import { commitTransfer, fetchLock, sendBundle, type CommitResult, type SendResult } from './transfer'
+import { commitTransfer, fetchHello, fetchLock, sendBundle, type CommitResult, type SendResult } from './transfer'
+import { HANDOFF_PROTOCOL } from './types'
 
 export interface ThreadControl {
   running(projectId: string): string[]
@@ -47,8 +49,20 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
   if (!project) throw new Error('Projekt nicht gefunden')
   if (project.lockedByDevice) throw new Error(`Projekt läuft gerade auf ${project.lockedByDevice} – erst zurückholen`)
 
+  // Vorab: Kann das Ziel diesen Stand vollständig speichern? Ältere Versionen ließen neue Tabellen still fallen.
+  const hello = await fetchHello(target.baseUrl, { signal: deps.signal, timeoutMs: 10_000 }).catch((e: unknown) => {
+    throw explainNetworkError(e, target.name)
+  })
+  const remoteProtocol = Number(hello.protocol ?? hello.version ?? 0)
+  if (!(remoteProtocol >= HANDOFF_PROTOCOL))
+    throw new Error(
+      `Leitstand auf ${target.name} ist zu alt für diesen Gerätewechsel (Protokoll v${remoteProtocol || '?'}, hier v${HANDOFF_PROTOCOL}). Bitte Leitstand dort zuerst aktualisieren – hier bleibt alles unverändert.`
+    )
+
   // Vorab: Hat das Ziel das Projekt aktiv und neuer? (Das Ziel prüft beim Angebot noch einmal.)
-  const remote = await fetchLock(target.baseUrl, projectId, { signal: deps.signal, timeoutMs: 10_000 })
+  const remote = await fetchLock(target.baseUrl, projectId, { signal: deps.signal, timeoutMs: 10_000 }).catch((e: unknown) => {
+    throw explainNetworkError(e, target.name)
+  })
   if (remote.exists && !remote.lockedByDevice && remote.updatedAt && remote.updatedAt > project.updatedAt)
     throw new Error(`Konflikt: ${target.name} hat das Projekt aktiv und einen neueren Stand`)
 
@@ -87,17 +101,21 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
     repo.addEvent('handoff.sent', { target: target.name, threads: paused, sentBytes: transfer.sentBytes, files: transfer.sentPaths.length, warnings: commit.warnings }, projectId)
     status('done', 100, `Läuft jetzt auf ${target.name}`)
     return { transfer, commit, pausedThreadIds: paused }
-  } catch (err) {
+  } catch (raw) {
+    const err = explainNetworkError(raw, target.name)
     // Fehlgeschlagen: hier weiterarbeiten, angehaltene Threads wieder anwerfen
     for (const id of paused) await deps.threads.resume(id, 'Gerätewechsel fehlgeschlagen, läuft hier weiter').catch(() => undefined)
-    status('failed', 0, (err as Error).message)
+    status('failed', 0, err.message)
     throw err
   }
 }
 
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 ** 3) return `${(n / 1024 / 1024).toFixed(1)} MB`
-  return `${(n / 1024 ** 3).toFixed(2)} GB`
+/** „fetch failed“ (undici) in einen verständlichen Satz übersetzen; andere Fehler unverändert. */
+export function explainNetworkError(raw: unknown, targetName: string): Error {
+  const err = raw instanceof Error ? raw : new Error(String(raw))
+  if (err.name === 'TimeoutError') return new Error(`${targetName} antwortet nicht mehr (Zeitüberschreitung). Hier läuft alles weiter; ein neuer Versuch setzt die Übertragung fort.`)
+  if (!(err instanceof TypeError) || err.message !== 'fetch failed') return err
+  const code = (err.cause as { code?: string } | undefined)?.code
+  const what = code === 'ECONNREFUSED' ? 'Leitstand dort ist nicht (mehr) erreichbar' : code ? `Verbindung abgebrochen (${code})` : 'Verbindung abgebrochen'
+  return new Error(`Übertragung zu ${targetName} unterbrochen: ${what}. Hier läuft alles weiter; ein neuer Versuch setzt die Übertragung fort.`)
 }

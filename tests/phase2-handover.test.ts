@@ -99,7 +99,7 @@ describe('Ausweich (rein)', () => {
     expect(pickFallbackHarness('claude-code', ['codex', 'gemini', 'opencode'], av)).toBe('opencode')
     expect(pickFallbackHarness('claude-code', ['codex'], {})).toBe('codex')
     expect(pickFallbackHarness('claude-code', [], { codex: { available: false } })).toBe('gemini')
-    expect(pickFallbackHarness('claude-code', ['codex'], {}, ['codex', 'gemini', 'opencode'])).toBeNull()
+    expect(pickFallbackHarness('claude-code', ['codex'], {}, ['codex', 'gemini', 'opencode', 'grok'])).toBeNull()
     expect(fallbackStatusText('claude-code', 'codex', null)).toBe('Codex übernimmt, weil Claude Code-Limit erreicht ist.')
     expect(availabilityForLocation({}, 'ssh:vps').opencode?.available).toBe(false)
     expect(availabilityForLocation({}, 'local')).toEqual({})
@@ -115,7 +115,7 @@ describe('ThreadManager mit Phase 2', () => {
     codex = new Fake('codex')
     setAdapterForTests('claude-code', claude)
     setAdapterForTests('codex', codex)
-    setHarnessInfoProvider(() => [info('claude-code'), info('codex'), info('gemini', 'not_installed'), info('opencode', 'not_installed')])
+    setHarnessInfoProvider(() => [info('claude-code'), info('codex'), info('gemini', 'not_installed'), info('opencode', 'not_installed'), info('grok', 'not_installed')])
     clearHarnessLimit()
   })
   afterEach(() => {
@@ -189,7 +189,7 @@ describe('ThreadManager mit Phase 2', () => {
   })
 
   it('Limit ohne verfügbaren Ausweich → fehlgeschlagen mit Hinweis', async () => {
-    setHarnessInfoProvider(() => [info('claude-code'), info('codex', 'not_logged_in'), info('gemini', 'not_installed'), info('opencode', 'not_installed')])
+    setHarnessInfoProvider(() => [info('claude-code'), info('codex', 'not_logged_in'), info('gemini', 'not_installed'), info('opencode', 'not_installed'), info('grok', 'not_installed')])
     const repo = getRepo()
     const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-p2plain-')) })
     claude.scripts.push([{ type: 'limit', message: 'Limit' }, { type: 'exit', code: 1 }])

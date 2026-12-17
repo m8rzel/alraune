@@ -178,6 +178,70 @@ export function geminiPermissionArgs(perms: ProjectPermissions): string[] {
   return args
 }
 
+// Ausführungsrelevante Pfade (siehe protectedPathReason in rules.ts), für Grok als Deny-Regeln. Unverwurzelte Muster
+// („**/…“) greifen laut Doku in jeder Tiefe; Read/Edit-Sperren gelten auch für Pfade in Shell-Befehlen.
+const GROK_PROTECTED_GLOBS = [
+  '**/.git/**',
+  '**/.husky/**',
+  '**/.githooks/**',
+  '**/.grok/**',
+  '**/.codex/**',
+  '**/.opencode/**',
+  '**/.claude/**',
+  '**/.gemini/settings.json',
+  '**/.vscode/tasks.json',
+  '**/.gitattributes',
+  '**/.gitmodules',
+  '**/.envrc',
+  '**/.npmrc',
+  '**/.yarnrc',
+  '**/.yarnrc.yml',
+  '**/.pnpmfile.cjs',
+  '**/.mcp.json',
+  '**/.pre-commit-config.yaml',
+  '**/lefthook.yml',
+  '**/.lefthook.yml',
+  '**/opencode.json',
+  '**/opencode.jsonc'
+]
+
+/**
+ * Grok Build (headless kann nicht nachfragen, der Strom ist nur lesend): --permission-mode dontAsk = nur Freigegebenes
+ * und Grok-eigene Nur-lese-Werkzeuge laufen, alles andere wird abgelehnt. Schreiben im Arbeitsordner und in erlaubten
+ * Ordnern per --allow Edit/Write, ausführungsrelevante Dateien per --deny. Shell: nur sichere Präfixe als
+ * „Bash(<präfix> *)“ (Grok vergleicht Präfixe ohne Wortgrenze, deshalb immer mit Leerzeichen); „immer fragen“ und
+ * „abgelehnt“ werden zu --deny. Nach Doku (user-guide 14/22), nicht gegen die echte CLI geprüft.
+ */
+export function grokPermissionArgs(perms: ProjectPermissions | null): string[] {
+  const allow: string[] = ['Edit(./**)', 'Write(./**)']
+  const deny: string[] = []
+  for (const g of GROK_PROTECTED_GLOBS) deny.push(`Edit(${g})`, `Write(${g})`)
+  if (perms) {
+    for (const d of perms.allowedDirs) {
+      const dir = d.replace(/\/+$/, '')
+      if (!dir || /[()]/.test(dir)) continue
+      allow.push(`Edit(${dir}/**)`, `Write(${dir}/**)`)
+    }
+    for (const pre of cliAutoAllowPrefixes(perms)) allow.push(`Bash(${pre} *)`)
+    for (const p of [...perms.deny, ...perms.alwaysAsk]) {
+      const pre = prefixOf(p)
+      if (pre) deny.push(`Bash(${pre}*)`)
+    }
+    // Connectors bindet der Adapter nicht an; MCP-Server aus der Grok-Konfiguration des Nutzers mit gleichem Namen
+    // bekommen die Sperren trotzdem (Grok-Werkzeugnamen: server__werkzeug ohne mcp__).
+    for (const t of perms.denyTools ?? []) {
+      const m = splitMcpToolName(t)
+      if (m && SAFE.test(t)) deny.push(`MCPTool(${m.server}__${m.tool ?? '*'})`)
+    }
+  }
+  const web = perms?.network === 'allow'
+  for (const w of ['WebFetch', 'WebSearch']) (web ? allow : deny).push(w)
+  const args = ['--permission-mode', 'dontAsk']
+  for (const a of [...new Set(allow)]) args.push('--allow', a)
+  for (const d of [...new Set(deny)]) args.push('--deny', d)
+  return args
+}
+
 /**
  * OpenCode: alles Fragwürdige auf „ask“ stellen; die Rückfrage kommt beim Leitstand an (permission.asked) und
  * wird dort gegen die Projekt-Rechte geprüft. Abgelehnte Muster zusätzlich direkt in OpenCode sperren.
@@ -288,6 +352,25 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
           'Keine Rückfrage möglich: Shell-Befehle (auch Muster „ohne Rückfrage“) lehnt Gemini im Hintergrundbetrieb ab, statt zu fragen (nicht live geprüft)',
           '„Immer fragen“ wirkt dadurch wie „abgelehnt“',
           'Dateiänderungen laufen automatisch (auto_edit), auch an ausführungsrelevanten Dateien (.git/, Hooks, .envrc …)'
+        ]
+      }
+    case 'grok':
+      return {
+        harness,
+        level: 'partial',
+        enforced: [
+          'Modus dontAsk: nur Freigegebenes läuft, alles andere lehnt Grok ab (nicht live geprüft)',
+          'Schreiben im Arbeitsordner' + (perms.allowedDirs.length ? ' und in den erlaubten Ordnern' : '') + ' als --allow Edit/Write',
+          'Ausführungsrelevante Dateien (.git/, Hooks, .envrc, .grok/ …) als --deny Edit/Write, gilt auch für Pfade in Shell-Befehlen',
+          'Muster „ohne Rückfrage“ (nur sichere Präfixe) als --allow Bash(<präfix> *), „abgelehnt“ als --deny',
+          perms.network === 'allow' ? 'WebFetch/WebSearch erlaubt' : 'WebFetch/WebSearch gesperrt'
+        ],
+        notEnforced: [
+          'Keine Rückfrage möglich (Ausgabe ist nur lesend): „Immer fragen“ wirkt wie „abgelehnt“',
+          'Ein Muster „ohne Rückfrage“ ohne Argumente (z. B. nur „npm test“) greift nur mit Zusatzargumenten – sonst lehnt Grok ab',
+          'Lesen geht überall: Grok führt Nur-lese-Werkzeuge und Nur-lese-Shell-Befehle (ls, cat, git log …) in jedem Modus ohne Freigabe aus, auch außerhalb des Projekts',
+          'Leitstand-Werkzeuge und Connectors stehen Grok nicht zur Verfügung (keine Laufzeit-Anbindung von MCP-Servern ohne Änderung an ~/.grok); MCP-Server aus der eigenen Grok-Konfiguration bleiben aktiv',
+          ...(perms.network === 'ask' ? ['„Netzwerk: fragen“ wird zu „aus“'] : [])
         ]
       }
   }

@@ -59,8 +59,14 @@ export const PREF = {
   /** Einrichtung beim ersten Start: true = erledigt/übersprungen, false = erneut zeigen. */
   onboardingDone: 'onboardingDone',
   /** Bibliothek: Reiter, Quelle, Projekt, Typ, Sortierung, Raster/Liste (lib/library.ts LibraryFilters). */
-  library: 'library'
+  library: 'library',
+  /** Breite der Seitenleiste in px (ziehbar). */
+  sidebarWidth: 'sidebarWidth',
+  /** Breiten des rechten Panels je Ansicht in px; fehlt ein Wert, gilt die Standardbreite. */
+  rightWidths: 'rightWidths'
 } as const
+
+export const SIDEBAR_WIDTH = { default: 264, min: 208, max: 440, collapseBelow: 160 } as const
 
 export type ProjectSort = 'updated' | 'created' | 'alpha'
 

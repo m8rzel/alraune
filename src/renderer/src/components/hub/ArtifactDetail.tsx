@@ -8,6 +8,7 @@ import { KIND_TINT } from '../../lib/artifacts'
 import { agoShort, cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Button, Modal, Spinner, textareaCls } from '../ui'
+import { Select } from '../controls'
 
 type Tab = 'versions' | 'comments'
 
@@ -135,18 +136,14 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
           <div className="flex items-center gap-2 text-xs text-muted">
             Quelle
             {imported ? (
-              <select
-                aria-label="Quelle"
+              <Select
+                label="Quelle"
+                size="sm"
+                className="h-7 w-auto rounded-md text-xs"
                 value={artifact.source}
-                onChange={(e) => void changeSource(e.target.value as ArtifactSource)}
-                className="h-7 rounded-md border border-[#E3E1DB] bg-white px-1.5 text-xs text-ink outline-none"
-              >
-                {IMPORT_SOURCES.map((s) => (
-                  <option key={s} value={s}>
-                    {ARTIFACT_SOURCE_LABELS[s]}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => void changeSource(v as ArtifactSource)}
+                options={IMPORT_SOURCES.map((s) => ({ value: s as string, label: ARTIFACT_SOURCE_LABELS[s] }))}
+              />
             ) : (
               <span className="font-medium text-ink">{ARTIFACT_SOURCE_LABELS[artifact.source]}</span>
             )}

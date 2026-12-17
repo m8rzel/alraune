@@ -11,6 +11,8 @@ import { toast } from '../lib/toast'
 import { PROJECT_SYMBOLS } from './project-symbols'
 import { ShortcutList } from './ShortcutList'
 import { Button, Field, inputCls, Modal, ProjectIcon, Spinner, textareaCls } from './ui'
+import { Select } from './controls'
+import { BrandSvg, modelBrand } from './HarnessLogo'
 
 function useProject(id: string): Project | undefined {
   return useStore().projects.find((p) => p.id === id)
@@ -265,14 +267,12 @@ export function ProjectSettingsDialog({ projectId, onClose }: { projectId: strin
           <textarea className={cx(textareaCls, 'min-h-[110px]')} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="z. B. „Kurze Antworten, E-Mails nur nach Freigabe“" />
         </Field>
         <Field label="Modell des Koordinators" hint="Gilt ab dem nächsten Zug im Projekt-Chat.">
-          <select className={inputCls} value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">Standardmodell</option>
-            {models.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+          <Select
+            label="Modell"
+            value={model}
+            onChange={setModel}
+            options={[{ value: '', label: 'Standardmodell' }, ...models.map((m) => ({ value: m, label: m, icon: modelBrand(m) ? <BrandSvg id={modelBrand(m)!} size={13} /> : undefined }))]}
+          />
         </Field>
         <Field label="Arbeitsordner">
           <div className="flex items-center gap-2">
@@ -362,7 +362,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
     <Modal title="Über Leitstand" onClose={onClose} width={420}>
       <div className="flex flex-col gap-2 pt-1 pb-1 text-[14px] text-text2">
         <span className="font-serif text-[26px] text-ink">Leitstand</span>
-        <span>Orchestrator für Claude Code, Codex, Gemini CLI und OpenCode mit Projekt-Chat.</span>
+        <span>Orchestrator für Claude Code, Codex, Gemini CLI, OpenCode und Grok Build mit Projekt-Chat.</span>
         <span className="text-[13px] text-muted">
           Version {s.info?.version ?? '–'} · {s.info?.platform ?? ''} · Gerät {s.info?.deviceName ?? '–'}
         </span>

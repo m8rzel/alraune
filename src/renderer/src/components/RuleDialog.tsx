@@ -7,6 +7,7 @@ import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { HarnessChoice, HarnessLogo } from './HarnessLogo'
 import { Button, Field, inputCls, Modal, Switch } from './ui'
+import { Select } from './controls'
 
 const HARNESSES = Object.keys(HARNESS_LABELS) as HarnessId[]
 
@@ -71,14 +72,12 @@ export function RuleDialog({ rule, defaultProjectId, onClose, onSaved }: { rule?
       <div className="flex flex-col gap-4 pt-2">
         <div className="flex gap-3">
           <Field label="Wofür">
-            <select className={inputCls} value={isCustom ? '__custom' : taskKind} onChange={(e) => setTaskKind(e.target.value === '__custom' ? '' : e.target.value)}>
-              {TASK_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {TASK_KIND_LABELS[k]}
-                </option>
-              ))}
-              <option value="__custom">Eigene Aufgabenart …</option>
-            </select>
+            <Select
+              label="Aufgabenart"
+              value={isCustom ? '__custom' : taskKind}
+              onChange={(v) => setTaskKind(v === '__custom' ? '' : v)}
+              options={[...TASK_KINDS.map((k) => ({ value: k as string, label: TASK_KIND_LABELS[k] })), { value: '__custom', label: 'Eigene Aufgabenart …' }]}
+            />
           </Field>
           {isCustom && (
             <Field label="Aufgabenart">
@@ -121,14 +120,12 @@ export function RuleDialog({ rule, defaultProjectId, onClose, onSaved }: { rule?
         </Field>
         <div className="flex items-end gap-3">
           <Field label="Gültigkeit">
-            <select className={inputCls} value={projectId ?? ''} onChange={(e) => setProjectId(e.target.value || null)}>
-              <option value="">Alle Projekte</option>
-              {s.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  Nur {p.name}
-                </option>
-              ))}
-            </select>
+            <Select
+              label="Gilt für"
+              value={projectId ?? ''}
+              onChange={(v) => setProjectId(v || null)}
+              options={[{ value: '', label: 'Alle Projekte' }, ...s.projects.map((p) => ({ value: p.id, label: `Nur ${p.name}` }))]}
+            />
           </Field>
           <label className="flex h-9 flex-none items-center gap-2 text-[13px]">
             <Switch checked={enabled} onChange={setEnabled} label="Regel aktiv" /> Aktiv

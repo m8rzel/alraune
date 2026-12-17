@@ -1,13 +1,14 @@
 // End-to-end: Gerätewechsel zwischen zwei lokalen "Geräten" über den echten Peer-Server auf 127.0.0.1.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { claudeProjectDirName } from '../src/main/handoff/paths'
 import { startPeerServer, type PeerServer } from '../src/main/handoff/peer-server'
-import { performHandoff } from '../src/main/handoff/runner'
+import { explainNetworkError, performHandoff } from '../src/main/handoff/runner'
 import { peerUrl } from '../src/main/handoff/transfer'
-import type { ImportResult } from '../src/main/handoff/bundle'
+import { exportBundle, schemaGaps, type ImportResult } from '../src/main/handoff/bundle'
 import type { PeerVerifier } from '../src/main/handoff/types'
 import { git, makeDevice, setupSource, tempRoot, threadStub, treeHashes, type Device } from './handoff-fixture'
 
@@ -20,6 +21,7 @@ const testVerifier: PeerVerifier = async (ip) => (ip.replace(/^::ffff:/, '') ===
 
 async function serve(dev: Device, resumed: string[] = []) {
   const imports: ImportResult[] = []
+  const progress: { phase: string; detail?: string }[] = []
   const s = await startPeerServer({
     host: '127.0.0.1',
     port: 0,
@@ -28,13 +30,14 @@ async function serve(dev: Device, resumed: string[] = []) {
     home: dev.home,
     deviceName: dev.name,
     verifier: testVerifier,
+    onProgress: (_pid, phase, _pct, detail) => progress.push({ phase, detail }),
     onImported: (r) => {
       imports.push(r)
       resumed.push(...r.resumeThreadIds)
     }
   })
   servers.push(s)
-  return { url: peerUrl('127.0.0.1', s.port), imports }
+  return { url: peerUrl('127.0.0.1', s.port), imports, progress }
 }
 
 const isGitWorktreeRef = (rel: string) => /^\.git\/worktrees\/[^/]+\/gitdir$/.test(rel) || rel === '.git'
@@ -232,5 +235,134 @@ describe('Gerätewechsel end-to-end', () => {
     const res2 = await fetch(`${serverB.url}/leitstand/hello`, { headers: { 'x-leitstand': '1', origin: 'https://evil.example' } })
     expect(res2.status).toBe(403)
     await expect(startPeerServer({ host: '0.0.0.0', port: 0, repo: B.repo, dataDir: B.dataDir, home: B.home, deviceName: 'x', verifier: testVerifier })).rejects.toThrow()
+  })
+  it('altes Ziel (Protokoll v1): Quelle bricht vor dem Anhalten ab, nichts gesperrt', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'MacBook')
+    const src = setupSource(A)
+    // Gegenstelle wie Leitstand bis ecfd788: hello ohne protocol, version 1
+    const old = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ app: 'leitstand', version: 1, deviceName: 'Alt' }))
+    })
+    await new Promise<void>((r) => old.listen(0, '127.0.0.1', () => r()))
+    const port = (old.address() as { port: number }).port
+    const threadsA = threadStub()
+    threadsA.setRunning([src.threadId])
+    try {
+      await expect(
+        performHandoff({ repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadsA.control }, src.projectId, {
+          baseUrl: peerUrl('127.0.0.1', port),
+          name: 'Mac mini'
+        })
+      ).rejects.toThrow(/zu alt.*v1.*v2/)
+    } finally {
+      await new Promise<void>((r) => old.close(() => r()))
+    }
+    expect(threadsA.calls.stopped).toEqual([])
+    expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBeNull()
+  })
+
+  it('Ziel mit älterem Schema lehnt das Angebot ab, statt Felder still zu verwerfen', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'MacBook')
+    const B = makeDevice(root, 'Mac-mini')
+    const src = setupSource(A)
+    const bundle = await exportBundle({ repo: A.repo, projectId: src.projectId, dataDir: A.dataDir, home: A.home, deviceName: A.name })
+    expect(schemaGaps(B.repo, bundle.data)).toEqual([])
+    // Neuere Quelle: zusätzliche Spalte mit Inhalt und eine Tabelle, die B nicht kennt
+    const data = { ...bundle.data, tables: { ...bundle.data.tables, projects: bundle.data.tables.projects.map((r) => ({ ...r, future_col: 'x', empty_col: null })), future_table: [{ id: 1 }] } }
+    expect(schemaGaps(B.repo, data as typeof bundle.data)).toEqual(['projects.future_col', 'future_table'])
+    const serverB = await serve(B)
+    const res = await fetch(`${serverB.url}/leitstand/handoff/offer`, {
+      method: 'POST',
+      headers: { 'x-leitstand': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ transferId: 't1', data, manifest: bundle.manifest })
+    })
+    expect(res.status).toBe(409)
+    const body = (await res.json()) as { error: string; schemaGaps: string[] }
+    expect(body.error).toMatch(/älter.*aktualisieren/)
+    expect(body.schemaGaps).toContain('projects.future_col')
+    expect(B.repo.getProject(src.projectId)).toBeNull()
+  })
+
+  it('zu wenig Platz am Ziel (simuliert): Abbruch vor der Übertragung, Quelle läuft weiter', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'MacBook')
+    const B = makeDevice(root, 'Mac-mini')
+    const src = setupSource(A)
+    const serverB = await serve(B)
+    const threadsA = threadStub()
+    threadsA.setRunning([src.threadId])
+    const sent: number[] = []
+    process.env.LEITSTAND_HANDOFF_FREE_BYTES = String(10 * 1024 * 1024)
+    try {
+      await expect(
+        performHandoff(
+          { repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadsA.control, onSent: (i) => sent.push(i.bytes) },
+          src.projectId,
+          { baseUrl: serverB.url, name: 'Mac mini' }
+        )
+      ).rejects.toThrow(/Zu wenig Platz auf Mac-mini: gebraucht .* frei 10\.0 MB/)
+    } finally {
+      delete process.env.LEITSTAND_HANDOFF_FREE_BYTES
+    }
+    expect(sent).toEqual([])
+    // Auch das Ziel meldet die Ablehnung (sonst stünde eine eigene Rückholung dort ewig bei 5 %)
+    expect(serverB.progress.at(-1)).toMatchObject({ phase: 'failed', detail: expect.stringMatching(/Zu wenig Platz/) })
+    expect(threadsA.calls.resumed).toEqual([src.threadId])
+    expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBeNull()
+    expect(B.repo.getProject(src.projectId)).toBeNull()
+    const staging = join(B.dataDir, 'handoff', 'incoming', src.projectId)
+    expect(existsSync(join(staging, 'offer.json'))).toBe(false)
+    expect(existsSync(join(staging, 'blobs')) ? readdirSync(join(staging, 'blobs')) : []).toEqual([])
+    // Mit genug Platz klappt es danach
+    await performHandoff({ repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadsA.control }, src.projectId, {
+      baseUrl: serverB.url,
+      name: 'Mac mini'
+    })
+    expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBe('Mac mini')
+  })
+  it('Rückweg: neuer Pfad mit Inhalt, den das Ziel schon unter anderem Pfad hat (git-Ref auf denselben Commit)', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'MacBook')
+    const B = makeDevice(root, 'Mac-mini')
+    const src = setupSource(A)
+    const serverB = await serve(B)
+    const serverA = await serve(A)
+    await performHandoff({ repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadStub().control }, src.projectId, { baseUrl: serverB.url, name: 'Mac mini' })
+    const projB = B.repo.getProject(src.projectId)!.path
+    // Auf B: neuer Branch auf denselben Commit (Ref-Datei mit identischem Inhalt wie refs/heads/main) und eine Kopie
+    git(projB, 'branch', 'neu-auf-b')
+    writeFileSync(join(projB, 'README-kopie.md'), readFileSync(join(projB, 'README.md')))
+    const sent: string[] = []
+    const out = await performHandoff(
+      { repo: B.repo, dataDir: B.dataDir, home: B.home, deviceName: B.name, threads: threadStub().control },
+      src.projectId,
+      { baseUrl: serverA.url, name: 'MacBook' }
+    )
+    sent.push(...out.transfer.sentPaths)
+    expect(sent).not.toContain('project/README-kopie.md')
+    expect(readFileSync(join(src.projectPath, 'README-kopie.md'), 'utf8')).toBe(readFileSync(join(src.projectPath, 'README.md'), 'utf8'))
+    expect(git(src.projectPath, 'rev-parse', 'neu-auf-b').trim()).toBe(git(src.projectPath, 'rev-parse', 'main').trim())
+    expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBeNull()
+  })
+  it('Netzfehler werden verständlich gemeldet', async () => {
+    const refused = new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) })
+    expect(explainNetworkError(refused, 'Mac mini').message).toMatch(/^Übertragung zu Mac mini unterbrochen: Leitstand dort ist nicht \(mehr\) erreichbar\. .*neuer Versuch setzt/)
+    const reset = new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNRESET' }) })
+    expect(explainNetworkError(reset, 'Mac mini').message).toContain('Verbindung abgebrochen (ECONNRESET)')
+    const other = new Error('Konflikt: …')
+    expect(explainNetworkError(other, 'Mac mini')).toBe(other)
+    // Gegenstelle stirbt mitten im Lauf: Port ohne Server
+    const root = tempRoot()
+    const A = makeDevice(root, 'MacBook')
+    const src = setupSource(A)
+    const s = await serve(makeDevice(root, 'Tot'))
+    const url = s.url
+    await servers.pop()!.close()
+    await expect(
+      performHandoff({ repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadStub().control }, src.projectId, { baseUrl: url, name: 'Mac mini' })
+    ).rejects.toThrow(/Übertragung zu Mac mini unterbrochen: Leitstand dort ist nicht \(mehr\) erreichbar/)
   })
 })

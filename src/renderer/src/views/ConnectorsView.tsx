@@ -8,6 +8,7 @@ import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch } fr
 import { act, useApi } from '../lib/api'
 import { cx, relTime } from '../lib/format'
 import { toast } from '../lib/toast'
+import { Checkbox, confirmDialog, Select } from '../components/controls'
 
 interface EntryDraft {
   key: string
@@ -110,10 +111,15 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
             <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. linear" />
           </Field>
           <Field label="Verbindung">
-            <select className={selectCls} value={transport} onChange={(e) => setTransport(e.target.value as 'http' | 'stdio')}>
-              <option value="http">HTTP (URL)</option>
-              <option value="stdio">Lokaler Befehl (stdio)</option>
-            </select>
+            <Select
+              label="Verbindung"
+              value={transport}
+              onChange={setTransport}
+              options={[
+                { value: 'http' as 'http' | 'stdio', label: 'HTTP (URL)' },
+                { value: 'stdio' as 'http' | 'stdio', label: 'Lokaler Befehl (stdio)' }
+              ]}
+            />
           </Field>
         </div>
         {transport === 'http' ? (
@@ -122,10 +128,15 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
               <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://mcp.example.com/mcp" />
             </Field>
             <Field label="Anmeldung" hint={auth === 'oauth' ? 'Nach dem Speichern „Anmelden“ klicken – die Anmeldung läuft in deinem Browser.' : undefined}>
-              <select className={selectCls} value={auth} onChange={(e) => setAuth(e.target.value as ConnectorAuth)}>
-                <option value="none">Keine bzw. Kopfzeilen (z. B. API-Token)</option>
-                <option value="oauth">OAuth (Anmeldung im Browser)</option>
-              </select>
+              <Select
+                label="Anmeldung"
+                value={auth}
+                onChange={setAuth}
+                options={[
+                  { value: 'none' as ConnectorAuth, label: 'Keine bzw. Kopfzeilen (z. B. API-Token)' },
+                  { value: 'oauth' as ConnectorAuth, label: 'OAuth (Anmeldung im Browser)' }
+                ]}
+              />
             </Field>
             {auth === 'oauth' && (
               <Field label="Client-ID (optional)" hint="Nur nötig, wenn der Anbieter keine automatische Registrierung kennt. Weiterleitung dann: http://127.0.0.1:33418/callback">
@@ -152,7 +163,7 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
   )
 }
 
-const SOURCE_LABELS: Record<ConnectorImportCandidate['source'], string> = { 'claude-code': 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode' }
+const SOURCE_LABELS: Record<ConnectorImportCandidate['source'], string> = { 'claude-code': 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', grok: 'Grok Build' }
 
 /** Vorhandene MCP-Server aus den CLI-Konfigurationen (nur lesend, Werte maskiert) auswählen und übernehmen. */
 function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (imported: Connector[]) => void | Promise<void> }) {
@@ -200,14 +211,14 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (impor
     >
       <div className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
         <p className="m-0 mb-1 text-xs text-muted">
-          Gelesen aus Claude Code, Codex, Gemini CLI und OpenCode – die Dateien werden nicht verändert. Werte von Kopfzeilen und Umgebungsvariablen landen nur im
+          Gelesen aus Claude Code, Codex, Gemini CLI, OpenCode und Grok Build – die Dateien werden nicht verändert. Werte von Kopfzeilen und Umgebungsvariablen landen nur im
           verschlüsselten Speicher.
         </p>
         {scan.loading && !scan.data && <Spinner />}
         {scan.data && items.length === 0 && <span className="text-[13px] text-muted">Keine MCP-Server in den CLI-Konfigurationen gefunden.</span>}
         {items.map((c) => (
           <label key={c.id} className={cx('flex items-start gap-2.5 border-b border-[#F0EEEA] py-2.5', c.status !== 'new' && !c.duplicateInScan && 'opacity-70')}>
-            <input type="checkbox" className="mt-1" disabled={c.status !== 'new' && !c.duplicateInScan} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
+            <Checkbox className="mt-1" disabled={c.status !== 'new' && !c.duplicateInScan} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[14px] font-medium">{c.name || c.originalName}</span>
@@ -264,7 +275,7 @@ export function ConnectorsView() {
     list.reload()
   }
   const remove = async (c: Connector) => {
-    if (!window.confirm(`Connector „${c.name}“ entfernen? Gespeicherte Werte werden gelöscht.`)) return
+    if (!(await confirmDialog(`Connector „${c.name}“ entfernen? Gespeicherte Werte werden gelöscht.`, { title: 'Connector entfernen', confirmLabel: 'Entfernen', danger: true }))) return
     await act('hub.connectors.delete', c.id)
     list.reload()
   }

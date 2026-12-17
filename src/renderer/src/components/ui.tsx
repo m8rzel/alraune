@@ -162,12 +162,16 @@ export function Modal({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // Ein offener Bestätigungsdialog (controls.tsx) hat Vorrang vor dem Dialog darunter
+        if (document.querySelector('[data-confirm]') && !ref.current?.closest('[data-confirm]')) return
+        // Offene Auswahlliste/Popover (eigener Portal-Layer) schließt zuerst – nicht gleich den ganzen Dialog
+        if (Array.from(document.querySelectorAll('[data-popover-layer]')).some((l) => !ref.current?.contains(l))) return
         e.stopPropagation()
         onClose()
       }
     }
     window.addEventListener('keydown', onKey, true)
-    const first = ref.current?.querySelector<HTMLElement>('input, textarea, select, button[data-autofocus]')
+    const first = ref.current?.querySelector<HTMLElement>('input, textarea, button[aria-haspopup="listbox"], button[data-autofocus]')
     first?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose])

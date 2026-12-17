@@ -50,7 +50,8 @@ export const HARNESS_STYLE: Record<HarnessId, { bg: string; fg: string; bar: str
   'claude-code': { bg: ld('#F8E6DF', 'rgba(217,119,87,0.18)'), fg: ld('#9A4A2E', '#E8A58A'), bar: '#C96A4A', ini: 'CC' },
   codex: { bg: ld('#E3F1EA', 'rgba(124,195,154,0.16)'), fg: ld('#2E6B4C', '#8FD0AB'), bar: '#3A7D5C', ini: 'CX' },
   gemini: { bg: ld('#E5ECFB', 'rgba(138,168,240,0.16)'), fg: ld('#3559B8', '#9DB6F2'), bar: '#3559B8', ini: 'GE' },
-  opencode: { bg: ld('#ECE8FB', 'rgba(167,150,240,0.16)'), fg: ld('#5B46C2', '#B5A8F2'), bar: '#5B46C2', ini: 'OC' }
+  opencode: { bg: ld('#ECE8FB', 'rgba(167,150,240,0.16)'), fg: ld('#5B46C2', '#B5A8F2'), bar: '#5B46C2', ini: 'OC' },
+  grok: { bg: ld('#ECECEA', 'rgba(255,255,255,0.10)'), fg: ld('#1F1F1D', '#E4E3DE'), bar: '#3A3A37', ini: 'GK' }
 }
 
 export function harnessStyle(id: string): { bg: string; fg: string; bar: string; ini: string } {

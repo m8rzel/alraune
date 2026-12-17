@@ -8,6 +8,7 @@ import { useAllArtifacts, type ArtifactRow } from '../lib/artifacts'
 import { useStore } from '../lib/store'
 import { agoShort } from '../lib/format'
 import { Button, ProjectIcon } from '../components/ui'
+import { Select } from '../components/controls'
 
 function greeting(): string {
   const h = new Date().getHours()
@@ -65,18 +66,14 @@ export function HomeView() {
           />
           <div className="flex items-center gap-3.5 px-3 text-[13px] text-ink2">
             {active.length > 0 ? (
-              <label className="relative flex items-center gap-1.5 rounded-md px-1 py-0.5 hover:bg-hover">
-                {project && <ProjectIcon id={project.id} name={project.name} color={project.color} size={16} />}
-                <span>{project?.name ?? 'Projekt'}</span>
-                <ChevronDown size={13} className="text-muted" />
-                <select aria-label="Projekt wählen" className="absolute inset-0 opacity-0" value={pid} onChange={(e) => setPid(e.target.value)}>
-                  {active.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Select
+                label="Projekt wählen"
+                variant="ghost"
+                value={pid}
+                onChange={setPid}
+                width={220}
+                options={active.map((p) => ({ value: p.id, label: p.name, icon: <ProjectIcon id={p.id} name={p.name} color={p.color} size={16} /> }))}
+              />
             ) : (
               <Button size="sm" variant="secondary" onClick={() => s.setDialog({ kind: 'newProject' })}>
                 Neues Projekt

@@ -7,6 +7,16 @@ export function peerPort(): number {
   return Number.isInteger(n) && n > 0 && n < 65536 ? n : DEFAULT_PEER_PORT
 }
 
+/**
+ * Version des Gerätewechsel-Protokolls. Erhöhen, wenn ein älteres Ziel einen neuen Arbeitsstand nicht
+ * vollständig einspielen könnte (neue Tabellen/Felder, geänderte Endpunkte). v1: bis ecfd788 (12 Tabellen),
+ * v2: Projekt-Rechte, Pins, Hub-Artefakte/Docs/Zeitpläne, Schema-Prüfung und Platzprüfung am Ziel.
+ */
+export const HANDOFF_PROTOCOL = 2
+
+/** Reserve, die am Ziel nach dem Einspielen frei bleiben muss. */
+export const FREE_SPACE_RESERVE = 256 * 1024 * 1024
+
 /** Dateien ab dieser Größe gehen in Teilen (mit Wiederaufnahme) über die Leitung. */
 export const CHUNK_SIZE = 8 * 1024 * 1024
 
@@ -112,6 +122,8 @@ export type Row = Record<string, unknown>
 
 export interface BundleData {
   format: 1
+  /** Protokollversion der Quelle (fehlt bei v1). */
+  protocol?: number
   exportedAt: string
   sourceDevice: string
   projectId: string

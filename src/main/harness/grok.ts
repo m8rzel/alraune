@@ -1,0 +1,220 @@
+// Adapter für Grok Build, die offizielle CLI von xAI: `grok --single=… --output-format streaming-json`.
+// NICHT gegen die echte CLI geprüft (auf diesem Mac nicht installiert) – gebaut nach der offiziellen Doku
+// (docs.grok.com/build/cli/headless-scripting und github.com/xai-org/grok-build, user-guide 02, 05, 07, 14, 22;
+// Apache-2.0) und gegen eine Fake-CLI getestet (tests/harness-grok.test.ts).
+// streaming-json: NDJSON mit text, thought, tool_call, tool_call_update, usage, plan, available_commands,
+// end (immer zuletzt), error; unbekannte Typen werden ignoriert.
+// MCP: Grok liest MCP-Server nur aus ~/.grok/config.toml, <projekt>/.grok/config.toml, ~/.claude.json, .cursor/mcp.json
+// und .mcp.json. Das GROK_CONFIG-Overlay ist laut Doku auf weiche Einstellungen beschränkt (keine mcp_servers), eine
+// eigene GROK_HOME je Lauf verlöre den Login. Deshalb bindet der Adapter weder das Leitstand-MCP noch Connectors an –
+// der Weg dafür wäre der ACP-Modus (`grok agent stdio`, mcpServers in session/new).
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type { ProjectPermissions } from '@shared/api/phase2'
+import type { HarnessInfo } from '@shared/types'
+import { grokPermissionArgs } from '../permissions/harness-args'
+import { permissionsForRun } from '../permissions/store'
+import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
+import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
+
+/** Neue Sitzung mit fester ID (`--session-id`), damit Leitstand sie auch bei Abbruch vor dem end-Event kennt. */
+export function buildGrokArgs(input: HarnessRunInput, perms?: ProjectPermissions | null, newSessionId?: string | null): string[] {
+  // „=“-Form: ein Auftrag, der mit „-“ beginnt, wird sonst als Option gelesen
+  const args = [`--single=${input.prompt}`, '--output-format', 'streaming-json', '--cwd', input.location.cwd, '--no-auto-update']
+  if (input.model) args.push('-m', input.model)
+  if (input.effort) args.push('--reasoning-effort', input.effort)
+  if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
+  else if (newSessionId) args.push('--session-id', newSessionId)
+  // Kontext als eigene Systemregeln statt im Auftrag (Grok hat dafür --rules); bei Fortsetzung erneut, kostet nichts
+  if (input.systemContext.trim()) args.push(`--rules=${input.systemContext.trim()}`)
+  args.push(...grokPermissionArgs(perms ?? null))
+  return args
+}
+
+// Annahme: Das Format von Limit-/Rate-Limit-Fehlern ist nicht dokumentiert. Fehlertexte mit diesen Stichworten
+// gelten als Limit (Routing weicht dann auf eine andere Harness aus).
+const LIMIT_RE = /rate.?limit|quota|\b429\b|too many requests|usage limit/i
+
+/** ACP-Inhalt (content[]) eines Werkzeug-Aufrufs zu Text: Textblöcke, Diffs als Pfad. */
+function grokContentText(content: unknown): string {
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((c: any) => {
+      if (!c || typeof c !== 'object') return ''
+      if (c.type === 'content') return toolOutputText(c.content ? [c.content] : [])
+      if (c.type === 'diff') return typeof c.path === 'string' ? `Diff: ${c.path}` : ''
+      if (c.type === 'terminal') return ''
+      return toolOutputText([c])
+    })
+    .filter(Boolean)
+    .join('\n')
+}
+
+export class GrokStreamParser {
+  private sessionAnnounced = false
+  private toolKinds = new Map<string, string>()
+  private finished = new Set<string>()
+  private changed = new Set<string>()
+  private planCount = 0
+  /** Ein error-Event kam (danach endet der Prozess mit Code ≠ 0). */
+  sawError = false
+
+  /** newSessionId: per --session-id vergebene ID, wird mit dem ersten Event gemeldet. */
+  constructor(private newSessionId: string | null = null) {}
+
+  private fileEvents(kind: string | undefined, name: string, input: unknown, locations: unknown): HarnessEvent[] {
+    const out: HarnessEvent[] = []
+    const paths: string[] = []
+    // ACP-Werkzeugart „edit“/„delete“/„move“: betroffene Dateien stehen in locations[].path
+    if ((kind === 'edit' || kind === 'delete' || kind === 'move') && Array.isArray(locations))
+      for (const l of locations) if (l && typeof l.path === 'string') paths.push(l.path)
+    const f = changedFileOf(name, input)
+    if (f) paths.push(f)
+    for (const p of paths) {
+      if (this.changed.has(p)) continue
+      this.changed.add(p)
+      out.push({ type: 'file_changed', path: p })
+    }
+    return out
+  }
+
+  private toolResult(id: string, o: Record<string, any>): HarnessEvent[] {
+    if (this.finished.has(id)) return []
+    this.finished.add(id)
+    const fromContent = grokContentText(o.content)
+    const output = fromContent || (o.rawOutput !== undefined ? toolOutputText(o.rawOutput) : '')
+    return [{ type: 'tool_result', id, output, isError: o.status === 'failed' }]
+  }
+
+  parse(o: Record<string, any>): HarnessEvent[] {
+    const out: HarnessEvent[] = []
+    // Erst melden, wenn die Sitzung wirklich läuft (ein error als erstes Event, z. B. „Couldn't start session“, zählt nicht)
+    if (this.newSessionId && !this.sessionAnnounced && o.type !== 'error') {
+      this.sessionAnnounced = true
+      out.push({ type: 'session', sessionId: this.newSessionId })
+    }
+    switch (o.type) {
+      case 'text':
+        // Stücke einer Antwort, werden aneinandergehängt
+        if (typeof o.data === 'string' && o.data.length) out.push({ type: 'text', text: o.data, partial: true })
+        break
+      case 'tool_call': {
+        const id = String(o.toolCallId ?? '')
+        const name = String(o.toolName ?? o.title ?? o.kind ?? 'tool')
+        const input = o.rawInput ?? {}
+        if (typeof o.kind === 'string') this.toolKinds.set(id, o.kind)
+        let summary = summarizeToolUse(name, input)
+        if (summary === name && typeof o.title === 'string' && o.title.trim()) summary = o.title.trim()
+        out.push({ type: 'tool_use', id, name, input, summary })
+        out.push(...this.fileEvents(o.kind, name, input, o.locations))
+        if (o.status === 'completed' || o.status === 'failed') out.push(...this.toolResult(id, o))
+        break
+      }
+      case 'tool_call_update': {
+        const id = String(o.toolCallId ?? '')
+        out.push(...this.fileEvents(this.toolKinds.get(id), '', null, o.locations))
+        if (o.status === 'completed' || o.status === 'failed') out.push(...this.toolResult(id, o))
+        break
+      }
+      case 'plan': {
+        // Plan der CLI → Checkliste im Thread (ThreadManager erkennt write_todos)
+        if (!Array.isArray(o.entries)) break
+        const todos = o.entries
+          .filter((e: any) => e && typeof e.content === 'string')
+          .map((e: any) => ({ content: e.content, status: e.status }))
+        out.push({ type: 'tool_use', id: `grok-plan-${++this.planCount}`, name: 'write_todos', input: { todos }, summary: 'Aktualisiert die Checkliste' })
+        break
+      }
+      case 'error': {
+        this.sawError = true
+        const msg = String(o.message ?? 'Grok-Fehler')
+        out.push(LIMIT_RE.test(msg) ? { type: 'limit', message: msg } : { type: 'error', message: msg })
+        break
+      }
+      case 'max_turns_reached':
+        out.push({ type: 'error', message: 'Grok: maximale Anzahl an Runden erreicht' })
+        break
+      case 'end': {
+        if (typeof o.sessionId === 'string' && o.sessionId && o.sessionId !== this.newSessionId) out.push({ type: 'session', sessionId: o.sessionId })
+        const refusal = o.stopReason === 'refusal'
+        const isError = this.sawError || refusal
+        const u = o.usage && typeof o.usage === 'object' ? o.usage : {}
+        out.push({
+          type: 'result',
+          text: refusal ? 'Grok hat die Anfrage abgelehnt.' : '',
+          isError,
+          costUsd: typeof o.total_cost_usd === 'number' ? o.total_cost_usd : undefined,
+          inputTokens: typeof u.input_tokens === 'number' ? u.input_tokens : undefined,
+          outputTokens: typeof u.output_tokens === 'number' ? u.output_tokens : undefined
+        })
+        break
+      }
+      // thought, usage, available_commands, auto_compact_* und Unbekanntes: nichts anzeigen
+    }
+    return out
+  }
+}
+
+/** Ordner der Grok-Konfiguration (GROK_HOME, sonst ~/.grok). */
+export function grokHome(env: NodeJS.ProcessEnv = process.env): string {
+  return env.GROK_HOME || join(homedir(), '.grok')
+}
+
+export class GrokAdapter implements HarnessAdapter {
+  readonly id = 'grok' as const
+  constructor(private opts: { binary?: string } = {}) {}
+  private bin(): string | null {
+    return this.opts.binary ?? findBinary('grok')
+  }
+
+  async detect(): Promise<HarnessInfo> {
+    const info: HarnessInfo = {
+      id: 'grok',
+      label: 'Grok Build',
+      installed: false,
+      binaryPath: null,
+      version: null,
+      loggedIn: null,
+      plan: null,
+      status: 'not_installed',
+      detail: 'grok nicht gefunden (Installation: `curl -fsSL https://x.ai/cli/install.sh | bash`)',
+      models: ['grok-4.6']
+    }
+    const bin = this.bin()
+    if (!bin) return info
+    info.installed = true
+    info.binaryPath = bin
+    const v = await runQuiet(bin, ['--version'])
+    info.version = v ? extractVersion(v.stdout) : null
+    // Annahme: Grok hat keinen dokumentierten Status-Befehl. Angemeldet = auth.json vorhanden oder XAI_API_KEY gesetzt.
+    // Nur die Existenz wird geprüft – der Inhalt wird nie gelesen oder geloggt.
+    const oauth = existsSync(join(grokHome(), 'auth.json'))
+    const key = !!process.env.XAI_API_KEY
+    info.loggedIn = oauth || key
+    info.plan = oauth ? 'xAI-Konto' : key ? 'API-Key' : null
+    info.status = info.loggedIn ? 'connected' : 'not_logged_in'
+    info.detail = info.loggedIn
+      ? 'Anmeldung nur an der Login-Datei erkannt (Grok hat keinen Status-Befehl) – ein abgelaufener Login fällt erst beim Lauf auf'
+      : 'Nicht angemeldet – im Terminal `grok login` ausführen'
+    return info
+  }
+
+  start(input: HarnessRunInput): HarnessRun {
+    const newSessionId = input.resumeSessionId ? null : randomUUID()
+    const parser = new GrokStreamParser(newSessionId)
+    const perms = permissionsForRun(input.projectId)
+    return spawnJsonlRun({
+      label: 'Grok Build',
+      cmd: this.bin() ?? 'grok',
+      args: buildGrokArgs(input, perms, newSessionId),
+      cwd: input.location.cwd,
+      location: input.location,
+      env: { ...input.env, GROK_DISABLE_AUTOUPDATER: '1' },
+      onJson: (o) => parser.parse(o),
+      // error-Event ohne end: Fehlermeldung steht schon da, kein zweites „beendet mit Code 1“
+      onClose: (_code, _tail, sawResult) => (parser.sawError && !sawResult ? [{ type: 'result', text: '', isError: true }] : [])
+    })
+  }
+}

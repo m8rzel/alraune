@@ -21,7 +21,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
-import { fileMatches, toManifestEntry, walkTree } from './files'
+import { fileMatches, toManifestEntry, volumeSpace, walkTree } from './files'
 import {
   claudeProjectDirName,
   isInside,
@@ -37,6 +37,8 @@ import {
 import {
   BUNDLE_ROOT_KINDS,
   DEFAULT_EXCLUDE_DIRS,
+  FREE_SPACE_RESERVE,
+  HANDOFF_PROTOCOL,
   TABLE_ORDER,
   type BundleData,
   type BundleRoot,
@@ -145,6 +147,7 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
 
   const data: BundleData = {
     format: 1,
+    protocol: HANDOFF_PROTOCOL,
     exportedAt: nowIso(),
     sourceDevice: opts.deviceName,
     projectId: opts.projectId,
@@ -382,6 +385,60 @@ export async function computeMissing(manifest: ManifestEntry[], plan: ImportPlan
   return missing
 }
 
+/**
+ * Was dieses Gerät aus dem Arbeitsstand nicht speichern könnte: Tabellen oder Felder mit Inhalt, die es
+ * hier (noch) nicht gibt – typisch, wenn das Ziel eine ältere Leitstand-Version hat. Ohne Prüfung gingen
+ * diese Daten beim Einspielen still verloren, und die Quelle wäre trotzdem gesperrt.
+ */
+export function schemaGaps(repo: Repo, data: BundleData): string[] {
+  const db = repo.db
+  const gaps: string[] = []
+  const known = new Set<string>(TABLE_ORDER)
+  for (const [table, rows] of Object.entries(data.tables ?? {})) {
+    if (!Array.isArray(rows) || !rows.length) continue
+    if (!known.has(table) || !/^[a-z_]+$/.test(table)) {
+      gaps.push(table)
+      continue
+    }
+    const cols = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name))
+    if (!cols.size) {
+      gaps.push(table)
+      continue
+    }
+    const missing = new Set<string>()
+    for (const r of rows) for (const [k, v] of Object.entries(r)) if (v !== null && v !== undefined && !cols.has(k)) missing.add(k)
+    for (const c of missing) gaps.push(`${table}.${c}`)
+  }
+  return gaps
+}
+
+export interface SpaceCheck {
+  ok: boolean
+  /** Benötigte Bytes je Volume (Zwischenlager + Einspielen + Reserve). */
+  needed: number
+  free: number
+  path: string
+}
+
+/**
+ * Reicht der Platz am Ziel? Empfangene Inhalte liegen erst im Zwischenlager (dataDir) und werden beim
+ * Einspielen an den Zielort kopiert – auf einem gemeinsamen Volume also zweimal, plus Reserve.
+ */
+export function checkFreeSpace(plan: ImportPlan, dataDir: string, missingBytes: number, env: NodeJS.ProcessEnv = process.env): SpaceCheck {
+  const staging = volumeSpace(dataDir, env)
+  const project = volumeSpace(plan.projectPath, env)
+  const checks =
+    staging.dev === project.dev
+      ? [{ ...staging, needed: missingBytes * 2 + FREE_SPACE_RESERVE, path: dataDir }]
+      : [
+          { ...staging, needed: missingBytes + FREE_SPACE_RESERVE, path: dataDir },
+          { ...project, needed: missingBytes + FREE_SPACE_RESERVE, path: plan.projectPath }
+        ]
+  const bad = checks.find((c) => c.free < c.needed)
+  const c = bad ?? checks[0]
+  return { ok: !bad, needed: c.needed, free: c.free, path: c.path }
+}
+
 // ---------------------------------------------------------------- Import
 
 export interface ImportInput {
@@ -409,7 +466,11 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
   const warnings: string[] = []
   const excludeDirs = [...new Set([...(data.excludeDirs ?? []), ...(target.excludeDirs ?? DEFAULT_EXCLUDE_DIRS)])]
   const byPath = new Map<string, ManifestEntry>()
-  for (const e of manifest) byPath.set(e.path, e)
+  const bySha = new Map<string, ManifestEntry[]>()
+  for (const e of manifest) {
+    byPath.set(e.path, e)
+    if (e.type === 'file') bySha.set(e.sha256, [...(bySha.get(e.sha256) ?? []), e])
+  }
 
   // 1. Veraltete Dateien in vollständigen Wurzeln entfernen (rsync --delete, Build-Ordner bleiben)
   let deleted = 0
@@ -457,8 +518,14 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
       kept++
       continue
     }
-    const blob = join(blobDir, e.sha256)
-    if (!existsSync(blob)) throw new Error(`Inhalt fehlt für ${e.path}`)
+    let blob = join(blobDir, e.sha256)
+    if (!existsSync(blob)) {
+      // computeMissing fordert einen Inhalt nicht an, wenn er am Ziel schon unter einem anderen Pfad liegt
+      // (z. B. zwei git-Refs auf denselben Commit). Dann von dort kopieren.
+      const local = await findLocalCopy(plan, bySha.get(e.sha256) ?? [], e)
+      if (!local) throw new Error(`Inhalt fehlt für ${e.path}`)
+      blob = local
+    }
     const cur = safeLstat(dest)
     if (cur?.isDirectory()) rmSync(dest, { recursive: true, force: true })
     const tmp = join(dirname(dest), `.${basename(dest)}.leitstand-tmp`)
@@ -511,6 +578,16 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
   if (data.notes?.missingTranscripts?.length) warnings.push(`Claude-Transkripte nicht gefunden: ${data.notes.missingTranscripts.join(', ')}`)
 
   return { projectId: data.projectId, projectPath: plan.projectPath, plan, resumeThreadIds: data.resumeThreadIds ?? [], written, kept, deleted, warnings }
+}
+
+/** Ziel-Datei eines anderen Manifest-Eintrags mit gleichem Inhalt, die schon stimmt. */
+async function findLocalCopy(plan: ImportPlan, same: ManifestEntry[], self: ManifestEntry): Promise<string | null> {
+  for (const o of same) {
+    if (o.path === self.path) continue
+    const abs = targetPathOf(plan, o.path)
+    if (await fileMatches(abs, o.size, o.sha256)) return abs
+  }
+  return null
 }
 
 function safeLstat(p: string) {
@@ -635,6 +712,18 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
   }
 }
 
+/** Freitext mit Pfaden (Werkzeug-Ergebnisse wie „Datei … geschrieben“): nur Pfade an Wortgrenzen ersetzen. */
+const TEXT_COLUMNS: Partial<Record<TableName, string[]>> = { messages: ['content'] }
+
+function isJson(s: string): boolean {
+  try {
+    JSON.parse(s)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function transformRow(t: TableName, raw: Row, plan: ImportPlan): Row {
   const row: Row = { ...raw }
   for (const c of PATH_COLUMNS[t] ?? []) if (typeof row[c] === 'string') row[c] = rewritePath(row[c] as string, plan.rules)
@@ -643,11 +732,16 @@ function transformRow(t: TableName, raw: Row, plan: ImportPlan): Row {
   for (const c of JSON_COLUMNS[t] ?? []) {
     if (typeof row[c] !== 'string') continue
     try {
-      row[c] = JSON.stringify(rewriteDeep(JSON.parse(row[c] as string), plan.rules))
+      // Erst ganze Werte (Pfad am Anfang), dann Pfade irgendwo im Text – auch in eingebetteten JSON-Zeichenketten
+      // wie meta.input der Werkzeug-Nachrichten. Ergebnis muss gültiges JSON bleiben, sonst bleibt der erste Schritt.
+      const deep = JSON.stringify(rewriteDeep(JSON.parse(row[c] as string), plan.rules))
+      const text = rewriteText(deep, plan.rules)
+      row[c] = isJson(text) ? text : deep
     } catch {
       /* kein JSON → unverändert */
     }
   }
+  for (const c of TEXT_COLUMNS[t] ?? []) if (typeof row[c] === 'string') row[c] = rewriteText(row[c] as string, plan.rules)
   return row
 }
 

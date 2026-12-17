@@ -2,7 +2,8 @@ import { useEffect } from 'react'
 import { AboutDialog, DeleteProjectDialog, DevicesDialog, FeedbackDialog, ProjectSettingsDialog, RenameProjectDialog, ReorderProjectsDialog, ShortcutsDialog } from './components/appDialogs'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { CommandPalette } from './components/CommandPalette'
-import { HandoffDialog, NewProjectDialog, NewThreadDialog } from './components/dialogs'
+import { HandoffDialog, HandoffNotices, NewProjectDialog, NewThreadDialog } from './components/dialogs'
+import { ConfirmHost, TooltipLayer } from './components/controls'
 import { OnboardingGate } from './components/Onboarding'
 import { Sidebar } from './components/Sidebar'
 import { Toasts } from './components/Toasts'
@@ -144,6 +145,9 @@ function Shell() {
         <OnboardingGate />
       </ErrorBoundary>
       <Toasts />
+      <HandoffNotices />
+      <ConfirmHost />
+      <TooltipLayer />
       <Shortcuts />
     </div>
   )

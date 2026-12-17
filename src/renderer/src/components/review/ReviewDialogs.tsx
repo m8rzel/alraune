@@ -7,6 +7,7 @@ import { act, friendlyError, invoke } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Button, Field, inputCls, Modal, Spinner, textareaCls } from '../ui'
+import { Radio, RadioGroup, Select } from '../controls'
 
 const STATUS_LETTER: Record<DiffFileSummary['status'], { l: string; cls: string; label: string }> = {
   added: { l: 'A', cls: 'text-ok', label: 'hinzugefügt' },
@@ -158,7 +159,7 @@ export function MergeDialog({ thread, onClose, onDone }: { thread: Thread; onClo
           )}
           {p.ok && (
             <>
-              <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Art des Übernehmens">
+              <RadioGroup className="flex flex-col gap-1.5" label="Art des Übernehmens">
                 {(
                   [
                     ['squash', 'Squash', 'Alle Änderungen als ein neuer Commit im Projekt-Branch'],
@@ -166,14 +167,14 @@ export function MergeDialog({ thread, onClose, onDone }: { thread: Thread; onClo
                   ] as const
                 ).map(([k, label, desc]) => (
                   <label key={k} className={cx('flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2', mode === k ? 'border-line3 bg-raised' : 'border-line-soft')}>
-                    <input type="radio" name="merge-mode" checked={mode === k} onChange={() => setMode(k)} className="mt-[3px] accent-[var(--c-accent)]" />
+                    <Radio checked={mode === k} onSelect={() => setMode(k)} className="mt-[3px]" />
                     <span className="flex flex-col">
                       <span className="font-medium text-ink">{label}</span>
                       <span className="text-xs text-muted">{desc}</span>
                     </span>
                   </label>
                 ))}
-              </div>
+              </RadioGroup>
               <Field label="Commit-Nachricht">
                 <input className={inputCls} value={message} onChange={(e) => setMessage(e.target.value)} />
               </Field>
@@ -341,14 +342,12 @@ export function PrDialog({ thread, onClose }: { thread: Thread; onClose: () => v
             <textarea className={cx(textareaCls, 'font-mono text-[12.5px]')} rows={8} value={body} onChange={(e) => setBody(e.target.value)} />
           </Field>
           <Field label="Ziel-Branch">
-            <select className={inputCls} value={base} onChange={(e) => setBase(e.target.value)}>
-              {!st.bases.includes(base) && base && <option value={base}>{base}</option>}
-              {st.bases.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
+            <Select
+              label="Ziel-Branch"
+              value={base}
+              onChange={setBase}
+              options={[...(!st.bases.includes(base) && base ? [base] : []), ...st.bases].map((b) => ({ value: b, label: b }))}
+            />
           </Field>
         </div>
       )}

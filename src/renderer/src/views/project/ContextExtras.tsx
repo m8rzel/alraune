@@ -7,6 +7,7 @@ import { Button, Modal, Spinner } from '../../components/ui'
 import { act, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
+import { Checkbox } from '../../components/controls'
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
@@ -162,7 +163,7 @@ function CleanWorktreesDialog({ projectId, list, onClose, onDone }: { projectId:
         <div className="flex flex-col gap-1.5">
           {list.map((w) => (
             <label key={w.path} className={cx('flex items-start gap-2.5 rounded-xl border border-line px-3 py-2.5 text-[13px]', !w.removable && 'opacity-60')} title={w.path}>
-              <input type="checkbox" className="mt-0.5" disabled={!w.removable} checked={sel.has(w.path)} onChange={() => toggle(w.path)} />
+              <Checkbox className="mt-0.5" disabled={!w.removable} checked={sel.has(w.path)} onChange={() => toggle(w.path)} />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex items-baseline gap-2">
                   <span className="truncate font-medium">{w.threadTitle ?? w.name}</span>

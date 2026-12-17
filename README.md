@@ -7,7 +7,8 @@ in Docker oder per SSH auf einem anderen Rechner.
 ## Voraussetzungen
 
 - macOS auf Apple Silicon, ein aktuelles Node mit npm (entwickelt mit Node 26).
-- Mindestens eine der CLIs installiert und angemeldet: `claude`, `codex`, `gemini` oder `opencode`.
+- Mindestens eine der CLIs installiert und angemeldet: `claude`, `codex`, `gemini`, `opencode` oder `grok` (Grok Build von xAI:
+  `curl -fsSL https://x.ai/cli/install.sh | bash`, dann `grok login`; ohne Leitstand-Werkzeuge und Connectors, siehe docs/ARCHITEKTUR.md).
   Leitstand meldet nie selbst an; die Anmeldung bleibt bei der jeweiligen CLI („Verbinden“ → „Im Terminal anmelden …“ öffnet nur deren
   Login-Befehl im Terminal). Liegt eine CLI nicht im üblichen Pfad, lässt sie sich unter
   auf der Seite Harnesses & Abos über „Verbinden“ → „Pfad zur CLI wählen“ verbinden.
