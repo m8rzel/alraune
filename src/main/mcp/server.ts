@@ -11,6 +11,7 @@ import { registerAppControlMcpTools } from '../accessibility/mcp-tools'
 import { registerBrowserMcpTools } from '../browser/mcp-tools'
 import { getRepo } from '../context'
 import { coordinatorToolDefs } from '../coordinator/tools'
+import { proxyConnectorRequest } from '../hub/connector-proxy'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
 import {
   listArtifactsText,
@@ -301,6 +302,17 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
   const http: Server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      // Connector-Proxy (connector-proxy.ts): gleicher Thread-Token, Zugangsdaten setzt Leitstand ein
+      const proxied = /^\/connector\/([A-Za-z0-9_-]{1,80})$/.exec(url.pathname)
+      if (proxied) {
+        if (!tokenOk(req.headers.authorization, scopeToken(token, url.searchParams.get('project'), url.searchParams.get('thread'), url.searchParams.get('role'))))
+          return sendJson(res, 401, { error: 'Nicht berechtigt' })
+        const scope = scopeFromUrl(url)
+        if (!scope) return sendJson(res, 400, { error: 'Unbekanntes Projekt oder unbekannter Thread' })
+        // Der Koordinator bekommt bewusst keine Connectors (extraMcp: []) – auch nicht über den Proxy
+        if (scope.role === 'coordinator') return sendJson(res, 403, { error: 'Connectors nur in Threads' })
+        return await proxyConnectorRequest(req, res, proxied[1], scope.projectId)
+      }
       if (url.pathname !== '/mcp') return sendJson(res, 404, { error: 'Nicht gefunden' })
       // Token ist an Projekt+Thread gebunden: ein Thread kann sich nicht als anderer ausgeben
       if (!tokenOk(req.headers.authorization, scopeToken(token, url.searchParams.get('project'), url.searchParams.get('thread'), url.searchParams.get('role'))))

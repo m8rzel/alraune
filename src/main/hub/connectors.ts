@@ -294,17 +294,32 @@ function decryptAll(connectorId: string, kind: SecretKind): Record<string, strin
   return out
 }
 
-function specOf(r: Row): McpServerSpec {
+/** Kopfzeilen zum eigentlichen Server: gespeicherte Werte plus OAuth-Zugriffstoken (eigene Authorization geht vor). */
+function upstreamHeaders(r: Row): Record<string, string> {
+  const headers = decryptAll(r.id, 'header')
+  if (r.auth === 'oauth' && !Object.keys(headers).some((h) => h.toLowerCase() === 'authorization')) {
+    const raw = getConnectorSecret(r.id, 'oauth', 'tokens')
+    const tok = raw ? (JSON.parse(raw) as { access_token?: string; token_type?: string }) : null
+    if (tok?.access_token) headers.Authorization = `Bearer ${tok.access_token}`
+  }
+  return headers
+}
+
+/** Proxy-Adresse eines Connectors für einen Lauf (Leitstands MCP-Endpunkt mit Thread-Bezug), siehe connector-proxy.ts. */
+export type ConnectorProxy = (connectorId: string) => { url: string; token: string }
+
+function specOf(r: Row, proxy?: ConnectorProxy): McpServerSpec {
   const spec: McpServerSpec = { name: r.name, transport: r.transport }
   if (r.transport === 'http') {
-    spec.url = r.url
-    const headers = decryptAll(r.id, 'header')
-    // OAuth: Zugriffstoken als Kopfzeile wie bei statischen Kopfzeilen (eine eigene Authorization-Kopfzeile geht vor)
-    if (r.auth === 'oauth' && !Object.keys(headers).some((h) => h.toLowerCase() === 'authorization')) {
-      const raw = getConnectorSecret(r.id, 'oauth', 'tokens')
-      const tok = raw ? (JSON.parse(raw) as { access_token?: string; token_type?: string }) : null
-      if (tok?.access_token) headers.Authorization = `Bearer ${tok.access_token}`
+    // Über den Proxy sieht die Harness nur Leitstands Thread-Token; Kopfzeilen und OAuth-Token bleiben im Hauptprozess
+    if (proxy) {
+      const p = proxy(r.id)
+      spec.url = p.url
+      spec.headers = { Authorization: `Bearer ${p.token}` }
+      return spec
     }
+    spec.url = r.url
+    const headers = upstreamHeaders(r)
     if (Object.keys(headers).length) spec.headers = headers
   } else {
     spec.command = r.command
@@ -319,17 +334,27 @@ function specOf(r: Row): McpServerSpec {
  * Aktive Connectors mit entschlüsselten Werten für die Harness-Adapter (HarnessRunInput.extraMcp).
  * Nicht entschlüsselbare Connectors werden ausgelassen (ohne Werte im Log).
  */
-export function getActiveConnectors(projectId?: string | null): McpServerSpec[] {
+export function getActiveConnectors(projectId?: string | null, proxy?: ConnectorProxy): McpServerSpec[] {
   const out: McpServerSpec[] = []
   for (const r of db().prepare('SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY name').all() as Row[]) {
     if (projectId !== undefined && !activeIn(r, projectId)) continue
     try {
-      out.push(specOf(r))
+      out.push(specOf(r, proxy))
     } catch {
       console.error(`[connectors] „${r.name}“ ausgelassen: gespeicherte Werte lassen sich nicht entschlüsseln`)
     }
   }
   return out
+}
+
+/**
+ * Ziel eines Proxy-Aufrufs: nur aktive HTTP-Connectors, die im Projekt gelten. Werte entschlüsselt – nur im
+ * Hauptprozess verwenden, nie loggen oder an eine Harness geben.
+ */
+export function connectorUpstream(id: string, projectId: string): { id: string; name: string; url: string; auth: ConnectorAuth; headers: Record<string, string> } | null {
+  const r = db().prepare('SELECT * FROM hub_connectors WHERE id = ?').get(id) as Row | undefined
+  if (!r || r.enabled !== 1 || r.transport !== 'http' || !r.url || !activeIn(r, projectId)) return null
+  return { id: r.id, name: r.name, url: r.url, auth: r.auth, headers: upstreamHeaders(r) }
 }
 
 // ---------- Bereich: alle Projekte oder nur bestimmte ----------

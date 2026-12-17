@@ -89,6 +89,13 @@ export function reservedMcpThreadProject(threadId: string): string | null {
   return reservedThreads.get(threadId) ?? null
 }
 
+/** Proxy-Adresse eines Connectors zum selben Bezug wie die MCP-Adresse (gleicher Token, siehe connector-proxy.ts). */
+export function connectorProxyUrl(mcpUrl: string, connectorId: string): string {
+  const u = new URL(mcpUrl)
+  u.pathname = u.pathname.replace(/\/mcp$/, `/connector/${encodeURIComponent(connectorId)}`)
+  return u.toString()
+}
+
 export function setMcpEndpointResolver(fn: typeof resolver): void {
   resolver = fn
 }
