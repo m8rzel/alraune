@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CircleCheck, FolderOpen, Laptop } from 'lucide-react'
-import type { HarnessId, RoutingResolution, Thread } from '@shared/types'
+import type { HarnessId, Project, RoutingResolution, Thread } from '@shared/types'
 import { HARNESS_LABELS, TASK_KINDS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
 import { act, invoke, onUiEvent, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
@@ -8,15 +8,22 @@ import { cx, PROJECT_COLORS } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Button, Field, HarnessBadge, inputCls, Modal, ProgressRing, ProjectIcon, Spinner, textareaCls } from './ui'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
-import { HarnessChoice, HarnessLogo } from './HarnessLogo'
+import { BrandSvg, HarnessChoice, HarnessLogo } from './HarnessLogo'
 import { Select } from './controls'
+import { RepoPicker } from './github/RepoPicker'
 
 export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void; initialPath?: string }) {
   const s = useStore()
+  const [mode, setMode] = useState<'folder' | 'github'>('folder')
   const [name, setName] = useState(() => (initialPath ? (initialPath.split('/').filter(Boolean).pop() ?? '') : ''))
   const [path, setPath] = useState(initialPath ?? '')
   const [color, setColor] = useState(PROJECT_COLORS[s.projects.length % PROJECT_COLORS.length])
   const [busy, setBusy] = useState(false)
+  // Von GitHub: Repo wählen, Zielordner (Vorschlag aus vorhandenen Projekten), klonen → Projekt
+  const [repo, setRepo] = useState<string | null>(null)
+  const defaultDir = useApi('github.defaultCloneDir', mode === 'github' ? [] : null)
+  const [parent, setParent] = useState<string | null>(null)
+  const cloneDir = parent ?? defaultDir.data ?? ''
 
   const pick = async () => {
     const res = await act('projects.pickFolder')
@@ -25,73 +32,124 @@ export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void
       if (!name) setName(res.split('/').filter(Boolean).pop() ?? '')
     }
   }
+  const opened = (p: Project) => {
+    s.reloadProjects()
+    onClose()
+    setTimeout(() => s.openProject(p.id), 50)
+    toast.success(`Projekt „${p.name}“ angelegt`)
+  }
   const create = async () => {
     if (!name.trim() || !path.trim()) return
     setBusy(true)
     const p = await act('projects.create', { name: name.trim(), path: path.trim(), color })
     setBusy(false)
-    if (p) {
-      s.reloadProjects()
-      onClose()
-      setTimeout(() => s.openProject(p.id), 50)
-      toast.success(`Projekt „${p.name}“ angelegt`)
-    }
+    if (p) opened(p)
   }
+  const clone = async () => {
+    if (!repo || !cloneDir) return
+    setBusy(true)
+    const p = await act('github.clone', repo, cloneDir, color)
+    setBusy(false)
+    if (p) opened(p)
+  }
+  const canSubmit = mode === 'folder' ? !!name.trim() && !!path.trim() : !!repo && !!cloneDir
   return (
     <Modal
       title="Neues Projekt"
       onClose={onClose}
+      width={mode === 'github' ? 620 : undefined}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
             Abbrechen
           </Button>
-          <Button variant="primary" disabled={!name.trim() || !path.trim() || busy} onClick={create}>
-            {busy ? 'Lege an …' : 'Projekt anlegen'}
+          <Button variant="primary" disabled={!canSubmit || busy} onClick={mode === 'folder' ? create : clone}>
+            {busy ? (mode === 'github' ? 'Klone …' : 'Lege an …') : mode === 'github' ? 'Klonen und anlegen' : 'Projekt anlegen'}
           </Button>
         </>
       }
     >
-      <form
-        className="flex flex-col gap-4 pt-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void create()
-        }}
-      >
-        <Field label="Name">
-          <div className="flex items-center gap-2">
-            <ProjectIcon name={name || 'Neu'} color={color} size={28} />
-            <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. atelier" />
-          </div>
-        </Field>
-        <Field label="Arbeitsordner" hint="Meist ein Git-Repo. Jeder Thread bekommt darin einen eigenen Worktree.">
-          <div className="flex gap-2">
-            <input className={cx(inputCls, 'font-mono text-[13px]')} value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/…/Projekte/name" />
-            <Button type="button" onClick={pick}>
-              <FolderOpen size={14} /> Wählen
-            </Button>
-          </div>
-        </Field>
-        <Field label="Farbe">
-          <div className="flex gap-2">
-            {PROJECT_COLORS.map((c) => (
-              <button
+      <div className="flex gap-4 border-b border-line-soft" role="tablist">
+        {(['folder', 'github'] as const).map((k) => (
+          <button key={k} role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={cx('-mb-px flex items-center gap-1.5 border-b-2 py-2 text-[13px]', mode === k ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>
+            {k === 'folder' ? <FolderOpen size={14} /> : <BrandSvg id="github" size={14} />}
+            {k === 'folder' ? 'Ordner auf diesem Mac' : 'Von GitHub'}
+          </button>
+        ))}
+      </div>
+      {mode === 'github' ? (
+        <div className="flex flex-col gap-4 pt-3">
+          <RepoPicker selected={repo} onSelect={(r) => setRepo(r.nameWithOwner)} />
+          <Field label="Klonen nach" hint={repo ? `Neuer Ordner: ${cloneDir}/${repo.split('/')[1]} – ein vorhandener Ordner wird nie überschrieben.` : 'Über deine gh-Anmeldung; es wird nichts gepusht.'}>
+            <div className="flex gap-2">
+              <span className="min-w-0 flex-1 truncate rounded-[9px] border border-line2 bg-raised px-3 py-2 font-mono text-[12.5px] text-text2" title={cloneDir}>
+                {cloneDir || '…'}
+              </span>
+              <Button
                 type="button"
-                key={c}
-                aria-label={`Farbe ${c}`}
-                onClick={() => setColor(c)}
-                className={cx('h-6 w-6 rounded-md border-2 transition-transform hover:scale-110', c === color ? 'border-ink' : 'border-transparent')}
-                style={{ background: `color-mix(in srgb, ${c} 22%, white)` }}
+                onClick={async () => {
+                  const res = await act('projects.pickFolder')
+                  if (res) setParent(res)
+                }}
               >
-                <span className="mx-auto block h-2 w-2 rounded-full" style={{ background: c }} />
-              </button>
-            ))}
-          </div>
-        </Field>
-        <button type="submit" hidden />
-      </form>
+                <FolderOpen size={14} /> Ändern
+              </Button>
+            </div>
+          </Field>
+        </div>
+      ) : (
+        <form
+          className="flex flex-col gap-4 pt-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void create()
+          }}
+        >
+          <Field label="Name">
+            <div className="flex items-center gap-2">
+              <ProjectIcon name={name || 'Neu'} color={color} size={28} />
+              <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. atelier" />
+            </div>
+          </Field>
+          <Field label="Arbeitsordner" hint="Meist ein Git-Repo. Jeder Thread bekommt darin einen eigenen Worktree.">
+            <div className="flex gap-2">
+              <input className={cx(inputCls, 'font-mono text-[13px]')} value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/…/Projekte/name" />
+              <Button type="button" onClick={pick}>
+                <FolderOpen size={14} /> Wählen
+              </Button>
+            </div>
+          </Field>
+          <ColorRow color={color} onChange={setColor} />
+          <button type="submit" hidden />
+        </form>
+      )}
+      {mode === 'github' && (
+        <div className="pt-4">
+          <ColorRow color={color} onChange={setColor} />
+        </div>
+      )}
     </Modal>
+  )
+}
+
+function ColorRow({ color, onChange }: { color: string; onChange: (c: string) => void }) {
+  return (
+    <Field label="Farbe">
+      <div className="flex gap-2">
+        {PROJECT_COLORS.map((c) => (
+          <button
+            type="button"
+            key={c}
+            aria-label={`Farbe ${c}`}
+            onClick={() => onChange(c)}
+            className={cx('h-6 w-6 rounded-md border-2 transition-transform hover:scale-110', c === color ? 'border-ink' : 'border-transparent')}
+            style={{ background: `color-mix(in srgb, ${c} 22%, white)` }}
+          >
+            <span className="mx-auto block h-2 w-2 rounded-full" style={{ background: c }} />
+          </button>
+        ))}
+      </div>
+    </Field>
   )
 }
 

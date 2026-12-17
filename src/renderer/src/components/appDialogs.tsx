@@ -13,6 +13,7 @@ import { ShortcutList } from './ShortcutList'
 import { Button, Field, inputCls, Modal, ProjectIcon, Spinner, textareaCls } from './ui'
 import { Select } from './controls'
 import { BrandSvg, modelBrand } from './HarnessLogo'
+import { ProjectConnectors, ProjectGithub } from './project/ProjectIntegrations'
 
 function useProject(id: string): Project | undefined {
   return useStore().projects.find((p) => p.id === id)
@@ -283,6 +284,12 @@ export function ProjectSettingsDialog({ projectId, onClose }: { projectId: strin
               <FolderOpen size={14} /> Im Finder
             </Button>
           </div>
+        </Field>
+        <Field label="GitHub">
+          <ProjectGithub project={p} />
+        </Field>
+        <Field label="Connectors (MCP) in diesem Projekt">
+          <ProjectConnectors projectId={p.id} />
         </Field>
         <div className="flex gap-4 text-xs text-muted">
           <span>Angelegt {new Date(p.createdAt).toLocaleDateString('de-DE')}</span>

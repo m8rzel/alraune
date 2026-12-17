@@ -20,6 +20,7 @@ import { registerLocationsIpc } from './locations/ipc'
 import { registerPhase2Ipc } from './permissions/ipc'
 import { registerProjectToolsIpc } from './projects/ipc'
 import { registerReviewIpc } from './review/ipc'
+import { registerGithubIpc } from './github/ipc'
 import { registerThreadIpc } from './threads/ipc'
 import { rememberRunningAtQuit } from './threads/interrupted'
 import { runningCount, stopAllThreads } from './threads/manager'
@@ -105,6 +106,7 @@ app.whenReady().then(async () => {
   registerBrowserIpc()
   registerLocationsIpc()
   registerHubIpc()
+  registerGithubIpc()
   registerHarnessLoginIpc()
   registerUiIpc()
   registerSearchIpc()

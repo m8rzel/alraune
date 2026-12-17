@@ -34,8 +34,11 @@ src/main/accessibility/    App-Steuerung per Bedienungshilfen (MCP app_*, Rechte
 src/main/locations/        Arbeitsorte Docker und SSH (Erkennung, Ordner, Container, entfernter Start mit MCP-Tunnel)
 src/main/dictation/        Diktat über nativen Swift-Helfer (native/dictation, Spracherkennung nur auf dem Gerät),
                            ein Prozess zugleich, endet bei Stopp, Fenster zu/Neuladen, App-Ende oder nach 10 min
+src/main/github/           GitHub über die gh-CLI des Nutzers: Status, Repos (nur lesend), Klonen als Projekt, Repo als Remote
+                           eintragen (origin bzw. „github“ neben fremdem origin, mit Prüfung der gemeinsamen Geschichte); nie anmelden, nie pushen
 src/main/hub/              Bibliothek (Artefakt-Versionen, Kommentare), Docs, geplante Aufgaben, Connectors
-                           (Import aus CLI-Konfigs nur lesend, OAuth mit PKCE/Loopback, Werkzeug-Rechte je Connector)
+                           (Import aus CLI-Konfigs nur lesend, OAuth mit PKCE/Loopback, Werkzeug-Rechte je Connector,
+                           Bereich je Connector: alle Projekte mit Abschalten je Projekt oder nur ausgewählte, inkl. „Ohne Projekt“)
 src/renderer/              Oberfläche
 tests/                     vitest (läuft unter Electron-Node: `npm test`)
 ```

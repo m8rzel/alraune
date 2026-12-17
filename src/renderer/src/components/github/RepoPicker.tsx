@@ -1,0 +1,101 @@
+// Auswahl eines GitHub-Repos über die gh-CLI des Nutzers: Konto/Organisation, Suche, Liste (nur lesend).
+import { useMemo, useState } from 'react'
+import { Lock, RefreshCw, Search } from 'lucide-react'
+import type { GithubRepo } from '@shared/api/github'
+import { useApi } from '../../lib/api'
+import { cx, relTime } from '../../lib/format'
+import { Select } from '../controls'
+import { BrandSvg } from '../HarnessLogo'
+import { IconButton, Spinner } from '../ui'
+
+/** Hinweis, wenn gh fehlt oder nicht angemeldet ist; sonst null. Leitstand meldet nie selbst an. */
+export function GithubStatusHint() {
+  const st = useApi('github.status', [])
+  if (st.loading && !st.data) return <div className="flex items-center gap-2 text-[13px] text-muted"><Spinner /> Prüfe GitHub-CLI …</div>
+  if (!st.data || (st.data.installed && st.data.loggedIn)) return null
+  return (
+    <div className="flex flex-col gap-1 rounded-xl border border-line2 bg-raised px-3.5 py-3 text-[13px]">
+      <b className="font-medium">{st.data.installed ? 'GitHub-CLI nicht angemeldet' : 'GitHub-CLI fehlt'}</b>
+      <span className="text-text2">{st.data.hint}</span>
+      <span className="text-muted">Danach hier auf „Neu laden“ – Leitstand nutzt nur deine vorhandene Anmeldung.</span>
+    </div>
+  )
+}
+
+export function RepoPicker({ selected, onSelect, maxHeight = 300 }: { selected: string | null; onSelect: (r: GithubRepo) => void; maxHeight?: number }) {
+  const status = useApi('github.status', [])
+  const ready = !!status.data?.installed && !!status.data?.loggedIn
+  const owners = useApi('github.owners', ready ? [] : null)
+  const [owner, setOwner] = useState('')
+  const repos = useApi('github.repos', ready ? [owner || null] : null)
+  const [q, setQ] = useState('')
+  const list = useMemo(() => {
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean)
+    return (repos.data ?? []).filter((r) => terms.every((t) => `${r.nameWithOwner} ${r.description ?? ''}`.toLowerCase().includes(t)))
+  }, [repos.data, q])
+
+  if (!ready)
+    return (
+      <div className="flex flex-col gap-2">
+        <GithubStatusHint />
+        {!status.loading && (
+          <button className="self-start text-[13px] text-muted underline hover:text-ink" onClick={() => status.reload()}>
+            Neu laden
+          </button>
+        )}
+      </div>
+    )
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <div className="w-[190px] flex-none">
+        <Select
+          label="Konto oder Organisation"
+          value={owner}
+          onChange={setOwner}
+          width={190}
+          options={[{ value: '', label: status.data?.account ?? 'Eigenes Konto', icon: <BrandSvg id="github" size={14} /> }, ...(owners.data ?? []).map((o) => ({ value: o, label: o }))]}
+        />
+        </div>
+        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-[9px] border border-line2 bg-raised px-2.5">
+          <Search size={14} className="flex-none text-muted" />
+          <input aria-label="Repos durchsuchen" className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Repo suchen" autoFocus />
+        </label>
+        <IconButton label="Liste neu laden" className="h-9 w-9" onClick={() => repos.reload()}>
+          <RefreshCw size={14} />
+        </IconButton>
+      </div>
+      <div role="listbox" aria-label="GitHub-Repos" className="flex flex-col overflow-y-auto rounded-xl border border-line2" style={{ maxHeight }}>
+        {repos.loading && !repos.data ? (
+          <div className="flex items-center gap-2 px-3 py-3 text-[13px] text-muted">
+            <Spinner /> Lade Repos …
+          </div>
+        ) : repos.error ? (
+          <div className="px-3 py-3 text-[13px] text-danger">{repos.error}</div>
+        ) : list.length === 0 ? (
+          <div className="px-3 py-3 text-[13px] text-muted">{q ? 'Kein Repo passt zur Suche.' : 'Keine Repos gefunden.'}</div>
+        ) : (
+          list.map((r) => (
+            <button
+              key={r.nameWithOwner}
+              role="option"
+              aria-selected={selected === r.nameWithOwner}
+              onClick={() => onSelect(r)}
+              className={cx('flex items-center gap-2.5 border-b border-line-soft px-3 py-2 text-left last:border-b-0', selected === r.nameWithOwner ? 'bg-hover' : 'hover:bg-hover')}
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex items-center gap-1.5 truncate text-[13.5px]">
+                  <span className="truncate">{r.nameWithOwner}</span>
+                  {r.isPrivate && <Lock size={12} className="flex-none text-muted" aria-label="privat" />}
+                  {r.isFork && <span className="flex-none text-xs text-muted">Fork</span>}
+                </span>
+                {r.description && <span className="truncate text-xs text-muted">{r.description}</span>}
+              </span>
+              {r.updatedAt && <span className="flex-none text-xs text-muted">{relTime(r.updatedAt)}</span>}
+            </button>
+          ))
+        )}
+      </div>
+    </div>
+  )
+}

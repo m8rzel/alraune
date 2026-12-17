@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
-import { checkConnector, deleteConnector, listConnectors, saveConnector, setConnectorEnabled, setSecretCipher } from './connectors'
+import { checkConnector, connectorsForProject, deleteConnector, listConnectors, saveConnector, setConnectorEnabled, setConnectorInProject, setConnectorScope, setSecretCipher } from './connectors'
 import { addDocComment, createDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
   addComment,
@@ -146,4 +146,7 @@ export function registerHubIpc(): void {
   handle('hub.connectors.delete', (id) => {
     deleteConnector(id)
   })
+  handle('hub.connectors.setScope', (id, scope, projectIds) => setConnectorScope(id, scope, projectIds ?? []))
+  handle('hub.connectors.forProject', (projectId) => connectorsForProject(projectId))
+  handle('hub.connectors.setForProject', (id, projectId, on) => setConnectorInProject(id, projectId, on))
 }

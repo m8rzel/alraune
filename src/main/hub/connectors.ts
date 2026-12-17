@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorView, McpServerSpec } from '@shared/api/hub'
+import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorScope, ConnectorView, McpServerSpec, ProjectConnector } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 
@@ -170,9 +170,14 @@ export function clearOAuth(id: string, keepClient = false): void {
 function toView(r: Row): ConnectorView {
   const masked = (kind: SecretKind) => secretsOf(r.id, kind).map((s) => ({ key: s.key, hasValue: !!s.value_enc }))
   const auth: ConnectorAuth = r.auth === 'oauth' ? 'oauth' : 'none'
+  const scopes = db().prepare('SELECT project_id, mode FROM hub_connector_scopes WHERE connector_id = ?').all(r.id) as { project_id: string; mode: string }[]
+  const scope: ConnectorScope = r.scope === 'only' ? 'only' : 'all'
   return {
     auth,
     ...(auth === 'oauth' ? { oauth: oauthState(r) } : {}),
+    scope,
+    onlyIn: scopes.filter((x) => x.mode === 'only').map((x) => x.project_id),
+    offIn: scopes.filter((x) => x.mode === 'off').map((x) => x.project_id),
     id: r.id,
     name: r.name,
     transport: r.transport,
@@ -314,9 +319,10 @@ function specOf(r: Row): McpServerSpec {
  * Aktive Connectors mit entschlüsselten Werten für die Harness-Adapter (HarnessRunInput.extraMcp).
  * Nicht entschlüsselbare Connectors werden ausgelassen (ohne Werte im Log).
  */
-export function getActiveConnectors(): McpServerSpec[] {
+export function getActiveConnectors(projectId?: string | null): McpServerSpec[] {
   const out: McpServerSpec[] = []
   for (const r of db().prepare('SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY name').all() as Row[]) {
+    if (projectId !== undefined && !activeIn(r, projectId)) continue
     try {
       out.push(specOf(r))
     } catch {
@@ -324,6 +330,53 @@ export function getActiveConnectors(): McpServerSpec[] {
     }
   }
   return out
+}
+
+// ---------- Bereich: alle Projekte oder nur bestimmte ----------
+
+function scopeMode(connectorId: string, projectId: string): string | null {
+  const r = db().prepare('SELECT mode FROM hub_connector_scopes WHERE connector_id = ? AND project_id = ?').get(connectorId, projectId) as { mode: string } | undefined
+  return r?.mode ?? null
+}
+
+/** Gilt der Connector in diesem Projekt? (unabhängig vom globalen Schalter „aktiv“) */
+function activeIn(r: Row, projectId: string | null): boolean {
+  if (!projectId) return r.scope !== 'only'
+  const mode = scopeMode(r.id, projectId)
+  return r.scope === 'only' ? mode === 'only' : mode !== 'off'
+}
+
+/** Bereich setzen: 'all' (überall, Abschaltungen je Projekt bleiben) oder 'only' für die genannten Projekte. */
+export function setConnectorScope(id: string, scope: ConnectorScope, projectIds: string[] = []): ConnectorView {
+  row(id)
+  const repo = getRepo()
+  for (const p of projectIds) if (!repo.getProject(p)) throw new Error('Projekt nicht gefunden')
+  db().transaction(() => {
+    db().prepare('UPDATE hub_connectors SET scope = ?, updated_at = ? WHERE id = ?').run(scope, nowIso(), id)
+    db().prepare("DELETE FROM hub_connector_scopes WHERE connector_id = ? AND mode = 'only'").run(id)
+    if (scope === 'only') {
+      const ins = db().prepare("INSERT OR REPLACE INTO hub_connector_scopes (connector_id, project_id, mode) VALUES (?, ?, 'only')")
+      for (const p of new Set(projectIds)) ins.run(id, p)
+    }
+  })()
+  return getConnector(id)
+}
+
+/** In einem Projekt ein- oder ausschalten – passend zum Bereich des Connectors. */
+export function setConnectorInProject(id: string, projectId: string, on: boolean): ConnectorView {
+  const r = row(id)
+  if (!getRepo().getProject(projectId)) throw new Error('Projekt nicht gefunden')
+  const del = db().prepare('DELETE FROM hub_connector_scopes WHERE connector_id = ? AND project_id = ?')
+  const put = db().prepare('INSERT OR REPLACE INTO hub_connector_scopes (connector_id, project_id, mode) VALUES (?, ?, ?)')
+  if (r.scope === 'only') on ? put.run(id, projectId, 'only') : del.run(id, projectId)
+  else on ? del.run(id, projectId) : put.run(id, projectId, 'off')
+  db().prepare('UPDATE hub_connectors SET updated_at = ? WHERE id = ?').run(nowIso(), id)
+  return getConnector(id)
+}
+
+/** Alle Connectors mit „gilt hier?“ für ein Projekt (auch „Ohne Projekt“). */
+export function connectorsForProject(projectId: string): ProjectConnector[] {
+  return (db().prepare('SELECT * FROM hub_connectors ORDER BY name').all() as Row[]).map((r) => ({ connector: toView(r), inProject: activeIn(r, projectId) }))
 }
 
 // ---------- Status prüfen ----------

@@ -1,14 +1,17 @@
 // Connectors: eigene MCP-Server (http oder stdio), gelten für alle Harnesses. Werte nur maskiert, nie zurückgelesen.
 import { useState } from 'react'
 import { Download, KeyRound, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
-import type { ConnectorAuth, ConnectorImportCandidate, ConnectorInput, ConnectorView as Connector } from '@shared/api/hub'
+import type { ConnectorAuth, ConnectorImportCandidate, ConnectorInput, ConnectorScope, ConnectorView as Connector } from '@shared/api/hub'
+import { INBOX_PROJECT_ID } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { selectCls } from '../components/hub/ImportDialog'
 import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch } from '../components/ui'
-import { act, useApi } from '../lib/api'
+import { act, invoke, useApi } from '../lib/api'
+import { useStore } from '../lib/store'
+import { ProjectConnectors } from '../components/project/ProjectIntegrations'
 import { cx, relTime } from '../lib/format'
 import { toast } from '../lib/toast'
-import { Checkbox, confirmDialog, Select } from '../components/controls'
+import { Checkbox, confirmDialog, Radio, RadioGroup, Select } from '../components/controls'
 
 interface EntryDraft {
   key: string
@@ -66,6 +69,8 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
   const [env, setEnv] = useState<EntryDraft[]>((initial?.env ?? []).map((h) => ({ key: h.key, value: '', hasValue: h.hasValue })))
   const [auth, setAuth] = useState<ConnectorAuth>(initial?.auth ?? 'none')
   const [clientId, setClientId] = useState(initial?.oauth?.clientId ?? '')
+  const [scope, setScope] = useState<ConnectorScope>(initial?.scope ?? 'all')
+  const [onlyIn, setOnlyIn] = useState<string[]>(initial?.onlyIn ?? [])
   const [busy, setBusy] = useState(false)
   const toInput = (list: EntryDraft[]) => list.filter((e) => e.key.trim()).map((e) => ({ key: e.key.trim(), value: e.value ? e.value : null }))
   const submit = async () => {
@@ -84,6 +89,10 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
     setBusy(true)
     const saved = await act('hub.connectors.save', input)
     if (!saved) return setBusy(false)
+    // „Ohne Projekt“ gibt es erst nach dem ersten Chat – bei Auswahl jetzt anlegen
+    if (scope === 'only' && onlyIn.includes(INBOX_PROJECT_ID)) await invoke('inbox.ensure').catch(() => undefined)
+    const scoped = await act('hub.connectors.setScope', saved.id, scope, scope === 'only' ? onlyIn : [])
+    if (!scoped) return setBusy(false)
     // gleich prüfen, damit der Status stimmt
     const checked = await act('hub.connectors.check', saved.id)
     setBusy(false)
@@ -99,7 +108,7 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
           <Button variant="ghost" onClick={onClose}>
             Abbrechen
           </Button>
-          <Button variant="primary" disabled={busy || !name.trim() || (transport === 'http' ? !url.trim() : !command.trim())} onClick={() => void submit()}>
+          <Button variant="primary" disabled={busy || !name.trim() || (transport === 'http' ? !url.trim() : !command.trim()) || (scope === 'only' && onlyIn.length === 0)} onClick={() => void submit()}>
             {busy ? <Spinner /> : null} Speichern und prüfen
           </Button>
         </>
@@ -158,9 +167,54 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
             <EntryEditor label="Umgebungsvariablen" keyPlaceholder="API_KEY" entries={env} onChange={setEnv} />
           </>
         )}
+        <ScopeEditor scope={scope} onlyIn={onlyIn} onScope={setScope} onOnlyIn={setOnlyIn} />
       </div>
     </Modal>
   )
+}
+
+/** Gilt für: alle Projekte oder nur ausgewählte (inkl. „Ohne Projekt“ für Chats). Abschalten je Projekt geht in den Projekt-Einstellungen. */
+function ScopeEditor({ scope, onlyIn, onScope, onOnlyIn }: { scope: ConnectorScope; onlyIn: string[]; onScope: (s: ConnectorScope) => void; onOnlyIn: (ids: string[]) => void }) {
+  const s = useStore()
+  const targets = [{ id: INBOX_PROJECT_ID, name: 'Ohne Projekt (Chats)' }, ...s.projects.filter((p) => !p.archived).map((p) => ({ id: p.id, name: p.name }))]
+  const toggle = (id: string, on: boolean) => onOnlyIn(on ? [...new Set([...onlyIn, id])] : onlyIn.filter((x) => x !== id))
+  return (
+    <Field label="Gilt für" hint="Änderungen gelten ab dem nächsten Lauf eines Threads. Einzelne Projekte schaltest du auch in deren Einstellungen ab.">
+      <div className="flex flex-col gap-2">
+        <RadioGroup label="Gilt für" className="flex gap-5">
+          {(
+            [
+              ['all', 'Alle Projekte und Chats'],
+              ['only', 'Nur ausgewählte']
+            ] as const
+          ).map(([k, text]) => (
+            <label key={k} className="flex cursor-pointer items-center gap-2 text-[13.5px]">
+              <Radio checked={scope === k} onSelect={() => onScope(k)} label={text} />
+              {text}
+            </label>
+          ))}
+        </RadioGroup>
+        {scope === 'only' && (
+          <div className="flex max-h-[160px] flex-col gap-1.5 overflow-y-auto rounded-xl border border-line2 px-3 py-2">
+            {targets.map((t) => (
+              <label key={t.id} className="flex items-center gap-2 text-[13.5px]">
+                <Checkbox checked={onlyIn.includes(t.id)} onChange={(v) => toggle(t.id, v)} label={t.name} />
+                <span className={t.id === INBOX_PROJECT_ID ? 'text-text2' : ''}>{t.name}</span>
+              </label>
+            ))}
+            {onlyIn.length === 0 && <span className="text-xs text-danger">Mindestens ein Projekt wählen</span>}
+          </div>
+        )}
+      </div>
+    </Field>
+  )
+}
+
+/** Kurztext zum Bereich für die Liste. */
+function scopeText(c: Connector, names: Map<string, string>): string {
+  const name = (id: string) => (id === INBOX_PROJECT_ID ? 'Ohne Projekt' : (names.get(id) ?? 'gelöschtes Projekt'))
+  if (c.scope === 'only') return c.onlyIn.length ? `Nur: ${c.onlyIn.map(name).join(', ')}` : 'Nur ausgewählte – keins gewählt'
+  return c.offIn.length ? `Alle Projekte, aus in: ${c.offIn.map(name).join(', ')}` : 'Alle Projekte und Chats'
 }
 
 const SOURCE_LABELS: Record<ConnectorImportCandidate['source'], string> = { 'claude-code': 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', grok: 'Grok Build' }
@@ -252,6 +306,8 @@ export function ConnectorsView() {
   const [importing, setImporting] = useState(false)
   const [checking, setChecking] = useState<string | null>(null)
   const items = list.data ?? []
+  const s = useStore()
+  const projectNames = new Map(s.projects.map((p) => [p.id, p.name]))
 
   const check = async (c: Connector) => {
     setChecking(c.id)
@@ -296,7 +352,7 @@ export function ConnectorsView() {
               <Plus size={14} /> Connector hinzufügen
             </Button>
           </div>
-          <p className="m-0 -mt-2 text-[13px] leading-normal text-muted">Eigene MCP-Server stehen jedem Thread zur Verfügung, egal mit welcher Harness er läuft.</p>
+          <p className="m-0 -mt-2 text-[13px] leading-normal text-muted">Eigene MCP-Server stehen jedem Thread zur Verfügung, egal mit welcher Harness er läuft – in allen Projekten oder nur in ausgewählten, auch für Chats ohne Projekt.</p>
           {list.loading && !list.data && <Spinner />}
           {list.data && items.length === 0 && (
             <Empty title="Noch keine Connectors" icon={<Plug size={18} />}>
@@ -317,6 +373,7 @@ export function ConnectorsView() {
                     />
                     <span className="text-[14px] font-medium">{c.name}</span>
                     <span className="rounded-md bg-[#F3F1EC] px-1.5 text-[11px] text-[#4A4945]">{c.transport === 'http' ? 'HTTP' : 'stdio'}</span>
+                    <span className="truncate text-xs text-muted">{scopeText(c, projectNames)}</span>
                   </div>
                   <div className="truncate font-mono text-xs text-[#4A4945]" title={c.transport === 'http' ? (c.url ?? '') : `${c.command} ${joinArgs(c.args)}`}>
                     {c.transport === 'http' ? c.url : `${c.command} ${joinArgs(c.args)}`}
@@ -365,6 +422,13 @@ export function ConnectorsView() {
               </div>
             ))}
           </div>
+          {/* Chats ohne Projekt haben keine Projekt-Einstellungen – ihre Schalter stehen hier */}
+          {items.length > 0 && s.inbox && (
+            <section className="flex flex-col gap-2 pt-2">
+              <h2 className="m-0 text-[15px] font-medium">In Chats ohne Projekt</h2>
+              <ProjectConnectors key={list.data?.map((c) => `${c.id}:${c.enabled}:${c.scope}:${c.onlyIn.join('|')}:${c.offIn.join('|')}`).join()} projectId={INBOX_PROJECT_ID} hideManage onChanged={list.reload} />
+            </section>
+          )}
         </div>
       </div>
       {importing && (

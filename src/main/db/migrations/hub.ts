@@ -125,5 +125,20 @@ export const migrations: FeatureMigration[] = [
   ALTER TABLE hub_connectors ADD COLUMN auth TEXT NOT NULL DEFAULT 'none';
   ALTER TABLE hub_connectors ADD COLUMN auth_meta TEXT NOT NULL DEFAULT '{}';
   `
+  },
+  {
+    // Bereich je Connector: scope 'all' (alle Projekte, Standard – bestehende bleiben überall aktiv) oder 'only'
+    // (nur die Projekte mit mode 'only'). Bei 'all' kann ein Projekt ihn mit mode 'off' abschalten.
+    // „Ohne Projekt“ (prj_inbox) zählt wie ein Projekt. Zeilen verschwinden mit Connector oder Projekt.
+    name: 'hub-3-connector-scopes',
+    sql: `
+  ALTER TABLE hub_connectors ADD COLUMN scope TEXT NOT NULL DEFAULT 'all';
+  CREATE TABLE hub_connector_scopes (
+    connector_id TEXT NOT NULL REFERENCES hub_connectors(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL,
+    PRIMARY KEY (connector_id, project_id)
+  );
+  `
   }
 ]

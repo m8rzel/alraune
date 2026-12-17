@@ -206,6 +206,18 @@ export interface ConnectorView {
   auth?: ConnectorAuth
   /** Nur bei auth 'oauth': Zustand ohne Geheimnisse. */
   oauth?: ConnectorOAuthState
+  /** 'all' = in allen Projekten (außer offIn), 'only' = nur in onlyIn. „Ohne Projekt“ (prj_inbox) zählt wie ein Projekt. */
+  scope: ConnectorScope
+  onlyIn: string[]
+  offIn: string[]
+}
+
+export type ConnectorScope = 'all' | 'only'
+
+export interface ProjectConnector {
+  connector: ConnectorView
+  /** Gilt in diesem Projekt (der globale Schalter „aktiv“ kommt noch dazu). */
+  inProject: boolean
 }
 
 export type ConnectorAuth = 'none' | 'oauth'
@@ -339,6 +351,12 @@ export interface HubApi {
   /** Status prüfen bzw. „Neu verbinden“: initialize + tools/list. */
   'hub.connectors.check': (id: string) => ConnectorView
   'hub.connectors.delete': (id: string) => void
+  /** Bereich: alle Projekte oder nur die genannten (gilt ab dem nächsten Lauf). */
+  'hub.connectors.setScope': (id: string, scope: ConnectorScope, projectIds?: string[]) => ConnectorView
+  /** Alle Connectors mit „gilt in diesem Projekt?“. */
+  'hub.connectors.forProject': (projectId: string) => ProjectConnector[]
+  /** In einem Projekt ein- oder ausschalten. */
+  'hub.connectors.setForProject': (id: string, projectId: string, on: boolean) => ConnectorView
   /** MCP-Server aus den Konfigurationen von Claude Code, Codex, Gemini CLI und OpenCode lesen (nur lesend, Werte maskiert). */
   'hub.connectors.importScan': () => ConnectorImportCandidate[]
   /** Ausgewählte Kandidaten übernehmen (liest die Quellen neu; Werte gehen nur in den verschlüsselten Speicher). */

@@ -288,7 +288,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     effort: t.effort,
     resumeSessionId,
     mcp,
-    extraMcp: await activeConnectors()
+    extraMcp: await activeConnectors(t.projectId)
   })
   ar.run = run
 
@@ -505,12 +505,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
 // Sitzungen je Harness, Übergabe und Ausweich bei Limit
 
 /** Connectors des Nutzers (entschlüsselt); Fehler dürfen den Lauf nicht verhindern. OAuth-Token vorher auffrischen (höchstens 10 s). */
-async function activeConnectors(): Promise<McpServerSpec[]> {
+async function activeConnectors(projectId: string): Promise<McpServerSpec[]> {
   try {
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([refreshExpiringTokens().catch(() => undefined), new Promise((r) => (timer = setTimeout(r, 10_000)))])
     clearTimeout(timer)
-    return getActiveConnectors()
+    return getActiveConnectors(projectId)
   } catch (err) {
     console.error('[threads] Connectors nicht lesbar:', (err as Error).message)
     return []
