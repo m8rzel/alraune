@@ -57,7 +57,7 @@ describe('GitHub über gh', () => {
   it('Repos: neueste zuerst, ungültige Namen verworfen, Organisationen gelistet', async () => {
     const repos = await listRepos()
     expect(repos.map((r) => r.nameWithOwner)).toEqual(['testkonto/neu', 'testkonto/alt'])
-    expect(repos[0]).toMatchObject({ isPrivate: true, defaultBranch: 'main' })
+    expect(repos[0]).toMatchObject({ isPrivate: true, nameWithOwner: 'testkonto/neu' })
     expect(await listOwners()).toEqual(['firma', 'verein'])
     await listRepos('firma')
     expect(readFileSync(log, 'utf8')).toContain('repo list firma --limit')

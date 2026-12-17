@@ -23,7 +23,6 @@ export interface GithubRepo {
   updatedAt: string | null
   url: string
   /** Standard-Branch, wenn gh ihn liefert */
-  defaultBranch: string | null
 }
 
 export interface GithubBinding {

@@ -54,7 +54,6 @@ interface RawRepo {
   updatedAt?: string | null
   isArchived?: boolean
   url?: string
-  defaultBranchRef?: { name?: string } | null
 }
 
 export function parseRepoList(json: string): GithubRepo[] {
@@ -67,8 +66,7 @@ export function parseRepoList(json: string): GithubRepo[] {
       isPrivate: !!r.isPrivate,
       isFork: !!r.isFork,
       updatedAt: r.updatedAt ?? null,
-      url: r.url ?? `https://github.com/${r.nameWithOwner}`,
-      defaultBranch: r.defaultBranchRef?.name || null
+      url: r.url ?? `https://github.com/${r.nameWithOwner}`
     }))
     .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
 }
@@ -76,7 +74,7 @@ export function parseRepoList(json: string): GithubRepo[] {
 /** Repos des Kontos bzw. einer Organisation (nur lesend). */
 export async function listRepos(owner?: string | null): Promise<GithubRepo[]> {
   if (owner && !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(owner)) throw new Error('Ungültiger Konto- oder Organisationsname')
-  const args = ['repo', 'list', ...(owner ? [owner] : []), '--limit', '1000', '--json', 'nameWithOwner,description,isPrivate,isFork,isArchived,updatedAt,url,defaultBranchRef']
+  const args = ['repo', 'list', ...(owner ? [owner] : []), '--limit', '1000', '--json', 'nameWithOwner,description,isPrivate,isFork,isArchived,updatedAt,url'] // ohne defaultBranchRef: kostet bei vielen Repos Sekunden
   const r = await runCmd(gh(), args, { cwd: homedir(), env: GH_ENV, timeoutMs: 60_000 })
   if (!r.ok) throw ghError('Repos nicht lesbar', r)
   return parseRepoList(r.out)
