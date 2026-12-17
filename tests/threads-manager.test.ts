@@ -339,7 +339,7 @@ describe('ThreadManager', () => {
     await expect(waiting).resolves.toBe('')
     await new Promise((r) => setTimeout(r, 10)) // Wartende (z. B. MCP-Rückfrage) laufen nach
     expect(repo.getDecision(d.id)!.status).toBe('cancelled')
-    expect(repo.getThread(t.id)).toMatchObject({ status: 'review', stepText: 'Lauf beendet – Rückfrage ohne Antwort geschlossen' })
+    expect(repo.getThread(t.id)).toMatchObject({ status: 'review', stepText: 'Lauf endete, während eine Frage offen war – schreib einfach weiter, um fortzusetzen' })
   })
 
   it('Retry: „Keine Verbindung“ verschwindet, sobald es weitergeht; Teiltext wird periodisch gesichert', async () => {

@@ -6,6 +6,7 @@ import { CoordinatorFooter } from '../../components/composer/CoordinatorFooter'
 import { Spinner } from '../../components/ui'
 import { VirtualList, type VirtualListHandle } from '../../components/VirtualList'
 import { invoke, onUiEvent, run, useApi } from '../../lib/api'
+import { useStickToBottom } from '../../lib/stickToBottom'
 import { useStore } from '../../lib/store'
 import { dayLabel } from '../../lib/format'
 import { ChatMessage } from './ChatCards'
@@ -36,9 +37,8 @@ export function ChatPane() {
   const [pending, setPending] = useState<Message[]>([])
   const [seenAt] = useState(() => localStorage.getItem(SEEN_KEY(pid)))
   const scroller = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
+  const { stick, showJump, scrollProps, jumpToEnd } = useStickToBottom(scroller, pid)
   const list = useRef<VirtualListHandle>(null)
-  const [showJump, setShowJump] = useState(false)
   const [draft, setDraft] = useState<string | undefined>(undefined)
   useEffect(() => {
     if (draft === undefined) return
@@ -119,12 +119,7 @@ export function ChatPane() {
       <div
         ref={scroller}
         className="min-h-0 flex-1 overflow-y-auto"
-        onScroll={(e) => {
-          const el = e.currentTarget
-          const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-          stick.current = atBottom
-          setShowJump(!atBottom)
-        }}
+        {...scrollProps}
       >
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-[22px] px-11 pt-[22px] pb-6">
           {chat.loading && !chat.data && !chat.missing && (
@@ -137,7 +132,7 @@ export function ChatPane() {
               <div className="text-[15px] leading-[1.6]">Hi, ich freue mich darauf, mit {project.name} loszulegen. Hier sind ein paar Möglichkeiten für den Einstieg.</div>
               <div className="flex flex-wrap gap-2">
                 {chips.map((c) => (
-                  <button key={c.label} disabled={locked} onClick={c.onClick} className="rounded-full border border-[#E8E6E1] px-3 py-[7px] text-[13px] text-[#33322F] transition-colors hover:border-[#D6D3CC] hover:bg-[#F7F6F3] disabled:opacity-50">
+                  <button key={c.label} disabled={locked} onClick={c.onClick} className="rounded-full border border-[#E8E6E1] px-3 py-[7px] text-[13px] text-[#33322F] transition-colors hover:border-[#D6D3CC] hover:bg-hover disabled:opacity-50">
                     {c.label}
                   </button>
                 ))}
@@ -193,7 +188,7 @@ export function ChatPane() {
           className="absolute bottom-[130px] left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-surface shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:bg-hover"
           onClick={() => {
             list.current?.scrollToEnd()
-            setShowJump(false)
+            jumpToEnd()
           }}
         >
           <ChevronDown size={16} />

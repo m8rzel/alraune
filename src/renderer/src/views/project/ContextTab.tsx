@@ -126,7 +126,7 @@ export function ContextTab() {
           {memory.missing && <span className="text-xs text-muted">Memory ist noch nicht verfügbar.</span>}
           <div className="flex flex-wrap gap-1.5">
             {memDocs.map((m) => (
-              <button key={m.id} onClick={() => setOpenDoc(m)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[13px] transition-colors hover:border-[#DEDBD4] hover:bg-[#FCFBF9]" title={m.projectId ? m.title : `${m.title} (konto-weit)`}>
+              <button key={m.id} onClick={() => setOpenDoc(m)} className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[13px] transition-colors hover:border-[#DEDBD4] hover:bg-hover" title={m.projectId ? m.title : `${m.title} (konto-weit)`}>
                 <span className="font-mono text-xs">
                   {m.projectId ? '' : 'konto/'}
                   {m.slug}.md
@@ -176,7 +176,7 @@ export function ContextTab() {
               {artifacts.map((a) => {
                 const th = threads.find((t) => t.id === a.threadId)
                 return (
-                  <tr key={a.id} className="cursor-default hover:bg-[#FCFBF9]" onClick={() => setPreview(a)}>
+                  <tr key={a.id} className="cursor-default hover:bg-hover" onClick={() => setPreview(a)}>
                     <td className="border-b border-[#F0EEEA] px-1 py-2.5">
                       <div className="flex items-center gap-2.5">
                         <span className="h-[30px] w-[30px] flex-none rounded-md border border-line" style={{ background: KIND_TINT[a.kind].tint }} />

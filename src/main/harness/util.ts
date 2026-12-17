@@ -171,6 +171,38 @@ export function summarizeToolUse(name: string, input: unknown): string {
   return name
 }
 
+const INTERPRETER_LABELS: [RegExp, string][] = [
+  [/^python[\d.]*$/, 'ein Python-Skript'],
+  [/^(node|bun|deno|tsx|ts-node)$/, 'ein JavaScript-Skript'],
+  [/^ruby$/, 'ein Ruby-Skript'],
+  [/^perl$/, 'ein Perl-Skript'],
+  [/^(bash|sh|zsh)$/, 'ein Shell-Skript'],
+  [/^osascript$/, 'ein AppleScript']
+]
+
+/**
+ * Kurzer, lesbarer Statustext für die Thread-Karte (statt des rohen Befehls samt Heredoc): die Beschreibung, die die
+ * Harness mitschickt (Claude: description), sonst „Führt ein Python-Skript aus“ bzw. die erste Zeile des Befehls.
+ * Der vollständige Befehl bleibt im Verlauf (summarizeToolUse).
+ */
+export function readableToolStep(name: string, input: unknown): string {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>
+  const n = name.toLowerCase()
+  if (!(n === 'bash' || n === 'shell' || n === 'run_shell_command' || n === 'command_execution')) return summarizeToolUse(name, input)
+  const desc = typeof i.description === 'string' ? i.description.trim() : ''
+  if (desc) return clip(desc.replace(/\s+/g, ' '), 120)
+  let cmd = (Array.isArray(i.command) ? i.command.join(' ') : String(i.command ?? i.cmd ?? '')).trim()
+  // Shell-Hülle der Harness (Codex: /bin/zsh -lc "…") abschneiden, damit das eigentliche Programm zählt
+  const wrap = cmd.match(/^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/)
+  if (wrap) cmd = wrap[2].trim()
+  const first = cmd.split('\n')[0].trim()
+  const prog = (first.replace(/^(\w+=\S*\s+)*/, '').split(/\s+/)[0] ?? '').split('/').pop() ?? ''
+  const inline = cmd.includes('\n') || /\s-[ce]\s/.test(first) || /<<-?\s*['"]?\w/.test(first)
+  const label = INTERPRETER_LABELS.find(([re]) => re.test(prog))?.[1]
+  if (label && inline) return `Führt ${label} aus`
+  return clip(`Führt „${first.replace(/\s*<<-?\s*['"]?\w+['"]?.*$/, '').replace(/\s+/g, ' ')}“ aus`, 120)
+}
+
 /** Werkzeuge, die Dateien ändern → Pfad, sonst null. */
 export function changedFileOf(name: string, input: unknown): string | null {
   const n = name.toLowerCase()

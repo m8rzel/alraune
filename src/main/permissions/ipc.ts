@@ -9,11 +9,17 @@ import { listThreadSessions, setThreadModel } from '../threads/manager'
 import { claudeUserSettingsHints, readClaudeUserSettings } from './claude-user-settings'
 import { enforcementFor } from './harness-args'
 import { evaluateWithLevel } from './levels'
+import { recheckOpenPermissionCards } from '../mcp/tools'
 import { effectivePermissions, getGlobalPermissions, getPermissions, permissionContext, saveGlobalPermissions, savePermissions, setProjectLevel } from './store'
 
 export function registerPhase2Ipc(): void {
   handle('permissions.get', (projectId) => getPermissions(projectId))
-  handle('permissions.save', (projectId, patch) => savePermissions(projectId, patch, 'user'))
+  // Nach jeder Änderung: offene Karten, die jetzt ohne Rückfrage gingen, gleich beantworten
+  const recheck = <T>(v: T, projectId?: string): T => {
+    recheckOpenPermissionCards(projectId)
+    return v
+  }
+  handle('permissions.save', (projectId, patch) => recheck(savePermissions(projectId, patch, 'user'), projectId))
   handle('permissions.check', (projectId, toolName, input) => evaluateWithLevel(effectivePermissions(projectId), permissionContext(projectId, null), toolName, input ?? {}))
   handle('permissions.enforcement', (projectId) => {
     const perms = effectivePermissions(projectId)
@@ -26,9 +32,9 @@ export function registerPhase2Ipc(): void {
     })
   })
   // Stufe und Heikel-Liste: nur hier (Oberfläche). Kein MCP-Werkzeug und kein Koordinator-Pfad ruft diese Funktionen auf.
-  handle('permissions.setLevel', (projectId, level) => setProjectLevel(projectId, level))
+  handle('permissions.setLevel', (projectId, level) => recheck(setProjectLevel(projectId, level), projectId))
   handle('permissions.global.get', () => getGlobalPermissions())
-  handle('permissions.global.save', (patch) => saveGlobalPermissions(patch, 'user'))
+  handle('permissions.global.save', (patch) => recheck(saveGlobalPermissions(patch, 'user')))
 
   handle('quota.list', () => listQuotas())
   handle('quota.refresh', async () => {

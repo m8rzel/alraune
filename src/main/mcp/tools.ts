@@ -8,7 +8,7 @@ import { getCtx, getRepo } from '../context'
 import { postMessage, pushCoordinatorNote } from '../coordinator/chat'
 import { newId } from '../db/db'
 import { slugify } from '../db/repo'
-import { createDecision, waitForDecision } from '../services/decisions'
+import { answerDecision, createDecision, waitForDecision } from '../services/decisions'
 import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
 import { evaluateWithLevel } from '../permissions/levels'
@@ -232,6 +232,37 @@ export async function requestPermission(
   const { chosen, label } = own ? await card : await raceAbort(card, signal)
   if (chosen === 'allow' || chosen === 'allow_always' || chosen === 'allow_always_global') return { behavior: 'allow', updatedInput: input }
   return { behavior: 'deny', message: chosen === 'deny' ? 'Vom Nutzer abgelehnt.' : `Vom Nutzer abgelehnt: ${label}` }
+}
+
+/**
+ * Nach einer Rechte-Änderung (Stufe, Heikel-Liste, Muster): offene Rechte-Karten neu prüfen. Wäre die Anfrage jetzt ohne
+ * Rückfrage erlaubt (z. B. nach dem Wechsel auf „Frei“), wird die Karte mit „Erlauben“ beantwortet und der Lauf geht
+ * weiter – sonst bliebe ein Thread an einer Frage hängen, die es mit den neuen Rechten gar nicht mehr gäbe.
+ * Liefert die Anzahl der so beantworteten Karten.
+ */
+export function recheckOpenPermissionCards(projectId?: string): number {
+  const repo = getRepo()
+  const rows = repo.db
+    .prepare(`SELECT id FROM decisions WHERE status = 'open' AND kind = 'permission'${projectId ? ' AND project_id = ?' : ''}`)
+    .all(...(projectId ? [projectId] : [])) as { id: string }[]
+  let n = 0
+  for (const { id } of rows) {
+    const d = repo.getDecision(id)
+    const toolName = typeof d?.meta?.toolName === 'string' ? d.meta.toolName : null
+    const input = d?.meta?.input && typeof d.meta.input === 'object' ? (d.meta.input as Record<string, unknown>) : null
+    if (!d || !toolName || !input) continue
+    try {
+      const check = evaluateWithLevel(effectivePermissions(d.projectId), permissionContext(d.projectId, d.threadId), toolName, input)
+      if (check.verdict !== 'allow') continue
+      // „Erlauben“ ist immer die erste Option (o1), siehe permissionCardOptions
+      answerDecision(d.id, d.options[0]?.id ?? 'o1')
+      repo.addEvent('permission.auto', { toolName, verdict: 'allow', reason: `Nach Rechte-Änderung: ${check.reason}`, what: summarizeToolInput(toolName, input).slice(0, 300) }, d.projectId, d.threadId)
+      n++
+    } catch (err) {
+      console.error('[rechte] Offene Karte nicht neu geprüft:', (err as Error).message)
+    }
+  }
+  return n
 }
 
 function raceAbort<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {

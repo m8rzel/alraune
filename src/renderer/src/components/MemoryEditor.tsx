@@ -100,12 +100,12 @@ export function MemoryEditor({ doc, onClose, onSaved }: { doc: MemoryDoc; onClos
               <span className="pb-1 text-xs font-medium text-muted">Versionen</span>
               {versionsErr && <span className="text-xs text-muted">{versionsErr}</span>}
               {!versions && !versionsErr && <span className="text-xs text-muted">Lädt …</span>}
-              <button className={cx('flex flex-col rounded-lg px-2 py-1.5 text-left text-xs hover:bg-[#F3F1EC]', !viewing && 'bg-[#F3F1EC]')} onClick={() => setViewing(null)}>
+              <button className={cx('flex flex-col rounded-lg px-2 py-1.5 text-left text-xs hover:bg-hover', !viewing && 'bg-[#F3F1EC]')} onClick={() => setViewing(null)}>
                 <span className="font-medium">Aktueller Stand</span>
                 <span className="text-muted">{dirty ? 'ungespeichert' : `v${doc.version}`}</span>
               </button>
               {versions?.map((v) => (
-                <button key={v.id} className={cx('flex flex-col rounded-lg px-2 py-1.5 text-left text-xs hover:bg-[#F3F1EC]', viewing?.id === v.id && 'bg-[#F3F1EC]')} onClick={() => setViewing(v)}>
+                <button key={v.id} className={cx('flex flex-col rounded-lg px-2 py-1.5 text-left text-xs hover:bg-hover', viewing?.id === v.id && 'bg-[#F3F1EC]')} onClick={() => setViewing(v)}>
                   <span className="font-medium">Version {v.version}</span>
                   <span className="text-muted">
                     {v.author} · {agoShort(v.createdAt)}

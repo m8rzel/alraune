@@ -70,7 +70,7 @@ export function BrowserActivityCard({ meta }: { meta: BrowserActivityMeta }) {
 
   return (
     <div className="flex flex-col overflow-hidden rounded-[14px] border border-[#E9E7E1] bg-white">
-      <button type="button" onClick={() => void focus()} title="Browser-Fenster nach vorn holen" className="flex items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-[#FAF9F6]">
+      <button type="button" onClick={() => void focus()} title="Browser-Fenster nach vorn holen" className="flex items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-hover">
         <SiteTile site={site} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex items-center gap-1.5 text-[13px] font-medium text-ink">

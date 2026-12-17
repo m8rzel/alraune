@@ -157,7 +157,12 @@ input, textarea, select { color: inherit; }
 .no-drag, .drag button, .drag a, .drag input, .drag select, .drag [role='button'] { -webkit-app-region: no-drag; }
 
 :focus-visible { outline: 2px solid rgba(201, 106, 74, 0.55); outline-offset: 2px; border-radius: 6px; }
+/* Hover wie bei claude.ai: ruhig eingeblendet statt hart umgeschaltet (in base, damit transition-*-Klassen gewinnen) */
+button, a, [role='button'], [role='menuitem'], [role='option'], [role='tab'] {
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
 input:focus-visible, textarea:focus-visible { outline: none; }
+[tabindex='-1']:focus-visible { outline: none; }
 }
 
 /* dezente Scrollbalken */

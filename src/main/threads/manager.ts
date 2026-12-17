@@ -17,6 +17,7 @@ import { HARNESS_EFFORTS, type ThreadSessionInfo } from '@shared/api/phase2'
 import type { McpServerSpec } from '@shared/api/hub'
 import { newId, nowIso } from '../db/db'
 import { getAdapter } from '../harness/registry'
+import { readableToolStep } from '../harness/util'
 import { refreshExpiringTokens } from '../hub/connector-oauth'
 import { getActiveConnectors } from '../hub/connectors'
 import { assertLocationSupported, type HarnessEvent, type HarnessRun, type HarnessRunInput, type WorkLocation, workLocationFor } from '../harness/types'
@@ -250,10 +251,19 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
       // Karten, auf die dieser Lauf gewartet hat, sind ohne Lauf wertlos
       try {
         // Wartete der Thread nur auf diese Karten, hängt er sonst auf „wartet auf dich“
-        if (cancelOpenThreadDecisions(threadId) > 0) {
+        const cancelled = cancelOpenThreadDecisions(threadId)
+        if (cancelled > 0) {
           const after = getRepo().getThread(threadId)
+          if (after)
+            addMsg({
+              projectId: after.projectId,
+              threadId,
+              role: 'system',
+              kind: 'status',
+              content: cancelled === 1 ? 'Eine offene Frage ist mit dem Lauf verfallen – schreib weiter, um fortzusetzen.' : `${cancelled} offene Fragen sind mit dem Lauf verfallen – schreib weiter, um fortzusetzen.`
+            })
           if (after?.status === 'needs_you' && getRepo().listThreadDecisions(threadId).every((d) => d.status !== 'open'))
-            patchThread(threadId, { status: 'review', stepText: 'Lauf beendet – Rückfrage ohne Antwort geschlossen' })
+            patchThread(threadId, { status: 'review', stepText: 'Lauf endete, während eine Frage offen war – schreib einfach weiter, um fortzusetzen' })
         }
       } catch (err) {
         console.error('[threads] Offene Karten nicht abgebrochen:', err)
@@ -522,7 +532,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
           /* egal */
         }
         addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'tool_use', content: e.summary, meta: { toolId: e.id, name: e.name, input } })
-        patchThread(t.id, { stepText: clip(e.summary, 120) })
+        patchThread(t.id, { stepText: readableToolStep(e.name, e.input) })
         break
       }
       case 'tool_result': {

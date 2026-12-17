@@ -50,7 +50,7 @@ export function ModelEffortPicker({
 
   return (
     <div ref={ref} className="relative ml-1.5">
-      <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-[#F3F1EC]" title="Modell und Aufwand für die nächste Nachricht">
+      <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-hover" title="Modell und Aufwand für die nächste Nachricht">
         <b className="font-medium text-ink">{model ?? `${info?.models[0] ?? 'Standardmodell'}`}</b>
         {!model && <span className="text-faint">(Standard)</span>}
         {effort ? <span>· {EFFORT_LABELS[effort] ?? effort}</span> : null}
@@ -62,11 +62,11 @@ export function ModelEffortPicker({
             Modell für {HARNESS_LABELS[harness]} · gilt ab der nächsten Nachricht{switching ? ' (nach dem Wechsel)' : ''}
           </span>
           <div className="flex max-h-[180px] flex-col overflow-y-auto">
-            <button className={cx('rounded-lg px-2 py-1.5 text-left hover:bg-[#F3F1EC]', !model && 'font-medium')} onClick={() => void apply(null, effort)}>
+            <button className={cx('rounded-lg px-2 py-1.5 text-left hover:bg-hover', !model && 'font-medium')} onClick={() => void apply(null, effort)}>
               Standard der CLI
             </button>
             {models.map((m) => (
-              <button key={m} className={cx('rounded-lg px-2 py-1.5 text-left font-mono text-xs hover:bg-[#F3F1EC]', m === model && 'bg-[#F3F1EC] font-medium')} onClick={() => void apply(m, effort)}>
+              <button key={m} className={cx('rounded-lg px-2 py-1.5 text-left font-mono text-xs hover:bg-hover', m === model && 'bg-[#F3F1EC] font-medium')} onClick={() => void apply(m, effort)}>
                 {m}
               </button>
             ))}
@@ -79,7 +79,7 @@ export function ModelEffortPicker({
             }}
           >
             <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Anderes Modell eintragen" className="h-[28px] min-w-0 flex-1 rounded-lg border border-[#E3E1DB] px-2 font-mono text-xs outline-none focus:border-[#C9C7C1]" />
-            <button type="submit" className="h-[28px] rounded-lg border border-[#DEDBD4] px-2 text-xs hover:bg-[#F7F6F3]">
+            <button type="submit" className="h-[28px] rounded-lg border border-[#DEDBD4] px-2 text-xs hover:bg-hover">
               Setzen
             </button>
           </form>

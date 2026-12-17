@@ -27,7 +27,7 @@ export function SshPanel({ value, onChange }: { value: string; onChange: (host: 
           {hosts.data.slice(0, 12).map((h) => (
             <button
               key={h.source + h.host}
-              className={`rounded-md border px-2 py-0.5 text-xs ${value === h.host ? 'border-ink bg-ink text-white' : 'border-line text-[#4A4945] hover:bg-[#F7F6F3]'}`}
+              className={`rounded-md border px-2 py-0.5 text-xs ${value === h.host ? 'border-ink bg-ink text-white' : 'border-line text-[#4A4945] hover:bg-hover'}`}
               onClick={() => onChange(h.host)}
               title={h.source === 'tailscale' ? `Tailscale${h.os ? ' · ' + h.os : ''}` : '~/.ssh/config'}
             >

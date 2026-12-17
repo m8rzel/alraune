@@ -144,7 +144,7 @@ function ThreadCard({ m }: { m: Message }) {
             .then((d) => s.openThread(d.thread.projectId, tid, d.thread.title))
             .catch(() => toast.info('Diesen Thread gibt es nicht mehr.'))
         }}
-        className="flex max-w-[560px] items-center gap-2.5 rounded-xl border border-line bg-[#FCFBF9] px-3 py-2.5 text-left transition-colors hover:border-[#DEDBD4] hover:bg-[#F9F8F5]"
+        className="flex max-w-[560px] items-center gap-2.5 rounded-xl border border-line bg-[#FCFBF9] px-3 py-2.5 text-left transition-colors hover:border-[#DEDBD4] hover:bg-hover"
       >
         {t && (t.status === 'needs_you' || t.status === 'failed' || t.status === 'stopped') ? <StatusIcon status={t.status} /> : <ProgressRing value={progress} spin={t?.status === 'running' && !(step && total)} />}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -197,7 +197,7 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
             </div>
             <div className="flex gap-2">
               <button
-                className="h-[30px] rounded-lg border border-[#DEDBD4] bg-white px-3 text-[13px] font-medium hover:bg-[#F7F6F3]"
+                className="h-[30px] rounded-lg border border-[#DEDBD4] bg-white px-3 text-[13px] font-medium hover:bg-hover"
                 onClick={async () => {
                   if (!rule) return
                   if (await run('routing.deleteRule', rule.id)) {
@@ -210,7 +210,7 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
               </button>
               {rule?.projectId && (
                 <button
-                  className="h-[30px] rounded-lg border border-[#DEDBD4] bg-white px-3 text-[13px] font-medium hover:bg-[#F7F6F3]"
+                  className="h-[30px] rounded-lg border border-[#DEDBD4] bg-white px-3 text-[13px] font-medium hover:bg-hover"
                   onClick={async () => {
                     const res = await act('routing.saveRule', { ...rule, projectId: null })
                     if (res) {
@@ -222,7 +222,7 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
                   Für alle Projekte
                 </button>
               )}
-              <button className="h-[30px] rounded-lg px-3 text-[13px] font-medium text-muted hover:bg-[#F3F1EC] hover:text-ink" disabled={!rule} onClick={() => setEditing(true)}>
+              <button className="h-[30px] rounded-lg px-3 text-[13px] font-medium text-muted hover:bg-hover hover:text-ink" disabled={!rule} onClick={() => setEditing(true)}>
                 Ändern
               </button>
             </div>

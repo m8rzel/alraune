@@ -68,7 +68,7 @@ export function CommandLine({ command }: { command: string }) {
         type="button"
         onClick={() => void copy()}
         aria-label="Befehl kopieren"
-        className="flex h-[26px] flex-none items-center gap-1 rounded-md border border-[#E3E1DB] bg-white px-2 text-xs font-medium text-[#4A4945] transition-colors hover:bg-[#F7F6F3]"
+        className="flex h-[26px] flex-none items-center gap-1 rounded-md border border-[#E3E1DB] bg-white px-2 text-xs font-medium text-[#4A4945] transition-colors hover:bg-hover"
       >
         {copied ? <Check size={12} className="text-[#2E7D57]" /> : <Copy size={12} />}
         {copied ? 'Kopiert' : 'Kopieren'}

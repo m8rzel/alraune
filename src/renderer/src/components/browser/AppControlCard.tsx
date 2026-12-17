@@ -45,7 +45,7 @@ function StatusCard({ meta }: { meta: AppControlActivityMeta }) {
           <button
             type="button"
             onClick={() => void act('appControl.openSettings')}
-            className="h-[30px] self-start rounded-lg border border-[#E3E1DB] bg-white px-2.5 text-xs font-medium text-[#4A4945] transition-colors hover:bg-[#F7F6F3]"
+            className="h-[30px] self-start rounded-lg border border-[#E3E1DB] bg-white px-2.5 text-xs font-medium text-[#4A4945] transition-colors hover:bg-hover"
           >
             Systemeinstellungen öffnen
           </button>

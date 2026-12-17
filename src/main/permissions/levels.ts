@@ -31,6 +31,7 @@ import {
   rememberPatternFor,
   resolveProgram,
   splitCommand,
+  stripHeredocs,
   toolCategory,
   WRITE_TOOLS,
   type PartInfo,
@@ -527,15 +528,21 @@ export function checkCommandWorkspace(perms: ProjectPermissions, ctx: Permission
   const roots = writableRoots(perms, ctx)
   const hits: Hit[] = []
   const opaque = { seen: false }
+  // Heredoc-Text (python3 - <<'EOF' …) ist Eingabe, keine Befehle; die grobe Heikel-Suche unten sieht ihn weiter
+  const original = command
+  const hd = stripHeredocs(command)
+  // Heredoc, den der Scanner nicht eindeutig lesen kann: nachfragen statt raten (fail-closed)
+  if (hd.unsure) return { verdict: 'ask', reason: 'Heredoc nicht eindeutig lesbar', canRemember: false, remember: null }
+  command = hd.command
   // Variablen, über die Programme Befehle starten (GIT_SSH_COMMAND='rm -rf ~' git fetch …): Inhalt ist nicht zerlegbar
   // (auch per export/declare/typeset; GIT_* umfasst GIT_CONFIG_COUNT/KEY_n/VALUE_n, GIT_PROXY_COMMAND …)
   if (/(^|[\s;&|('"\\])(GIT_\w+|SSH_ASKPASS|\w*PAGER|LESSOPEN|LESSCLOSE|EDITOR|VISUAL|BROWSER|LD_\w+|DYLD_\w+|BASH_ENV|ENV|PROMPT_COMMAND|PERL5\w*|NODE_OPTIONS|PYTHON\w*|RUBYOPT|ZDOTDIR)=/.test(command)) opaque.seen = true
   walk(perms, roots, command, { cwd: resolve(ctx.cwd), opaque }, home, hits, 0)
   // Nicht zerlegbarer Inhalt (auch Heredocs an python/node …): ganzen Befehlstext grob nach Heikel-Wörtern durchsuchen
   if (opaque.seen) {
-    const remembered = perms.autoAllow.some((p) => autoAllowMatches(p, joinWords(lexWords(command).map((w) => w.text)), false))
+    const remembered = perms.autoAllow.some((p) => autoAllowMatches(p, joinWords(lexWords(original).map((w) => w.text)), false))
     for (const m of OPAQUE_MARKERS) {
-      if (!sensitiveOn(perms, m.id) || hits.some((h) => h.id === m.id) || !m.re.test(command)) continue
+      if (!sensitiveOn(perms, m.id) || hits.some((h) => h.id === m.id) || !m.re.test(original)) continue
       if (m.id === 'publish' && remembered) continue
       hits.push({ id: m.id, reason: `Nicht prüfbarer Befehl ${m.reason}`, remember: null })
     }
@@ -599,6 +606,8 @@ function redirectHits(perms: ProjectPermissions, roots: string[], part: string, 
   }
 }
 
+const STDIN_SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh', 'busybox', 'ash', 'yash', 'pwsh', 'nu', 'osascript'])
+
 function partWalk(perms: ProjectPermissions, roots: string[], part: string, st: State, home: string, hits: Hit[], depth: number, ask: string[]): void {
   const a = analyzePart(part)
   if (a.opaque || a.repeater) st.opaque.seen = true
@@ -618,6 +627,10 @@ function partWalk(perms: ProjectPermissions, roots: string[], part: string, st: 
   for (const n of a.nested) walk(perms, roots, n, { ...st }, home, hits, depth + 1)
   if (a.protectedWrite) hits.push({ id: 'protected', reason: a.hard ?? 'Schreibt in eine ausführungsrelevante Datei', remember: null })
   if (a.dynProgram) hits.push({ id: 'unknown', reason: a.hard ?? 'Befehl steht erst zur Laufzeit fest', remember: null })
+  // Shell ohne -c und ohne Skriptdatei liest Befehle aus der Eingabe (echo … | bash, curl … | sh): nicht prüfbar.
+  // Ausnahme Heredoc an die Shell – dessen Zeilen prüft der Aufrufer einzeln.
+  if (STDIN_SHELLS.has(prog) && !a.nested.length && !part.includes('<<') && a.tokens.slice(1).every((t) => t.startsWith('-')))
+    hits.push({ id: 'unknown', reason: `${prog} liest Befehle aus der Eingabe – nicht prüfbar`, remember: null })
   if (a.repeater && a.tokens[0] && (['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'busybox', 'eval'].includes(prog) || isBlanketProgram(prog)))
     hits.push({ id: 'unknown', reason: `${a.repeater} startet eine Shell mit Argumenten, die erst zur Laufzeit feststehen`, remember: null })
   hits.push(...partHits(perms, roots, a, part, st, home, canon))

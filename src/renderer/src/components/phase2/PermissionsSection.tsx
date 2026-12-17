@@ -194,7 +194,7 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
               placeholder="Befehl testen, z. B. git push origin main"
               className="h-[28px] min-w-0 flex-1 rounded-lg border border-[#E3E1DB] px-2.5 font-mono text-xs outline-none focus:border-[#C9C7C1]"
             />
-            <button type="submit" className="h-[28px] rounded-lg border border-[#DEDBD4] px-2.5 text-xs hover:bg-[#F7F6F3]">
+            <button type="submit" className="h-[28px] rounded-lg border border-[#DEDBD4] px-2.5 text-xs hover:bg-hover">
               Prüfen
             </button>
           </form>

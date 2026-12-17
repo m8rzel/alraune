@@ -135,6 +135,146 @@ export function extractSubstitutions(cmd: string): string[] {
 }
 
 /**
+ * Heredocs (<<EOF … EOF, <<-'EOF' …) aus einem Shell-Befehl lösen: Der Text ist Eingabe des Programms, keine Befehle –
+ * ohne das prüfte splitCommand jede Zeile (z. B. Python-Code an python3) als eigenen Shell-Befehl. Bei Trennwort ohne
+ * Anführungszeichen ersetzt die Shell $(…) und `…` im Text trotzdem: diese Ersetzungen bleiben als eigene Zeilen
+ * („echo $(…)“) stehen und werden wie sonst geprüft. bodies = der entfernte Text (für die grobe Heikel-Suche).
+ * Vorsichtig: Steht im Shell-Teil (nicht im Heredoc-Text) Arithmetik (( … )) – dort ist << ein Bit-Schieben –, bleibt der
+ * Befehl unverändert (→ wie bisher).
+ */
+export function stripHeredocs(cmd: string): { command: string; bodies: string[]; unsure?: boolean } {
+  if (!cmd.includes('<<')) return { command: cmd, bodies: [] }
+  // Liest eine Shell (bash <<EOF, cat <<EOF | sh, eval, source /dev/stdin …) den Text, sind es Befehle: dann bleibt alles,
+  // wie es ist (jede Zeile wird wie bisher geprüft). Grob über den Shell-Teil ohne Heredoc-Text entschieden (unten).
+  const plain = stripHeredocsRaw(cmd)
+  const bare = plain.command.replace(/['"\\]/g, '')
+  if (plain.bodies.length && SHELL_READER.test(bare)) return { command: cmd, bodies: [] }
+  if (plain.bodies.length && SHELL_ESCAPE.test(bare)) return { command: cmd, bodies: [], unsure: true }
+  return plain
+}
+
+/** Programme, die Text von stdin oder einer Datei als Shell-Befehle ausführen. */
+// auch mit Pfad (/bin/sh) und Programme mit eingebauter Shell-Flucht (ed: !cmd, sqlite3: .shell, vim: :!, gdb: shell …)
+const SHELL_READER =
+  /(^|[^\w.-])(bash|sh|zsh|dash|ksh|mksh|fish|csh|tcsh|eval|source|exec|xargs|env|sudo|doas|command|builtin|nohup|time|osascript)(?=$|[\s;&|)])|(^|[\s;&|(])\.\s/
+/** Programme mit eingebauter Shell-Flucht: ihr Heredoc-Text kann Befehle starten, ist aber keine Shell-Zeile. */
+const SHELL_ESCAPE = /(^|[^\w.-])(ed|red|ex|vi|vim|nvim|view|sqlite3|gdb|lldb|ftp|sftp|mail|mailx|less|more|man|awk|gawk|nawk|perl|expect|tclsh|wish|script)(?=$|[\s;&|)])/
+
+/**
+ * Fail-closed: Nur wenn der Befehl eindeutig zu lesen ist, wird der Heredoc-Text entfernt. Bei allem, was die Shell
+ * anders lesen könnte als dieser Scanner (Ersetzungen im Shell-Teil, Zeilenfortsetzung, CR, ungewöhnliches Ende-Wort,
+ * nicht geschlossener Heredoc, Ersetzungen in einem Heredoc ohne Anführungszeichen), bleibt der Befehl unverändert
+ * und wird wie bisher Zeile für Zeile geprüft.
+ */
+function stripHeredocsRaw(cmd: string): { command: string; bodies: string[]; unsure?: boolean } {
+  // unsure: Es gibt ein <<, aber nicht eindeutig lesbar → Aufrufer fragen nach, statt selbst auszulegen
+  const keep = { command: cmd, bodies: [] as string[], unsure: true }
+  if (cmd.includes('\r')) return keep
+  let out = ''
+  const bodies: string[] = []
+  const pending: { delim: string; dash: boolean; quoted: boolean }[] = []
+  let q: '"' | "'" | null = null
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i]
+    if (q) {
+      if (c === q) q = null
+      else if (c === '\\' && q === '"') {
+        out += c + (cmd[i + 1] ?? '')
+        i++
+        continue
+      }
+      out += c
+      continue
+    }
+    if (c === '\\') {
+      if (cmd[i + 1] === '\n') return keep
+      out += c + (cmd[i + 1] ?? '')
+      i++
+      continue
+    }
+    if (c === '"' || c === "'") {
+      q = c
+      out += c
+      continue
+    }
+    if (c === '(' && cmd[i + 1] === '(') return keep
+    // ( nach etwas anderem als Befehlsanfang: Prozess-Ersetzung <( >( =( @( … – ein Heredoc darin endet an der
+    // Klammer, die Folgezeilen sind Befehle. Ausnahme: name() für Funktionsdefinitionen.
+    if (c === '(' && cmd[i + 1] !== ')' && i > 0 && !/[\s;&|(]/.test(cmd[i - 1])) return keep
+    // Kommentar bis Zeilenende: dort ist << kein Heredoc
+    if (c === '#' && (i === 0 || /[\s;&|()]/.test(cmd[i - 1]))) {
+      const end = cmd.indexOf('\n', i)
+      out += cmd.slice(i, end < 0 ? cmd.length : end)
+      i = (end < 0 ? cmd.length : end) - 1
+      continue
+    }
+    if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<' && cmd[i - 1] !== '<') {
+      let j = i + 2
+      const dash = cmd[j] === '-'
+      if (dash) j++
+      while (cmd[j] === ' ' || cmd[j] === '\t') j++
+      let raw = ''
+      let quoted = false
+      for (; j < cmd.length; j++) {
+        const d = cmd[j]
+        if (d === '"' || d === "'") {
+          quoted = true
+          const e = cmd.indexOf(d, j + 1)
+          if (e < 0) return keep
+          raw += cmd.slice(j + 1, e)
+          j = e
+          continue
+        }
+        if (d === '\\') {
+          if (cmd[j + 1] === '\n') return keep
+          quoted = true
+          raw += cmd[j + 1] ?? ''
+          j++
+          continue
+        }
+        if (/[\s;&|<>()]/.test(d)) break
+        raw += d
+      }
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(raw)) return keep
+      pending.push({ delim: raw, dash, quoted })
+      out += cmd.slice(i, j)
+      i = j - 1
+      continue
+    }
+    if (c === '\n' && pending.length) {
+      out += c
+      let pos = i + 1
+      for (const h of pending) {
+        const lines: string[] = []
+        let closed = false
+        while (pos <= cmd.length) {
+          const nl = cmd.indexOf('\n', pos)
+          const line = cmd.slice(pos, nl < 0 ? cmd.length : nl)
+          pos = nl < 0 ? cmd.length + 1 : nl + 1
+          if ((h.dash ? line.replace(/^\t+/, '') : line) === h.delim) {
+            closed = true
+            break
+          }
+          lines.push(line)
+          if (nl < 0) break
+        }
+        const body = lines.join('\n')
+        // offen geblieben oder (ohne Anführungszeichen) mit Ersetzung/Fortsetzung im Text: nicht selbst auslegen
+        if (!closed || (!h.quoted && /[`\\]|\$[({[']/.test(body))) return keep
+        bodies.push(body)
+      }
+      pending.length = 0
+      i = pos - 1
+      continue
+    }
+    out += c
+  }
+  // Ersetzungen im Shell-Teil (auch in "…"): dort könnte ein << stehen, das die Shell anders liest
+  if (pending.length || /[`]|\$[({[']/.test(out)) return keep
+  return { command: out, bodies }
+}
+
+/**
  * Zerlegt eine Shell-Zeile an &&, ||, ;, | und Zeilenumbrüchen (außerhalb von Anführungszeichen).
  * complex = enthält Umleitungen in Dateien, Eingabe-Umleitung, Befehlsersetzung oder Hintergrund-& → nie ohne Rückfrage
  * (2>&1 u. ä. schreibt in keine Datei und zählt nicht). Klammern ( ) trennen ebenfalls und machen den Befehl complex.
@@ -1186,6 +1326,10 @@ const NOT_SIMPLE: PermissionCheck = {
 /** Prüft einen Shell-Befehl gegen die Projekt-Rechte (verschachtelte Befehle in bash -c, eval, find -exec rekursiv). */
 export function checkCommand(perms: ProjectPermissions, command: string, depth = 0): PermissionCheck {
   if (depth > 4) return { verdict: 'ask', reason: 'Zu tief verschachtelter Befehl', canRemember: false, remember: null }
+  // Heredoc-Text ist Eingabe, keine Befehle (Ersetzungen darin bleiben als eigene Zeilen); abgelehnte Muster prüft die
+  // Rohtext-Prüfung unten weiter am Originaltext – auch im Heredoc (python3 - <<EOF … os.system('rm -rf /') …)
+  const original = command
+  if (depth === 0) command = stripHeredocs(command).command
   const { parts, complex, redirects, piped } = splitCommand(command)
   if (!parts.length) return { verdict: 'ask', reason: 'Leerer Befehl', canRemember: false, remember: null }
   type Ask = { reason: string; forced: boolean; remember: string }
@@ -1254,7 +1398,7 @@ export function checkCommand(perms: ProjectPermissions, command: string, depth =
   }
   // Netz: findet die grobe Rohtext-Prüfung ein abgelehntes Wort, gilt „abgelehnt“ auch ohne Treffer der Zerlegung
   if (depth === 0) {
-    const net = rawTextNet(perms, command)
+    const net = rawTextNet(perms, original)
     if (net) return net
   }
   const fin = ask as Ask | null

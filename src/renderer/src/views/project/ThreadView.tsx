@@ -43,6 +43,7 @@ import { VirtualList } from '../../components/VirtualList'
 import { TerminalView } from '../../components/TerminalView'
 import { Chip, Empty, IconButton, Spinner } from '../../components/ui'
 import { act, invoke, onUiEvent, run, useApi } from '../../lib/api'
+import { useStickToBottom } from '../../lib/stickToBottom'
 import { cx, STATUS_CHIP } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
@@ -189,7 +190,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const sessions = useApi('threads.sessions', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const scroller = useRef<HTMLDivElement>(null)
   // Unten kleben, solange der Nutzer nicht nach oben gescrollt hat (Thread-Wechsel/Reiter: wieder unten)
-  const stick = useRef(true)
+  const { stick, showJump, scrollProps, jumpToEnd } = useStickToBottom(scroller, threadId)
   const [openTools, setOpenTools] = useState<Set<string>>(() => new Set())
 
   useEffect(() => {
@@ -241,7 +242,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   )
   useEffect(() => {
     stick.current = true
-  }, [threadId, tab])
+  }, [tab, stick])
   useEffect(() => {
     const el = scroller.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
@@ -477,10 +478,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         <div
           ref={scroller}
           className="min-h-0 flex-1 overflow-y-auto"
-          onScroll={(e) => {
-            const el = e.currentTarget
-            stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-          }}
+          {...scrollProps}
         >
           <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-4 px-[22px] py-[18px]">
             {items.length === 0 && d.checklist.length === 0 && <div className="text-[13px] text-muted">Noch kein Verlauf. Der Thread startet gleich.</div>}
@@ -541,7 +539,17 @@ export function ThreadView({ threadId }: { threadId: string }) {
         </div>
       )}
 
-      <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-1.5 px-3 pt-2 pb-3">
+      <div className="relative mx-auto flex w-full max-w-[48rem] flex-col gap-1.5 px-3 pt-2 pb-3">
+        {showJump && tab === 'log' && (
+          <button
+            aria-label="Zum Ende"
+            title="Zum Ende"
+            className="absolute -top-11 left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-surface shadow-[0_2px_8px_rgba(0,0,0,0.08)] transition-colors duration-150 hover:bg-hover"
+            onClick={jumpToEnd}
+          >
+            <ChevronDown size={16} />
+          </button>
+        )}
         <WorkdirArtifactsBar threadId={threadId} />
         {pendingSwitch && (
           <span className="flex items-center gap-1.5 self-start rounded-md bg-[#FFFBF0] px-2 py-0.5 text-xs text-[#7A5B12]">

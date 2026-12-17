@@ -64,7 +64,7 @@ function CommentItem({ c, content, threads, onSelect, onChanged }: { c: HubDocCo
         v{c.version} · {agoShort(c.createdAt)}
         {c.sentAt && <> · an „{sentTo ?? 'Thread'}“ geschickt</>}
         <button
-          className="ml-auto flex items-center gap-1 rounded px-1 hover:bg-[#F3F1EC] hover:text-ink"
+          className="ml-auto flex items-center gap-1 rounded px-1 hover:bg-hover hover:text-ink"
           onClick={() => void act('hub.docs.resolveComment', c.id, !c.resolved).then(onChanged)}
         >
           <Check size={12} /> {c.resolved ? 'Wieder öffnen' : 'Erledigt'}
@@ -187,7 +187,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
               <button
                 key={m}
                 onClick={() => setMode(m)}
-                className={cx('h-[30px] rounded-full border px-3 text-xs font-medium', m === mode ? 'border-ink bg-ink text-white' : 'border-[#E3E1DB] bg-white text-[#33322F] hover:bg-[#F7F6F3]')}
+                className={cx('h-[30px] rounded-full border px-3 text-xs font-medium', m === mode ? 'border-ink bg-ink text-white' : 'border-[#E3E1DB] bg-white text-[#33322F] hover:bg-hover')}
               >
                 {m === 'edit' ? 'Editor' : m === 'split' ? 'Beides' : 'Vorschau'}
               </button>
@@ -367,7 +367,7 @@ export function DocsView() {
                   setDocId(d.id)
                   setLocal(null)
                 }}
-                className={cx('flex items-center gap-2 rounded-lg px-2 py-[7px] text-left text-[14px] hover:bg-[#EFEDE8]', d.id === docId && 'bg-[#ECEAE5] font-medium')}
+                className={cx('flex items-center gap-2 rounded-lg px-2 py-[7px] text-left text-[14px] hover:bg-hover', d.id === docId && 'bg-[#ECEAE5] font-medium')}
               >
                 <FileText size={14} className="flex-none text-faint" />
                 <span className="min-w-0 flex-1 truncate">{d.title}</span>

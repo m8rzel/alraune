@@ -5,7 +5,6 @@ import { ArtifactPreview } from '../../components/ArtifactPreview'
 import { DecisionCard } from '../../components/DecisionCard'
 import { Empty, HarnessBadge, StatusIcon } from '../../components/ui'
 import { invoke, useApi } from '../../lib/api'
-import { costShort, costTitle } from '../../components/review/cost'
 import { KIND_TINT } from '../../lib/artifacts'
 import { useStore } from '../../lib/store'
 import { cx, GROUP_LABELS, relTime, STATUS_GROUP, type StatusGroup } from '../../lib/format'
@@ -42,7 +41,6 @@ export function ThreadsTab() {
   const [collapsed, setCollapsed] = useState<Record<StatusGroup, boolean>>({ needs: false, running: false, review: false, reminder: true, done: true })
   const [artOpen, setArtOpen] = useState(true)
   const [preview, setPreview] = useState<Artifact | null>(null)
-  const costs = useApi('projects.costs', [project.id], (e) => e.type === 'thread.updated' && e.projectId === project.id)
 
   const groups = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -79,7 +77,7 @@ export function ThreadsTab() {
                   </span>
                 </button>
               ))}
-              <button className="flex h-[84px] flex-1 items-center justify-center rounded-[10px] border border-line text-[13px] text-[#4A4945] hover:bg-[#F7F6F3]" onClick={() => s.go('library')}>
+              <button className="flex h-[84px] flex-1 items-center justify-center rounded-[10px] border border-line text-[13px] text-[#4A4945] hover:bg-hover" onClick={() => s.go('library')}>
                 Alle anzeigen
               </button>
             </div>
@@ -115,7 +113,7 @@ export function ThreadsTab() {
                     tabIndex={0}
                     onClick={() => s.openThread(project.id, t.id, t.title)}
                     onKeyDown={(e) => e.key === 'Enter' && s.openThread(project.id, t.id, t.title)}
-                    className="-mx-1.5 flex gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-[#F7F6F3]"
+                    className="-mx-1.5 flex gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-hover"
                   >
                     <StatusIcon status={t.status} />
                     <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
@@ -124,11 +122,6 @@ export function ThreadsTab() {
                         <ReasonBadge thread={t} />
                         <span className="ml-auto flex flex-none items-center gap-1.5 text-xs whitespace-nowrap text-faint">
                           {t.unread && <span className="h-[7px] w-[7px] rounded-full bg-accent" title="Ungelesen" />}
-                          {costShort(costs.data?.byThread[t.id]) && (
-                            <span title={costTitle(costs.data?.byThread[t.id])} className="tabular-nums">
-                              {costShort(costs.data?.byThread[t.id])} ·
-                            </span>
-                          )}
                           {relTime(t.updatedAt)}
                         </span>
                       </span>

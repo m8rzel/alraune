@@ -85,7 +85,7 @@ function ScheduleDialog({ initial, onClose, onSaved }: { initial: ScheduleInput;
               <button
                 key={d}
                 onClick={() => toggleDay(d)}
-                className={cx('h-[30px] w-10 rounded-full border text-xs font-medium', v.weekdays.includes(d) ? 'border-ink bg-ink text-white' : 'border-[#E3E1DB] bg-white text-[#33322F] hover:bg-[#F7F6F3]')}
+                className={cx('h-[30px] w-10 rounded-full border text-xs font-medium', v.weekdays.includes(d) ? 'border-ink bg-ink text-white' : 'border-[#E3E1DB] bg-white text-[#33322F] hover:bg-hover')}
               >
                 {DAYS[d]}
               </button>
