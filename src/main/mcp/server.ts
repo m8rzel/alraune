@@ -12,8 +12,11 @@ import { registerBrowserMcpTools } from '../browser/mcp-tools'
 import { getRepo } from '../context'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES, setMcpEndpointResolver, type McpEndpoint } from './endpoint'
 import {
+  listArtifactsText,
   messageCoordinator,
   publishArtifact,
+  readArtifactForTool,
+  updateArtifactForTool,
   readMemory,
   requestDecisionAndWait,
   requestPermission,
@@ -134,7 +137,8 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
   server.registerTool(
     MCP_TOOL_NAMES.artifactPublish,
     {
-      description: 'Veröffentlicht ein Ergebnis zum Ansehen (eigenständige HTML-Seite oder Markdown) als Artefakt im Projekt.',
+      description:
+        'Veröffentlicht ein NEUES Ergebnis zum Ansehen (eigenständige HTML-Seite oder Markdown) als Artefakt im Projekt. Für Änderungen an einem bestehenden Artefakt artifact_update nehmen.',
       inputSchema: {
         title: z.string().min(1),
         html: z.string().optional().describe('Vollständiges HTML-Dokument'),
@@ -145,6 +149,39 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
       run(() => {
         const art = publishArtifact(scope, { title, html, markdown })
         return text(`Artefakt veröffentlicht: ${art.title} (${art.id}).`)
+      })
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.artifactList,
+    { description: 'Listet die Artefakte des Projekts (id, Titel, Art, Version) – unabhängig davon, welche Harness sie erstellt hat.', inputSchema: {} },
+    async () => run(() => text(listArtifactsText(scope.projectId)))
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.artifactRead,
+    {
+      description: 'Liest den Inhalt eines Artefakts (HTML oder Markdown-Quelle), standardmäßig die aktuelle Version.',
+      inputSchema: { artifact_id: z.string().min(1), version: z.number().int().positive().optional() }
+    },
+    async ({ artifact_id, version }) => run(() => text(readArtifactForTool(scope.projectId, artifact_id, version)))
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.artifactUpdate,
+    {
+      description: 'Speichert eine neue Version eines bestehenden Artefakts (vollständiger neuer Inhalt als HTML oder Markdown). Ältere Versionen bleiben erhalten.',
+      inputSchema: {
+        artifact_id: z.string().min(1),
+        html: z.string().optional().describe('Vollständiges HTML-Dokument'),
+        markdown: z.string().optional(),
+        note: z.string().optional().describe('Kurz: was sich geändert hat')
+      }
+    },
+    async ({ artifact_id, html, markdown, note }) =>
+      run(() => {
+        const a = updateArtifactForTool(scope, artifact_id, { html, markdown, note })
+        return text(`Gespeichert: ${a.title} (${a.id}) ist jetzt Version ${a.version}.`)
       })
   )
 

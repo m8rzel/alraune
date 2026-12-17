@@ -274,6 +274,18 @@ export interface ConnectorInput {
   oauthClientId?: string | null
 }
 
+/** Datei unter .leitstand/artifacts/ im Arbeitsordner eines Threads (Ablage für Harnesses ohne Leitstand-Werkzeuge). */
+export interface WorkdirArtifactFile {
+  /** Pfad relativ zum Arbeitsordner, z. B. .leitstand/artifacts/bericht.html */
+  relPath: string
+  size: number
+  modifiedAt: string
+  /** Schon übernommenes Artefakt aus genau dieser Datei, sonst null. */
+  artifactId: string | null
+  /** Inhalt entspricht der aktuellen Version des Artefakts. */
+  upToDate: boolean
+}
+
 export interface HubApi {
   'hub.artifacts.list': (projectId: string | null) => HubArtifact[]
   /** Datei-Dialog; htmlOnly beschränkt auf .html/.htm. */
@@ -287,6 +299,10 @@ export interface HubApi {
   'hub.artifacts.versionPreview': (artifactId: string, version: number) => ArtifactVersionPreview
   'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
   'hub.artifacts.comment': (artifactId: string, body: string) => ArtifactComment
+  /** Dateien unter .leitstand/artifacts/ im Arbeitsordner des Threads. */
+  'hub.artifacts.workdirList': (threadId: string) => WorkdirArtifactFile[]
+  /** Datei als Artefakt übernehmen; schon übernommen → neue Version. */
+  'hub.artifacts.adoptWorkdir': (threadId: string, relPath: string) => HubArtifact
   /** Bibliothek mit Vorschau-Angaben (alle nicht archivierten Projekte), neueste zuerst. */
   'hub.artifacts.library': () => LibraryItem[]
   /** Volltextsuche im Textinhalt (Markdown, Text, HTML ohne Tags); den Titel filtert die Oberfläche selbst. */

@@ -1,8 +1,10 @@
 // Bibliothek / Artefakt-Hub: Import (Datei, HTML, Link), Quelle, Versionen, Kommentare → Thread oder Projekt-Chat.
 // Ohne Electron testbar; Dateien liegen unter <dataDir>/artifacts/<projectId>/<artifactId>/v<n>/.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, extname, join } from 'node:path'
-import type { ArtifactComment, ArtifactSource, ArtifactVersion, ArtifactVersionPreview, HubArtifact } from '@shared/api/hub'
+import { createHash } from 'node:crypto'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, extname, join, sep } from 'node:path'
+import type { ArtifactComment, ArtifactSource, ArtifactVersion, ArtifactVersionPreview, HubArtifact, WorkdirArtifactFile } from '@shared/api/hub'
 import { ARTIFACT_SOURCE_LABELS } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { emitUi } from '../bus'
@@ -284,8 +286,10 @@ export function listComments(artifactId: string): ArtifactComment[] {
 }
 
 /** Text, der an Thread bzw. Koordinator geht. */
-export function artifactCommentText(a: Pick<Artifact, 'title' | 'version'>, body: string, version = a.version): string {
-  return `Kommentar zu Artefakt „${a.title}“ v${version}: ${body.trim()}`
+export function artifactCommentText(a: Pick<Artifact, 'title' | 'version'> & { id?: string; kind?: Artifact['kind'] }, body: string, version = a.version): string {
+  // Hinweis auf die harness-neutralen Werkzeuge, damit jede Harness dasselbe Artefakt fortschreibt statt neu anzulegen
+  const how = a.id && a.kind && a.kind !== 'link' ? ` (id ${a.id}; mit artifact_read lesen, Änderung mit artifact_update als neue Version speichern)` : ''
+  return `Kommentar zu Artefakt „${a.title}“ v${version}${how}: ${body.trim()}`
 }
 
 /**
@@ -313,4 +317,148 @@ export async function addComment(artifactId: string, body: string): Promise<Arti
   }
   getRepo().addEvent('artifact.comment', { artifactId: a.id, commentId: id, target }, a.projectId, thread?.id ?? null)
   return mapComment(db().prepare('SELECT * FROM hub_artifact_comments WHERE id = ?').get(id) as Row)
+}
+
+// ---------- Harness-neutral: Inhalt lesen, fortschreiben, aus dem Arbeitsordner übernehmen ----------
+// Artefakte gehören dem Projekt im Leitstand, nicht einem Anbieter-Konto: jede Harness liest und schreibt sie über die
+// MCP-Werkzeuge (artifact_list/read/update), Harnesses ohne MCP legen Dateien unter .leitstand/artifacts/ ab.
+
+const MAX_TEXT_BYTES = 1024 * 1024
+/** Ablage im Arbeitsordner eines Threads für Harnesses ohne Leitstand-Werkzeuge. */
+export const WORKDIR_ARTIFACTS_DIR = join('.leitstand', 'artifacts')
+
+export interface ArtifactText {
+  id: string
+  title: string
+  version: number
+  format: 'html' | 'markdown' | 'text'
+  text: string
+  truncated: boolean
+}
+
+/** Quelltext einer Version (Markdown-Quelle statt Vorschauseite); Bilder und Binärdateien haben keinen. */
+export function readArtifactText(artifactId: string, version?: number): ArtifactText {
+  const a = requireArtifact(artifactId)
+  const v = getVersion(artifactId, version ?? a.version)
+  if (v.kind === 'link') throw new Error('Ein Link hat keinen Inhalt im Leitstand')
+  const file = join(artifactsRoot(), v.path)
+  if (!file.startsWith(artifactsRoot()) || !existsSync(file)) throw new Error('Die Dateien dieser Version fehlen')
+  let src = file
+  let format: ArtifactText['format'] = v.kind === 'html' ? 'html' : 'text'
+  if (v.kind === 'markdown') {
+    const md = readdirSync(dirname(file)).find((f) => /\.(md|markdown)$/i.test(f))
+    if (md) src = join(dirname(file), md)
+    format = md ? 'markdown' : 'html'
+  } else if (v.kind !== 'html' && !TEXT_EXT.has(extname(file).toLowerCase())) {
+    throw new Error(`Version ${v.version} ist ${v.kind === 'image' ? 'ein Bild' : 'eine Binärdatei'} – kein Text lesbar`)
+  }
+  const buf = readFileSync(src)
+  const truncated = buf.length > MAX_TEXT_BYTES
+  return { id: a.id, title: a.title, version: v.version, format, text: buf.subarray(0, MAX_TEXT_BYTES).toString('utf8'), truncated }
+}
+
+/** Neue Version aus Text (HTML oder Markdown), z. B. von einer Harness über artifact_update. */
+export function addVersionFromText(artifactId: string, input: { html?: string; markdown?: string }, note?: string): HubArtifact {
+  if (!input.html && !input.markdown) throw new Error('html oder markdown angeben')
+  const tmp = mkdtempSync(join(tmpdir(), 'leitstand-art-'))
+  try {
+    const file = join(tmp, input.html ? 'index.html' : 'index.md')
+    writeFileSync(file, input.html ?? input.markdown!)
+    return uploadVersion(artifactId, file, note)
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
+}
+
+const originKey = (threadId: string, relPath: string) => `workdir:${threadId}/${relPath.split('\\').join('/')}`
+
+function threadWorkdir(threadId: string): string {
+  const t = getRepo().getThread(threadId)
+  if (!t) throw new Error('Thread nicht gefunden')
+  const project = getRepo().getProject(t.projectId)
+  // SSH: der Arbeitsordner liegt auf dem Ziel – gleicher Pfad hier wäre die falsche Kopie (Docker-Worktrees liegen lokal)
+  if ((project?.location ?? '').startsWith('ssh:')) throw new Error('Ablage am SSH-Ziel wird (noch) nicht gelesen')
+  const dir = t.worktreePath ?? project?.path
+  if (!dir) throw new Error('Der Thread hat keinen Arbeitsordner')
+  return dir
+}
+
+/** Ablage-Ordner nur, wenn .leitstand und artifacts echte Ordner im Arbeitsordner sind (kein Symlink nach außen). */
+function workdirArtifactsRoot(workdir: string): string | null {
+  const dot = join(workdir, '.leitstand')
+  const root = join(workdir, WORKDIR_ARTIFACTS_DIR)
+  if (!existsSync(root)) return null
+  if (!lstatSync(dot).isDirectory() || !lstatSync(root).isDirectory()) return null
+  return realpathSync(root).startsWith(realpathSync(workdir) + sep) ? root : null
+}
+
+// Hash je Datei nach Größe und Änderungszeit merken: die Liste läuft bei jedem Thread-Update
+const hashCache = new Map<string, { key: string; hash: string }>()
+function fileHash(file: string): string {
+  const st = statSync(file)
+  const key = `${st.size}:${st.mtimeMs}`
+  const hit = hashCache.get(file)
+  if (hit?.key === key) return hit.hash
+  const hash = createHash('sha1').update(readFileSync(file)).digest('hex')
+  hashCache.set(file, { key, hash })
+  return hash
+}
+
+function sameContent(a: string, b: string): boolean {
+  if (!existsSync(a) || !existsSync(b)) return false
+  if (statSync(a).size !== statSync(b).size) return false
+  return fileHash(a) === fileHash(b)
+}
+
+/** Stand der übernommenen Datei in der aktuellen Version (gleicher sicherer Name im Versionsordner). */
+function storedCopy(a: Artifact, relPath: string): string {
+  return join(artifactsRoot(), dirname(a.path), safeName(relPath))
+}
+
+/** Dateien unter .leitstand/artifacts/ im Arbeitsordner eines Threads (nur lokale Orte), mit Übernahme-Stand. */
+export function listWorkdirArtifacts(threadId: string): WorkdirArtifactFile[] {
+  let root: string | null
+  try {
+    root = workdirArtifactsRoot(threadWorkdir(threadId))
+  } catch {
+    return []
+  }
+  if (!root) return []
+  const out: WorkdirArtifactFile[] = []
+  for (const name of readdirSync(root)) {
+    const abs = join(root, name)
+    // lstat: Symlinks (z. B. auf ~/.ssh) werden nie angeboten
+    const st = lstatSync(abs)
+    if (!st.isFile() || name.startsWith('.') || st.size > MAX_FILE_BYTES) continue
+    const relPath = join(WORKDIR_ARTIFACTS_DIR, name)
+    const m = db().prepare('SELECT artifact_id FROM hub_artifact_meta WHERE origin_url = ?').get(originKey(threadId, relPath)) as Row | undefined
+    const art = m ? getRepo().getArtifact(m.artifact_id) : undefined
+    out.push({ relPath, size: st.size, modifiedAt: st.mtime.toISOString(), artifactId: art?.id ?? null, upToDate: !!art && sameContent(abs, storedCopy(art, relPath)) })
+  }
+  return out.sort((x, y) => y.modifiedAt.localeCompare(x.modifiedAt))
+}
+
+/** Datei aus .leitstand/artifacts/ als Artefakt übernehmen; schon übernommen → neue Version. */
+export function adoptWorkdirArtifact(threadId: string, relPath: string): HubArtifact {
+  const name = basename(relPath)
+  const root = workdirArtifactsRoot(threadWorkdir(threadId))
+  if (!root) throw new Error('Keine Ablage .leitstand/artifacts/ im Arbeitsordner (oder sie zeigt per Verknüpfung nach außen)')
+  const abs = join(root, name)
+  if (join(WORKDIR_ARTIFACTS_DIR, name) !== join(relPath)) throw new Error('Nur Dateien direkt unter .leitstand/artifacts/')
+  if (!existsSync(abs) || !lstatSync(abs).isFile()) throw new Error('Datei nicht gefunden (Verknüpfungen werden nicht übernommen)')
+  const t = getRepo().getThread(threadId)!
+  const key = originKey(threadId, join(WORKDIR_ARTIFACTS_DIR, name))
+  const m = db().prepare('SELECT artifact_id FROM hub_artifact_meta WHERE origin_url = ?').get(key) as Row | undefined
+  const existing = m ? getRepo().getArtifact(m.artifact_id) : undefined
+  if (existing) return uploadVersion(existing.id, abs, `Aus ${relPath} übernommen`)
+  const id = newId('art')
+  const title = name.replace(/\.[^.]+$/, '') || 'Artefakt'
+  const stored = storeFile(t.projectId, id, 1, abs, title)
+  const repo = getRepo()
+  const art = repo.addArtifact({ id, projectId: t.projectId, threadId, title, kind: stored.kind, path: stored.path, version: 1 })
+  setMeta(id, 'thread', key)
+  ensureVersions(art)
+  repo.addEvent('artifact.published', { artifactId: id, title, from: relPath }, t.projectId, threadId)
+  notifyArtifact(art)
+  return getHubArtifact(id)
 }

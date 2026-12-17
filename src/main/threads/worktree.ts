@@ -2,7 +2,7 @@
 // sonst der Projektordner selbst. Bei SSH-Orten wird der Worktree per git über ssh am Ziel angelegt
 // (<repo>.leitstand-worktrees/<threadId>), bei Docker lokal (der Container sieht ihn per Bind-Mount).
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { slugify } from '../db/repo'
 import { getRepo } from '../context'
@@ -64,6 +64,8 @@ export async function prepareWorkdir(opts: {
 
   const top = await git(opts.projectPath, ['rev-parse', '--show-toplevel'])
   if (!top.ok) return plain('Projektordner ist kein Git-Repo – Thread arbeitet direkt im Projektordner.')
+  // Ablage .leitstand/ nie mitcommitten – auch wenn der Thread ohne Worktree im Projektordner arbeitet
+  await excludeLeitstandDir(opts.projectPath)
   const head = await git(opts.projectPath, ['rev-parse', '--verify', '--quiet', 'HEAD'])
   if (!head.ok) return plain('Git-Repo hat noch keinen Commit – Thread arbeitet direkt im Projektordner.')
 
@@ -76,6 +78,7 @@ export async function prepareWorkdir(opts: {
   const branch = branchNameFor(opts.title, opts.threadId)
 
   if (existsSync(join(wtRoot, '.git'))) {
+    await excludeLeitstandDir(wtRoot)
     const b = await git(wtRoot, ['rev-parse', '--abbrev-ref', 'HEAD'])
     return { path: cwd, branch: b.ok ? b.out : branch, kind: 'worktree', note: `Worktree ${wtRoot} wird weiter genutzt.` }
   }
@@ -85,5 +88,24 @@ export async function prepareWorkdir(opts: {
     ? await git(top.out, ['worktree', 'add', wtRoot, branch])
     : await git(top.out, ['worktree', 'add', wtRoot, '-b', branch])
   if (!add.ok) return plain(`Worktree konnte nicht angelegt werden (${add.err.split('\n')[0]}) – Thread arbeitet direkt im Projektordner.`)
+  await excludeLeitstandDir(wtRoot)
   return { path: cwd, branch, kind: 'worktree', note: `Eigener Worktree auf Branch ${branch}.` }
+}
+
+/**
+ * Ablage .leitstand/ (z. B. .leitstand/artifacts/ für Harnesses ohne Leitstand-Werkzeuge) nie mit committen:
+ * Eintrag in info/exclude des Repos (lokal, unversioniert, gilt für alle Worktrees). Fehler sind egal.
+ */
+async function excludeLeitstandDir(wtRoot: string): Promise<void> {
+  const common = await git(wtRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  if (!common.ok) return
+  try {
+    const file = join(common.out, 'info', 'exclude')
+    const cur = existsSync(file) ? readFileSync(file, 'utf8') : ''
+    if (cur.split('\n').some((l) => l.trim() === '.leitstand/')) return
+    mkdirSync(join(common.out, 'info'), { recursive: true })
+    appendFileSync(file, `${cur && !cur.endsWith('\n') ? '\n' : ''}# Leitstand: Ablage der Threads\n.leitstand/\n`)
+  } catch {
+    // nicht schlimm: dann zeigt git status die Ablage als neue Dateien
+  }
 }

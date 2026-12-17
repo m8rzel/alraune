@@ -26,6 +26,7 @@ import {
   Wrench,
   X
 } from 'lucide-react'
+import { WorkdirArtifactsBar } from '../../components/hub/WorkdirArtifacts'
 import type { Artifact, HarnessId, Message } from '@shared/types'
 import { HARNESS_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
 import { ActivityCard } from '../../components/ActivityCard'
@@ -513,6 +514,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       )}
 
       <div className="flex flex-col gap-1.5 px-3 pt-2 pb-3">
+        <WorkdirArtifactsBar threadId={threadId} />
         {pendingSwitch && (
           <span className="flex items-center gap-1.5 self-start rounded-md bg-[#FFFBF0] px-2 py-0.5 text-xs text-[#7A5B12]">
             Nächste Nachricht: {HARNESS_LABELS[pendingSwitch.harness]} · {pendingSwitch.mode === 'rule' ? 'als Regel' : 'nur diesmal'} ·{' '}

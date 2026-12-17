@@ -8,7 +8,7 @@ import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { getRepo } from '../context'
 import { resolveDevice } from '../handoff/devices'
 import { startHandoff } from '../handoff/service'
-import { readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, writeMemory } from '../mcp/tools'
+import { listArtifactsText, publishArtifact, readArtifactForTool, readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, updateArtifactForTool, writeMemory } from '../mcp/tools'
 import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule, suggestRule } from '../routing/service'
 import { ruleLabel } from '../routing/router'
 import { sendToThread, startThread } from '../threads/manager'
@@ -132,6 +132,35 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
         run(() => {
           const d = writeMemory(projectId, a.slug, a.content, 'coordinator', a.title)
           return text(`Gespeichert: ${d.slug}, Version ${d.version}.`)
+        })
+    ),
+    tool('artifact_list', 'Listet die Artefakte des Projekts (id, Titel, Art, Version) – egal, welche Harness sie erstellt hat.', {}, async () =>
+      run(() => text(listArtifactsText(projectId)))
+    ),
+    tool(
+      'artifact_read',
+      'Liest den Inhalt eines Artefakts (HTML oder Markdown-Quelle), standardmäßig die aktuelle Version.',
+      { artifact_id: z.string().min(1), version: z.number().int().positive().optional() },
+      async (a) => run(() => text(readArtifactForTool(projectId, a.artifact_id, a.version)))
+    ),
+    tool(
+      'artifact_publish',
+      'Veröffentlicht ein NEUES Artefakt (eigenständige HTML-Seite oder Markdown) im Projekt. Für Änderungen artifact_update.',
+      { title: z.string().min(1), html: z.string().optional(), markdown: z.string().optional() },
+      async (a) =>
+        run(() => {
+          const art = publishArtifact({ projectId, threadId: null }, a)
+          return text(`Artefakt veröffentlicht: ${art.title} (${art.id}).`)
+        })
+    ),
+    tool(
+      'artifact_update',
+      'Speichert eine neue Version eines bestehenden Artefakts (vollständiger neuer Inhalt). Ältere Versionen bleiben erhalten.',
+      { artifact_id: z.string().min(1), html: z.string().optional(), markdown: z.string().optional(), note: z.string().optional() },
+      async (a) =>
+        run(() => {
+          const art = updateArtifactForTool({ projectId, threadId: null }, a.artifact_id, a)
+          return text(`Gespeichert: ${art.title} (${art.id}) ist jetzt Version ${art.version}.`)
         })
     ),
     tool(
@@ -267,6 +296,10 @@ export const COORDINATOR_TOOL_NAMES = [
   'memory_read',
   'memory_write',
   'checklist_set',
+  'artifact_list',
+  'artifact_read',
+  'artifact_publish',
+  'artifact_update',
   'routing_resolve',
   'routing_rule_save',
   'routing_suggest',

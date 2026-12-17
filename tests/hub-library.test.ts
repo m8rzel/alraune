@@ -1,5 +1,5 @@
 // Bibliothek: Import (Datei, HTML, Link), Quelle, Versionen (hochladen, ansehen, wiederherstellen), Kommentare → Thread/Chat.
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -8,8 +8,12 @@ import { setDispatcherForTests } from '../src/main/hub/dispatch'
 import {
   addComment,
   artifactCommentText,
+  adoptWorkdirArtifact,
+  addVersionFromText,
   importFile,
   importLink,
+  listWorkdirArtifacts,
+  readArtifactText,
   kindForFile,
   listComments,
   listHubArtifacts,
@@ -19,7 +23,7 @@ import {
   uploadVersion,
   versionPreview
 } from '../src/main/hub/library'
-import { publishArtifact } from '../src/main/mcp/tools'
+import { listArtifactsText, publishArtifact, readArtifactForTool, updateArtifactForTool } from '../src/main/mcp/tools'
 
 const sent: { to: string; id: string; text: string }[] = []
 let projectId: string
@@ -127,7 +131,7 @@ describe('Bibliothek', () => {
     const c = await addComment(art.id, '  Button größer  ')
     expect(c.deliveredTo).toBe('thread')
     expect(c.threadId).toBe(threadId)
-    expect(sent).toEqual([{ to: 'thread', id: threadId, text: 'Kommentar zu Artefakt „Pricing“ v1: Button größer' }])
+    expect(sent).toEqual([{ to: 'thread', id: threadId, text: `Kommentar zu Artefakt „Pricing“ v1 (id ${art.id}; mit artifact_read lesen, Änderung mit artifact_update als neue Version speichern): Button größer` }])
 
     const l = importLink({ projectId, url: 'https://chatgpt.com/c/1', source: 'chatgpt', title: 'Idee' })
     const c2 = await addComment(l.id, 'Bitte umsetzen')
@@ -153,5 +157,75 @@ describe('Bibliothek', () => {
     const c = await addComment(art.id, 'Hallo')
     expect(c.deliveredTo).toBeNull()
     expect(c.error).toMatch(/anderem Gerät/)
+  })
+})
+
+describe('Artefakte unabhängig von der Harness', () => {
+  it('liest Markdown-Quelle und HTML, schreibt neue Versionen aus Text', () => {
+    const md = publishArtifact({ projectId, threadId }, { title: 'Notiz', markdown: '# Hallo' })
+    expect(readArtifactText(md.id)).toMatchObject({ format: 'markdown', text: '# Hallo', version: 1, truncated: false })
+    const v2 = addVersionFromText(md.id, { markdown: '# Hallo 2' }, 'Überschrift')
+    expect(v2.version).toBe(2)
+    expect(readArtifactText(md.id).text).toBe('# Hallo 2')
+    expect(readArtifactText(md.id, 1).text).toBe('# Hallo')
+    expect(listVersions(md.id)[0].note).toBe('Überschrift')
+    const html = publishArtifact({ projectId, threadId: null }, { title: 'Seite', html: '<p>a</p>' })
+    expect(readArtifactText(html.id)).toMatchObject({ format: 'html', text: '<p>a</p>' })
+  })
+
+  it('MCP-Werkzeuge: Liste, Lesen und Fortschreiben nur im eigenen Projekt', () => {
+    const a = publishArtifact({ projectId, threadId }, { title: 'Bericht', html: '<h1>1</h1>' })
+    expect(listArtifactsText(projectId)).toContain(`${a.id} · Bericht · html · Version 1`)
+    expect(readArtifactForTool(projectId, a.id)).toContain('<h1>1</h1>')
+    expect(updateArtifactForTool({ projectId, threadId }, a.id, { html: '<h1>2</h1>', note: 'neu' }).version).toBe(2)
+    expect(readArtifactForTool(projectId, a.id)).toContain('<h1>2</h1>')
+    const other = getRepo().createProject({ name: 'Anderes', path: '/tmp' }).id
+    expect(() => readArtifactForTool(other, a.id)).toThrow(/gibt es in diesem Projekt nicht/)
+    expect(() => updateArtifactForTool({ projectId: other, threadId: null }, a.id, { html: 'x' })).toThrow(/gibt es in diesem Projekt nicht/)
+    expect(() => updateArtifactForTool({ projectId, threadId }, a.id, {})).toThrow(/html oder markdown/)
+  })
+
+  it('übernimmt Dateien aus .leitstand/artifacts/ des Arbeitsordners, gleiche Datei → neue Version', () => {
+    const wt = mkdtempSync(join(tmpdir(), 'leitstand-wt-'))
+    const t = getRepo().createThread({ projectId, title: 'Grok-Thread', harness: 'grok', status: 'review' })
+    getRepo().updateThread(t.id, { worktreePath: wt })
+    expect(listWorkdirArtifacts(t.id)).toEqual([])
+    mkdirSync(join(wt, '.leitstand', 'artifacts'), { recursive: true })
+    writeFileSync(join(wt, '.leitstand', 'artifacts', 'bericht.html'), '<h1>v1</h1>')
+    const [f] = listWorkdirArtifacts(t.id)
+    expect(f).toMatchObject({ relPath: join('.leitstand', 'artifacts', 'bericht.html'), artifactId: null, upToDate: false })
+    const a = adoptWorkdirArtifact(t.id, f.relPath)
+    expect(a).toMatchObject({ title: 'bericht', threadId: t.id, version: 1, source: 'thread' })
+    expect(listWorkdirArtifacts(t.id)[0]).toMatchObject({ artifactId: a.id, upToDate: true })
+    writeFileSync(join(wt, '.leitstand', 'artifacts', 'bericht.html'), '<h1>v2</h1>')
+    expect(listWorkdirArtifacts(t.id)[0].upToDate).toBe(false)
+    const a2 = adoptWorkdirArtifact(t.id, f.relPath)
+    expect(a2.id).toBe(a.id)
+    expect(a2.version).toBe(2)
+    expect(readArtifactText(a.id).text).toBe('<h1>v2</h1>')
+    expect(() => adoptWorkdirArtifact(t.id, '../geheim.html')).toThrow(/Nur Dateien direkt/)
+    // .leitstand/artifacts als Verknüpfung nach außen: nichts anbieten, nichts übernehmen
+    const wt2 = mkdtempSync(join(tmpdir(), 'leitstand-wt2-'))
+    const outside = mkdtempSync(join(tmpdir(), 'leitstand-out-'))
+    writeFileSync(join(outside, 'privat.html'), 'privat')
+    mkdirSync(join(wt2, '.leitstand'))
+    symlinkSync(outside, join(wt2, '.leitstand', 'artifacts'))
+    const t2 = getRepo().createThread({ projectId, title: 'Link', harness: 'grok', status: 'review' })
+    getRepo().updateThread(t2.id, { worktreePath: wt2 })
+    expect(listWorkdirArtifacts(t2.id)).toEqual([])
+    expect(() => adoptWorkdirArtifact(t2.id, join('.leitstand', 'artifacts', 'privat.html'))).toThrow(/Verknüpfung nach außen/)
+    // SSH-Projekt: lokaler Pfad wäre die falsche Kopie → nichts anbieten, nichts übernehmen
+    const sshProject = getRepo().createProject({ name: 'Fern', path: '/tmp' }).id
+    getRepo().updateProject(sshProject, { location: 'ssh:mini' })
+    const st = getRepo().createThread({ projectId: sshProject, title: 'Fern', harness: 'grok', status: 'review' })
+    getRepo().updateThread(st.id, { worktreePath: wt })
+    expect(listWorkdirArtifacts(st.id)).toEqual([])
+    expect(() => adoptWorkdirArtifact(st.id, f.relPath)).toThrow(/SSH-Ziel/)
+    // Verknüpfung auf eine Datei außerhalb: weder angeboten noch übernommen
+    writeFileSync(join(wt, 'geheim.txt'), 'geheim')
+    symlinkSync(join(wt, 'geheim.txt'), join(wt, '.leitstand', 'artifacts', 'link.txt'))
+    expect(listWorkdirArtifacts(t.id).map((x) => x.relPath)).not.toContain(join('.leitstand', 'artifacts', 'link.txt'))
+    expect(() => adoptWorkdirArtifact(t.id, join('.leitstand', 'artifacts', 'link.txt'))).toThrow(/Verknüpfungen/)
+    expect(() => adoptWorkdirArtifact(t.id, join('.leitstand', 'artifacts', '..', '..', 'x.html'))).toThrow()
   })
 })

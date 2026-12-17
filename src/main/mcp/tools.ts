@@ -13,6 +13,7 @@ import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
 import { evaluatePermission } from '../permissions/rules'
 import { getPermissions, permissionContext, rememberPermission } from '../permissions/store'
+import { addVersionFromText, readArtifactText } from '../hub/library'
 
 export class ToolError extends Error {}
 
@@ -275,4 +276,44 @@ export function publishArtifact(scope: { projectId: string; threadId: string | n
     meta: { artifactId: art.id, ...(scope.threadId ? { threadId: scope.threadId, threadTitle: repo.getThread(scope.threadId)?.title } : {}) }
   })
   return art
+}
+
+/** Artefakte des Projekts als kurze Liste für Harnesses (id, Titel, Art, Version). */
+export function listArtifactsText(projectId: string): string {
+  const arts = getRepo().listArtifacts(projectId)
+  if (!arts.length) return 'Noch keine Artefakte in diesem Projekt.'
+  return arts.map((a) => `${a.id} · ${a.title} · ${a.kind} · Version ${a.version}`).join('\n')
+}
+
+function artifactOfProject(projectId: string, artifactId: string): void {
+  const a = getRepo().getArtifact(artifactId)
+  if (!a || a.projectId !== projectId) throw new ToolError(`Artefakt ${artifactId} gibt es in diesem Projekt nicht (artifact_list zeigt alle).`)
+}
+
+/** Quelltext einer Version (Markdown-Quelle bzw. HTML) – Grundlage für artifact_update. */
+export function readArtifactForTool(projectId: string, artifactId: string, version?: number): string {
+  artifactOfProject(projectId, artifactId)
+  const t = readArtifactText(artifactId, version)
+  return `# ${t.title} (${t.id}, Version ${t.version}, ${t.format})${t.truncated ? ' – gekürzt auf 1 MB' : ''}\n\n${t.text}`
+}
+
+/** Neue Version eines bestehenden Artefakts aus HTML oder Markdown. */
+export function updateArtifactForTool(
+  scope: { projectId: string; threadId: string | null },
+  artifactId: string,
+  input: { html?: string; markdown?: string; note?: string }
+): Artifact {
+  artifactOfProject(scope.projectId, artifactId)
+  if (!input.html && !input.markdown) throw new ToolError('html oder markdown angeben.')
+  const a = addVersionFromText(artifactId, input, input.note)
+  // Karte wie bei artifact_publish: Rolle und Thread vom Aufrufer, nicht vom Ersteller des Artefakts
+  postMessage({
+    projectId: scope.projectId,
+    threadId: null,
+    role: scope.threadId ? 'thread' : 'coordinator',
+    kind: 'artifact',
+    content: `${a.title} · Version ${a.version}`,
+    meta: { artifactId: a.id, ...(scope.threadId ? { threadId: scope.threadId, threadTitle: getRepo().getThread(scope.threadId)?.title } : {}) }
+  })
+  return a
 }

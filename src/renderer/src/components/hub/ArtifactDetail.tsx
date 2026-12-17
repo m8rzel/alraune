@@ -1,7 +1,11 @@
 // Detailansicht eines Artefakts: Vorschau (aktuell über leitstand-artifact://, ältere Versionen abgeschottet per srcdoc),
 // Versionen (hochladen, ansehen, wiederherstellen) und Kommentare, die an den erzeugenden Thread bzw. den Projekt-Chat gehen.
 import { useEffect, useState } from 'react'
-import { ExternalLink, RotateCcw, Send, Upload } from 'lucide-react'
+import { Columns2, ExternalLink, RotateCcw, Send, Upload, Wand2 } from 'lucide-react'
+import type { HarnessId } from '@shared/types'
+import { HARNESS_LABELS } from '@shared/types'
+import { HarnessChoice } from '../HarnessLogo'
+import { useStore } from '../../lib/store'
 import { ARTIFACT_SOURCE_LABELS, IMPORT_SOURCES, type ArtifactSource, type ArtifactVersionPreview, type HubArtifact } from '@shared/api/hub'
 import { act, friendlyError, invoke, useApi } from '../../lib/api'
 import { KIND_TINT } from '../../lib/artifacts'
@@ -10,7 +14,21 @@ import { toast } from '../../lib/toast'
 import { Button, Modal, Spinner, textareaCls } from '../ui'
 import { Select } from '../controls'
 
-type Tab = 'versions' | 'comments'
+type Tab = 'versions' | 'comments' | 'continue'
+
+/** Auftrag für „Mit … weiterbearbeiten“: harness-neutral über die Leitstand-Werkzeuge, mit Ablage als Ausweg. */
+export function continueArtifactPrompt(a: Pick<HubArtifact, 'id' | 'title' | 'version' | 'kind'>, wish: string): string {
+  const ext = a.kind === 'markdown' ? 'md' : 'html'
+  const file = `${a.title.replace(/[^\w\-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'artefakt'}.${ext}`
+  return [
+    `Überarbeite das Artefakt „${a.title}“ (id ${a.id}, aktuell Version ${a.version}).`,
+    '',
+    wish.trim(),
+    '',
+    `Lies den aktuellen Stand mit artifact_read und speichere das Ergebnis mit artifact_update als neue Version desselben Artefakts – nicht neu anlegen.`,
+    `Hast du keine Leitstand-Werkzeuge, lege das vollständige Ergebnis als .leitstand/artifacts/${file} im Arbeitsordner ab.`
+  ].join('\n')
+}
 
 function CurrentPreview({ artifact }: { artifact: HubArtifact }) {
   const [url, setUrl] = useState<string | null>(null)
@@ -62,7 +80,12 @@ function OldPreview({ artifactId, version }: { artifactId: string; version: numb
 }
 
 export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChanged }: { artifact: HubArtifact; threadTitle?: string; onClose: () => void; onChanged: () => void }) {
+  const s = useStore()
   const [artifact, setArtifact] = useState(initial)
+  const [compare, setCompare] = useState(false)
+  const [harnessId, setHarnessId] = useState<HarnessId | ''>('')
+  const [wish, setWish] = useState('')
+  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const [tab, setTab] = useState<Tab>('versions')
   const [viewing, setViewing] = useState<number | null>(null)
   const [comment, setComment] = useState('')
@@ -109,6 +132,20 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
     if (c.error) toast.error(`Gespeichert, aber nicht zugestellt: ${c.error}`)
     else toast.success(c.deliveredTo === 'thread' ? 'An den Thread geschickt' : 'In den Projekt-Chat geschickt')
   }
+  const continueWith = async () => {
+    if (!wish.trim()) return
+    setBusy(true)
+    const t = await act('threads.start', {
+      projectId: artifact.projectId,
+      title: `${artifact.title} überarbeiten`,
+      prompt: continueArtifactPrompt(artifact, wish),
+      harness: harnessId || undefined
+    })
+    setBusy(false)
+    if (!t) return
+    onClose()
+    s.openThread(artifact.projectId, t.id, t.title)
+  }
   const changeSource = async (src: ArtifactSource) => {
     const a = await act('hub.artifacts.setSource', artifact.id, src)
     if (a) changed(a)
@@ -130,7 +167,22 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
     >
       <div className="flex h-[66vh] gap-4">
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-[#FCFBF9]">
-          {viewing === null || viewing === artifact.version ? <CurrentPreview artifact={artifact} /> : <OldPreview artifactId={artifact.id} version={viewing} />}
+          {viewing === null || viewing === artifact.version ? (
+            <CurrentPreview artifact={artifact} />
+          ) : compare ? (
+            <div className="flex min-h-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-col border-r border-line">
+                <div className="border-b border-line px-3 py-1 text-xs text-muted">Version {viewing}</div>
+                <OldPreview artifactId={artifact.id} version={viewing} />
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <div className="border-b border-line px-3 py-1 text-xs text-muted">Version {artifact.version} (aktuell)</div>
+                <OldPreview artifactId={artifact.id} version={artifact.version} />
+              </div>
+            </div>
+          ) : (
+            <OldPreview artifactId={artifact.id} version={viewing} />
+          )}
         </div>
         <aside className="flex w-[300px] flex-none flex-col gap-3">
           <div className="flex items-center gap-2 text-xs text-muted">
@@ -149,9 +201,9 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
             )}
           </div>
           <div className="flex gap-[18px] border-b border-[#F0EEEA]">
-            {(['versions', 'comments'] as Tab[]).map((t) => (
+            {(['versions', 'comments', 'continue'] as Tab[]).map((t) => (
               <button key={t} onClick={() => setTab(t)} className={cx('-mb-px pb-2 text-[13px]', tab === t ? 'border-b-2 border-ink font-medium' : 'text-muted hover:text-ink')}>
-                {t === 'versions' ? 'Versionen' : `Kommentare${comments.data?.length ? ` (${comments.data.length})` : ''}`}
+                {t === 'versions' ? 'Versionen' : t === 'continue' ? 'Weiterbearbeiten' : `Kommentare${comments.data?.length ? ` (${comments.data.length})` : ''}`}
               </button>
             ))}
           </div>
@@ -179,10 +231,15 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
                       </div>
                       {v.note && <div className="text-xs text-muted">{v.note}</div>}
                       {!current && (
-                        <div className="flex gap-1.5 pt-1">
-                          <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setViewing(v.version)}>
+                        <div className="flex flex-wrap gap-x-1 gap-y-0.5 pt-1">
+                          <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => (setViewing(v.version), setCompare(false))}>
                             Ansehen
                           </Button>
+                          {artifact.kind !== 'link' && (
+                            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => (setViewing(v.version), setCompare(true))}>
+                              <Columns2 size={12} /> Vergleichen
+                            </Button>
+                          )}
                           <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => void restore(v.version)}>
                             <RotateCcw size={12} /> Wiederherstellen
                           </Button>
@@ -193,6 +250,30 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
                 })}
               </div>
               {viewing !== null && viewing !== artifact.version && <div className="text-xs text-muted">Ältere Versionen werden ohne Skripte angezeigt.</div>}
+            </div>
+          )}
+
+          {tab === 'continue' && (
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto">
+              <div className="text-xs text-muted">
+                Ein neuer Thread überarbeitet das Artefakt und speichert eine neue Version hier im Projekt – mit jeder Harness, unabhängig davon, wer es erstellt hat.
+              </div>
+              <HarnessChoice value={harnessId} onChange={(v) => setHarnessId(v as HarnessId | '')} list={harness.data} autoLabel="Router" />
+              <textarea
+                aria-label="Was soll sich ändern?"
+                rows={5}
+                className={textareaCls}
+                placeholder="Was soll sich ändern?"
+                value={wish}
+                onChange={(e) => setWish(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void continueWith()
+                }}
+              />
+              <Button size="sm" variant="primary" disabled={busy || !wish.trim() || artifact.kind === 'link'} onClick={() => void continueWith()}>
+                <Wand2 size={13} /> {harnessId ? `Mit ${HARNESS_LABELS[harnessId]} weiterbearbeiten` : 'Weiterbearbeiten'}
+              </Button>
+              {artifact.kind === 'link' && <div className="text-xs text-muted">Links haben keinen Inhalt im Leitstand.</div>}
             </div>
           )}
 

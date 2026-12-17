@@ -143,6 +143,23 @@ Kontingent), sonst gegen eine Fake-CLI geprüft (tests/harness-grok.test.ts).
   Connector-Import liest `~/.grok/config.toml` nur lesend.
 - Orte: SSH ja (Status am Ziel nur lesend: Version, Existenz von auth.json); Docker ohne eingehängten Login.
 
+## Artefakte unabhängig von Harness und Konto
+
+Artefakte gehören dem Projekt im Leitstand (`<dataDir>/artifacts/<projekt>/<artefakt>/v<n>/`, Tabellen `artifacts` +
+`hub_artifact_*`), nicht einer Harness oder einem Anbieter-Konto. Versionen sind unveränderlich: neue Inhalte und
+Wiederherstellen legen immer eine neue Version an. Der Gerätewechsel nimmt Dateien und Tabellen mit (handoff/bundle.ts).
+
+- **Werkzeuge für alle Harnesses** (Leitstand-MCP, auch für den Koordinator): `artifact_publish` (neu), `artifact_list`,
+  `artifact_read` (HTML bzw. Markdown-Quelle, 1 MB), `artifact_update` (neue Version). Scope: nur Artefakte des eigenen Projekts.
+- **Ohne Leitstand-Werkzeuge** (z. B. Grok an Docker-Orten; Thread-Regeln dann ohne MCP): Harness legt Dateien direkt unter
+  `.leitstand/artifacts/` im Arbeitsordner ab; der Thread zeigt „Als Artefakt übernehmen“ (gleiche Datei → neue Version,
+  Herkunft in `hub_artifact_meta.origin_url = workdir:<thread>/<pfad>`; Symlinks nie, auch nicht als Ordner). Nur lokale
+  und Docker-Orte – am SSH-Ziel wird die Ablage (noch) nicht gelesen. `.leitstand/` steht in `info/exclude` des Repos
+  (lokal, unversioniert; gesetzt bei jedem Thread-Start in einem Git-Repo), wird also nicht mitcommittet.
+- **Ansicht:** Versionen (Ansehen, Vergleichen nebeneinander, Wiederherstellen), Kommentare (gehen mit id und Werkzeug-Hinweis
+  an den Thread bzw. Koordinator), „Weiterbearbeiten“ mit frei wählbarer Harness (neuer Thread mit Auftrag, der auf
+  `artifact_read`/`artifact_update` verweist). Import aus ChatGPT/Gemini/v0/Datei/Link bleibt manuell.
+
 ## Abmachungen Koordinator / Routing / MCP
 
 - **Streaming im Projekt-Chat:** `message.delta` trägt in `text` nur das **neue Stück** (anhängen). `messageId` ist eine vorläufige

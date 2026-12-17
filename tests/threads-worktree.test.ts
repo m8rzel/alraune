@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -32,6 +32,12 @@ describe('Worktree je Thread', () => {
     // Zweiter Aufruf nutzt den vorhandenen Worktree
     const again = await prepareWorkdir({ projectPath: repo, dataDir: data, projectId: 'prj_a', threadId: 'thr_abcdef123456', title: 'Login-Bug fixen' })
     expect(again).toMatchObject({ kind: 'worktree', path: wd.path, branch: wd.branch })
+    // Ablage .leitstand/ wird nie mit committet (einmal in info/exclude, auch beim zweiten Aufruf nicht doppelt)
+    mkdirSync(join(wd.path, '.leitstand', 'artifacts'), { recursive: true })
+    writeFileSync(join(wd.path, '.leitstand', 'artifacts', 'a.html'), 'x')
+    expect(execFileSync('git', ['status', '--porcelain'], { cwd: wd.path }).toString()).not.toContain('.leitstand')
+    const exclude = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: wd.path }).toString().trim()
+    expect(readFileSync(join(exclude, 'info', 'exclude'), 'utf8').match(/^\.leitstand\/$/gm)).toHaveLength(1)
   })
 
   it('Projektordner als Unterordner des Repos → gleicher Unterordner im Worktree', async () => {

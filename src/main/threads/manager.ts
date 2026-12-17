@@ -132,17 +132,31 @@ const THREAD_RULES = `# Regeln für diesen Thread (Leitstand)
 - Lege zu Beginn eine kurze Checkliste mit dem Werkzeug mcp__leitstand__checklist_set an und halte sie aktuell (todo/doing/done).
 - Wenn du eine Entscheidung oder Information vom Nutzer brauchst, nutze mcp__leitstand__decision_request statt im Text zu fragen.
 - Wichtige, dauerhafte Erkenntnisse über das Projekt kannst du mit mcp__leitstand__memory_write festhalten.
+- Artefakte (Ergebnisse zum Ansehen: HTML-Seite, Bericht, Entwurf) gehören dem Projekt, nicht einer Harness: neu mit
+  artifact_publish, bestehende mit artifact_list finden, mit artifact_read lesen und mit artifact_update als neue Version
+  speichern – nicht doppelt anlegen. Die Werkzeuge gehören zum Leitstand-MCP-Server (je nach Harness heißen sie z. B.
+  mcp__leitstand__artifact_update oder leitstand__artifact_update). Nutze dafür nicht die Artefakt-Funktion eines
+  Anbieter-Kontos.
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
 
 const THREAD_RULES_NO_MCP = `# Regeln für diesen Thread (Leitstand)
 - Du arbeitest als Thread im Leitstand. Der Nutzer sieht deinen Fortschritt in einer Übersicht.
 - Die Leitstand-Werkzeuge (mcp__leitstand__*) sind in diesem Lauf nicht verfügbar. Führe deine Checkliste mit deinem eigenen Todo-Werkzeug, falls vorhanden.
+{ABLAGE}
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
 
-function buildSystemContext(t: Thread, opts: { reason?: string | null; workdirNote?: string | null; history?: string | null; withMcp: boolean }): string {
-  const parts = [buildProjectContext(t.projectId), opts.withMcp ? THREAD_RULES : THREAD_RULES_NO_MCP]
+const ABLAGE_LOCAL = `- Ergebnisse zum Ansehen (HTML-Seite oder Markdown) legst du als Datei direkt unter .leitstand/artifacts/ im Arbeitsordner
+  ab; der Nutzer übernimmt sie mit einem Klick als Artefakt ins Projekt. Gleicher Dateiname = neue Version.`
+// Am SSH-Ziel liest Leitstand die Ablage (noch) nicht – dort gehört das Ergebnis in die Zusammenfassung
+const ABLAGE_REMOTE = '- Ergebnisse zum Ansehen beschreibst bzw. fügst du in deine Zusammenfassung ein; lege dafür keine Dateien unter .leitstand/ ab.'
+
+function buildSystemContext(
+  t: Thread,
+  opts: { reason?: string | null; workdirNote?: string | null; history?: string | null; withMcp: boolean; remote?: boolean }
+): string {
+  const parts = [buildProjectContext(t.projectId), opts.withMcp ? THREAD_RULES : THREAD_RULES_NO_MCP.replace('{ABLAGE}', opts.remote ? ABLAGE_REMOTE : ABLAGE_LOCAL)]
   const info = [`Thread: ${t.title}`]
   if (t.worktreePath) info.push(`Arbeitsordner: ${t.worktreePath}`)
   if (t.branch) info.push(`Branch: ${t.branch}`)
@@ -268,7 +282,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     projectId: t.projectId,
     location,
     prompt: opts.prompt,
-    systemContext: buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url }),
+    systemContext: buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local'), remote: location.kind === 'ssh' }),
     model: t.model,
     effort: t.effort,
     resumeSessionId,

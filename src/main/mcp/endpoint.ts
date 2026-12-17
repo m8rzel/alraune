@@ -12,6 +12,9 @@ export const MCP_TOOL_NAMES = {
   decisionRequest: 'decision_request',
   messageCoordinator: 'message_coordinator',
   artifactPublish: 'artifact_publish',
+  artifactList: 'artifact_list',
+  artifactRead: 'artifact_read',
+  artifactUpdate: 'artifact_update',
   // Eingebauter Browser (src/main/browser). Eigene Rechte-Karten je Website/Formular, daher ohne permission_request erlaubt.
   browserOpen: 'browser_open',
   browserSnapshot: 'browser_snapshot',
