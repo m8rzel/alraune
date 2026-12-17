@@ -360,11 +360,13 @@ out({ type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } })
 
 describe('Koordinator ohne fremde MCP-Server', () => {
   it('Codex: Server aus config.toml und Plugins aus, Leitstand bleibt', async () => {
-    const { codexConfiguredMcpServers, codexUserMcpOffArgs } = await import('../src/main/harness/codex')
+    const { codexConfiguredMcpServers, codexCoordinatorConnectors, codexUserMcpOffArgs } = await import('../src/main/harness/codex')
     expect(codexConfiguredMcpServers('[mcp_servers.blender]\ncommand="x"\n[mcp_servers.blender.env]\nA="1"\n[mcp_servers."mein server"]\nurl="u"\n[mcp_servers.leitstand]\nurl="v"\n')).toEqual(['blender', 'mein server'])
     const home = mkdtempSync(join(tmpdir(), 'codex-home-'))
     writeFileSync(join(home, 'config.toml'), '[mcp_servers.rounds]\ncommand = "r"\n')
     expect(codexUserMcpOffArgs(home)).toEqual(['-c', 'features.plugins=false', '-c', 'features.apps=false', '-c', 'mcp_servers.rounds.enabled=false'])
+    // Gleichnamiger Leitstand-Connector bekommt im Koordinator einen eigenen Schlüssel, der des Nutzers bleibt aus
+    expect(codexCoordinatorConnectors([{ name: 'rounds', transport: 'http', url: 'http://127.0.0.1:1/connector/c' }, { name: 'echo', transport: 'http', url: 'http://127.0.0.1:1/connector/d' }] as never, home).map((c) => c.name)).toEqual(['rounds-leitstand', 'echo'])
   })
   it('OpenCode: alles verboten außer Lesen, Web und Leitstand', async () => {
     const { OPENCODE_COORDINATOR_PERMISSION: p } = await import('../src/main/harness/opencode')
@@ -373,5 +375,18 @@ describe('Koordinator ohne fremde MCP-Server', () => {
     expect(p['leitstand_*']).toBe('allow')
     expect(p.bash).toBe('deny')
     expect(p.edit).toBe('deny')
+  })
+
+  it('Koordinator: Adapter nehmen nur Connectors über den Proxy (zweite Sicherung)', async () => {
+    const { coordinatorExtraMcp } = await import('../src/main/harness/types')
+    const extraMcp = [
+      { name: 'web', transport: 'http', url: 'http://127.0.0.1:1/connector/con_a?project=p&role=coordinator', headers: {} },
+      { name: 'direkt', transport: 'http', url: 'https://example.invalid/mcp', headers: {} },
+      { name: 'lokal', transport: 'stdio', command: 'true' }
+    ]
+    const mcp = { url: 'http://127.0.0.1:1/mcp?project=p&role=coordinator', token: 't' }
+    expect(coordinatorExtraMcp({ extraMcp, mcp } as never)?.map((c) => c.name)).toEqual(['web'])
+    // Fremder Host mit gleichem Pfad: nicht
+    expect(coordinatorExtraMcp({ extraMcp: [{ name: 'x', transport: 'http', url: 'https://fremd.invalid/connector/con_a' }], mcp } as never)).toEqual([])
   })
 })

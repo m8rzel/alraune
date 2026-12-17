@@ -12,6 +12,8 @@ import { useStore } from '../lib/store'
 import { agoShort } from '../lib/format'
 import { ProjectIcon } from '../components/ui'
 import { Select } from '../components/controls'
+import type { ConnectorPick } from '@shared/api/hub'
+import { INBOX_PROJECT_ID } from '@shared/types'
 
 function greeting(): string {
   const h = new Date().getHours()
@@ -38,6 +40,13 @@ export function HomeView() {
   // Ohne Projekt gibt es keinen Koordinator → automatisch
   const target: HomeTarget = !savedTarget ? (project ? 'coordinator' : 'auto') : !project && savedTarget === 'coordinator' ? 'auto' : savedTarget
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  // Plus-Menü „Connectors“: Koordinator des Projekts oder Entwurf des neuen Chats (gilt ab der ersten Nachricht)
+  // Ohne Projekt: Posteingang (gleiche feste ID wie ensureInbox; die Auswahl gilt auch, bevor er existiert)
+  const draftProjectId: string = project?.id ?? INBOX_PROJECT_ID
+  const connectorPick: ConnectorPick =
+    project && target === 'coordinator'
+      ? { kind: 'coordinator', projectId: project.id }
+      : { kind: 'draft', projectId: draftProjectId, harness: target === 'auto' || target === 'coordinator' ? null : target }
   const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
   const coordinator = useApi('coordinator.effective', project ? [project.id] : null, (e) => e.type === 'projects.changed' || e.type === 'project.updated')
 
@@ -71,7 +80,7 @@ export function HomeView() {
       toast.error('Chat konnte nicht angelegt werden')
       return false
     }
-    const t = await act('threads.start', { projectId, title: '', prompt: text, harness: fixed, model: fixed ? (model ?? undefined) : undefined })
+    const t = await act('threads.start', { projectId, title: '', prompt: text, harness: fixed, model: fixed ? (model ?? undefined) : undefined, fromDraft: true })
     if (!t) return false
     s.openThread(projectId, t.id, t.title)
   }
@@ -118,6 +127,7 @@ export function HomeView() {
             onSend={send}
             onFocus={prewarm}
             projectId={project?.id}
+            connectorPick={connectorPick}
             footer={
               <>
                 <HomeTargetPicker

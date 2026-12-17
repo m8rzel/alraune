@@ -248,6 +248,9 @@ export interface ConnectorTool {
   tokens: number
 }
 
+/** Wo im Plus-Menü Connectors gewählt werden: bestehender Thread, Entwurf eines neuen Chats, Projekt-Koordinator. */
+export type ConnectorPick = { kind: 'thread'; threadId: string } | { kind: 'draft'; projectId: string; harness?: string | null } | { kind: 'coordinator'; projectId: string }
+
 /** Connector in einem Thread: im Projekt aktiv, für diese Harness zugelassen, im Thread an/aus. */
 export interface ThreadConnector {
   id: string
@@ -486,10 +489,10 @@ export interface HubApi {
   'hub.connectors.setDisabledTools': (id: string, tools: string[]) => ConnectorView
   /** Harnesses, die den Connector nicht bekommen. */
   'hub.connectors.setOffHarnesses': (id: string, harnesses: string[]) => ConnectorView
-  /** Connectors eines Threads (für das Plus-Menü). */
-  'hub.connectors.forThread': (threadId: string) => ThreadConnector[]
-  /** Connector nur in diesem Thread an/aus (gilt ab der nächsten Nachricht). */
-  'hub.connectors.setForThread': (threadId: string, id: string, on: boolean) => ThreadConnector[]
+  /** Connectors für das Plus-Menü (Thread, neuer Chat oder Koordinator). */
+  'hub.connectors.forPick': (pick: ConnectorPick) => ThreadConnector[]
+  /** Connector dort an/aus (gilt ab der nächsten Nachricht). */
+  'hub.connectors.setForPick': (pick: ConnectorPick, id: string, on: boolean) => ThreadConnector[]
   /** In einem Projekt ein- oder ausschalten. */
   'hub.connectors.setForProject': (id: string, projectId: string, on: boolean) => ConnectorView
   /** MCP-Server aus den Konfigurationen von Claude Code, Codex, Gemini CLI und OpenCode lesen (nur lesend, Werte maskiert). */

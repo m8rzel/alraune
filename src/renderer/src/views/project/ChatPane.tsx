@@ -205,6 +205,7 @@ export function ChatPane() {
           autoFocus
           initial={draft}
           projectId={pid}
+          connectorPick={{ kind: 'coordinator', projectId: pid }}
           footer={<CoordinatorFooter project={project} disabled={locked} />}
         />
       </div>

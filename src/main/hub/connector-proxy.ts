@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { connectorPolicy } from '@shared/connector-policy'
 import { effectivePermissions } from '../permissions/store'
-import { connectorDisabledTools, connectorUpstream } from './connectors'
+import { connectorDisabledTools, connectorUpstream, coordinatorConnectorTools } from './connectors'
 import { needsRefresh, refreshConnectorToken } from './connector-oauth'
 
 /** Kopfzeilen, die zwischen Harness und Server durchgereicht werden (alles andere bleibt hier). */
@@ -54,13 +54,13 @@ function rpcBlocked(m: RpcMessage, server: string) {
   }
 }
 
-/** tools/list-Antwort ohne abgeschaltete Werkzeuge (JSON oder SSE-Strom mit data:-Zeilen). */
-export function filterToolList(body: string, contentType: string, hidden: Set<string>): string {
+/** tools/list-Antwort nur mit erlaubten Werkzeugen (JSON oder SSE-Strom mit data:-Zeilen). */
+export function filterToolList(body: string, contentType: string, keep: (name: string) => boolean): string {
   const strip = (json: string): string => {
     try {
       const m = JSON.parse(json) as { result?: { tools?: { name: string }[] } }
       if (!Array.isArray(m?.result?.tools)) return json
-      m.result.tools = m.result.tools.filter((t) => !hidden.has(t.name))
+      m.result.tools = m.result.tools.filter((t) => keep(t.name))
       return JSON.stringify(m)
     } catch {
       return json
@@ -93,9 +93,14 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
 }
 
-export async function proxyConnectorRequest(req: IncomingMessage, res: ServerResponse, connectorId: string, projectId: string, threadId?: string | null): Promise<void> {
+export async function proxyConnectorRequest(req: IncomingMessage, res: ServerResponse, connectorId: string, projectId: string, threadId?: string | null, coordinator = false): Promise<void> {
+  // Koordinator: nur eingeschaltete Connectors, nur ihre lesenden Werkzeuge (unbekannte gelten als schreibend)
+  const coordinatorTools = coordinator ? coordinatorConnectorTools(connectorId, projectId) : null
+  if (coordinator && !coordinatorTools) return send(res, 404, { error: 'Connector im Koordinator nicht eingeschaltet' })
   let up = connectorUpstream(connectorId, projectId, threadId)
   if (!up) return send(res, 404, { error: 'Connector nicht aktiv in diesem Projekt' })
+  const disabledNow = new Set(connectorDisabledTools(up.id))
+  const allowed = (name: string) => !disabledNow.has(name) && (!coordinatorTools || coordinatorTools.has(name))
   const method = (req.method ?? 'GET').toUpperCase()
   let body = method === 'POST' ? await readRaw(req) : undefined
   let listsTools = false
@@ -111,8 +116,12 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     }
     // Rechte des Projekts plus die unter Connectors abgeschalteten Werkzeuge
     const perms = effectivePermissions(projectId)
-    const off = connectorDisabledTools(up.id).map((t) => `mcp__${up!.name}__${t}`)
-    const blocked = blockedCalls(parsed, up.name, { allowTools: perms.allowTools, denyTools: [...(perms.denyTools ?? []), ...off] })
+    const off = [...disabledNow].map((t) => `mcp__${up!.name}__${t}`)
+    const blocked = [
+      ...blockedCalls(parsed, up.name, { allowTools: perms.allowTools, denyTools: [...(perms.denyTools ?? []), ...off] }),
+      // Koordinator: alles außer den lesenden Werkzeugen
+      ...(coordinatorTools ? (Array.isArray(parsed) ? parsed : [parsed]).filter((m: RpcMessage) => m?.method === 'tools/call' && typeof m.params?.name === 'string' && !allowed(m.params.name as string)) : [])
+    ].filter((m, i, a) => a.indexOf(m) === i)
     if (blocked.length) {
       // Stapel mit gesperrtem Aufruf: als Ganzes ablehnen, nichts davon läuft
       if (Array.isArray(parsed)) {
@@ -180,9 +189,9 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
   }
   // Abgeschaltete Werkzeuge gar nicht erst zeigen (spart Kontext). Gepuffert wird höchstens MAX_BODY und bei SSE nur bis
   // zur Antwort – bleibt der Strom danach offen, hängt die Liste nicht. Zu groß: ungefiltert weiter (Aufrufe bleiben gesperrt).
-  const hidden = listsTools ? new Set(connectorDisabledTools(up.id)) : null
+  const filtering = listsTools && (disabledNow.size > 0 || !!coordinatorTools)
   let source: ReadableStream<Uint8Array> | null = r.body
-  if (hidden?.size && r.ok && r.body) {
+  if (filtering && r.ok && r.body) {
     const ct = out['content-type'] ?? ''
     const sse = /text\/event-stream/i.test(ct)
     const reader = r.body.getReader()
@@ -201,7 +210,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     const head = Buffer.concat(chunks)
     if (done || complete) {
       res.writeHead(r.status, out)
-      res.end(filterToolList(head.toString('utf8'), ct, hidden))
+      res.end(filterToolList(head.toString('utf8'), ct, allowed))
       if (!done) await reader.cancel().catch(() => undefined)
       return
     }

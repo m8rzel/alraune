@@ -1,11 +1,12 @@
 // Connectors: eigene MCP-Server des Nutzers (http-URL oder stdio-Befehl), gelten für alle Harnesses.
 // Konfiguration in hub_connectors, Werte von Kopfzeilen/Umgebung getrennt und verschlüsselt in hub_connector_secrets.
 // Werte werden nie geloggt und nie an die Oberfläche gegeben (nur „gesetzt“ ja/nein).
+import { INBOX_PROJECT_ID } from '@shared/types'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
+import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorPick, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 
@@ -359,9 +360,9 @@ function specOf(r: Row, proxy?: ConnectorProxy): McpServerSpec {
  * Aktive Connectors mit entschlüsselten Werten für die Harness-Adapter (HarnessRunInput.extraMcp).
  * Nicht entschlüsselbare Connectors werden ausgelassen (ohne Werte im Log).
  */
-export function getActiveConnectors(projectId?: string | null, proxy?: ConnectorProxy, ctx: { threadId?: string | null; harness?: string | null } = {}): McpServerSpec[] {
+export function getActiveConnectors(projectId?: string | null, proxy?: ConnectorProxy, ctx: { threadId?: string | null; harness?: string | null; draft?: boolean } = {}): McpServerSpec[] {
   const out: McpServerSpec[] = []
-  const threadOff = ctx.threadId ? threadOffList(ctx.threadId) : []
+  const threadOff = ctx.threadId ? threadOffList(ctx.threadId) : ctx.draft && projectId ? draftOffList(projectId) : []
   for (const r of db().prepare('SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY name').all() as Row[]) {
     if (projectId !== undefined && !activeIn(r, projectId)) continue
     if (ctx.harness && jsonList(r.off_harnesses).includes(ctx.harness)) continue
@@ -475,36 +476,133 @@ const threadKey = (threadId: string) => `threads.connectorsOff.${threadId}`
 function threadOffList(threadId: string): string[] {
   return getRepo().getSetting<string[]>(threadKey(threadId), [])
 }
-
-/** Connectors eines Threads fürs Plus-Menü: im Projekt aktiv; für die Harness des Threads ausgeschlossene mit Grund. */
-export function connectorsForThread(threadId: string): ThreadConnector[] {
-  const t = getRepo().getThread(threadId)
-  if (!t) throw new Error('Thread nicht gefunden')
-  const off = threadOffList(threadId)
-  return (db().prepare('SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY name').all() as Row[])
-    .filter((r) => activeIn(r, t.projectId))
-    .map((r) => {
-      const disabled = new Set(jsonList(r.disabled_tools))
-      const tools = toolInfoOf(r).filter((x) => !disabled.has(x.name))
-      return {
-        id: r.id,
-        name: r.name,
-        on: !off.includes(r.id),
-        unavailable: jsonList(r.off_harnesses).includes(t.harness) ? 'Für diese Harness abgeschaltet' : r.status === 'error' ? 'Gestört – unter Connectors prüfen' : null,
-        tokens: tools.reduce((n, x) => n + x.tokens, 0),
-        tools: tools.length
-      }
-    })
+// Entwurf auf der Startseite (je Projekt); geht beim Start in den neuen Thread über
+const draftKey = (projectId: string) => `drafts.connectorsOff.${projectId}`
+function draftOffList(projectId: string): string[] {
+  return getRepo().getSetting<string[]>(draftKey(projectId), [])
+}
+/** Abwahl des Entwurfs in den neuen Thread übernehmen und den Entwurf leeren. */
+export function adoptDraftConnectors(projectId: string, threadId: string): void {
+  const off = draftOffList(projectId)
+  if (!off.length) return
+  getRepo().setSetting(threadKey(threadId), off)
+  getRepo().setSetting(draftKey(projectId), [])
 }
 
-export function setConnectorInThread(threadId: string, id: string, on: boolean): ThreadConnector[] {
+// Koordinator: bewusst ausdrücklich einschalten (er bekam bisher keine), nur Web-Connectors über den Proxy und dort nur
+// lesende Werkzeuge – der Koordinator bleibt nur lesend.
+const coordinatorKey = (projectId: string) => `projects.coordinatorConnectors.${projectId}`
+function coordinatorOnList(projectId: string): string[] {
+  return getRepo().getSetting<string[]>(coordinatorKey(projectId), [])
+}
+/** Harnesses, deren Koordinator-Lauf Connectors annimmt (die übrigen haben eigene Freigabe-Regeln für den Koordinator). */
+export const COORDINATOR_CONNECTOR_HARNESSES = ['claude-code', 'codex']
+const readOnlyTools = (r: Row): string[] => {
+  const disabled = new Set(jsonList(r.disabled_tools))
+  return toolInfoOf(r)
+    .filter((t) => !t.writes && !disabled.has(t.name))
+    .map((t) => t.name)
+}
+
+function pickRows(projectId: string): Row[] {
+  return (db().prepare('SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY name').all() as Row[]).filter((r) => activeIn(r, projectId))
+}
+
+/** Connectors fürs Plus-Menü: im Projekt aktiv; nicht verfügbare mit Grund. */
+export function connectorsForPick(pick: ConnectorPick): ThreadConnector[] {
+  const summary = (r: Row, toolNames: string[]) => {
+    const names = new Set(toolNames)
+    const tools = toolInfoOf(r).filter((x) => names.has(x.name))
+    return { tokens: tools.reduce((n, x) => n + x.tokens, 0), tools: tools.length }
+  }
+  const usable = (r: Row) => toolInfoOf(r).map((t) => t.name).filter((n) => !jsonList(r.disabled_tools).includes(n))
+  const broken = (r: Row) => (r.status === 'error' ? 'Gestört – unter Connectors prüfen' : null)
+  if (pick.kind === 'coordinator') {
+    const harness = coordinatorHarness(pick.projectId)
+    const on = coordinatorOnList(pick.projectId)
+    return pickRows(pick.projectId).map((r) => ({
+      id: r.id,
+      name: r.name,
+      on: on.includes(r.id),
+      unavailable:
+        r.transport !== 'http'
+          ? 'Im Koordinator nur Web-Connectors'
+          : harness && !COORDINATOR_CONNECTOR_HARNESSES.includes(harness)
+            ? 'Im Koordinator nur mit Claude Code oder Codex'
+            : harness && jsonList(r.off_harnesses).includes(harness)
+              ? 'Für diese Harness abgeschaltet'
+              : readOnlyTools(r).length === 0
+                ? 'Keine nur lesenden Werkzeuge (Koordinator ändert nichts)'
+                : broken(r),
+      ...summary(r, readOnlyTools(r))
+    }))
+  }
+  const t = pick.kind === 'thread' ? getRepo().getThread(pick.threadId) : null
+  if (pick.kind === 'thread' && !t) throw new Error('Thread nicht gefunden')
+  const projectId = t ? t.projectId : (pick as { projectId: string }).projectId
+  const harness = t ? t.harness : pick.kind === 'draft' ? (pick.harness ?? null) : null
+  const off = t ? threadOffList(t.id) : draftOffList(projectId)
+  return pickRows(projectId).map((r) => ({
+    id: r.id,
+    name: r.name,
+    on: !off.includes(r.id),
+    unavailable: harness && jsonList(r.off_harnesses).includes(harness) ? 'Für diese Harness abgeschaltet' : broken(r),
+    ...summary(r, usable(r))
+  }))
+}
+
+export function setConnectorInPick(pick: ConnectorPick, id: string, on: boolean): ThreadConnector[] {
   row(id)
-  if (!getRepo().getThread(threadId)) throw new Error('Thread nicht gefunden')
-  const off = new Set(threadOffList(threadId))
-  if (on) off.delete(id)
-  else off.add(id)
-  getRepo().setSetting(threadKey(threadId), [...off])
-  return connectorsForThread(threadId)
+  const toggle = (list: string[]) => {
+    const s = new Set(list)
+    if (on) s.add(id)
+    else s.delete(id)
+    return [...s]
+  }
+  const toggleOff = (list: string[]) => {
+    const s = new Set(list)
+    if (on) s.delete(id)
+    else s.add(id)
+    return [...s]
+  }
+  if (pick.kind === 'thread') {
+    if (!getRepo().getThread(pick.threadId)) throw new Error('Thread nicht gefunden')
+    getRepo().setSetting(threadKey(pick.threadId), toggleOff(threadOffList(pick.threadId)))
+  } else if (pick.kind === 'draft') {
+    // Posteingang gibt es erst nach dem ersten Chat ohne Projekt – die Auswahl gilt trotzdem schon
+    if (!getRepo().getProject(pick.projectId) && pick.projectId !== INBOX_PROJECT_ID) throw new Error('Projekt nicht gefunden')
+    getRepo().setSetting(draftKey(pick.projectId), toggleOff(draftOffList(pick.projectId)))
+  } else {
+    if (!getRepo().getProject(pick.projectId)) throw new Error('Projekt nicht gefunden')
+    getRepo().setSetting(coordinatorKey(pick.projectId), toggle(coordinatorOnList(pick.projectId)))
+  }
+  return connectorsForPick(pick)
+}
+
+// Harness des Koordinators: kommt aus dessen Wahl; hier nur zur Anzeige, die Prüfung macht coordinatorConnectors.
+let coordinatorHarness: (projectId: string) => string | null = () => null
+export function setCoordinatorHarnessResolver(fn: (projectId: string) => string | null): void {
+  coordinatorHarness = fn
+}
+
+/** Connectors für einen Koordinator-Zug: eingeschaltet, Web, nur über den Proxy. */
+export function coordinatorConnectors(projectId: string, harness: string, proxy: ConnectorProxy): McpServerSpec[] {
+  if (!COORDINATOR_CONNECTOR_HARNESSES.includes(harness)) return []
+  const on = coordinatorOnList(projectId)
+  return pickRows(projectId)
+    .filter((r) => on.includes(r.id) && r.transport === 'http' && r.url && !jsonList(r.off_harnesses).includes(harness) && readOnlyTools(r).length > 0)
+    .map((r) => specOf(r, proxy))
+}
+
+/** Für den Proxy im Koordinator-Bezug: eingeschaltet? Und welche Werkzeuge (nur lesende) sind erlaubt? */
+export function coordinatorConnectorTools(id: string, projectId: string): Set<string> | null {
+  if (!coordinatorOnList(projectId).includes(id)) return null
+  const r = db().prepare('SELECT * FROM hub_connectors WHERE id = ?').get(id) as Row | undefined
+  if (!r) return null
+  // Harness des Koordinators live prüfen (auch ein noch laufender Prozess kommt nach dem Abschalten nicht mehr durch)
+  const h = coordinatorHarness(projectId)
+  if (h && (!COORDINATOR_CONNECTOR_HARNESSES.includes(h) || jsonList(r.off_harnesses).includes(h))) return null
+  return new Set(readOnlyTools(r))
 }
 
 /** Alle Connectors mit „gilt hier?“ für ein Projekt (auch „Ohne Projekt“). */

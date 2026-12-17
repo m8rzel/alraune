@@ -17,7 +17,8 @@ import { getCtx, getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { cachedHarness, getAdapter } from '../harness/registry'
 import type { HarnessEvent, HarnessRun, HarnessRunInput } from '../harness/types'
-import { getMcpEndpoint } from '../mcp/endpoint'
+import { connectorProxyUrl, getMcpEndpoint } from '../mcp/endpoint'
+import { coordinatorConnectors, setCoordinatorHarnessResolver } from '../hub/connectors'
 import { buildCatchUpNote } from '../routing/handover'
 import { markHarnessLimited } from '../routing/availability'
 import { buildProjectContext } from '../services/memory'
@@ -331,7 +332,8 @@ function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: 
     effort: choice.effort,
     resumeSessionId: plan.resumeSessionId,
     mcp,
-    extraMcp: []
+    // Nur ausdrücklich im Plus-Menü eingeschaltete Web-Connectors, über den Proxy und dort nur lesend
+    extraMcp: mcp.url ? coordinatorConnectors(project.id, choice.harness, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token })) : []
   }
 }
 
@@ -533,6 +535,10 @@ export interface ThreadFinishedEvent {
 let initialized = false
 /** Abonniert interne Events (siehe docs/ARCHITEKTUR.md, „Interne Events“). */
 export function initCoordinator(): void {
+  setCoordinatorHarnessResolver((projectId) => {
+    const p = getRepo().getProject(projectId)
+    return p ? coordinatorChoiceFor(p).harness : null
+  })
   if (initialized) return
   initialized = true
   internal.on('thread.finished', (e: ThreadFinishedEvent) => {

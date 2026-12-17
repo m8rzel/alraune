@@ -129,3 +129,17 @@ export class UnsupportedLocationError extends Error {
     super(`Arbeitsort „${loc.kind}${loc.host ? ':' + loc.host : ''}“ wird noch nicht unterstützt – Threads laufen lokal, in Docker oder per SSH.`)
   }
 }
+
+/** Koordinator: nur Connectors über Leitstands Proxy (Web, Pfad /connector/) – zweite Sicherung neben coordinatorConnectors. */
+export function coordinatorExtraMcp(input: HarnessRunInput): HarnessRunInput['extraMcp'] {
+  const origin = (u: string) => {
+    try {
+      return new URL(u).origin
+    } catch {
+      return null
+    }
+  }
+  const own = input.mcp?.url ? origin(input.mcp.url) : null
+  // Nur Leitstands eigener Endpunkt (gleiche Herkunft wie mcp.url) mit Pfad /connector/<id>
+  return (input.extraMcp ?? []).filter((c) => c.transport === 'http' && !!c.url && !!own && origin(c.url) === own && /\/connector\/[A-Za-z0-9_-]+(\?|$)/.test(c.url))
+}

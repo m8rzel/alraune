@@ -14,7 +14,7 @@ import { readClaudeUserSettings } from '../permissions/claude-user-settings'
 import { permissionsForRun } from '../permissions/store'
 import { parseClaudeRateLimitEvent } from '../quota/parse'
 import { reportQuota, reportUsage } from '../quota/sink'
-import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
+import { coordinatorExtraMcp, isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
 
 /**
@@ -77,7 +77,9 @@ export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath
   args.push('--setting-sources', 'project', '--permission-mode', 'default')
   args.push('--tools', CLAUDE_COORDINATOR_TOOLS.join(','))
   args.push('--disallowedTools', 'Bash,Edit,Write,MultiEdit,NotebookEdit')
-  const mcp = input.mcp?.url ? COORDINATOR_MCP_TOOL_NAMES.map((n) => `mcp__${MCP_SERVER_NAME}__${n}`) : []
+  const mcp = input.mcp?.url
+    ? [...COORDINATOR_MCP_TOOL_NAMES.map((n) => `mcp__${MCP_SERVER_NAME}__${n}`), ...(input.extraMcp ?? []).filter((c) => c.name !== MCP_SERVER_NAME).map((c) => `mcp__${c.name}`)]
+    : []
   args.push('--allowedTools', [...CLAUDE_COORDINATOR_TOOLS, ...mcp].join(','))
   return args
 }
@@ -455,15 +457,17 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     })
   }
 
-  /** Koordinator-Lauf: nur Leitstand-MCP (keine Connectors), keine Projekt-Rechte, nur lesend. */
-  private startCoordinator(input: HarnessRunInput, warm = false): HarnessRun {
+  /** Koordinator-Lauf: Leitstand-MCP plus eingeschaltete Connectors (nur lesend über den Proxy), keine Projekt-Rechte. */
+  private startCoordinator(raw: HarnessRunInput, warm = false): HarnessRun {
+    const input = { ...raw, extraMcp: coordinatorExtraMcp(raw) }
     const parser = new ClaudeStreamParser()
     let cfgDir: string | null = null
     let cfgPath: string | undefined
     if (input.mcp?.url) {
       cfgDir = mkdtempSync(join(tmpdir(), 'leitstand-mcp-'))
       cfgPath = join(cfgDir, 'mcp.json')
-      writeFileSync(cfgPath, claudeMcpConfig({ ...input, extraMcp: [] }), { mode: 0o600 })
+      // Connectors: nur die eingeschalteten, über den Proxy (der lässt im Koordinator nur lesende Werkzeuge durch)
+      writeFileSync(cfgPath, claudeMcpConfig(input), { mode: 0o600 })
     }
     return spawnJsonlRun({
       label: 'Claude Code',

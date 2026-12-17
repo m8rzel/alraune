@@ -9,14 +9,14 @@ import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector
 import {
   checkConnector,
   connectorsForProject,
-  connectorsForThread,
+  connectorsForPick,
   deleteConnector,
   listConnectors,
   saveConnector,
   setConnectorDisabledTools,
   setConnectorEnabled,
   setConnectorInProject,
-  setConnectorInThread,
+  setConnectorInPick,
   setConnectorOffHarnesses,
   setConnectorScope,
   setSecretCipher
@@ -181,7 +181,7 @@ export function registerHubIpc(): void {
   handle('hub.connectors.forProject', (projectId) => connectorsForProject(projectId))
   handle('hub.connectors.setDisabledTools', (id, tools) => setConnectorDisabledTools(id, tools))
   handle('hub.connectors.setOffHarnesses', (id, harnesses) => setConnectorOffHarnesses(id, harnesses))
-  handle('hub.connectors.forThread', (threadId) => connectorsForThread(threadId))
-  handle('hub.connectors.setForThread', (threadId, id, on) => setConnectorInThread(threadId, id, on))
+  handle('hub.connectors.forPick', (pick) => connectorsForPick(pick))
+  handle('hub.connectors.setForPick', (pick, id, on) => setConnectorInPick(pick, id, on))
   handle('hub.connectors.setForProject', (id, projectId, on) => setConnectorInProject(id, projectId, on))
 }

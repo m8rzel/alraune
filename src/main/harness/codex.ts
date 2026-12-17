@@ -16,7 +16,7 @@ import { codexConnectorConfig, codexPermissionArgs, connectorServerPolicy } from
 import { permissionsForRun } from '../permissions/store'
 import { reportUsage } from '../quota/sink'
 import { noteRemoteLoginFailure } from '../locations/remote-harness'
-import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
+import { coordinatorExtraMcp, isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse } from './util'
 
 const TOKEN_ENV = 'LEITSTAND_MCP_TOKEN'
@@ -142,17 +142,38 @@ export function codexConfiguredMcpServers(toml: string): string[] {
   return [...names]
 }
 
+function codexConfigToml(codexHome: string): string {
+  try {
+    return readFileSync(join(codexHome, 'config.toml'), 'utf8')
+  } catch {
+    return '' // keine Konfiguration
+  }
+}
+
+/**
+ * Koordinator: Connectors, die so heißen wie ein eigener Server in config.toml (z. B. aus Codex übernommen), bekommen
+ * einen eigenen Schlüssel – sonst würde der abgeschaltete Eintrag des Nutzers sie mit abschalten oder Codex beide Einträge
+ * (command + url) zusammenführen.
+ */
+export function codexCoordinatorConnectors(extra: McpServerSpec[], codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')): McpServerSpec[] {
+  const own = new Set(codexConfiguredMcpServers(codexConfigToml(codexHome)))
+  const taken = new Set([...own, ...extra.map((c) => c.name)])
+  return extra.map((c) => {
+    if (!own.has(c.name)) return c
+    // Ausweichname, der weder beim Nutzer noch bei einem anderen Connector vergeben ist
+    let name = `${c.name}-leitstand`
+    for (let i = 2; taken.has(name); i++) name = `${c.name}-leitstand-${i}`
+    taken.add(name)
+    return { ...c, name }
+  })
+}
+
 /**
  * Schaltet für den Koordinator alle MCP-Server des Nutzers ab: die aus config.toml per enabled=false, die aus Plugins
  * und Apps über die Feature-Schalter (per `codex mcp list` geprüft; Plugin-Server lassen sich nicht einzeln abschalten).
  */
 export function codexUserMcpOffArgs(codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')): string[] {
-  let toml = ''
-  try {
-    toml = readFileSync(join(codexHome, 'config.toml'), 'utf8')
-  } catch {
-    /* keine Konfiguration */
-  }
+  const toml = codexConfigToml(codexHome)
   const args = ['-c', 'features.plugins=false', '-c', 'features.apps=false']
   for (const n of codexConfiguredMcpServers(toml)) args.push('-c', `mcp_servers.${/^[A-Za-z0-9_-]+$/.test(n) ? n : tomlStr(n)}.enabled=false`)
   return args
@@ -325,9 +346,10 @@ export class CodexAdapter implements HarnessAdapter {
 
   start(runInput: HarnessRunInput): HarnessRun {
     const parser = new CodexJsonParser()
-    // Koordinator: keine Connectors und keine Projekt-Rechte (die gelten für Threads, die schreiben)
+    // Koordinator: keine Projekt-Rechte (die gelten für Threads, die schreiben). Connectors nur die im Plus-Menü
+    // eingeschalteten, über den Proxy und dort nur lesend; ohne Rechte gilt „auto“ (nur readOnlyHint läuft).
     const coordinator = isCoordinatorRun(runInput)
-    const input = coordinator ? { ...runInput, extraMcp: [] } : runInput
+    const input = coordinator ? { ...runInput, extraMcp: codexCoordinatorConnectors(coordinatorExtraMcp(runInput) ?? []) } : runInput
     const model = input.model ?? codexFallbackModel(process.env.CODEX_HOME || join(homedir(), '.codex'))
     const perms = coordinator ? null : permissionsForRun(input.projectId)
     return spawnJsonlRun({

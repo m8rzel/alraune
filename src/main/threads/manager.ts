@@ -19,7 +19,7 @@ import { newId, nowIso } from '../db/db'
 import { getAdapter } from '../harness/registry'
 import { readableToolStep } from '../harness/util'
 import { refreshExpiringTokens } from '../hub/connector-oauth'
-import { getActiveConnectors } from '../hub/connectors'
+import { getActiveConnectors, adoptDraftConnectors } from '../hub/connectors'
 import { assertLocationSupported, type HarnessEvent, type HarnessRun, type HarnessRunInput, type WorkLocation, workLocationFor } from '../harness/types'
 import { connectorProxyUrl, getMcpEndpoint, releaseMcpThread, reserveMcpThread } from '../mcp/endpoint'
 import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
@@ -403,7 +403,7 @@ async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; 
       branch: wd.branch
     } as Thread
     const mcp = getMcpEndpoint({ projectId: project.id, threadId: id })
-    const extraMcp = await activeConnectors(project.id, mcp, { harness: routing.harness })
+    const extraMcp = await activeConnectors(project.id, mcp, { harness: routing.harness, draft: true })
     if (pendingNew?.id !== id) return
     if (gen !== newChatGen) return void dropPendingNew()
     adapter.prewarm(runInput(draft, location, { prompt: '', resume: false, reason: routing.reason, workdirNote: wd.kind === 'project' ? wd.note : null }, null, mcp, extraMcp))
@@ -673,7 +673,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
 // Sitzungen je Harness, Übergabe und Ausweich bei Limit
 
 /** Connectors des Nutzers (entschlüsselt); Fehler dürfen den Lauf nicht verhindern. OAuth-Token vorher auffrischen (höchstens 10 s). */
-async function activeConnectors(projectId: string, mcp?: { url: string; token: string }, ctx: { threadId?: string | null; harness?: string | null } = {}): Promise<McpServerSpec[]> {
+async function activeConnectors(projectId: string, mcp?: { url: string; token: string }, ctx: { threadId?: string | null; harness?: string | null; draft?: boolean } = {}): Promise<McpServerSpec[]> {
   try {
     // Mit Leitstand-Endpunkt laufen HTTP-Connectors über den Proxy (Token bleibt hier, Auffrischen beim Aufruf)
     if (mcp?.url) return getActiveConnectors(projectId, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token }), ctx)
@@ -857,6 +857,8 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   startClock(t.id, t0)
   mark(t.id, 'routing')
   repo.setSetting(fallbackKey(t.id), routing.fallback ?? [])
+  // Im Plus-Menü der Startseite abgewählte Connectors gelten ab der ersten Nachricht
+  if (opts.fromDraft) adoptDraftConnectors(t.projectId, t.id)
   try {
     recordRoutingDecision(t.id, t.projectId, routing)
   } catch (err) {

@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { getRepo, initContext } from '../src/main/context'
 import { blockedCalls, hasRpcAnswer } from '../src/main/hub/connector-proxy'
-import { checkConnector, connectorsForThread, getActiveConnectors, saveConnector, setConnectorDisabledTools, setConnectorInThread, setConnectorOffHarnesses } from '../src/main/hub/connectors'
+import { adoptDraftConnectors, checkConnector, connectorsForPick, coordinatorConnectors, getActiveConnectors, saveConnector, setConnectorDisabledTools, setConnectorInPick, setConnectorOffHarnesses } from '../src/main/hub/connectors'
 import { connectorProxyUrl, getMcpEndpoint, setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
 import { effectivePermissions, savePermissions } from '../src/main/permissions/store'
@@ -114,9 +114,9 @@ describe('Connector-Proxy', () => {
     // Token eines anderen Projekts passt nicht zur Thread-Adresse
     expect((await post(url, otherEp.token)).status).toBe(401)
     expect((await post(connectorProxyUrl(mcp.url, 'con_gibtsnicht'), mcp.token)).status).toBe(404)
-    // Koordinator-Bezug: gültiges Token, aber keine Connectors
+    // Koordinator-Bezug: gültiges Token, aber Connector dort nicht eingeschaltet
     const coord = getMcpEndpoint({ projectId, role: 'coordinator' })
-    expect((await post(connectorProxyUrl(coord.url, connectorId), coord.token)).status).toBe(403)
+    expect((await post(connectorProxyUrl(coord.url, connectorId), coord.token)).status).toBe(404)
   })
 
   it('BOM vor gesperrtem Aufruf wird erkannt; kein gültiges JSON: 400, nichts geht weiter', async () => {
@@ -190,12 +190,12 @@ describe('Connector-Proxy', () => {
     expect(names({ harness: 'codex' })).not.toContain('fake')
     expect(names({ harness: 'claude-code' })).toContain('fake')
     setConnectorOffHarnesses(connectorId, [])
-    expect(connectorsForThread(threadId).find((c) => c.id === connectorId)).toMatchObject({ on: true, unavailable: null })
-    setConnectorInThread(threadId, connectorId, false)
+    expect(connectorsForPick({ kind: 'thread', threadId }).find((c) => c.id === connectorId)).toMatchObject({ on: true, unavailable: null })
+    setConnectorInPick({ kind: 'thread', threadId }, connectorId, false)
     expect(names({ threadId })).not.toContain('fake')
     expect(names({})).toContain('fake')
-    expect(connectorsForThread(threadId).find((c) => c.id === connectorId)?.on).toBe(false)
-    setConnectorInThread(threadId, connectorId, true)
+    expect(connectorsForPick({ kind: 'thread', threadId }).find((c) => c.id === connectorId)?.on).toBe(false)
+    setConnectorInPick({ kind: 'thread', threadId }, connectorId, true)
     expect(names({ threadId })).toContain('fake')
   })
 
@@ -211,10 +211,10 @@ describe('Connector-Proxy', () => {
 
   it('Im Thread abgewählt: auch ein laufender Prozess kommt über den Proxy nicht mehr durch', async () => {
     const mcp = getMcpEndpoint({ projectId, threadId })
-    setConnectorInThread(threadId, connectorId, false)
+    setConnectorInPick({ kind: 'thread', threadId }, connectorId, false)
     const r = await fetch(connectorProxyUrl(mcp.url, connectorId), { method: 'POST', headers: { Authorization: `Bearer ${mcp.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
     expect(r.status).toBe(404)
-    setConnectorInThread(threadId, connectorId, true)
+    setConnectorInPick({ kind: 'thread', threadId }, connectorId, true)
   })
 
   it('tools/list über einen SSE-Strom, der offen bleibt: gefilterte Antwort kommt trotzdem sofort', async () => {
@@ -245,5 +245,36 @@ describe('Connector-Proxy', () => {
     expect(hasRpcAnswer('data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"message":"error"}}\n\n')).toBe(false)
     expect(hasRpcAnswer('data: {"jsonrpc":"2.0","id":1,"result":{}}')).toBe(false)
     expect(hasRpcAnswer('data: {"jsonrpc":"2.0",\ndata: "id":1,"result":{}}\n\n')).toBe(true)
+  })
+
+  it('Neuer Chat: Abwahl im Entwurf gilt beim Vorwärmen und geht in den neuen Thread über', () => {
+    const draft = { kind: 'draft' as const, projectId }
+    setConnectorInPick(draft, connectorId, false)
+    expect(getActiveConnectors(projectId, undefined, { draft: true }).map((s) => s.name)).not.toContain('fake')
+    const t2 = getRepo().createThread({ projectId, title: 'Neu', harness: 'claude-code', status: 'review' }).id
+    adoptDraftConnectors(projectId, t2)
+    expect(connectorsForPick({ kind: 'thread', threadId: t2 }).find((c) => c.id === connectorId)?.on).toBe(false)
+    expect(connectorsForPick(draft).find((c) => c.id === connectorId)?.on).toBe(true)
+  })
+
+  it('Koordinator: nur eingeschaltet, nur Claude Code/Codex, und über den Proxy nur lesende Werkzeuge', async () => {
+    await checkConnector(connectorId)
+    const pick = { kind: 'coordinator' as const, projectId }
+    expect(connectorsForPick(pick).find((c) => c.id === connectorId)).toMatchObject({ on: false, tools: 1 })
+    const proxy = (id: string) => ({ url: `http://x/${id}`, token: 't' })
+    expect(coordinatorConnectors(projectId, 'claude-code', proxy)).toEqual([])
+    setConnectorInPick(pick, connectorId, true)
+    expect(coordinatorConnectors(projectId, 'claude-code', proxy).map((s) => s.name)).toEqual(['fake'])
+    expect(coordinatorConnectors(projectId, 'gemini', proxy)).toEqual([])
+    const coord = getMcpEndpoint({ projectId, role: 'coordinator' })
+    const c = await client(connectorProxyUrl(coord.url, connectorId), coord.token)
+    expect((await c.listTools()).tools.map((t) => t.name)).toEqual(['echo'])
+    const r = await c.callTool({ name: 'delete_all', arguments: {} })
+    expect(r.isError).toBe(true)
+    expect(ran).toEqual([])
+    const ok = await c.callTool({ name: 'echo', arguments: { text: 'hi' } })
+    expect(ok.isError).toBeFalsy()
+    await c.close()
+    setConnectorInPick(pick, connectorId, false)
   })
 })

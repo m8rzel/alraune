@@ -52,6 +52,8 @@ export interface StartThreadInput {
   /** Aufwand (z. B. low, high); nur wenn die gewählte Harness ihn kennt, sonst gilt der Wert aus dem Routing. */
   effort?: string
   taskKind?: string
+  /** Aus dem Eingabefeld der Startseite: dort im Plus-Menü abgewählte Connectors gelten für den neuen Thread. */
+  fromDraft?: boolean
 }
 
 export interface SendToThreadOptions {
