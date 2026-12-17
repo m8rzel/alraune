@@ -183,7 +183,9 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
     comments.reload()
     onChanged()
   }
-  const all = comments.data ?? []
+  const every = comments.data ?? []
+  const all = every.filter((c) => !c.parentId) // Antworten stehen im Faden unter ihrem Kommentar
+  const repliesOf = (id: string) => every.filter((r) => r.parentId === id)
   const pinNo = new Map(all.filter((c) => c.pin).map((c, i) => [c.id, i + 1]))
   const shown = onlyOpen ? all.filter((c) => !c.resolvedAt) : all
   const [text, setText] = useState('')
@@ -232,6 +234,14 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
               </span>
             )}
             <span className="whitespace-pre-wrap">{c.body}</span>
+            {repliesOf(c.id).map((r) => (
+              <span key={r.id} className="mt-1 ml-1 flex flex-col border-l-2 border-line2 pl-2 text-[12.5px]">
+                <span className="text-xs text-muted">
+                  <span className="font-medium text-text2">{r.author === 'harness' ? 'Harness' : 'Du'}</span> · {agoShort(r.createdAt)}
+                </span>
+                <span className="whitespace-pre-wrap text-text2">{r.body}</span>
+              </span>
+            ))}
             {c.resolvedAt && (
               <span className="text-xs">
                 <span className="font-medium text-ok">Erledigt</span>
@@ -240,21 +250,28 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
             )}
             <span className="flex items-center gap-1 text-xs text-muted">
               <span className="min-w-0 flex-1 truncate">
-                v{c.version} · {agoShort(c.createdAt)} · {c.error ? <span className="text-danger">nicht zugestellt</span> : c.deliveredTo === 'thread' ? 'an Thread' : 'an Projekt-Chat'}
+                v{c.version} · {agoShort(c.createdAt)} ·{' '}
+                {c.draft ? <span className="text-accent">gesammelt</span> : c.error ? <span className="text-danger">nicht zugestellt</span> : c.deliveredTo === 'thread' ? 'an Thread' : 'an Projekt-Chat'}
               </span>
               {c.error && (
                 <button type="button" disabled={busyId === c.id} className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-50" onClick={() => void runFor(c.id, () => act('hub.artifacts.resendComment', c.id))}>
                   Erneut senden
                 </button>
               )}
-              <button
-                type="button"
-                disabled={busyId === c.id}
-                className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-50"
-                onClick={() => void runFor(c.id, () => act('hub.artifacts.resolveComment', c.id, !c.resolvedAt))}
-              >
-                {c.resolvedAt ? 'Wieder öffnen' : 'Erledigt'}
-              </button>
+              {c.draft ? (
+                <button type="button" disabled={busyId === c.id} className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-50" onClick={() => void runFor(c.id, () => act('hub.artifacts.discardDraft', c.id))}>
+                  Verwerfen
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busyId === c.id}
+                  className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-50"
+                  onClick={() => void runFor(c.id, () => act('hub.artifacts.resolveComment', c.id, !c.resolvedAt))}
+                >
+                  {c.resolvedAt ? 'Wieder öffnen' : 'Erledigt'}
+                </button>
+              )}
             </span>
           </div>
         ))}

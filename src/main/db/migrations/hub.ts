@@ -203,5 +203,15 @@ export const migrations: FeatureMigration[] = [
   ALTER TABLE hub_artifact_comments ADD COLUMN resolved_at TEXT;
   ALTER TABLE hub_artifact_comments ADD COLUMN resolution TEXT;
   `
+  },
+  {
+    // Antworten am Pin (Faden, auch von der Harness) und gesammelte Kommentare, die erst gebündelt rausgehen
+    name: 'hub-8-comment-threads',
+    sql: `
+  ALTER TABLE hub_artifact_comments ADD COLUMN parent_id TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN author TEXT NOT NULL DEFAULT 'user';
+  ALTER TABLE hub_artifact_comments ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX IF NOT EXISTS idx_hub_artifact_comments_parent ON hub_artifact_comments(parent_id);
+  `
   }
 ]

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, RotateCcw, Send, X } from 'lucide-react'
+import { Check, Inbox, RotateCcw, Send, Trash2, X } from 'lucide-react'
 import type { ArtifactComment, CommentPin } from '@shared/api/hub'
 import { act, useApi } from '../../lib/api'
 import { agoShort } from '../../lib/format'
@@ -11,23 +11,25 @@ import { Popover } from '../Menu'
 export function useDesignComments(artifactId: string) {
   const res = useApi('hub.artifacts.comments', [artifactId], (e) => e.type === 'project.updated')
   const all = res.data ?? []
-  // Nummern wie in Claude Design: in der Reihenfolge des Anlegens, nur Kommentare mit Pin
+  // Nummern wie in Claude Design: in der Reihenfolge des Anlegens, nur Kommentare mit Pin (Antworten nicht)
   const numbers = new Map<string, number>()
-  all.filter((c) => c.pin).forEach((c, i) => numbers.set(c.id, i + 1))
-  return { all, numbers, reload: res.reload }
+  all.filter((c) => c.pin && !c.parentId).forEach((c, i) => numbers.set(c.id, i + 1))
+  const drafts = all.filter((c) => c.draft).length
+  return { all, numbers, drafts, reload: res.reload }
 }
 
-/** Kommentar anlegen (geht sofort an den Thread des Designs bzw. den Projekt-Chat) */
-export async function sendPinComment(artifactId: string, text: string, pin: CommentPin): Promise<ArtifactComment | null> {
-  const c = await act('hub.artifacts.comment', artifactId, text, pin)
+/** Kommentar anlegen: sofort an den Thread des Designs bzw. den Projekt-Chat – oder gesammelt für „Alle senden“ */
+export async function sendPinComment(artifactId: string, text: string, pin: CommentPin, draft = false): Promise<ArtifactComment | null> {
+  const c = await act('hub.artifacts.comment', artifactId, text, pin, { draft })
   if (!c) return null
+  if (c.draft) return c // die Leiste „N Kommentare gesammelt“ zeigt es
   if (c.error) toast.error(`Gespeichert, aber nicht zugestellt: ${c.error}`)
   else toast.success(c.deliveredTo === 'thread' ? 'Kommentar an den Thread geschickt' : 'Kommentar in den Projekt-Chat geschickt')
   return c
 }
 
 /** Nummerierter Pin in fester Bildschirmgröße */
-export function PinDot({ n, resolved, active, onClick, label }: { n: number; resolved: boolean; active: boolean; onClick: (e: React.MouseEvent) => void; label: string }) {
+export function PinDot({ n, resolved, active, onClick, label, draft = false }: { n: number; resolved: boolean; active: boolean; onClick: (e: React.MouseEvent) => void; label: string; draft?: boolean }) {
   return (
     <button
       type="button"
@@ -38,7 +40,7 @@ export function PinDot({ n, resolved, active, onClick, label }: { n: number; res
       onDoubleClick={(e) => e.stopPropagation()}
       onClick={onClick}
       className={`flex h-6 min-w-6 -translate-x-1/2 -translate-y-full items-center justify-center rounded-full rounded-bl-none px-1.5 text-[11.5px] font-semibold tabular-nums shadow-[0_1px_4px_rgba(0,0,0,0.25)] ${
-        resolved ? 'bg-raised2 text-muted' : 'bg-accent text-accent-fg'
+        resolved ? 'bg-raised2 text-muted' : draft ? 'border border-dashed border-accent bg-pop text-accent' : 'bg-accent text-accent-fg'
       } ${active ? 'ring-2 ring-info' : ''}`}
     >
       {resolved ? <Check size={12} /> : n}
@@ -55,7 +57,7 @@ function Floating({ x, y, children, onClose, label }: { x: number; y: number; ch
   )
 }
 
-export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: number; y: number; target: string | null; sendTo: string; onSend: (text: string) => Promise<boolean>; onClose: () => void }) {
+export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: number; y: number; target: string | null; sendTo: string; onSend: (text: string, draft: boolean) => Promise<boolean>; onClose: () => void }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -63,10 +65,10 @@ export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: 
     const f = requestAnimationFrame(() => ref.current?.focus())
     return () => cancelAnimationFrame(f)
   }, [])
-  const send = async () => {
+  const send = async (draft = false) => {
     if (!text.trim() || busy) return
     setBusy(true)
-    const ok = await onSend(text)
+    const ok = await onSend(text, draft)
     setBusy(false)
     if (ok) onClose()
   }
@@ -86,13 +88,16 @@ export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: 
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
-            void send()
+            void send(e.metaKey || e.ctrlKey) // ⌘↩ sammelt
           }
         }}
       />
       <div className="mt-2 flex items-center justify-end gap-2">
         <Button size="sm" onClick={onClose}>
           Abbrechen
+        </Button>
+        <Button size="sm" disabled={busy || !text.trim()} onClick={() => void send(true)} title="Erst sammeln, dann alle zusammen senden (⌘↩)">
+          <Inbox size={12} /> Sammeln
         </Button>
         <Button size="sm" variant="primary" disabled={busy || !text.trim()} onClick={() => void send()}>
           <Send size={12} /> Senden
@@ -102,9 +107,29 @@ export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: 
   )
 }
 
-export function CommentCard({ x, y, n, comment, boardName, onClose, onChanged }: { x: number; y: number; n: number; comment: ArtifactComment; boardName?: string; onClose: () => void; onChanged: () => void }) {
+export function CommentCard({
+  x,
+  y,
+  n,
+  comment,
+  thread = [],
+  boardName,
+  onClose,
+  onChanged
+}: {
+  x: number
+  y: number
+  n: number
+  comment: ArtifactComment
+  /** Antworten im Faden, älteste zuerst */
+  thread?: ArtifactComment[]
+  boardName?: string
+  onClose: () => void
+  onChanged: () => void
+}) {
   const resolved = !!comment.resolvedAt
   const [busy, setBusy] = useState(false)
+  const [reply, setReply] = useState('')
   const run = async (fn: () => Promise<unknown>) => {
     if (busy) return
     setBusy(true)
@@ -123,6 +148,18 @@ export function CommentCard({ x, y, n, comment, boardName, onClose, onChanged }:
             {comment.pin?.target ? ` · ${comment.pin.target}` : ''}
             {comment.error ? <span className="text-danger"> · nicht zugestellt</span> : null}
           </div>
+          {comment.draft && <div className="mt-1.5 text-[12px] text-accent">Gesammelt – noch nicht gesendet</div>}
+          {thread.length > 0 && (
+            <div className="mt-2 flex flex-col gap-1.5 border-l-2 border-line2 pl-2.5">
+              {thread.map((r) => (
+                <div key={r.id} className="text-[12.5px]">
+                  <span className="font-medium text-ink">{r.author === 'harness' ? 'Harness' : 'Du'}</span>
+                  <span className="text-muted"> · {agoShort(r.createdAt)}{r.error ? ' · nicht zugestellt' : ''}</span>
+                  <div className="whitespace-pre-wrap text-text2">{r.body}</div>
+                </div>
+              ))}
+            </div>
+          )}
           {resolved && (
             <div className="mt-2 rounded-md bg-hover px-2 py-1.5 text-[12px] text-text2">
               <span className="font-medium text-ok">Erledigt</span>
@@ -134,16 +171,72 @@ export function CommentCard({ x, y, n, comment, boardName, onClose, onChanged }:
           <X size={13} />
         </IconButton>
       </div>
+      {!comment.draft && (
+        <textarea
+          aria-label="Antworten"
+          rows={1}
+          className={`${textareaCls} mt-2.5 min-h-8 text-[12.5px]`}
+          placeholder={resolved ? 'Antworten öffnet den Kommentar wieder …' : 'Antworten …'}
+          value={reply}
+          disabled={busy}
+          onChange={(e) => setReply(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && reply.trim()) {
+              e.preventDefault()
+              void run(async () => {
+                if (await act('hub.artifacts.replyComment', comment.id, reply)) setReply('')
+              })
+            }
+          }}
+        />
+      )}
       <div className="mt-2.5 flex justify-end gap-2">
+        {comment.draft ? (
+          <Button size="sm" disabled={busy} onClick={() => void run(() => act('hub.artifacts.discardDraft', comment.id)).then(onClose)}>
+            <Trash2 size={12} /> Verwerfen
+          </Button>
+        ) : null}
         {comment.error && (
           <Button size="sm" disabled={busy} onClick={() => void run(() => act('hub.artifacts.resendComment', comment.id))}>
             <Send size={12} /> Erneut senden
           </Button>
         )}
-        <Button size="sm" disabled={busy} onClick={() => void run(() => act('hub.artifacts.resolveComment', comment.id, !resolved))}>
-          {resolved ? <RotateCcw size={12} /> : <Check size={12} />} {resolved ? 'Wieder öffnen' : 'Erledigt'}
-        </Button>
+        {!comment.draft && (
+          <Button size="sm" disabled={busy} onClick={() => void run(() => act('hub.artifacts.resolveComment', comment.id, !resolved))}>
+            {resolved ? <RotateCcw size={12} /> : <Check size={12} />} {resolved ? 'Wieder öffnen' : 'Erledigt'}
+          </Button>
+        )}
       </div>
     </Floating>
+  )
+}
+
+/** Leiste unten: gesammelte Kommentare gebündelt senden */
+export function DraftsBar({ artifactId, count, sendTo, onSent }: { artifactId: string; count: number; sendTo: string; onSent: () => void }) {
+  const [busy, setBusy] = useState(false)
+  if (!count) return null
+  return (
+    <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-line2 bg-pop py-1.5 pr-1.5 pl-4 text-[13px] text-ink shadow-[0_8px_24px_rgba(0,0,0,0.16)]">
+      <span>
+        {count === 1 ? '1 Kommentar gesammelt' : `${count} Kommentare gesammelt`}
+      </span>
+      <Button
+        size="sm"
+        variant="primary"
+        disabled={busy}
+        title={`Alle zusammen ${sendTo}`}
+        onClick={async () => {
+          setBusy(true)
+          const r = await act('hub.artifacts.sendDrafts', artifactId)
+          setBusy(false)
+          const n = r?.sent ?? 0
+          if (r?.error) toast.error(`Nicht zugestellt, bleibt gesammelt: ${r.error}`)
+          else if (n) toast.success(`${n === 1 ? '1 Kommentar' : `${n} Kommentare`} zusammen ${sendTo} geschickt`)
+          onSent()
+        }}
+      >
+        <Send size={12} /> Alle senden
+      </Button>
+    </div>
   )
 }

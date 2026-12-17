@@ -11,7 +11,7 @@ import { Button, Field, IconButton, Modal, Spinner, inputCls, textareaCls } from
 import { BoardEditor } from './BoardEditor'
 import { DesignCanvas, type CanvasSel } from './DesignCanvas'
 import { DesignSlides } from './DesignSlides'
-import { sendPinComment, useDesignComments } from './DesignComments'
+import { DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
 
 /** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
 const pageKey = (g: string | null) => g ?? ''
@@ -38,8 +38,8 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
   const [showResolved, setShowResolved] = useState(false)
   const store = useStore()
   const SEND_TO = hasThread ? 'an den Thread des Designs' : 'in den Projekt-Chat'
-  const onComment = async (board: string, x: number, y: number, text: string, anchor?: string | null, target?: string | null) => {
-    const c = await sendPinComment(artifactId, text, { board, x, y, anchor, target })
+  const onComment = async (board: string, x: number, y: number, text: string, anchor?: string | null, target?: string | null, draft = false) => {
+    const c = await sendPinComment(artifactId, text, { board, x, y, anchor, target }, draft)
     if (c) comments.reload()
     return !!c
   }
@@ -316,7 +316,12 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
   const addRef = openBoard ?? currentBoard ?? flat[0]
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      {comments.drafts > 0 && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-16 z-30 flex justify-center">
+          <DraftsBar artifactId={artifactId} count={comments.drafts} sendTo={SEND_TO} onSent={comments.reload} />
+        </div>
+      )}
       {sidebar && !openBoard && (
         <aside className="flex w-[216px] flex-none flex-col border-r border-line-soft" aria-label="Boards">
           <div className="flex h-9 flex-none items-center justify-between pr-1.5 pl-3">
@@ -352,7 +357,7 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
           sendTo={SEND_TO}
           onCommentsChanged={comments.reload}
           onAskChat={(el) => askElement(openBoard, el)}
-          onComment={(x, y, text, anchor, target) => onComment(openBoard.id, x, y, text, anchor, target)}
+          onComment={(x, y, text, anchor, target, draft) => onComment(openBoard.id, x, y, text, anchor, target, draft)}
           onBack={() => {
             if (!slides) {
               setPage(pageKey(openBoard.group))
@@ -390,7 +395,7 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
           showResolved={showResolved}
           sendTo={SEND_TO}
           onCommentsChanged={comments.reload}
-          onComment={(board, x, y, text) => onComment(board, x, y, text)}
+          onComment={(board, x, y, text, draft) => onComment(board, x, y, text, null, null, draft)}
         />
       )}
       {dialog?.kind === 'add' && addRef && (

@@ -63,7 +63,7 @@ export function DesignCanvas({
   showResolved: boolean
   /** „an den Thread …“ / „in den Projekt-Chat“ */
   sendTo: string
-  onComment: (board: string, x: number, y: number, text: string) => Promise<boolean>
+  onComment: (board: string, x: number, y: number, text: string, draft: boolean) => Promise<boolean>
   onCommentsChanged: () => void
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -416,6 +416,7 @@ export function DesignCanvas({
                       <PinDot
                         n={numbers.get(c.id) ?? 0}
                         resolved={!!c.resolvedAt}
+                        draft={c.draft}
                         active={card?.id === c.id}
                         label={`Kommentar ${numbers.get(c.id) ?? ''}: ${c.body.slice(0, 60)}`}
                         onClick={(e) => {
@@ -471,7 +472,7 @@ export function DesignCanvas({
             y={composer.sy}
             target={boards.find((b) => b.id === composer.board)?.name ?? null}
             sendTo={sendTo}
-            onSend={(text) => onComment(composer.board, composer.x, composer.y, text)}
+            onSend={(text, draft) => onComment(composer.board, composer.x, composer.y, text, draft)}
             onClose={() => {
               setComposer(null)
               host.current?.focus()
@@ -480,6 +481,7 @@ export function DesignCanvas({
         )}
         {card && comments.find((c) => c.id === card.id) && (
           <CommentCard x={card.sx} y={card.sy} n={numbers.get(card.id) ?? 0} comment={comments.find((c) => c.id === card.id)!}
+            thread={comments.filter((c) => c.parentId === card.id)}
             boardName={boards.find((b) => b.id === comments.find((c) => c.id === card.id)?.pin?.board)?.name}
             onChanged={onCommentsChanged}
             onClose={() => { setCard(null); host.current?.focus() }}

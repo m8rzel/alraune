@@ -243,6 +243,12 @@ export interface ArtifactComment {
   /** Erledigt (von dir oder der Harness), mit Notiz der Harness */
   resolvedAt: string | null
   resolution: string | null
+  /** Antwort auf diesen Kommentar (Faden am Pin); null = Kommentar selbst */
+  parentId: string | null
+  /** Wer schrieb: du oder die Harness (über design_reply_comment) */
+  author: 'user' | 'harness'
+  /** Gesammelt, noch nicht gesendet (geht mit „Alle senden“ gebündelt raus) */
+  draft: boolean
 }
 
 export interface CommentPin {
@@ -683,7 +689,13 @@ export interface HubApi {
   'hub.artifacts.restoreVersion': (artifactId: string, version: number) => HubArtifact
   'hub.artifacts.versionPreview': (artifactId: string, version: number) => ArtifactVersionPreview
   'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
-  'hub.artifacts.comment': (artifactId: string, body: string, pin?: CommentPin) => ArtifactComment
+  'hub.artifacts.comment': (artifactId: string, body: string, pin?: CommentPin, opts?: { draft?: boolean }) => ArtifactComment
+  /** Antwort im Faden eines Kommentars; geht an die Harness */
+  'hub.artifacts.replyComment': (commentId: string, body: string) => ArtifactComment
+  /** Gesammelte Kommentare gebündelt senden; Anzahl oder Fehler (dann bleiben sie gesammelt) */
+  'hub.artifacts.sendDrafts': (artifactId: string) => { sent: number; error: string | null }
+  /** Gesammelten (noch nicht gesendeten) Kommentar verwerfen */
+  'hub.artifacts.discardDraft': (commentId: string) => void
   /** Erledigt setzen oder wieder öffnen (sendet nichts an die Harness) */
   'hub.artifacts.resolveComment': (commentId: string, resolved: boolean) => ArtifactComment
   /** Nicht zugestellten Kommentar erneut an Thread bzw. Projekt-Chat schicken */

@@ -3,7 +3,7 @@ import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, safeStora
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
-import { addDesignComment, changeDesign, designChatTarget, designExportBase, exportDesignZip, resendDesignComment, getDesignOrNull, requestBoard } from './design'
+import { addDesignComment, changeDesign, designChatTarget, designExportBase, exportDesignZip, resendDesignComment, sendDesignDrafts, getDesignOrNull, requestBoard } from './design'
 import { exportBoardPng, exportDesignPdf } from './design-pdf'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
@@ -51,6 +51,8 @@ import {
   listHubArtifacts,
   listVersions,
   resolveComment,
+  replyComment,
+  discardDraft,
   restoreVersion,
   setSource,
   uploadVersion,
@@ -118,7 +120,10 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.adoptWorkdir', (threadId, relPath) => adoptWorkdirArtifactAny(threadId, relPath))
   handle('hub.artifacts.versionPreview', (id, version) => versionPreview(id, version))
   handle('hub.artifacts.comments', (id) => listComments(id))
-  handle('hub.artifacts.comment', (id, body, pin) => (pin ? addDesignComment(id, body, pin) : addComment(id, body)))
+  handle('hub.artifacts.comment', (id, body, pin, opts) => (pin ? addDesignComment(id, body, pin, opts) : addComment(id, body, undefined, opts)))
+  handle('hub.artifacts.replyComment', (id, body) => replyComment(id, body))
+  handle('hub.artifacts.sendDrafts', (id) => sendDesignDrafts(id))
+  handle('hub.artifacts.discardDraft', (id) => discardDraft(id))
   handle('hub.artifacts.resolveComment', (id, resolved) => resolveComment(id, resolved))
   handle('hub.artifacts.resendComment', (id) => resendDesignComment(id))
   handle('hub.design.get', (id, version) => getDesignOrNull(id, version))

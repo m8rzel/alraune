@@ -13,7 +13,7 @@ import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
 import { evaluateWithLevel } from '../permissions/levels'
 import { effectivePermissions, permissionContext, rememberPermission, rememberPermissionGlobal } from '../permissions/store'
-import { addVersionFromText, designDirOf, ensureVersions, listComments, readArtifactText, resolveComment } from '../hub/library'
+import { addVersionFromText, designDirOf, ensureVersions, listComments, readArtifactText, replyComment, resolveComment } from '../hub/library'
 import { changeDesign, designCommentsText, designFilesFor, designSummaryText, readBoardHtml, readDesign, writeDesignFiles } from '../hub/design'
 import type { DesignBoardInput, DesignChange, DesignMode } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
@@ -474,12 +474,26 @@ export function designCommentsForTool(projectId: string, artifactId: string, all
 export function resolveDesignCommentForTool(projectId: string, artifactId: string, commentId: string, note: string): string {
   artifactOfProject(projectId, artifactId)
   return asTool(() => {
-    const c = listComments(artifactId).find((x) => x.id === commentId)
+    const c = listComments(artifactId).find((x) => x.id === commentId && !x.parentId)
     if (!c) throw new ToolError(`Kommentar ${commentId} gehört nicht zu diesem Design (design_comments zeigt die offenen).`)
     if (!note.trim()) throw new ToolError('Bitte kurz notieren, was du geändert hast.')
     resolveComment(commentId, true, note)
     return `Kommentar ${commentId} ist erledigt.`
   })
+}
+
+/** Antwort der Harness im Faden eines Kommentars (Rückfrage, Stand, Begründung) */
+export async function replyDesignCommentForTool(projectId: string, artifactId: string, commentId: string, body: string): Promise<string> {
+  artifactOfProject(projectId, artifactId)
+  const c = listComments(artifactId).find((x) => x.id === commentId && !x.parentId && !x.draft)
+  if (!c) throw new ToolError(`Kommentar ${commentId} gehört nicht zu diesem Design (design_comments zeigt die offenen).`)
+  if (!body.trim()) throw new ToolError('Antwort ist leer.')
+  try {
+    await replyComment(commentId, body.slice(0, 4000), 'harness')
+  } catch (err) {
+    throw new ToolError(err instanceof Error ? err.message : String(err))
+  }
+  return `Antwort an Kommentar ${commentId} gespeichert – der Nutzer sieht sie am Pin.`
 }
 
 export function changeDesignForTool(scope: { projectId: string; threadId: string | null }, artifactId: string, change: DesignChange, note?: string): { text: string } {

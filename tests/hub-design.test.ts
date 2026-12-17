@@ -5,13 +5,13 @@ import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { setDispatcherForTests } from '../src/main/hub/dispatch'
-import { addDesignComment, boardIdFor, changeDesign, designChatTarget, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
+import { addDesignComment, sendDesignDrafts, boardIdFor, changeDesign, designChatTarget, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
 import { buildZip, crc32 } from '../src/main/hub/zip'
 import { printPageHtml } from '../src/main/hub/design-print'
 import { execFileSync } from 'node:child_process'
-import { addComment, artifactCommentText, getHubArtifact, listComments, resolveComment, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
+import { discardDraft, replyComment, addComment, artifactCommentText, getHubArtifact, listComments, resolveComment, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
 import { duplicateArtifact } from '../src/main/hub/library-browse'
-import { changeDesignForTool, createDesignForTool, designCommentsForTool, readArtifactForTool, resolveDesignCommentForTool, readDesignForTool, updateArtifactForTool } from '../src/main/mcp/tools'
+import { changeDesignForTool, createDesignForTool, designCommentsForTool, replyDesignCommentForTool, readArtifactForTool, resolveDesignCommentForTool, readDesignForTool, updateArtifactForTool } from '../src/main/mcp/tools'
 import { isEditableBoard, resolveArtifactFile } from '../src/main/artifact-protocol'
 import { EDITOR_MARK, withEditor } from '../src/main/hub/design-editor'
 import { designLayout } from '../src/shared/api/hub'
@@ -254,5 +254,42 @@ describe('Designs', () => {
     expect(html.match(/@page p\d/g)).toHaveLength(3)
     expect(html).toContain('size: 390px 844px')
     expect(html).toContain('src="boards/login.html"')
+  })
+
+  it('Kommentare sammeln und gebündelt senden; Faden am Pin mit Antworten von Nutzer und Harness', async () => {
+    const a = make()
+    const n0 = sent.length
+    const d1 = await addDesignComment(a.id, 'Logo größer', { board: 'login', x: 10, y: 20 }, { draft: true })
+    const d2 = await addDesignComment(a.id, 'Abstand oben', { board: 'startseite', x: 5, y: 5 }, { draft: true })
+    const d3 = await addDesignComment(a.id, 'doch nicht', { board: 'login', x: 1, y: 1 }, { draft: true })
+    expect(sent.length).toBe(n0) // gesammelt, nichts gesendet
+    expect(d1.draft && d2.draft).toBe(true)
+    expect(designCommentsForTool(projectId, a.id, false)).not.toContain('Logo größer') // Harness sieht Ungesendetes nicht
+    discardDraft(d3.id)
+    expect(listComments(a.id).some((c) => c.id === d3.id)).toBe(false)
+    expect(await sendDesignDrafts(a.id)).toEqual({ sent: 2, error: null })
+    expect(sent.length).toBe(n0 + 1) // eine Nachricht
+    expect(sent.at(-1)).toMatch(/2 gesammelte Kommentare/)
+    expect(sent.at(-1)).toContain('Board „Login“')
+    expect(sent.at(-1)).toContain(d2.id)
+    expect(listComments(a.id).filter((c) => c.draft)).toHaveLength(0)
+    expect((await sendDesignDrafts(a.id)).sent).toBe(0)
+    expect(() => discardDraft(d1.id)).toThrow(/Nur gesammelte/)
+
+    // Faden: Harness fragt nach, Nutzer antwortet (geht an die Harness), Antwort öffnet Erledigtes wieder
+    expect(await replyDesignCommentForTool(projectId, a.id, d1.id, 'Wie groß genau?')).toMatch(/gespeichert/)
+    expect(sent.length).toBe(n0 + 1)
+    const r = await replyComment(d1.id, 'Doppelt so groß')
+    expect(r.parentId).toBe(d1.id)
+    expect(sent.at(-1)).toMatch(/Antwort zu Kommentar/)
+    expect(sent.at(-1)).toContain('Doppelt so groß')
+    await expect(replyComment(r.id, 'x')).rejects.toThrow(/auf den Kommentar selbst/)
+    const txt = designCommentsForTool(projectId, a.id, false)
+    expect(txt).toContain('↳ Harness: Wie groß genau?')
+    expect(txt).toContain('↳ Nutzer: Doppelt so groß')
+    expect(getHubArtifact(a.id).commentCount).toBe(2) // Antworten zählen nicht
+    resolveComment(d1.id, true, 'erledigt')
+    await replyComment(d1.id, 'Noch etwas größer bitte')
+    expect(listComments(a.id).find((c) => c.id === d1.id)!.resolvedAt).toBeNull()
   })
 })

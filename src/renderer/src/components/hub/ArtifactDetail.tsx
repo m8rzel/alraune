@@ -225,7 +225,7 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
           <div className="flex gap-[18px] border-b border-[#F0EEEA]">
             {(['versions', 'comments', 'continue'] as Tab[]).map((t) => (
               <button key={t} onClick={() => setTab(t)} className={cx('-mb-px pb-2 text-[13px]', tab === t ? 'border-b-2 border-ink font-medium' : 'text-muted hover:text-ink')}>
-                {t === 'versions' ? 'Versionen' : t === 'continue' ? 'Weiterbearbeiten' : `Kommentare${comments.data?.length ? ` (${comments.data.length})` : ''}`}
+                {t === 'versions' ? 'Versionen' : t === 'continue' ? 'Weiterbearbeiten' : `Kommentare${comments.data?.some((c) => !c.parentId) ? ` (${comments.data.filter((c) => !c.parentId).length})` : ''}`}
               </button>
             ))}
           </div>
@@ -303,11 +303,11 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
             <div className="flex min-h-0 flex-1 flex-col gap-2">
               <div className="min-h-0 flex-1 overflow-y-auto">
                 {(comments.data ?? []).length === 0 && <div className="py-2 text-[13px] text-muted">Noch keine Kommentare.</div>}
-                {(comments.data ?? []).map((c) => (
+                {(comments.data ?? []).filter((c) => !c.parentId).map((c) => (
                   <div key={c.id} className="flex flex-col gap-0.5 border-b border-[#F0EEEA] py-2 text-[13px]">
                     <span className="whitespace-pre-wrap">{c.body}</span>
                     <span className="text-xs text-muted">
-                      v{c.version} · {agoShort(c.createdAt)} · {c.error ? <span className="text-[#A33A31]">nicht zugestellt</span> : c.deliveredTo === 'thread' ? 'an Thread' : 'an Projekt-Chat'}
+                      v{c.version} · {agoShort(c.createdAt)} · {c.draft ? 'gesammelt' : c.error ? <span className="text-[#A33A31]">nicht zugestellt</span> : c.deliveredTo === 'thread' ? 'an Thread' : 'an Projekt-Chat'}
                     </span>
                   </div>
                 ))}

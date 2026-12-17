@@ -22,6 +22,7 @@ export const MCP_TOOL_NAMES = {
   designUpdate: 'design_update',
   designComments: 'design_comments',
   designResolveComment: 'design_resolve_comment',
+  designReplyComment: 'design_reply_comment',
   // Eingebauter Browser (src/main/browser). Eigene Rechte-Karten je Website/Formular, daher ohne permission_request erlaubt.
   browserOpen: 'browser_open',
   browserSnapshot: 'browser_snapshot',
@@ -62,6 +63,7 @@ export const COORDINATOR_MCP_TOOL_NAMES = [
   'design_update',
   'design_comments',
   'design_resolve_comment',
+  'design_reply_comment',
   'routing_resolve',
   'routing_rule_save',
   'routing_suggest',

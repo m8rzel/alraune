@@ -3,19 +3,19 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { CoordinatorToolDef } from '../coordinator/tools'
 import { MCP_TOOL_NAMES } from './endpoint'
-import { changeDesignForTool, createDesignForTool, designCommentsForTool, readDesignForTool, resolveDesignCommentForTool, ToolError } from './tools'
+import { changeDesignForTool, createDesignForTool, designCommentsForTool, readDesignForTool, replyDesignCommentForTool, resolveDesignCommentForTool, ToolError } from './tools'
 
 const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] })
-async function run(fn: () => CallToolResult): Promise<CallToolResult> {
+async function run(fn: () => CallToolResult | Promise<CallToolResult>): Promise<CallToolResult> {
   try {
-    return fn()
+    return await fn()
   } catch (err) {
     if (!(err instanceof ToolError)) console.error('[mcp] Design-Werkzeugfehler:', err)
     return { content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }], isError: true }
   }
 }
 
-function def<S extends z.ZodRawShape>(name: string, description: string, inputSchema: S, handler: (a: z.infer<z.ZodObject<S>>) => CallToolResult): CoordinatorToolDef {
+function def<S extends z.ZodRawShape>(name: string, description: string, inputSchema: S, handler: (a: z.infer<z.ZodObject<S>>) => CallToolResult | Promise<CallToolResult>): CoordinatorToolDef {
   return { name, description, inputSchema, handler: (async (a: z.infer<z.ZodObject<S>>) => run(() => handler(a))) as CoordinatorToolDef['handler'] }
 }
 
@@ -122,6 +122,12 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
       'Markiert einen Kommentar als erledigt, nachdem du ihn umgesetzt hast (die Änderung selbst mit design_set_board usw.). note: kurz, was du geändert hast – der Nutzer sieht es am Kommentar.',
       { artifact_id: z.string().min(1), comment_id: z.string().min(1), note: z.string().min(1) },
       (a) => text(resolveDesignCommentForTool(scope.projectId, a.artifact_id, a.comment_id, a.note))
+    ),
+    def(
+      MCP_TOOL_NAMES.designReplyComment,
+      'Antwortet im Faden eines Kommentars (Rückfrage, Zwischenstand, Begründung). Der Nutzer sieht die Antwort am Pin. Zum Abschließen design_resolve_comment.',
+      { artifact_id: z.string().min(1), comment_id: z.string().min(1), text: z.string().min(1) },
+      async (a) => text(await replyDesignCommentForTool(scope.projectId, a.artifact_id, a.comment_id, a.text))
     )
   ]
 }

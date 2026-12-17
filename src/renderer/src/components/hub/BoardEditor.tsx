@@ -171,7 +171,7 @@ export function BoardEditor({
   numbers: Map<string, number>
   showResolved: boolean
   sendTo: string
-  onComment: (x: number, y: number, text: string, anchor: string | null, target: string | null) => Promise<boolean>
+  onComment: (x: number, y: number, text: string, anchor: string | null, target: string | null, draft: boolean) => Promise<boolean>
   onCommentsChanged: () => void
   /** Auswahl als Kontext in den Chat (Thread des Designs bzw. Projekt-Chat) */
   onAskChat: (el: { id: string; label: string; html: string | null }) => void
@@ -574,7 +574,7 @@ export function BoardEditor({
             y={composer.sy}
             target={composer.target ? `${board.name} · ${composer.target}` : board.name}
             sendTo={sendTo}
-            onSend={(text) => onComment(composer.x, composer.y, text, composer.anchor, composer.target)}
+            onSend={(text, draft) => onComment(composer.x, composer.y, text, composer.anchor, composer.target, draft)}
             onClose={() => {
               setComposer(null)
               refocus()
@@ -582,7 +582,7 @@ export function BoardEditor({
           />
         )}
         {card && comments.find((c) => c.id === card.id) && (
-          <CommentCard x={card.sx} y={card.sy} n={numbers.get(card.id) ?? 0} comment={comments.find((c) => c.id === card.id)!} boardName={board.name} onChanged={onCommentsChanged} onClose={() => { setCard(null); refocus() }} />
+          <CommentCard x={card.sx} y={card.sy} n={numbers.get(card.id) ?? 0} comment={comments.find((c) => c.id === card.id)!} thread={comments.filter((c) => c.parentId === card.id)} boardName={board.name} onChanged={onCommentsChanged} onClose={() => { setCard(null); refocus() }} />
         )}
       </div>
       {!readOnly && (
