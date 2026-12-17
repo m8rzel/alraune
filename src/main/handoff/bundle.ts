@@ -224,8 +224,10 @@ export function readTables(repo: Repo, projectId: string): Record<TableName, Row
     hub_doc_comments: all('SELECT * FROM hub_doc_comments WHERE doc_id IN (SELECT value FROM json_each(?))', hubDocIds),
     hub_schedules: all('SELECT * FROM hub_schedules WHERE project_id = ?', projectId),
     settings: all(
-      `SELECT * FROM settings WHERE key IN (SELECT 'threads.fallback.' || value FROM json_each(@ids) UNION SELECT 'threads.nextModel.' || value FROM json_each(@ids))`,
-      { ids: threadIds }
+      `SELECT * FROM settings WHERE key IN (SELECT 'threads.fallback.' || value FROM json_each(@ids) UNION SELECT 'threads.nextModel.' || value FROM json_each(@ids)
+         UNION SELECT 'library.pin.' || value FROM json_each(@libKeys) UNION SELECT 'library.folder.' || value FROM json_each(@libKeys))`,
+      // Bibliothek: Pin und Ordner je Artefakt bzw. Doc („doc:<id>“), siehe hub/library-prefs.ts
+      { ids: threadIds, libKeys: JSON.stringify([...artifacts.map((a) => a.id), ...hubDocs.map((d) => `doc:${d.id}`)]) }
     )
   }
 }
@@ -641,6 +643,8 @@ function safeLstat(p: string) {
 const THREAD_IDS = 'SELECT id FROM threads WHERE project_id = @pid'
 const ARTIFACT_IDS = 'SELECT id FROM artifacts WHERE project_id = @pid'
 const HUB_DOC_IDS = 'SELECT id FROM hub_docs WHERE project_id = @pid'
+/** Bibliotheks-Schlüssel der Artefakte und Docs des Projekts (wie hub/library-prefs.ts). */
+const LIBRARY_KEYS = `SELECT id AS k FROM artifacts WHERE project_id = @pid UNION SELECT 'doc:' || id FROM hub_docs WHERE project_id = @pid`
 const PROJECT_SCOPED: Partial<Record<TableName, string>> = {
   project_permissions: 'project_id = @pid',
   project_pins: 'project_id = @pid',
@@ -663,7 +667,8 @@ const PROJECT_SCOPED: Partial<Record<TableName, string>> = {
   hub_doc_versions: `doc_id IN (${HUB_DOC_IDS})`,
   hub_doc_comments: `doc_id IN (${HUB_DOC_IDS})`,
   hub_schedules: 'project_id = @pid',
-  settings: `key IN (SELECT 'threads.fallback.' || id FROM threads WHERE project_id = @pid UNION SELECT 'threads.nextModel.' || id FROM threads WHERE project_id = @pid)`
+  settings: `key IN (SELECT 'threads.fallback.' || id FROM threads WHERE project_id = @pid UNION SELECT 'threads.nextModel.' || id FROM threads WHERE project_id = @pid
+    UNION SELECT 'library.pin.' || k FROM (${LIBRARY_KEYS}) UNION SELECT 'library.folder.' || k FROM (${LIBRARY_KEYS}))`
 }
 /** Primärschlüssel, falls nicht `id`. */
 const KEY_COLUMNS: Partial<Record<TableName, string[]>> = {

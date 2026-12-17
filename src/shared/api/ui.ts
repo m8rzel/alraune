@@ -62,6 +62,8 @@ export interface UiApi {
   'attachments.reveal': (path: string) => boolean
   /** Zeigt eine Datei oder einen Ordner im Finder. false = existiert nicht. */
   'ui.revealPath': (path: string) => boolean
+  /** Schließt das Fenster (⌘W, wenn kein Inhalts-Tab offen ist). */
+  'ui.closeWindow': () => void
   /** Öffnet einen Ordner im Finder (nur Ordner, keine Dateien). */
   'ui.openFolder': (path: string) => boolean
   /** Git-Repos in üblichen Entwicklungsordnern, neueste zuerst, ohne bestehende Projekte. */

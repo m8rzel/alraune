@@ -115,6 +115,9 @@ export function registerUiIpc(): void {
   })
 
   handle('ui.recentRepos', () => recentRepos())
+  handle('ui.closeWindow', () => {
+    BrowserWindow.getFocusedWindow()?.close()
+  })
 
   handle('projects.listArchived', () => getRepo().listProjects(true).filter((p) => p.archived))
 

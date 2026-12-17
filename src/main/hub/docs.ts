@@ -1,8 +1,10 @@
 // Markdown-Docs je Projekt: Versionen, Kommentare an Textstellen (Anker = Zitat), Kommentar optional an einen Thread.
 import type { HubDoc, HubDocComment, HubDocVersion } from '@shared/api/hub'
+import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { getDispatcher } from './dispatch'
+import { forgetLibraryKeys } from './library-prefs'
 
 type Row = Record<string, any>
 const db = () => getRepo().db
@@ -81,6 +83,19 @@ export function saveDoc(docId: string, patch: { content?: string; title?: string
     addVersion(docId, next, title, content, author)
   })()
   return getDoc(docId)
+}
+
+/** Löscht das Doc samt Versionen und Kommentaren; Pin und Ordner-Zuordnung werden vergessen. */
+export function deleteDoc(docId: string): void {
+  const doc = getDoc(docId)
+  db().transaction(() => {
+    db().prepare('DELETE FROM hub_doc_comments WHERE doc_id = ?').run(doc.id)
+    db().prepare('DELETE FROM hub_doc_versions WHERE doc_id = ?').run(doc.id)
+    db().prepare('DELETE FROM hub_docs WHERE id = ?').run(doc.id)
+    getRepo().addEvent('doc.deleted', { docId: doc.id, title: doc.title }, doc.projectId)
+  })()
+  forgetLibraryKeys(`doc:${doc.id}`)
+  emitUi({ type: 'project.updated', projectId: doc.projectId })
 }
 
 export function listDocVersions(docId: string): HubDocVersion[] {

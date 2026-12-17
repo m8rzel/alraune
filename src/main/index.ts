@@ -4,6 +4,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { UI_EVENT_CHANNEL } from '@shared/ipc'
 import { handleArtifactProtocol, registerArtifactScheme } from './artifact-protocol'
+import { installAppMenu } from './app-menu'
 import { addUiSink } from './bus'
 import { initContext } from './context'
 import { registerBrowserIpc } from './browser/ipc'
@@ -57,6 +58,9 @@ function deviceName(): string {
 /** Test-Instanz (LEITSTAND_TEST=1): klar beschriftet, im Hintergrund, ohne Fokus zu stehlen. */
 const IS_TEST_INSTANCE = process.env.LEITSTAND_TEST === '1'
 
+/** Hauptfenster (mit Oberfläche); ⌘W fragt nur dort die Oberfläche, andere Fenster schließen direkt. */
+const mainWindows = new Set<BrowserWindow>()
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
@@ -89,7 +93,11 @@ function createWindow(): BrowserWindow {
   const off = addUiSink((e) => {
     if (!win.isDestroyed()) win.webContents.send(UI_EVENT_CHANNEL, e)
   })
-  win.on('closed', off)
+  mainWindows.add(win)
+  win.on('closed', () => {
+    off()
+    mainWindows.delete(win)
+  })
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
   return win
@@ -121,6 +129,7 @@ app.whenReady().then(async () => {
   // Module mit Hintergrunddiensten hängen sich über startServices ein (siehe services/startup.ts)
   const { startServices } = await import('./services/startup')
   await startServices()
+  installAppMenu((w) => mainWindows.has(w))
   createWindow()
   installQuitHook()
   app.on('activate', () => {

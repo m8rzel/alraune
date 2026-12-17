@@ -60,11 +60,11 @@ export const PREF = {
   onboardingDone: 'onboardingDone',
   /** Bibliothek: Reiter, Quelle, Projekt, Typ, Sortierung, Raster/Liste (lib/library.ts LibraryFilters). */
   library: 'library',
-  /** Bibliothek: an die Seitenleiste angepinnte Einträge (LibraryRef[]). */
+  /** Bibliothek: früher lokal angepinnte Einträge (LibraryRef[]) – nur noch Quelle der einmaligen Übernahme in die DB. */
   libraryPins: 'libraryPins',
   /** Bibliothek: zuletzt geöffnete Einträge (LibraryRef[], neueste zuerst). */
   libraryOpened: 'libraryOpened',
-  /** Bibliothek: eigene Ordner (LibraryFolder[]), nur lokal. */
+  /** Bibliothek: eigene Ordner (LibraryFolder[]); die Zuordnung der Einträge liegt in der DB (components/library/prefs.ts). */
   libraryFolders: 'libraryFolders',
   /** Einmaliger Entwurf für das Eingabefeld der Startseite (z. B. aus „Etwas Neues erstellen“). */
   homeDraft: 'homeDraft',

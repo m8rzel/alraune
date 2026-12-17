@@ -9,13 +9,15 @@ import { ArtifactDetail } from '../../components/hub/ArtifactDetail'
 import { IconButton, Spinner } from '../../components/ui'
 import { friendlyError, invoke } from '../../lib/api'
 import { KIND_TINT } from '../../lib/artifacts'
-import { closeContent, retitleContent, selectContent, setContentExpanded, setContentHidden, useContent, type ContentTab } from '../../lib/contentTabs'
+import { closeContent, moveContent, retitleContent, selectContent, setContentExpanded, setContentHidden, useContent, type ContentTab } from '../../lib/contentTabs'
 import { noteOpened } from '../../components/library/prefs'
 import { typeOf } from '../../lib/library'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { ThreadChanges } from './ThreadChanges'
+
+const TAB_DRAG_TYPE = 'application/x-leitstand-tab'
 
 function tabIcon(t: ContentTab): ReactNode {
   if (t.kind === 'attachment') return <Paperclip size={13} />
@@ -100,6 +102,9 @@ function ChangesContent({ threadId }: { threadId: string }) {
 export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string; chatHidden: boolean; onShowChat: () => void }) {
   const st = useContent(scope)
   const ref = useRef<HTMLElement>(null)
+  // Tabs per Ziehen umsortieren (Einfügemarke links bzw. hinter dem letzten Tab)
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<number | null>(null)
   const active = st.tabs.find((t) => t.id === st.active) ?? st.tabs[0]
   // Esc schließt den aktiven Tab, solange der Fokus im Panel liegt (nicht in einem Dialog darüber)
   useEffect(() => {
@@ -124,7 +129,7 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
           </button>
         )}
         <div role="tablist" aria-label="Offene Inhalte" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {st.tabs.map((t) => {
+          {st.tabs.map((t, i) => {
             const on = t.id === active.id
             return (
               <div
@@ -133,12 +138,40 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
                 aria-selected={on}
                 tabIndex={0}
                 title={t.title}
+                draggable
+                data-dragging={dragId === t.id || undefined}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData(TAB_DRAG_TYPE, t.id)
+                  setDragId(t.id)
+                }}
+                onDragEnd={() => {
+                  setDragId(null)
+                  setDropAt(null)
+                }}
+                onDragOver={(e) => {
+                  if (!dragId) return
+                  e.preventDefault()
+                  const r = e.currentTarget.getBoundingClientRect()
+                  setDropAt(e.clientX < r.left + r.width / 2 ? i : i + 1)
+                }}
+                onDrop={(e) => {
+                  const id = e.dataTransfer.getData(TAB_DRAG_TYPE)
+                  if (!id || dropAt === null) return
+                  e.preventDefault()
+                  const from = st.tabs.findIndex((x) => x.id === id)
+                  moveContent(scope, id, from >= 0 && from < dropAt ? dropAt - 1 : dropAt)
+                  setDragId(null)
+                  setDropAt(null)
+                }}
                 onClick={() => selectContent(scope, t.id)}
                 onKeyDown={(e) => e.key === 'Enter' && selectContent(scope, t.id)}
                 onAuxClick={(e) => e.button === 1 && closeContent(scope, t.id)}
                 className={cx(
-                  'group/tab flex h-8 max-w-[220px] min-w-0 flex-none items-center gap-1.5 rounded-lg pr-1 pl-2.5 text-[13px]',
-                  on ? 'bg-active text-ink' : 'text-muted hover:bg-hover hover:text-ink'
+                  'no-drag group/tab relative flex h-8 max-w-[220px] min-w-0 flex-none items-center gap-1.5 rounded-lg pr-1 pl-2.5 text-[13px] data-[dragging]:opacity-40',
+                  on ? 'bg-active text-ink' : 'text-muted hover:bg-hover hover:text-ink',
+                  dragId && dropAt === i && 'before:absolute before:top-1 before:bottom-1 before:-left-[3px] before:w-[2px] before:rounded before:bg-accent',
+                  dragId && dropAt === i + 1 && i === st.tabs.length - 1 && 'after:absolute after:top-1 after:-right-[3px] after:bottom-1 after:w-[2px] after:rounded after:bg-accent'
                 )}
               >
                 <span className="flex-none">{tabIcon(t)}</span>

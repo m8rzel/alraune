@@ -16,6 +16,7 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  FolderSearch,
   LayoutGrid,
   Link2,
   List,
@@ -36,7 +37,7 @@ import { ARTIFACT_SOURCE_LABELS, type ArtifactSource, type HubDoc, type LibraryI
 import type { Project, Thread } from '@shared/types'
 import { HarnessLogo, harnessName } from '../components/HarnessLogo'
 import { HeaderLead } from '../components/HeaderLead'
-import { ArtifactDetail } from '../components/hub/ArtifactDetail'
+import { ArtifactPage } from './ArtifactPage'
 import { ImportDialog, type ImportMode } from '../components/hub/ImportDialog'
 import { Highlight } from '../components/hub/LibraryCard'
 import { DOC_TEMPLATES } from '../components/docTemplates'
@@ -47,7 +48,7 @@ import { CREATE_TILES, TypeIcon, TypeSwatch, type CreateTile } from '../componen
 import { Menu, MenuButton, useMenuState, withClose, type MenuEntry } from '../components/Menu'
 import { confirmDialog } from '../components/controls'
 import { Button, Empty, Field, inputCls, Modal, ProjectIcon, Spinner } from '../components/ui'
-import { act, invoke, onUiEvent, useApi } from '../lib/api'
+import { act, friendlyError, invoke, onUiEvent, useApi } from '../lib/api'
 import { agoShort, cx } from '../lib/format'
 import {
   activeFilterCount,
@@ -382,15 +383,24 @@ export function LibraryView() {
       if (!doc || !copy) return
       await act('hub.docs.save', copy.id, { content: doc.content })
       reloadDocs()
-    } else if (a.kind === 'link') {
-      if (!(await act('hub.artifacts.importLink', { projectId: a.projectId, url: a.originUrl ?? a.path, title, source: isImported(a) ? a.source : 'link' }))) return
-      arts.reload()
     } else {
-      const filePath = filePathOf(a)
-      if (!filePath || !(await act('hub.artifacts.importFile', { projectId: a.projectId, filePath, title, source: isImported(a) ? a.source : 'upload' }))) return
+      // Hauptprozess kopiert alle Versionen samt Dateien und behält die Quelle
+      const copy = await act('hub.artifacts.duplicate', a.id)
+      if (!copy) return
       arts.reload()
+      toast.success(`„${copy.title}“ angelegt`)
+      return
     }
     toast.success(`„${title}“ angelegt`)
+  }
+  const reveal = async (a: LibraryEntry) => {
+    await act('hub.artifacts.reveal', a.id)
+  }
+  const moveToProject = async (a: LibraryEntry, p: Project) => {
+    const r = await act('hub.artifacts.move', a.id, p.id)
+    if (!r) return
+    arts.reload()
+    toast.success(`Nach „${p.name}“ verschoben`)
   }
   const moveItems = (a: LibraryEntry): MenuEntry[] => {
     const current = folderOf.get(a.id) ?? null
@@ -407,7 +417,16 @@ export function LibraryView() {
         }
       })),
       { kind: 'separator' },
-      { label: 'Neuer Ordner …', icon: <FolderPlus size={15} />, onSelect: () => setFolderDialog({ mode: 'new', moveKey: a.id }) }
+      { label: 'Neuer Ordner …', icon: <FolderPlus size={15} />, onSelect: () => setFolderDialog({ mode: 'new', moveKey: a.id }) },
+      { kind: 'separator' },
+      {
+        label: 'Anderes Projekt',
+        icon: <FolderInput size={15} />,
+        disabled: a.docId ? 'Docs bleiben in ihrem Projekt' : projects.some((p) => p.id !== a.projectId) ? undefined : 'Kein anderes Projekt vorhanden',
+        submenu: projects
+          .filter((p) => p.id !== a.projectId)
+          .map<MenuEntry>((p) => ({ id: 'p:' + p.id, label: p.name, icon: <FolderOpen size={15} />, onSelect: () => void moveToProject(a, p) }))
+      }
     ]
   }
   const actionItems = (a: LibraryEntry): MenuEntry[] => {
@@ -424,6 +443,12 @@ export function LibraryView() {
         shortcut: 'C',
         onSelect: () => void copyPath(a),
         disabled: a.docId ? 'Docs liegen in der Datenbank, nicht als Datei' : undefined
+      },
+      {
+        label: 'Im Finder zeigen',
+        icon: <FolderSearch size={15} />,
+        onSelect: () => void reveal(a),
+        disabled: a.docId ? 'Docs liegen in der Datenbank, nicht als Datei' : a.kind === 'link' ? 'Ein Link liegt nicht als Datei vor' : noFile
       },
       { label: 'Verschieben nach', icon: <FolderInput size={15} />, submenu: moveItems(a) },
       { kind: 'separator' },
@@ -447,7 +472,7 @@ export function LibraryView() {
             { label: 'Exportieren …', icon: <Download size={15} />, onSelect: () => void exportItem(a), disabled: noFile }
           ] as MenuEntry[])),
       { kind: 'separator' },
-      { label: 'Löschen', icon: <Trash2 size={15} />, danger: true, shortcut: '⌫', onSelect: () => setDeleting(a), disabled: a.docId ? 'Docs lassen sich noch nicht löschen' : undefined }
+      { label: 'Löschen', icon: <Trash2 size={15} />, danger: true, shortcut: '⌫', onSelect: () => setDeleting(a) }
     ]
   }
   const removeFolder = async (x: LibraryFolder) => {
@@ -515,7 +540,7 @@ export function LibraryView() {
       e.preventDefault()
       return openEntry(a)
     }
-    if ((e.key === 'Backspace' || e.key === 'Delete') && !a.docId) {
+    if (e.key === 'Backspace' || e.key === 'Delete') {
       e.preventDefault()
       return setDeleting(a)
     }
@@ -621,6 +646,14 @@ export function LibraryView() {
     onMenu: (anchor: HTMLElement | { x: number; y: number }) => openMenu({ type: 'folder', id: x.id }, anchor)
   })
   const grid = f.layout === 'grid'
+
+  // Artefakt als eigene Seite (wie claude.ai), nicht als Dialog
+  if (open)
+    return (
+      <main className="flex min-w-0 flex-1 flex-col">
+        <ArtifactPage key={open.id} artifact={open} threadTitle={open.threadTitle} onBack={() => setOpen(null)} onChanged={arts.reload} />
+      </main>
+    )
 
   return (
     <main className="flex min-w-0 flex-1 flex-col">
@@ -826,15 +859,6 @@ export function LibraryView() {
       {actionMenu.anchor && menuEntry && <Menu items={withClose(actionItems(menuEntry), closeMenu)} anchor={actionMenu.anchor} onClose={closeMenu} width={250} label={`Aktionen für ${menuEntry.title}`} />}
       {actionMenu.anchor && menuFolder && <Menu items={withClose(folderItems(menuFolder), closeMenu)} anchor={actionMenu.anchor} onClose={closeMenu} width={210} label={`Aktionen für Ordner ${menuFolder.name}`} />}
 
-      {open && (
-        <ArtifactDetail
-          key={open.id}
-          artifact={open}
-          threadTitle={open.threadTitle ?? undefined}
-          onClose={() => setOpen(null)}
-          onChanged={arts.reload}
-        />
-      )}
       {importMode && (
         <ImportDialog
           projects={projects}
@@ -874,7 +898,7 @@ export function LibraryView() {
           label="Name"
           initial={folderDialog.mode === 'rename' ? folderDialog.folder.name : ''}
           submitLabel={folderDialog.mode === 'new' ? 'Anlegen' : 'Umbenennen'}
-          hint="Ordner gibt es nur auf diesem Gerät; die Einträge bleiben in ihren Projekten."
+          hint="Ordner mit Einträgen ziehen beim Gerätewechsel mit; die Einträge bleiben in ihren Projekten."
           onClose={() => setFolderDialog(null)}
           onSubmit={(name) => {
             if (folderDialog.mode === 'rename') setFolders(renameFolder(folders, folderDialog.folder.id, name))
@@ -900,7 +924,8 @@ export function LibraryView() {
             setPins(forgetKey(pins, key))
             setOpened(forgetKey(opened, key))
             if (folderOf.has(key)) setFolders(moveToFolder(folders, key, null))
-            arts.reload()
+            if (deleting.docId) reloadDocs()
+            else arts.reload()
           }}
         />
       )}
@@ -990,6 +1015,17 @@ function DeleteDialog({ item, onClose, onDone }: { item: LibraryEntry; onClose: 
   const [busy, setBusy] = useState(false)
   const submit = async () => {
     setBusy(true)
+    if (item.docId) {
+      try {
+        await invoke('hub.docs.delete', item.docId)
+      } catch (err) {
+        setBusy(false)
+        return void toast.error(friendlyError(err))
+      }
+      setBusy(false)
+      toast.success(`„${item.title}“ gelöscht`)
+      return onDone()
+    }
     const r = await act('hub.artifacts.delete', item.id)
     setBusy(false)
     if (!r) return
@@ -1015,7 +1051,7 @@ function DeleteDialog({ item, onClose, onDone }: { item: LibraryEntry; onClose: 
     >
       <p className="m-0 text-[13px] leading-normal text-text2">
         Entfernt den Eintrag aus der Bibliothek samt Versionen und Kommentaren
-        {item.kind === 'link' ? '.' : ' und die Kopie im Leitstand-Datenordner.'} Dateien in deinem Projektordner bleiben unberührt. Das lässt sich nicht rückgängig machen.
+        {item.docId || item.kind === 'link' ? '.' : ' und die Kopie im Leitstand-Datenordner.'} Dateien in deinem Projektordner bleiben unberührt. Das lässt sich nicht rückgängig machen.
       </p>
     </Modal>
   )

@@ -6,7 +6,7 @@ import { handle } from '../ipc/handle'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
 import { checkConnector, connectorsForProject, deleteConnector, listConnectors, saveConnector, setConnectorEnabled, setConnectorInProject, setConnectorScope, setSecretCipher } from './connectors'
-import { addDocComment, createDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
+import { addDocComment, createDoc, deleteDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
   addComment,
   importFile,
@@ -23,13 +23,17 @@ import {
   artifactThumbnail,
   clipboardPayload,
   deleteArtifact,
+  duplicateArtifact,
   exportArtifact,
   exportFileName,
   listLibraryItems,
+  moveArtifact,
   renameArtifact,
+  revealPath,
   searchLibraryText,
   setImageThumbnailer
 } from './library-browse'
+import { getLibraryPrefs, importLocalLibraryPrefs, setLibraryFolder, setLibraryPin } from './library-prefs'
 import { deleteSchedule, listSchedules, runScheduleNow, saveSchedule, setScheduleEnabled } from './scheduler'
 import { adoptWorkdirArtifactAny, listWorkdirArtifactsAny } from './workdir-remote'
 
@@ -109,6 +113,15 @@ export function registerHubIpc(): void {
     } else await clipboard.writeText(p.text)
     return p.kind
   })
+  handle('hub.artifacts.reveal', (id) => {
+    shell.showItemInFolder(revealPath(id))
+  })
+  handle('hub.artifacts.move', (id, projectId) => moveArtifact(id, projectId))
+  handle('hub.artifacts.duplicate', (id) => duplicateArtifact(id))
+  handle('hub.library.prefs', () => getLibraryPrefs())
+  handle('hub.library.setPin', (key, pin) => setLibraryPin(key, pin))
+  handle('hub.library.setFolder', (key, folder) => setLibraryFolder(key, folder))
+  handle('hub.library.importLocal', (input) => importLocalLibraryPrefs(input))
 
   // ---------- Docs ----------
   handle('hub.docs.list', (projectId) => listDocs(projectId))
@@ -120,6 +133,7 @@ export function registerHubIpc(): void {
   handle('hub.docs.comment', (input) => addDocComment(input))
   handle('hub.docs.resolveComment', (id, resolved) => resolveDocComment(id, resolved))
   handle('hub.docs.sendComment', (id, threadId) => sendDocComment(id, threadId))
+  handle('hub.docs.delete', (docId) => deleteDoc(docId))
 
   // ---------- Geplante Aufgaben ----------
   handle('hub.schedules.list', (projectId) => listSchedules(projectId))

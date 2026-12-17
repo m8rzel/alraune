@@ -66,13 +66,20 @@ describe('Funktionstabellen im Roundtrip', () => {
     A.repo.setSetting(`threads.fallback.${tid}`, ['codex', 'gemini'])
     A.repo.setSetting(`threads.nextModel.${tid}`, { harness: 'codex', model: 'gpt-5', effort: null })
     A.repo.setSetting('ui.theme', 'dunkel') // global → bleibt auf A
+    // Bibliothek: Pin und Ordner der Artefakte/Docs dieses Projekts ziehen mit, fremde nicht
+    A.repo.setSetting(`library.pin.${art.id}`, { type: 'document', at: ts })
+    A.repo.setSetting(`library.folder.${art.id}`, 'Kunden')
+    A.repo.setSetting('library.folder.doc:hd1', 'Kunden')
+    A.repo.setSetting('library.pin.art_fremd', { type: 'other', at: ts })
     // gerätebezogen / kontoweit → bleibt auf A
     ins('INSERT INTO location_checks (project_id, location, result_json, checked_at) VALUES (?, ?, ?, ?)', pid, 'docker', '{}', ts)
     ins("INSERT INTO hub_connectors (id, name, transport, created_at, updated_at) VALUES ('c1', 'Jira', 'http', ?, ?)", ts, ts)
     ins("INSERT INTO hub_connector_secrets (connector_id, kind, key, value_enc) VALUES ('c1', 'header', 'Authorization', 'geheim')")
 
     const bundle = await exportBundle({ repo: A.repo, projectId: pid, dataDir: A.dataDir, home: A.home, deviceName: 'A' })
-    expect(bundle.data.tables.settings.map((r) => r.key).sort()).toEqual([`threads.fallback.${tid}`, `threads.nextModel.${tid}`])
+    expect(bundle.data.tables.settings.map((r) => r.key).sort()).toEqual(
+      [`threads.fallback.${tid}`, `threads.nextModel.${tid}`, `library.pin.${art.id}`, `library.folder.${art.id}`, 'library.folder.doc:hd1'].sort()
+    )
     expect(JSON.stringify(bundle.data)).not.toContain('geheim')
     const artRoots = bundle.data.roots.filter((r) => r.kind === 'artifact-file')
     expect(artRoots.map((r) => r.sourcePath).sort()).toEqual([join(A.dataDir, 'artifacts'), join(A.home, 'Exporte', 'v3')].sort())
@@ -130,6 +137,10 @@ describe('Funktionstabellen im Roundtrip', () => {
     expect(B.repo.getSetting(`threads.fallback.${tid}`, null)).toEqual(['codex', 'gemini'])
     expect(B.repo.getSetting(`threads.nextModel.${tid}`, null)).toEqual({ harness: 'codex', model: 'gpt-5', effort: null })
     expect(B.repo.getSetting('ui.theme', null)).toBeNull()
+    expect(B.repo.getSetting(`library.pin.${art.id}`, null)).toEqual({ type: 'document', at: ts })
+    expect(B.repo.getSetting(`library.folder.${art.id}`, null)).toBe('Kunden')
+    expect(B.repo.getSetting('library.folder.doc:hd1', null)).toBe('Kunden')
+    expect(B.repo.getSetting('library.pin.art_fremd', null)).toBeNull()
     // Ausgeschlossen
     for (const t of ['location_checks', 'hub_connectors', 'hub_connector_secrets']) expect(rows(bdb, `SELECT * FROM ${t}`), t).toEqual([])
 
@@ -138,6 +149,7 @@ describe('Funktionstabellen im Roundtrip', () => {
     db.prepare("DELETE FROM hub_doc_comments WHERE id = 'hdc1'").run()
     A.repo.setSetting(`threads.nextModel.${tid}`, null)
     db.prepare('DELETE FROM settings WHERE key = ?').run(`threads.nextModel.${tid}`)
+    db.prepare('DELETE FROM settings WHERE key = ?').run(`library.pin.${art.id}`)
     const again = await exportBundle({ repo: A.repo, projectId: pid, dataDir: A.dataDir, home: A.home, deviceName: 'A' })
     const plan2 = planImport(again.data, target, B.repo)
     for (const m of await computeMissing(again.manifest, plan2, blobDir)) {
@@ -149,6 +161,9 @@ describe('Funktionstabellen im Roundtrip', () => {
     expect(rows(bdb, 'SELECT * FROM hub_doc_comments')).toEqual([])
     expect(B.repo.getSetting(`threads.nextModel.${tid}`, 'weg')).toBe('weg')
     expect(B.repo.getSetting(`threads.fallback.${tid}`, null)).toEqual(['codex', 'gemini'])
+    // Gelöster Pin verschwindet am Ziel, Ordner bleibt
+    expect(B.repo.getSetting(`library.pin.${art.id}`, 'weg')).toBe('weg')
+    expect(B.repo.getSetting(`library.folder.${art.id}`, null)).toBe('Kunden')
   })
 
   it('älteres Quellgerät ohne neue Tabellen löscht am Ziel nichts', async () => {

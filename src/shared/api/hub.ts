@@ -86,6 +86,22 @@ export interface LibrarySearchHit {
   snippet: string
 }
 
+/** Angepinnter Bibliothekseintrag (Artefakt-ID bzw. „doc:<id>“); Titel und Projekt kommen aktuell aus der DB. */
+export interface LibraryPin {
+  key: string
+  title: string
+  projectId: string
+  /** Inhaltliche Art aus der Oberfläche (LibraryType). */
+  type: string
+  at: string
+}
+
+/** Angepinntes und Ordner-Zuordnung (Eintrag → Ordnername), liegen in settings und ziehen beim Gerätewechsel mit. */
+export interface LibraryPrefs {
+  pins: LibraryPin[]
+  folders: Record<string, string>
+}
+
 /** Ergebnis von hub.artifacts.delete. */
 export interface ArtifactDeleteResult {
   /** Der eigene Artefakt-Ordner <dataDir>/artifacts/<projekt>/<artefakt> wurde entfernt. */
@@ -330,6 +346,12 @@ export interface HubApi {
   'hub.artifacts.export': (artifactId: string) => string | null
   /** In die Zwischenablage: Text/HTML-Quelle, Bild oder Link. */
   'hub.artifacts.copy': (artifactId: string) => 'text' | 'image' | 'link'
+  /** Aktuelle Versionsdatei im Finder zeigen (Links: Fehler). */
+  'hub.artifacts.reveal': (artifactId: string) => void
+  /** In ein anderes Projekt verschieben; Dateien im eigenen Artefakt-Ordner ziehen mit. */
+  'hub.artifacts.move': (artifactId: string, projectId: string) => HubArtifact
+  /** Kopie mit allen Versionen und Dateien, Titel „<Titel> (Kopie)“, gleiches Projekt und gleiche Quelle. */
+  'hub.artifacts.duplicate': (artifactId: string) => HubArtifact
 
   'hub.docs.list': (projectId: string) => HubDoc[]
   'hub.docs.create': (projectId: string, title: string) => HubDoc
@@ -340,6 +362,17 @@ export interface HubApi {
   'hub.docs.comment': (input: { docId: string; quote: string; body: string; threadId?: string | null }) => HubDocComment
   'hub.docs.resolveComment': (commentId: string, resolved: boolean) => HubDocComment
   'hub.docs.sendComment': (commentId: string, threadId: string) => HubDocComment
+  /** Doc samt Versionen und Kommentaren löschen. */
+  'hub.docs.delete': (docId: string) => void
+
+  /** Angepinntes und Ordner der Bibliothek. */
+  'hub.library.prefs': () => LibraryPrefs
+  /** Anpinnen ({ type, at }) oder lösen (null). */
+  'hub.library.setPin': (key: string, pin: { type: string; at: string } | null) => void
+  /** In einen Ordner (Name) legen oder auf die oberste Ebene (null). */
+  'hub.library.setFolder': (key: string, folder: string | null) => void
+  /** Einmalige Übernahme der früheren lokalen Werte; liefert die Zahl übernommener Werte. */
+  'hub.library.importLocal': (input: { pins?: { key: string; type: string; at: string }[]; folders?: Record<string, string> }) => number
 
   'hub.schedules.list': (projectId?: string | null) => ScheduledTask[]
   'hub.schedules.save': (input: ScheduleInput) => ScheduledTask

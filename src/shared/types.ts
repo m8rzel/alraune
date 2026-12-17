@@ -325,7 +325,11 @@ export type UiEvent =
   | { type: 'memory.updated'; projectId: string | null; docId: string }
   | { type: 'routing.updated'; projectId: string | null }
   | { type: 'harness.updated' }
+  /** ⌘W aus dem App-Menü: aktiven Inhalts-Tab schließen (sonst das Fenster). */
+  | { type: 'app.closeTab' }
   | { type: 'devices.updated' }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
+  /** Angepinntes oder Ordner der Bibliothek geändert (hub/library-prefs.ts). */
+  | { type: 'library.updated' }
   | { type: 'dictation.event'; sessionId: string; event: import('./api/dictation').DictationEvent }

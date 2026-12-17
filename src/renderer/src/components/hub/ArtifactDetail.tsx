@@ -42,7 +42,7 @@ function MarkdownPreview({ text }: { text: string }) {
   )
 }
 
-function CurrentPreview({ artifact }: { artifact: HubArtifact }) {
+export function CurrentPreview({ artifact }: { artifact: HubArtifact }) {
   if (artifact.kind === 'markdown') return <OldPreview artifactId={artifact.id} version={artifact.version} />
   return <CurrentFramePreview artifact={artifact} />
 }

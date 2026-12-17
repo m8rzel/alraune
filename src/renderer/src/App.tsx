@@ -8,6 +8,8 @@ import { OnboardingGate } from './components/Onboarding'
 import { Sidebar } from './components/Sidebar'
 import { Toasts } from './components/Toasts'
 import { inTerminal, matchShortcut, pinnedOrder, SHORTCUTS } from './lib/shortcuts'
+import { invoke, onUiEvent } from './lib/api'
+import { closeContent, contentVisible, getContent } from './lib/contentTabs'
 import { StoreProvider, useStore } from './lib/store'
 import { ConnectorsView } from './views/ConnectorsView'
 import { DocsView } from './views/DocsView'
@@ -84,6 +86,25 @@ function Shortcuts() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [s])
+  // ⌘W kommt als Menü-Befehl (greift auch im iframe): Dialog schließen, sonst aktiven Inhalts-Tab, sonst das Fenster
+  useEffect(
+    () =>
+      onUiEvent((e) => {
+        if (e.type !== 'app.closeTab') return
+        if (s.dialog || document.querySelector('[role="dialog"], [data-popover-layer]')) {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+          return
+        }
+        if (document.querySelector('[data-artifact-page]')) return // die Artefakt-Seite führt selbst zurück
+        if (s.view === 'project' && s.projectId) {
+          const st = getContent(s.projectId)
+          const id = contentVisible(st) ? (st.active ?? st.tabs[0]?.id) : null
+          if (id) return closeContent(s.projectId, id)
+        }
+        void invoke('ui.closeWindow')
+      }),
+    [s]
+  )
   return null
 }
 
