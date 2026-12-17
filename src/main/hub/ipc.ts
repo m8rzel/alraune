@@ -3,7 +3,8 @@ import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, safeStora
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
-import { addDesignComment, changeDesign, resendDesignComment, getDesignOrNull, requestBoard } from './design'
+import { addDesignComment, changeDesign, designChatTarget, designExportBase, exportDesignZip, resendDesignComment, getDesignOrNull, requestBoard } from './design'
+import { exportDesignPdf } from './design-pdf'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
 import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
@@ -123,6 +124,21 @@ export function registerHubIpc(): void {
   handle('hub.design.get', (id, version) => getDesignOrNull(id, version))
   handle('hub.design.change', (id, change, note) => changeDesign(id, change, note).view)
   handle('hub.design.requestBoard', (id, input) => requestBoard(id, input))
+  handle('hub.design.chatTarget', (id) => designChatTarget(id))
+  handle('hub.design.export', async (id, format, version) => {
+    const d = getDesignOrNull(id, version)
+    if (!d) throw new Error('Kein Design')
+    const ext = format === 'pdf' ? '.pdf' : '.zip'
+    const win = BrowserWindow.getFocusedWindow()
+    const o: Electron.SaveDialogOptions = {
+      title: format === 'pdf' ? 'Design als PDF exportieren' : 'Design als ZIP exportieren',
+      defaultPath: designExportBase(d.title) + (d.current ? '' : ` v${d.version}`) + ext,
+      filters: [{ name: format === 'pdf' ? 'PDF' : 'ZIP-Archiv', extensions: [ext.slice(1)] }]
+    }
+    const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
+    if (res.canceled || !res.filePath) return null
+    return format === 'pdf' ? exportDesignPdf(id, res.filePath, d.version) : exportDesignZip(id, res.filePath, d.version)
+  })
 
   // Block 5: Bibliothek mit Vorschau, Suche, Aktionen
   setImageThumbnailer((src, dest, width) => {
@@ -141,10 +157,12 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.delete', (id) => deleteArtifact(id))
   handle('hub.artifacts.export', async (id) => {
     const win = BrowserWindow.getFocusedWindow()
-    const o: Electron.SaveDialogOptions = { title: 'Artefakt exportieren', defaultPath: exportFileName(id) }
+    // Designs bestehen aus mehreren Dateien: als ZIP, nicht nur die Übersichtsseite
+    const design = getDesignOrNull(id)
+    const o: Electron.SaveDialogOptions = { title: 'Artefakt exportieren', defaultPath: design ? designExportBase(design.title) + '.zip' : exportFileName(id) }
     const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
     if (res.canceled || !res.filePath) return null
-    return exportArtifact(id, res.filePath)
+    return design ? exportDesignZip(id, res.filePath) : exportArtifact(id, res.filePath)
   })
   handle('hub.artifacts.copy', async (id) => {
     const p = clipboardPayload(id)

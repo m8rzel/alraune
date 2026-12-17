@@ -691,6 +691,10 @@ export interface HubApi {
   /** null, wenn das Artefakt kein Design ist */
   'hub.design.get': (artifactId: string, version?: number) => DesignView | null
   'hub.design.change': (artifactId: string, change: DesignChange, note: string) => DesignView
+  /** Export eines Designs: ZIP (Ordner mit Boards) oder PDF (je Board eine Seite); null = abgebrochen */
+  'hub.design.export': (artifactId: string, format: 'zip' | 'pdf', version?: number) => string | null
+  /** Ziel für „Im Chat besprechen“: Thread des Designs, sonst Projekt-Chat */
+  'hub.design.chatTarget': (artifactId: string) => { projectId: string; threadId: string | null; title: string }
   /** Auftrag „neue Seite“ an den Thread des Designs bzw. den Projekt-Chat */
   'hub.design.requestBoard': (artifactId: string, input: { name: string; group: string | null; brief: string }) => ArtifactComment
   /** Dateien unter .leitstand/artifacts/ im Arbeitsordner des Threads. */

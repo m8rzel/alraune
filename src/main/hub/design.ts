@@ -1,12 +1,13 @@
 // Designs: Artefakte mit mehreren Seiten (Boards) – wie Startseite, Login, Unterseiten eines App-Designs.
 // Ablage je Version: <dataDir>/artifacts/<projekt>/<artefakt>/v<n>/ mit design.json (Manifest), boards/<id>.html
 // und index.html (Übersicht aller Boards). Jede Änderung ist eine neue Version; Harnesses arbeiten über die design_*-Werkzeuge.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join, relative, sep } from 'node:path'
 import { DESIGN_BOARD_ID_RE, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type DesignView } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { getCtx, getRepo } from '../context'
 import { renameArtifact } from './library-browse'
+import { buildZip } from './zip'
 import { addComment, addVersionRow, listComments, resendComment, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
 
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
@@ -406,4 +407,51 @@ export function requestBoard(artifactId: string, input: { name: string; group: s
   const where = input.group?.trim() ? ` in der Gruppe „${input.group.trim()}“` : ''
   const brief = input.brief.trim()
   return addComment(artifactId, `Bitte eine neue Seite „${name}“${where} anlegen (design_add_board, passend zum Stil der übrigen Boards).${brief ? ` Inhalt: ${brief}` : ''}`)
+}
+
+const EXPORT_MAX_BYTES = 200 * 1024 * 1024
+
+/** Dateiname für Exporte: Titel ohne Sonderzeichen */
+export function designExportBase(title: string): string {
+  return title.replace(/[/\\:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'design'
+}
+
+/** Packt den aktuellen Stand (oder eine Version) als ZIP: Ordner „<Titel>/“ mit index.html, design.json, boards/ */
+export function exportDesignZip(artifactId: string, dest: string, version?: number): string {
+  const { a, dir } = requireDesign(artifactId, version)
+  const base = designExportBase(a.title)
+  const entries: { name: string; data: Buffer }[] = []
+  let total = 0
+  const walk = (d: string): void => {
+    for (const name of readdirSync(d).sort()) {
+      if (name.startsWith('.')) continue
+      const p = join(d, name)
+      const st = statSync(p)
+      if (st.isDirectory()) walk(p)
+      else if (st.isFile()) {
+        total += st.size
+        if (total > EXPORT_MAX_BYTES) throw new Error('Das Design ist zu groß für den Export (über 200 MB)')
+        entries.push({ name: `${base}/${relative(dir, p).split(sep).join('/')}`, data: readFileSync(p) })
+      }
+    }
+  }
+  walk(dir)
+  if (!entries.length) throw new Error('Die Dateien dieses Designs fehlen')
+  writeFileSync(dest, buildZip(entries))
+  return dest
+}
+
+/** Wohin „Im Chat besprechen“ geht: Thread des Designs (falls es ihn noch gibt), sonst Projekt-Chat */
+export function designChatTarget(artifactId: string): { projectId: string; threadId: string | null; title: string } {
+  const a = getRepo().getArtifact(artifactId)
+  if (!a) throw new Error('Artefakt nicht gefunden')
+  const threadId = a.threadId && getRepo().getThread(a.threadId) ? a.threadId : null
+  return { projectId: a.projectId, threadId, title: a.title }
+}
+
+/** Boards einer Version für den PDF-Export (Reihenfolge wie auf der Leinwand) */
+export function designPrintBoards(artifactId: string, version?: number): { title: string; version: number; boards: DesignBoard[] } {
+  const { a, dir, version: v } = requireDesign(artifactId, version)
+  const m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
+  return { title: a.title, version: v, boards: designGroups(m.boards).flatMap((g) => g.boards) }
 }

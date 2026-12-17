@@ -16,7 +16,8 @@ import {
   Trash2,
   Type,
   Undo2,
-  MessageSquarePlus
+  MessageSquarePlus,
+  MessagesSquare
 } from 'lucide-react'
 import type { ArtifactComment, DesignBoard, DesignView } from '@shared/api/hub'
 import { CommentCard, CommentComposer } from './DesignComments'
@@ -150,7 +151,8 @@ export function BoardEditor({
   showResolved,
   sendTo,
   onComment,
-  onCommentsChanged
+  onCommentsChanged,
+  onAskChat
 }: {
   artifactId: string
   view: DesignView
@@ -170,6 +172,8 @@ export function BoardEditor({
   sendTo: string
   onComment: (x: number, y: number, text: string, anchor: string | null, target: string | null) => Promise<boolean>
   onCommentsChanged: () => void
+  /** Auswahl als Kontext in den Chat (Thread des Designs bzw. Projekt-Chat) */
+  onAskChat: (el: { id: string; label: string; html: string | null }) => void
 }) {
   const readOnly = !view.current
   const frame = useRef<HTMLIFrameElement>(null)
@@ -316,6 +320,11 @@ export function BoardEditor({
           break
         case 'code':
           setCode({ id: d.id, html: d.html })
+          if (askFor.current && askFor.current.id === d.id) {
+            const el = askFor.current
+            askFor.current = null
+            onAskChatRef.current({ id: el.id, label: el.label, html: d.html })
+          }
           break
         case 'vars':
           setVars(Array.isArray(d.vars) ? d.vars : [])
@@ -360,6 +369,16 @@ export function BoardEditor({
   const pinKey = JSON.stringify(pins)
   const sendPins = () => send({ cmd: 'pins', pins })
   useEffect(sendPins, [pinKey])
+
+  // „Im Chat besprechen“: erst den Quelltext des Elements holen, dann übergeben
+  const askFor = useRef<{ id: string; label: string } | null>(null)
+  const onAskChatRef = useRef(onAskChat)
+  onAskChatRef.current = onAskChat
+  const askChat = () => {
+    if (!sel) return
+    askFor.current = { id: sel.id, label: sel.label }
+    send({ cmd: 'getCode', id: sel.id })
+  }
 
   const panelRef = useRef(panel)
   panelRef.current = panel
@@ -569,6 +588,13 @@ export function BoardEditor({
             />
           )}
           {panel === 'vars' && <VarsPanel vars={vars} onSet={(name, value) => send({ cmd: 'setVar', name, value })} />}
+          {sel && (
+            <div className="mt-auto flex-none border-t border-line-soft p-2">
+              <Button size="sm" className="w-full justify-center" onClick={askChat} title="Hängt das Element mit seinem HTML an den Chat an">
+                <MessagesSquare size={14} /> Im Chat besprechen
+              </Button>
+            </div>
+          )}
         </aside>
       )}
     </div>

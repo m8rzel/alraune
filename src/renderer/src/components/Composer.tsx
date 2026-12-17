@@ -5,6 +5,7 @@ import { ArrowUp, BookOpen, BookText, Image as ImageIcon, Mic, Paperclip, Plug, 
 import type { DictationAvailability, DictationEvent } from '@shared/api/dictation'
 import { ATTACHMENT_MAX_BYTES, isImagePath, joinAttachments, type MessageAttachment } from '@shared/attachments'
 import { act, friendlyError, invoke, onUiEvent, pathForFile } from '../lib/api'
+import { chatKey, onChatContext, takeChatContext } from '../lib/chatContext'
 import { useStore } from '../lib/store'
 import type { ConnectorPick, PluginPickItem, SkillPickItem, ThreadConnector } from '@shared/api/hub'
 import { AttachmentTile } from './Attachments'
@@ -236,6 +237,19 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   useEffect(() => {
     if (initial !== undefined) setText(initial)
   }, [initial])
+  // Kontext aus einem Artefakt (z. B. Auswahl im Board-Editor) als Anhang übernehmen
+  const ctxKey = chatKey(connectorPick)
+  useEffect(() => {
+    if (!ctxKey) return
+    const take = () => {
+      const list = takeChatContext(ctxKey)
+      if (!list.length) return
+      setAttachments((a) => [...a, ...list.map<Attachment>((c, i) => ({ id: `ctx:${Date.now()}:${i}`, kind: 'doc', label: c.label, content: c.content }))])
+      requestAnimationFrame(() => ref.current?.focus())
+    }
+    take()
+    return onChatContext((k) => k === ctxKey && take())
+  }, [ctxKey])
 
   const send = async () => {
     const t = text.trim()

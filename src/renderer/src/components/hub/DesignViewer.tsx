@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, FolderInput, LayoutGrid, Maximize2, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, FileArchive, FileText, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
 import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
+import { chatAboutDesign, type ChatContext } from '../../lib/chatContext'
+import { useStore } from '../../lib/store'
 import { MenuButton, type MenuEntry } from '../Menu'
 import { Combobox, confirmDialog } from '../controls'
 import { Button, Field, IconButton, Modal, Spinner, inputCls, textareaCls } from '../ui'
@@ -34,6 +36,7 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
   const [busy, setBusy] = useState(false)
   const comments = useDesignComments(artifactId)
   const [showResolved, setShowResolved] = useState(false)
+  const store = useStore()
   const SEND_TO = hasThread ? 'an den Thread des Designs' : 'in den Projekt-Chat'
   const onComment = async (board: string, x: number, y: number, text: string, anchor?: string | null, target?: string | null) => {
     const c = await sendPinComment(artifactId, text, { board, x, y, anchor, target })
@@ -140,8 +143,33 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
     setFocus((f) => ({ id: b.id, n: (f?.n ?? 0) + 1 }))
   }
 
+  const askChat = (ctx: ChatContext) =>
+    void chatAboutDesign(store, artifactId, ctx).then(
+      (to) => toast.success(to === 'thread' ? 'Im Thread des Designs angehängt – schreib dazu, was du willst' : 'Im Projekt-Chat angehängt – schreib dazu, was du willst'),
+      (e) => toast.error(friendlyError(e))
+    )
+  const boardRef = (b: DesignBoard) =>
+    `Design „${(view?.title ?? '')}“ (artifact_id ${artifactId}, Version ${(view?.version ?? 0)}${view?.current ? '' : ', ältere Version'}), Board „${b.name}“ (board_id ${b.id}, ${b.width}×${b.height} px)`
+  const askBoard = (b: DesignBoard) =>
+    askChat({ label: `${(view?.title ?? '')} · ${b.name}`, content: `${boardRef(b)}.\nInhalt mit design_read (board_id ${b.id}) lesen; ändern mit design_set_board.` })
+  const askElement = (b: DesignBoard, el: { id: string; label: string; html: string | null }) => {
+    const html = el.html ?? ''
+    askChat({
+      label: `${(view?.title ?? '')} · ${b.name} · ${el.label}`,
+      content: `${boardRef(b)}.\nAusgewähltes Element: ${el.label} (data-ls-id="${el.id}").\n${
+        html ? `HTML des Elements${html.length > 8000 ? ' (gekürzt)' : ''}:\n${html.slice(0, 8000)}\n` : ''
+      }Ändern mit design_set_board – vorher design_read lesen, damit nichts anderes verloren geht.`
+    })
+  }
+  const exportAs = (format: 'zip' | 'pdf') =>
+    void invoke('hub.design.export', artifactId, format, view?.version).then(
+      (p) => p && toast.success(format === 'pdf' ? 'Als PDF exportiert' : 'Als ZIP exportiert'),
+      (e) => toast.error(friendlyError(e))
+    )
+
   const boardMenu = (b: DesignBoard): MenuEntry[] => [
     { id: 'open', label: 'Öffnen', icon: <Maximize2 size={14} />, onSelect: () => leaveEditor(() => setOpen(b.id)) },
+    { id: 'chat', label: 'Im Chat besprechen', icon: <MessagesSquare size={14} />, onSelect: () => askBoard(b) },
     { id: 'rename', label: 'Umbenennen', icon: <Pencil size={14} />, onSelect: () => setRenaming(b.id) },
     { id: 'group', label: slides ? 'Abschnitt ändern …' : 'Leinwand ändern …', icon: <FolderInput size={14} />, onSelect: () => setDialog({ kind: 'group', board: b }) },
     {
@@ -213,17 +241,15 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
                   {b.name}
                 </button>
               )}
-              {view.current && (
-                <MenuButton
-                  label={`Aktionen für ${b.name}`}
-                  placement="bottom-end"
-                  width={210}
-                  items={() => boardMenu(b)}
-                  className="flex h-6 w-6 flex-none items-center justify-center rounded text-muted opacity-0 group-hover/board:opacity-100 hover:bg-raised hover:text-ink focus-visible:opacity-100 aria-expanded:opacity-100"
-                >
-                  <MoreHorizontal size={14} />
-                </MenuButton>
-              )}
+              <MenuButton
+                label={`Aktionen für ${b.name}`}
+                placement="bottom-end"
+                width={210}
+                items={() => (view.current ? boardMenu(b) : boardMenu(b).filter((e) => 'id' in e && (e.id === 'open' || e.id === 'chat')))}
+                className="flex h-6 w-6 flex-none items-center justify-center rounded text-muted opacity-0 group-hover/board:opacity-100 hover:bg-raised hover:text-ink focus-visible:opacity-100 aria-expanded:opacity-100"
+              >
+                <MoreHorizontal size={14} />
+              </MenuButton>
             </div>
           ))}
         </div>
@@ -248,6 +274,10 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
         { id: 'slides', label: 'Folien', description: 'Eins nach dem anderen, präsentierbar', icon: <Presentation size={14} />, checked: slides, disabled: !view.current, onSelect: () => !slides && void change({ mode: 'slides' }, 'Als Folien') },
         { kind: 'separator' },
         { id: 'resolved', label: 'Erledigte Kommentare zeigen', icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
+        { kind: 'separator' },
+        { kind: 'label', label: 'Exportieren' },
+        { id: 'zip', label: 'Als ZIP', description: 'Alle Boards als HTML-Dateien', icon: <FileArchive size={14} />, onSelect: () => exportAs('zip') },
+        { id: 'pdf', label: 'Als PDF', description: 'Ein Board je Seite', icon: <FileText size={14} />, onSelect: () => exportAs('pdf') },
         { kind: 'separator' },
         { id: 'add', label: 'Board hinzufügen …', icon: <Plus size={14} />, disabled: !view.current, onSelect: () => setDialog({ kind: 'add' }) }
       ]}
@@ -308,6 +338,7 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
           showResolved={showResolved}
           sendTo={SEND_TO}
           onCommentsChanged={comments.reload}
+          onAskChat={(el) => askElement(openBoard, el)}
           onComment={(x, y, text, anchor, target) => onComment(openBoard.id, x, y, text, anchor, target)}
           onBack={() => {
             if (!slides) {

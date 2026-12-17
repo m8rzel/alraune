@@ -10,18 +10,10 @@ import { ErrorBoundary } from '../components/ErrorBoundary'
 import { confirmDialog } from '../components/controls'
 import { Button, IconButton, textareaCls } from '../components/ui'
 import { act, onUiEvent, useApi } from '../lib/api'
-import { openContent, setContentExpanded } from '../lib/contentTabs'
+import { chatWithArtifact } from '../lib/chatContext'
 import { agoShort, cx } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
-
-/** Wechselt ins Projekt des Artefakts: Chat links, Artefakt rechts als Tab. */
-export function chatWithArtifact(s: ReturnType<typeof useStore>, a: Pick<HubArtifact, 'id' | 'title' | 'projectId' | 'threadId'>, threadExists: boolean): void {
-  openContent(a.projectId, { kind: 'artifact', artifactId: a.id, title: a.title })
-  setContentExpanded(a.projectId, false)
-  if (a.threadId && threadExists) s.openThread(a.projectId, a.threadId)
-  else s.openProject(a.projectId)
-}
 
 export function ArtifactPage({
   artifact: initial,

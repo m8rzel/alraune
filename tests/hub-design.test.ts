@@ -1,11 +1,14 @@
 // Designs: mehrseitige Artefakte (Boards) – Anlegen, Lesen, Ändern als Versionen, Sperren, Wiederherstellen, Protokoll mit Version.
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { setDispatcherForTests } from '../src/main/hub/dispatch'
-import { addDesignComment, boardIdFor, changeDesign, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
+import { addDesignComment, boardIdFor, changeDesign, designChatTarget, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
+import { buildZip, crc32 } from '../src/main/hub/zip'
+import { printPageHtml } from '../src/main/hub/design-print'
+import { execFileSync } from 'node:child_process'
 import { addComment, artifactCommentText, getHubArtifact, listComments, resolveComment, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
 import { duplicateArtifact } from '../src/main/hub/library-browse'
 import { changeDesignForTool, createDesignForTool, designCommentsForTool, readArtifactForTool, resolveDesignCommentForTool, readDesignForTool, updateArtifactForTool } from '../src/main/mcp/tools'
@@ -220,5 +223,36 @@ describe('Designs', () => {
     const json = /<script type="application\/json"[^>]*>([^<]*)<\/script>/.exec(out)![1]
     expect(JSON.parse(json)).toBe(src)
     expect(withEditor('<p>ohne body</p>')).toMatch(/^<p>ohne body<\/p><script/)
+  })
+
+  it('Export: ZIP mit allen Boards (auch ältere Version), gültig für unzip; Druckreihenfolge; Chat-Ziel', () => {
+    expect(crc32(Buffer.from('123456789'))).toBe(0xcbf43926)
+    const dir = mkdtempSync(join(tmpdir(), 'leitstand-zip-'))
+    const raw = join(dir, 'roh.zip')
+    writeFileSync(raw, buildZip([{ name: 'a/ä.txt', data: Buffer.from('hallo '.repeat(200)) }, { name: 'a/leer.txt', data: Buffer.alloc(0) }]))
+    expect(execFileSync('unzip', ['-t', raw]).toString()).toMatch(/No errors detected/)
+    expect(() => buildZip([{ name: '../x', data: Buffer.alloc(1) }])).toThrow(/Ungültiger Pfad/)
+
+    const a = make()
+    changeDesign(a.id, { setHtml: [{ id: 'login', html: page('NEU') }] }, 'v2')
+    const zip = join(dir, 'design.zip')
+    exportDesignZip(a.id, zip)
+    expect(execFileSync('unzip', ['-t', zip]).toString()).toMatch(/No errors detected/)
+    const names = execFileSync('unzip', ['-Z1', zip]).toString().trim().split('\n').sort()
+    expect(names).toEqual(['Banking-App/boards/login.html', 'Banking-App/boards/registrierung.html', 'Banking-App/boards/startseite.html', 'Banking-App/design.json', 'Banking-App/index.html'])
+    expect(execFileSync('unzip', ['-p', zip, 'Banking-App/boards/login.html']).toString()).toContain('NEU')
+    const old = join(dir, 'alt.zip')
+    exportDesignZip(a.id, old, 1)
+    expect(execFileSync('unzip', ['-p', old, 'Banking-App/boards/login.html']).toString()).toContain('LOGIN')
+
+    const p = designPrintBoards(a.id)
+    expect(p.version).toBe(2)
+    expect(p.boards.map((b) => b.id)).toEqual(['startseite', 'login', 'registrierung'])
+    expect(designChatTarget(a.id)).toEqual({ projectId, threadId: null, title: 'Banking-App' })
+    // Druckseite: je Board eine Seite in Boardgröße, Boards relativ (gleicher Ursprung)
+    const html = printPageHtml(readDesign(a.id).manifest)
+    expect(html.match(/@page p\d/g)).toHaveLength(3)
+    expect(html).toContain('size: 390px 844px')
+    expect(html).toContain('src="boards/login.html"')
   })
 })

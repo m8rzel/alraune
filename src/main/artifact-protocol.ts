@@ -2,9 +2,12 @@
 // Liefert nur Dateien aus <dataDir>/artifacts/<projektordner des Artefakts>, mit strenger CSP und ohne Zugriff auf die App.
 import { protocol } from 'electron'
 import { readFile } from 'node:fs/promises'
-import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path'
 import { getCtx, getRepo } from './context'
 import { withEditor } from './hub/design-editor'
+import { printPageHtml } from './hub/design-print'
+import { parseManifest } from './hub/design'
 import { DESIGN_BOARD_ID_RE } from '@shared/api/hub'
 
 export const ARTIFACT_SCHEME = 'leitstand-artifact'
@@ -71,6 +74,9 @@ export function handleArtifactProtocol(): void {
     // Board-Editor: nur aktuelle Boards eines Designs, nur auf Wunsch der Oberfläche
     const u = new URL(req.url)
     if (u.searchParams.get('ls-edit') === '1' && isEditableBoard(u.pathname, file)) body = withEditor(body.toString('utf8'))
+    // PDF-Export: Druckseite aller Boards statt der Übersicht (nur für Design-Ordner)
+    else if (u.searchParams.get('ls-print') === '1' && basename(file) === 'index.html' && existsSync(join(dirname(file), 'design.json')))
+      body = printPageHtml(parseManifest(readFileSync(join(dirname(file), 'design.json'), 'utf8')))
     return new Response(body, {
       status: 200,
       headers: { 'Content-Type': mimeFor(file), 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff' }
