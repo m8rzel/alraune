@@ -3,7 +3,7 @@
 // und index.html (Übersicht aller Boards). Jede Änderung ist eine neue Version; Harnesses arbeiten über die design_*-Werkzeuge.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DESIGN_BOARD_ID_RE, designGroups, type ArtifactComment, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignView } from '@shared/api/hub'
+import { DESIGN_BOARD_ID_RE, designGroups, type ArtifactComment, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type DesignView } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { getCtx, getRepo } from '../context'
 import { renameArtifact } from './library-browse'
@@ -11,6 +11,9 @@ import { addComment, addVersionRow, DESIGN_FILE, designDirOf, ensureVersions, ge
 
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_BOARDS = 60
+const MAX_NOTES = 200
+const MAX_NOTE_TEXT = 2000
+const COORD = 200_000
 const DEFAULT_SIZE = { width: 1440, height: 1024 }
 
 const artifactsRoot = () => join(getCtx().dataDir, 'artifacts')
@@ -33,6 +36,42 @@ const cleanSize = (n: number | undefined, fallback: number): number => {
   if (!Number.isFinite(n) || n < 120 || n > 8000) throw new Error('Breite und Höhe müssen zwischen 120 und 8000 px liegen')
   return Math.round(n)
 }
+const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
+const cleanCoord = (n: number | undefined): number | undefined => {
+  if (n === undefined) return undefined
+  if (!finite(n) || Math.abs(n) > COORD) throw new Error(`Lage auf der Leinwand muss zwischen −${COORD} und ${COORD} liegen`)
+  return Math.round(n)
+}
+const cleanMode = (m: unknown): DesignMode | undefined => (m === 'slides' || m === 'canvas' ? m : undefined)
+
+function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
+  if (!Array.isArray(raw)) {
+    if (strict && raw !== undefined) throw new Error('notes muss eine Liste sein')
+    return []
+  }
+  if (raw.length > MAX_NOTES) throw new Error(`Höchstens ${MAX_NOTES} Notizen`)
+  const seen = new Set<string>()
+  const out: DesignNote[] = []
+  for (const n of raw) {
+    const ok = n && typeof n.id === 'string' && DESIGN_BOARD_ID_RE.test(n.id) && !seen.has(n.id) && typeof n.text === 'string' && finite(n.x) && finite(n.y)
+    if (!ok) {
+      if (strict) throw new Error('Notiz ungültig (id, text, x, y nötig; id eindeutig)')
+      continue
+    }
+    seen.add(n.id)
+    out.push({
+      id: n.id,
+      group: typeof n.group === 'string' && n.group.trim() ? n.group.trim() : null,
+      kind: n.kind === 'heading' ? 'heading' : 'note',
+      text: n.text.slice(0, MAX_NOTE_TEXT),
+      x: cleanCoord(n.x)!,
+      y: cleanCoord(n.y)!,
+      width: finite(n.width) ? Math.min(2000, Math.max(80, Math.round(n.width))) : n.kind === 'heading' ? 600 : 240
+    })
+  }
+  return out
+}
+
 const checkHtml = (html: string): string => {
   if (typeof html !== 'string' || !html.trim()) throw new Error('HTML des Boards fehlt')
   if (Buffer.byteLength(html) > MAX_BOARD_BYTES) throw new Error('Ein Board darf höchstens 2 MB HTML haben')
@@ -73,10 +112,16 @@ export function parseManifest(raw: string): DesignManifest {
       name: typeof b.name === 'string' && b.name.trim() ? b.name : b.id,
       group: typeof b.group === 'string' && b.group.trim() ? b.group : null,
       width: Number.isFinite(b.width) ? b.width : DEFAULT_SIZE.width,
-      height: Number.isFinite(b.height) ? b.height : DEFAULT_SIZE.height
+      height: Number.isFinite(b.height) ? b.height : DEFAULT_SIZE.height,
+      ...(finite(b.x) && finite(b.y) ? { x: b.x, y: b.y } : {})
     })
   }
-  return { format: 'leitstand-design', version: 1, title: typeof j.title === 'string' ? j.title : '', boards }
+  const m: DesignManifest = { format: 'leitstand-design', version: 1, title: typeof j.title === 'string' ? j.title : '', boards }
+  const mode = cleanMode(j.mode)
+  if (mode) m.mode = mode
+  const notes = cleanNotes(j.notes, false)
+  if (notes.length) m.notes = notes
+  return m
 }
 
 /** Übersicht: alle Boards nach Gruppen, verkleinert nebeneinander (für Bibliothek, Karten und ältere Ansichten). */
@@ -144,11 +189,12 @@ export function readBoardHtml(artifactId: string, boardId: string, version?: num
 }
 
 /** Erstes Anlegen: Manifest und Boards in den Ordner eines frisch veröffentlichten Artefakts schreiben. */
-export function designFilesFor(title: string, inputs: BoardInput[]): { manifest: DesignManifest; html: Map<string, string>; overview: string } {
+export function designFilesFor(title: string, inputs: BoardInput[], mode?: DesignMode): { manifest: DesignManifest; html: Map<string, string>; overview: string } {
   if (!inputs.length) throw new Error('Mindestens ein Board angeben')
   if (inputs.length > MAX_BOARDS) throw new Error(`Höchstens ${MAX_BOARDS} Boards`)
   const { boards, html } = buildBoards(inputs)
   const manifest: DesignManifest = { format: 'leitstand-design', version: 1, title: cleanName(title, 'Titel'), boards }
+  if (mode === 'slides') manifest.mode = 'slides'
   return { manifest, html, overview: overviewHtml(manifest) }
 }
 
@@ -160,6 +206,15 @@ export function writeDesignFiles(dir: string, manifest: DesignManifest, html: Ma
 export function changeDesign(artifactId: string, change: DesignChange, note?: string): { view: DesignView; added: string[] } {
   const { a, dir } = requireDesign(artifactId)
   ensureVersions(a)
+  if (change.setHtml?.length && change.baseVersion !== undefined && change.baseVersion !== a.version)
+    throw new Error(`Das Design wurde inzwischen geändert (jetzt Version ${a.version}) – bitte neu laden, damit nichts überschrieben wird`)
+  // Notizen ersetzen immer alle: nur, wenn sie seit dem Stand des Aufrufers niemand anders geändert hat
+  if (change.notes !== undefined && change.baseVersion !== undefined && change.baseVersion !== a.version) {
+    const now = JSON.stringify(parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8')).notes ?? [])
+    const baseDir = designDirOf('html', getVersionPath(a.id, change.baseVersion))
+    const then = baseDir ? JSON.stringify(parseManifest(readFileSync(join(baseDir, DESIGN_FILE), 'utf8')).notes ?? []) : null
+    if (now !== then) throw new Error(`Die Notizen wurden inzwischen geändert (jetzt Version ${a.version}) – bitte neu laden, damit nichts überschrieben wird`)
+  }
   const m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
   const html = new Map<string, string>()
   for (const b of m.boards) html.set(b.id, readFileSync(join(dir, 'boards', `${b.id}.html`), 'utf8'))
@@ -178,13 +233,31 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
     if (u.group !== undefined) b.group = cleanGroup(u.group)
     if (u.width !== undefined) b.width = cleanSize(u.width, b.width)
     if (u.height !== undefined) b.height = cleanSize(u.height, b.height)
+    if ((u.x === undefined) !== (u.y === undefined)) throw new Error('x und y nur zusammen angeben')
+    if (u.x !== undefined && u.y !== undefined) {
+      b.x = cleanCoord(u.x)
+      b.y = cleanCoord(u.y)
+    }
+  }
+  if (change.notes !== undefined) {
+    const notes = cleanNotes(change.notes, true)
+    if (notes.length) m.notes = notes
+    else delete m.notes
+  }
+  if (change.mode !== undefined) {
+    const mode = cleanMode(change.mode)
+    if (!mode) throw new Error('mode muss canvas oder slides sein')
+    if (mode === 'canvas') delete m.mode
+    else m.mode = mode
   }
   for (const d of change.duplicate ?? []) {
     const src = byId(d.id)
     const name = cleanName(d.name ?? `${src.name} Kopie`, 'Name des Boards')
     const id = boardIdFor(name, taken)
     taken.add(id)
-    m.boards.splice(m.boards.indexOf(src) + 1, 0, { ...src, id, name })
+    const copy: DesignBoard = { ...src, id, name }
+    if (src.x !== undefined && src.y !== undefined) copy.x = src.x + src.width + 120 // neben das Original, sonst automatisch
+    m.boards.splice(m.boards.indexOf(src) + 1, 0, copy)
     html.set(id, html.get(src.id)!)
     added.push(id)
   }
@@ -209,32 +282,59 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   if (change.title !== undefined) m.title = cleanName(change.title, 'Titel')
   if (m.boards.length > MAX_BOARDS) throw new Error(`Höchstens ${MAX_BOARDS} Boards`)
 
-  const next = a.version + 1
+  const amend = canAmend(a, change, note)
+  const next = amend ? a.version : a.version + 1
   const rel = join(a.projectId, a.id, `v${next}`)
   const target = join(artifactsRoot(), rel)
   // Erst vollständig daneben schreiben, dann umbenennen: kein halber Versionsordner nach einem Abbruch
   const staged = `${target}.neu-${process.pid}-${Date.now()}`
+  // Vorhandenes Ziel (Anhängen an die eigene Version, oder Rest eines abgebrochenen Laufs) erst beiseite, dann tauschen
+  const old = `${target}.alt-${process.pid}-${Date.now()}`
+  let moved = false
   try {
     writeDesignDir(staged, m, html)
-    if (existsSync(target)) rmSync(target, { recursive: true, force: true }) // Rest eines abgebrochenen Laufs ohne DB-Zeile
+    if (existsSync(target)) {
+      renameSync(target, old)
+      moved = true
+    }
     renameSync(staged, target)
   } catch (e) {
     rmSync(staged, { recursive: true, force: true })
+    if (moved && !existsSync(target)) renameSync(old, target)
     throw e
   }
-  getRepo().db.transaction(() => {
-    addVersionRow(a.id, next, 'html', join(rel, 'index.html'), note?.trim() || null)
-    getRepo().addEvent('artifact.version', { artifactId: a.id, version: next }, a.projectId, a.threadId)
-  })()
+  if (moved) rmSync(old, { recursive: true, force: true })
+  if (!amend)
+    getRepo().db.transaction(() => {
+      addVersionRow(a.id, next, 'html', join(rel, 'index.html'), note?.trim() || null)
+      getRepo().addEvent('artifact.version', { artifactId: a.id, version: next }, a.projectId, a.threadId)
+    })()
   if (change.title !== undefined && m.title !== a.title) renameArtifact(a.id, m.title)
   notifyArtifact(a)
   return { view: readDesign(a.id), added }
 }
 
+const AMEND_WINDOW_MS = 10 * 60 * 1000
+
+/** Ein Bearbeitungsgang im Editor bleibt eine Version: gleiche Notiz, kein anderer Schreiber dazwischen, kurz her. */
+function canAmend(a: Artifact, change: DesignChange, note: string | undefined): boolean {
+  if (!change.amend || change.baseVersion !== a.version || a.version < 2 || !note?.trim()) return false
+  if (a.path !== join(a.projectId, a.id, `v${a.version}`, 'index.html')) return false
+  const row = getRepo().db.prepare('SELECT note, created_at FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(a.id, a.version) as
+    | { note: string | null; created_at: string }
+    | undefined
+  return !!row && row.note === note.trim() && Date.now() - Date.parse(row.created_at) < AMEND_WINDOW_MS
+}
+
 /** Kurzbeschreibung für Harnesses (design_read ohne Board). */
 export function designSummaryText(v: DesignView): string {
   const lines = [`# ${v.title} (${v.artifactId}) – Design, Version ${v.version}${v.current ? '' : ' (nicht die aktuelle)'}`, '', 'Boards (id · Name · Gruppe · Größe):']
-  for (const b of v.manifest.boards) lines.push(`- ${b.id} · ${b.name} · ${b.group ?? '–'} · ${b.width}×${b.height}`)
+  if (v.manifest.mode === 'slides') lines.splice(1, 0, 'Darstellung: Folien (ein Board nach dem anderen)')
+  for (const b of v.manifest.boards) lines.push(`- ${b.id} · ${b.name} · ${b.group ?? '–'} · ${b.width}×${b.height}${b.x !== undefined ? ` · bei ${b.x},${b.y}` : ''}`)
+  if (v.manifest.notes?.length) {
+    lines.push('', 'Notizen/Überschriften auf den Leinwänden:')
+    for (const n of v.manifest.notes) lines.push(`- ${n.kind === 'heading' ? 'Überschrift' : 'Notiz'} (${n.group ?? 'ohne Gruppe'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
+  }
   lines.push('', 'Inhalt eines Boards: design_read mit board_id. Ändern: design_set_board, design_add_board, design_update.')
   return lines.join('\n')
 }

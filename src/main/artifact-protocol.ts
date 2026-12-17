@@ -4,6 +4,8 @@ import { protocol } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
 import { getCtx, getRepo } from './context'
+import { withEditor } from './hub/design-editor'
+import { DESIGN_BOARD_ID_RE } from '@shared/api/hub'
 
 export const ARTIFACT_SCHEME = 'leitstand-artifact'
 
@@ -49,6 +51,12 @@ export function resolveArtifactFile(url: string, artifactsRoot: string, lookup: 
   return file
 }
 
+/** Board-Datei der aktuellen Version (boards/<id>.html, ohne @v<n>) – nur dort setzt das Protokoll den Editor ein. */
+export function isEditableBoard(pathname: string, file: string): boolean {
+  const m = /^\/boards\/([^/]+)\.html$/.exec(pathname)
+  return !!m && DESIGN_BOARD_ID_RE.test(m[1]) && file.endsWith('.html')
+}
+
 export function handleArtifactProtocol(): void {
   protocol.handle(ARTIFACT_SCHEME, async (req) => {
     const file = resolveArtifactFile(req.url, join(getCtx().dataDir, 'artifacts'), (id, version) => {
@@ -58,8 +66,11 @@ export function handleArtifactProtocol(): void {
       return v ?? null
     })
     if (!file) return new Response('Nicht gefunden', { status: 404 })
-    const body = await readFile(file).catch(() => null)
+    let body: Buffer | string | null = await readFile(file).catch(() => null)
     if (!body) return new Response('Nicht gefunden', { status: 404 })
+    // Board-Editor: nur aktuelle Boards eines Designs, nur auf Wunsch der Oberfläche
+    const u = new URL(req.url)
+    if (u.searchParams.get('ls-edit') === '1' && isEditableBoard(u.pathname, file)) body = withEditor(body.toString('utf8'))
     return new Response(body, {
       status: 200,
       headers: { 'Content-Type': mimeFor(file), 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff' }

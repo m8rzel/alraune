@@ -1,27 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, MoreHorizontal, PanelLeft, Pencil, Plus, Trash2, ArrowUp, ArrowDown, FolderInput } from 'lucide-react'
-import { designGroups, type DesignBoard, type DesignChange, type DesignView } from '@shared/api/hub'
+import { ArrowDown, ArrowUp, ChevronDown, Copy, FolderInput, LayoutGrid, Maximize2, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
+import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
 import { MenuButton, type MenuEntry } from '../Menu'
 import { Combobox, confirmDialog } from '../controls'
 import { Button, Field, IconButton, Modal, Spinner, inputCls, textareaCls } from '../ui'
+import { BoardEditor } from './BoardEditor'
+import { DesignCanvas, type CanvasSel } from './DesignCanvas'
+import { DesignSlides } from './DesignSlides'
 
-type Zoom = 'fit' | 0.5 | 1
+/** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
+const pageKey = (g: string | null) => g ?? ''
+const pageName = (g: string | null) => g ?? 'Allgemein'
 
 /**
- * Design mit mehreren Seiten (Boards): Seitenliste nach Gruppen, Wechsel im Kopf wie bei Claude, Board abgeschottet
- * im eigenen Schema. Struktur-Änderungen hier erzeugen je eine Version; neue Inhalte schreibt eine Harness.
+ * Design mit mehreren Boards wie in Claude Design: je Gruppe eine Leinwand mit allen ihren Boards nebeneinander,
+ * Notizen und Überschriften; ein Board groß geöffnet ist der Editor (Ebenen, Eigenschaften). Folien laufen eine nach
+ * der anderen. Jede Änderung ist eine Version; neue Inhalte kann auch eine Harness schreiben.
  */
 export function DesignViewer({ artifactId, version, atVersion }: { artifactId: string; version: number; atVersion?: number }) {
   const [view, setView] = useState<DesignView | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [page, setPage] = useState<string | null>(null)
+  const [sel, setSel] = useState<CanvasSel>(null)
   const [current, setCurrent] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
+  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
   const [sidebar, setSidebar] = useState(true)
-  const [zoom, setZoom] = useState<Zoom>('fit')
   const [renaming, setRenaming] = useState<string | null>(null)
   const [dialog, setDialog] = useState<null | { kind: 'add' } | { kind: 'group'; board: DesignBoard }>(null)
   const [busy, setBusy] = useState(false)
+  /** Der offene Editor speichert vor dem Verlassen noch ausstehende Änderungen; erst danach wird gewechselt. */
+  const leaveGuard = useRef<((then: () => void) => void) | null>(null)
+  const leaveEditor = (then: () => void) => (leaveGuard.current ? leaveGuard.current(then) : then())
 
   useEffect(() => {
     let live = true
@@ -39,25 +51,45 @@ export function DesignViewer({ artifactId, version, atVersion }: { artifactId: s
   }, [artifactId, version, atVersion])
 
   const boards = view?.manifest.boards ?? []
-  const board = boards.find((b) => b.id === current) ?? boards[0] ?? null
+  const notes = view?.manifest.notes ?? []
+  const slides = view?.manifest.mode === 'slides'
   const groups = useMemo(() => designGroups(boards), [boards])
   const flat = groups.flatMap((g) => g.boards)
-  const idx = board ? flat.findIndex((b) => b.id === board.id) : -1
+  const layout = useMemo(() => designLayout(boards), [boards])
   const groupNames = [...new Set(boards.map((b) => b.group).filter((g): g is string => !!g))]
+  const pageGroup = groups.find((g) => pageKey(g.group) === page) ?? groups[0] ?? null
+  const pageBoards = pageGroup?.boards ?? []
+  const pageNotes = notes.filter((n) => pageKey(n.group) === pageKey(pageGroup?.group ?? null))
+  const openBoard = open ? boards.find((b) => b.id === open) ?? null : null
+  const currentBoard = boards.find((b) => b.id === current) ?? flat[0] ?? null
 
-  const change = async (c: DesignChange, note: string, select?: (v: DesignView) => string | null) => {
-    if (busy) return
-    setBusy(true)
-    try {
-      const v = await invoke('hub.design.change', artifactId, c, note)
-      setView(v)
-      const next = select?.(v)
-      if (next) setCurrent(next)
-    } catch (e) {
-      toast.error(friendlyError(e))
-    } finally {
-      setBusy(false)
-    }
+  // Änderungen nacheinander speichern, keine geht verloren, auch wenn schnell hintereinander gezogen wird
+  const queue = useRef(Promise.resolve())
+  /** Letzte vom Server bestätigte Version – Basis für Lage und Notizen, erst beim Senden gelesen */
+  const serverVersion = useRef(0)
+  useEffect(() => {
+    if (view && !view.current) return
+    if (view) serverVersion.current = Math.max(serverVersion.current, view.version)
+  }, [view?.version])
+  const change = (c: DesignChange, note: string, select?: (v: DesignView) => string | null) => {
+    queue.current = queue.current.then(async () => {
+      setBusy(true)
+      try {
+        const v = await invoke('hub.design.change', artifactId, c.amend && c.baseVersion === undefined ? { ...c, baseVersion: serverVersion.current } : c, note)
+        serverVersion.current = v.version
+        setView(v)
+        const next = select?.(v)
+        if (next) setCurrent(next)
+      } catch (e) {
+        toast.error(friendlyError(e))
+        // Optimistisch gezeigte Änderung verwerfen: Stand vom Server holen
+        const fresh = await invoke('hub.design.get', artifactId, atVersion).catch(() => null)
+        if (fresh) setView(fresh)
+      } finally {
+        setBusy(false)
+      }
+    })
+    return queue.current
   }
 
   // Verschieben innerhalb der eigenen Gruppe, in der Reihenfolge, die die Liste zeigt
@@ -75,9 +107,34 @@ export function DesignViewer({ artifactId, version, atVersion }: { artifactId: s
     void change({ order: ids }, `Board „${b.name}“ verschoben`)
   }
 
+  /** Lage auf der Leinwand: beim ersten Ziehen bekommen alle Boards der Gruppe feste Positionen, sonst springen die übrigen. */
+  const place = (moves: { id: string; x: number; y: number }[]) => {
+    const update = new Map(moves.map((m) => [m.id, m]))
+    for (const b of pageBoards) if (b.x === undefined && !update.has(b.id)) update.set(b.id, { id: b.id, ...layout.get(b.id)! })
+    // Sofort zeigen, gespeichert wird im Hintergrund
+    setView((v) => v && { ...v, manifest: { ...v.manifest, boards: v.manifest.boards.map((b) => (update.has(b.id) ? { ...b, x: update.get(b.id)!.x, y: update.get(b.id)!.y } : b)) } })
+    void change({ update: [...update.values()], amend: true }, 'Anordnung geändert')
+  }
+  const setNotes = (next: DesignNote[]) => {
+    const other = notes.filter((n) => pageKey(n.group) !== pageKey(pageGroup?.group ?? null))
+    const group = pageGroup?.group ?? null
+    const all = [...other, ...next.map((n) => ({ ...n, group }))]
+    setView((v) => v && { ...v, manifest: { ...v.manifest, notes: all } })
+    void change({ notes: all, amend: true }, 'Notizen geändert')
+  }
+
+  const showBoard = (b: DesignBoard) => {
+    setCurrent(b.id)
+    if (slides) return
+    setPage(pageKey(b.group))
+    setSel({ kind: 'board', id: b.id })
+    setFocus((f) => ({ id: b.id, n: (f?.n ?? 0) + 1 }))
+  }
+
   const boardMenu = (b: DesignBoard): MenuEntry[] => [
+    { id: 'open', label: 'Öffnen', icon: <Maximize2 size={14} />, onSelect: () => leaveEditor(() => setOpen(b.id)) },
     { id: 'rename', label: 'Umbenennen', icon: <Pencil size={14} />, onSelect: () => setRenaming(b.id) },
-    { id: 'group', label: 'Gruppe ändern …', icon: <FolderInput size={14} />, onSelect: () => setDialog({ kind: 'group', board: b }) },
+    { id: 'group', label: slides ? 'Abschnitt ändern …' : 'Leinwand ändern …', icon: <FolderInput size={14} />, onSelect: () => setDialog({ kind: 'group', board: b }) },
     {
       id: 'dup',
       label: 'Duplizieren',
@@ -96,167 +153,195 @@ export function DesignViewer({ artifactId, version, atVersion }: { artifactId: s
       disabled: boards.length < 2 ? 'Das letzte Board bleibt' : false,
       onSelect: async () => {
         if (!(await confirmDialog(`„${b.name}“ aus dem Design entfernen? Ältere Versionen behalten das Board.`, { title: 'Board löschen', confirmLabel: 'Löschen', danger: true }))) return
+        if (open === b.id) setOpen(null)
         void change({ remove: [b.id] }, `Board „${b.name}“ gelöscht`)
       }
     }
   ]
 
-  const pageMenu = (): MenuEntry[] =>
-    groups.flatMap((g, gi) => [
-      ...(g.group ? [{ kind: 'label' as const, label: g.group }] : gi > 0 ? [{ kind: 'separator' as const }] : []),
-      ...g.boards.map((b) => ({ id: b.id, label: b.name, checked: b.id === board?.id, onSelect: () => setCurrent(b.id) }))
-    ])
-
-  // Board auf die verfügbare Breite einpassen
-  const stage = useRef<HTMLDivElement>(null)
-  const [stageW, setStageW] = useState(0)
-  useEffect(() => {
-    const el = stage.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setStageW(el.clientWidth))
-    ro.observe(el)
-    setStageW(el.clientWidth)
-    return () => ro.disconnect()
-  }, [view !== null])
-  const scale = board ? (zoom === 'fit' ? Math.min(1, Math.max(0.1, (stageW - 48) / board.width)) : zoom) : 1
-
   if (err) return <div className="m-auto px-6 text-center text-[13px] text-muted">{err}</div>
-  if (!view || !board)
+  if (!view || !flat.length)
     return (
       <div className="m-auto">
         <Spinner />
       </div>
     )
 
-  const src = `leitstand-artifact://${artifactId}/${view.current ? '' : `@v${view.version}/`}boards/${board.id}.html?v=${view.version}`
-  const tool = 'flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent'
+  const activeId = openBoard?.id ?? (slides ? currentBoard?.id : sel?.kind === 'board' ? sel.id : null)
+  const srcOf = (b: DesignBoard) => `leitstand-artifact://${artifactId}/${view.current ? '' : `@v${view.version}/`}boards/${b.id}.html?v=${view.version}`
+
+  const boardsList = (
+    <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
+      {groups.map((g) => (
+        <div key={pageKey(g.group)} className="mb-1.5">
+          {g.group && <div className="truncate px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-faint uppercase">{g.group}</div>}
+          {g.boards.map((b) => (
+            <div key={b.id} className={`group/board flex h-8 items-center rounded-md pr-1 pl-2 ${b.id === activeId ? 'bg-hover text-ink' : 'text-text2 hover:bg-hover'}`}>
+              {renaming === b.id ? (
+                <input
+                  autoFocus
+                  defaultValue={b.name}
+                  aria-label="Neuer Name"
+                  className="h-6 min-w-0 flex-1 rounded border border-line2 bg-surface px-1.5 text-[13px] outline-none"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setRenaming(null)
+                    if (e.key === 'Enter') e.currentTarget.blur()
+                  }}
+                  onBlur={(e) => {
+                    const name = e.currentTarget.value.trim()
+                    setRenaming(null)
+                    if (name && name !== b.name) void change({ update: [{ id: b.id, name }] }, `Board „${b.name}“ in „${name}“ umbenannt`)
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 truncate text-left text-[13px]"
+                  onClick={() => (open ? open !== b.id && leaveEditor(() => setOpen(b.id)) : showBoard(b))}
+                  onDoubleClick={() => !open && setOpen(b.id)}
+                  aria-current={b.id === activeId ? 'page' : undefined}
+                >
+                  {b.name}
+                </button>
+              )}
+              {view.current && (
+                <MenuButton
+                  label={`Aktionen für ${b.name}`}
+                  placement="bottom-end"
+                  width={210}
+                  items={() => boardMenu(b)}
+                  className="flex h-6 w-6 flex-none items-center justify-center rounded text-muted opacity-0 group-hover/board:opacity-100 hover:bg-raised hover:text-ink focus-visible:opacity-100 aria-expanded:opacity-100"
+                >
+                  <MoreHorizontal size={14} />
+                </MenuButton>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+
+  const sidebarToggle = (
+    <IconButton label={sidebar ? 'Seitenleiste ausblenden' : 'Seitenleiste einblenden'} onClick={() => setSidebar((s) => !s)}>
+      <PanelLeft size={15} />
+    </IconButton>
+  )
+  const trailing = (
+    <MenuButton
+      label="Darstellung"
+      placement="bottom-end"
+      width={230}
+      className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink"
+      items={[
+        { kind: 'label', label: 'Darstellung' },
+        { id: 'canvas', label: 'Leinwand', description: 'Boards einer Gruppe nebeneinander', icon: <LayoutGrid size={14} />, checked: !slides, disabled: !view.current, onSelect: () => slides && void change({ mode: 'canvas' }, 'Als Leinwand') },
+        { id: 'slides', label: 'Folien', description: 'Eins nach dem anderen, präsentierbar', icon: <Presentation size={14} />, checked: slides, disabled: !view.current, onSelect: () => !slides && void change({ mode: 'slides' }, 'Als Folien') },
+        { kind: 'separator' },
+        { id: 'add', label: 'Board hinzufügen …', icon: <Plus size={14} />, disabled: !view.current, onSelect: () => setDialog({ kind: 'add' }) }
+      ]}
+    >
+      <MoreHorizontal size={15} />
+    </MenuButton>
+  )
+  const pagePicker = slides ? (
+    <span className="truncate px-1 text-[13px] font-medium text-ink">{view.title}</span>
+  ) : (
+    <MenuButton
+      label="Leinwand wählen"
+      width={240}
+      items={() =>
+        groups.map((g) => ({ id: pageKey(g.group), label: pageName(g.group), hint: String(g.boards.length), checked: g === pageGroup, onSelect: () => { setPage(pageKey(g.group)); setSel(null) } }))
+      }
+      className="flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-hover"
+    >
+      <span className="truncate">{pageName(pageGroup?.group ?? null)}</span>
+      <ChevronDown size={13} className="flex-none text-muted" />
+    </MenuButton>
+  )
+  const addRef = openBoard ?? currentBoard ?? flat[0]
 
   return (
-    <div className="flex min-h-0 flex-1">
-      {sidebar && (
-        <aside className="flex w-[216px] flex-none flex-col border-r border-line-soft" aria-label="Seiten">
+    <div className="flex min-h-0 min-w-0 flex-1">
+      {sidebar && !openBoard && (
+        <aside className="flex w-[216px] flex-none flex-col border-r border-line-soft" aria-label="Boards">
           <div className="flex h-9 flex-none items-center justify-between pr-1.5 pl-3">
-            <span className="text-[12px] font-medium text-muted">Seiten · {boards.length}</span>
+            <span className="text-[12px] font-medium text-muted">
+              {slides ? 'Folien' : 'Boards'} · {boards.length}
+              {busy && ' · speichert …'}
+            </span>
             {view.current ? (
-              <IconButton label="Seite hinzufügen" onClick={() => setDialog({ kind: 'add' })}>
+              <IconButton label="Board hinzufügen" onClick={() => setDialog({ kind: 'add' })}>
                 <Plus size={15} />
               </IconButton>
             ) : (
               <span className="pr-1.5 text-[11.5px] text-faint">v{view.version}, nur ansehen</span>
             )}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-            {groups.map((g) => (
-              <div key={g.group ?? ''} className="mb-1.5">
-                {g.group && <div className="truncate px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-faint uppercase">{g.group}</div>}
-                {g.boards.map((b) => (
-                  <div
-                    key={b.id}
-                    className={`group/board flex h-8 items-center rounded-md pr-1 pl-2 ${b.id === board.id ? 'bg-hover text-ink' : 'text-text2 hover:bg-hover'}`}
-                  >
-                    {renaming === b.id ? (
-                      <input
-                        autoFocus
-                        defaultValue={b.name}
-                        aria-label="Neuer Name"
-                        className="h-6 min-w-0 flex-1 rounded border border-line2 bg-surface px-1.5 text-[13px] outline-none"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') setRenaming(null)
-                          if (e.key === 'Enter') e.currentTarget.blur()
-                        }}
-                        onBlur={(e) => {
-                          const name = e.currentTarget.value.trim()
-                          setRenaming(null)
-                          if (name && name !== b.name) void change({ update: [{ id: b.id, name }] }, `Board „${b.name}“ in „${name}“ umbenannt`)
-                        }}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        className="min-w-0 flex-1 truncate text-left text-[13px]"
-                        onClick={() => setCurrent(b.id)}
-                        onDoubleClick={() => view.current && setRenaming(b.id)}
-                        aria-current={b.id === board.id ? 'page' : undefined}
-                      >
-                        {b.name}
-                      </button>
-                    )}
-                    {view.current && <MenuButton
-                      label={`Aktionen für ${b.name}`}
-                      placement="bottom-end"
-                      width={210}
-                      items={() => boardMenu(b)}
-                      className="flex h-6 w-6 flex-none items-center justify-center rounded text-muted opacity-0 group-hover/board:opacity-100 hover:bg-raised hover:text-ink focus-visible:opacity-100 aria-expanded:opacity-100"
-                    >
-                      <MoreHorizontal size={14} />
-                    </MenuButton>}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
+          {boardsList}
         </aside>
       )}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-2">
-          <IconButton label={sidebar ? 'Seitenliste ausblenden' : 'Seitenliste einblenden'} onClick={() => setSidebar((s) => !s)}>
-            <PanelLeft size={15} />
-          </IconButton>
-          <MenuButton label="Seite wählen" width={240} items={pageMenu} className="flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-[13px] font-medium text-ink hover:bg-hover">
-            <span className="truncate">{board.group ? `${board.group} / ${board.name}` : board.name}</span>
-            <ChevronDown size={13} className="flex-none text-muted" />
-          </MenuButton>
-          <button type="button" className={tool} disabled={idx <= 0} onClick={() => setCurrent(flat[idx - 1].id)} aria-label="Vorherige Seite">
-            <ChevronLeft size={14} />
-          </button>
-          <button type="button" className={tool} disabled={idx >= flat.length - 1} onClick={() => setCurrent(flat[idx + 1].id)} aria-label="Nächste Seite">
-            <ChevronRight size={14} />
-          </button>
-          <span className="ml-auto text-[12px] text-faint tabular-nums">
-            {board.width} × {board.height}
-            {busy && ' · speichert …'}
-          </span>
-          <MenuButton
-            label="Zoom"
-            placement="bottom-end"
-            width={170}
-            className={tool}
-            items={[
-              { id: 'fit', label: 'Einpassen', checked: zoom === 'fit', onSelect: () => setZoom('fit') },
-              { id: '50', label: '50 %', checked: zoom === 0.5, onSelect: () => setZoom(0.5) },
-              { id: '100', label: '100 %', checked: zoom === 1, onSelect: () => setZoom(1) }
-            ]}
-          >
-            {Math.round(scale * 100)} % <ChevronDown size={12} />
-          </MenuButton>
-        </div>
-        <div ref={stage} className="min-h-0 flex-1 overflow-auto bg-raised p-6">
-          <div className="mx-auto overflow-hidden rounded-md bg-white shadow-[0_1px_6px_rgba(0,0,0,0.12)]" style={{ width: board.width * scale, height: board.height * scale }}>
-            {/* Abgeschottet: eigenes Schema, ohne allow-same-origin */}
-            <iframe
-              key={src}
-              title={board.name}
-              src={src}
-              sandbox="allow-scripts"
-              className="origin-top-left border-0 bg-white"
-              style={{ width: board.width, height: board.height, transform: `scale(${scale})` }}
-            />
-          </div>
-        </div>
-      </div>
-      {dialog?.kind === 'add' && (
+      {openBoard ? (
+        <BoardEditor
+          key={openBoard.id}
+          artifactId={artifactId}
+          view={view}
+          board={openBoard}
+          boardsPanel={boardsList}
+          leading={sidebarToggle}
+          trailing={trailing}
+          backLabel={slides ? 'Folien' : pageName(openBoard.group)}
+          guard={leaveGuard}
+          onBack={() => {
+            if (!slides) {
+              setPage(pageKey(openBoard.group))
+              setSel({ kind: 'board', id: openBoard.id })
+            } else setCurrent(openBoard.id)
+            setOpen(null)
+          }}
+          onSaved={setView}
+        />
+      ) : slides ? (
+        <DesignSlides boards={flat} srcOf={srcOf} current={currentBoard?.id ?? null} onCurrent={setCurrent} onOpen={setOpen} leading={<>{sidebarToggle}{pagePicker}</>} trailing={trailing} />
+      ) : (
+        <DesignCanvas
+          key={pageKey(pageGroup?.group ?? null)}
+          artifactId={artifactId}
+          version={view.version}
+          current={view.current}
+          boards={pageBoards}
+          positions={layout}
+          notes={pageNotes}
+          selected={sel}
+          focus={focus}
+          leading={<>{sidebarToggle}{pagePicker}</>}
+          trailing={trailing}
+          onSelect={(s) => {
+            setSel(s)
+            if (s?.kind === 'board') setCurrent(s.id)
+          }}
+          onOpen={setOpen}
+          onMove={place}
+          onNotes={setNotes}
+        />
+      )}
+      {dialog?.kind === 'add' && addRef && (
         <AddBoardDialog
           artifactId={artifactId}
           groups={groupNames}
-          defaultGroup={board.group}
+          defaultGroup={slides ? addRef.group : (pageGroup?.group ?? null)}
           onClose={() => setDialog(null)}
-          onBlank={(name, group) =>
+          onBlank={(name, group) => {
+            const same = boards.filter((b) => b.group === group)
+            const last = same[same.length - 1]
             void change(
-              { add: [{ name, group, html: blankBoard(name), width: board.width, height: board.height, after: board.id }] },
+              {
+                add: [{ name, group, html: blankBoard(name), width: addRef.width, height: addRef.height, after: (last ?? addRef).id }]
+              },
               `Leeres Board „${name}“ angelegt`,
-              (v) => v.manifest.boards[v.manifest.boards.findIndex((x) => x.id === board.id) + 1]?.id ?? null
+              (v) => v.manifest.boards[v.manifest.boards.findIndex((x) => x.id === (last ?? addRef).id) + 1]?.id ?? null
             )
-          }
+          }}
         />
       )}
       {dialog?.kind === 'group' && (
@@ -264,7 +349,7 @@ export function DesignViewer({ artifactId, version, atVersion }: { artifactId: s
           board={dialog.board}
           groups={groupNames}
           onClose={() => setDialog(null)}
-          onSave={(group) => void change({ update: [{ id: dialog.board.id, group }] }, group ? `Board „${dialog.board.name}“ in Gruppe „${group}“` : `Board „${dialog.board.name}“ ohne Gruppe`)}
+          onSave={(group) => void change({ update: [{ id: dialog.board.id, group }] }, group ? `Board „${dialog.board.name}“ nach „${group}“` : `Board „${dialog.board.name}“ nach „Allgemein“`)}
         />
       )}
     </div>

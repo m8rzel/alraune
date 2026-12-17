@@ -54,13 +54,54 @@ export interface DesignBoard {
   group: string | null
   width: number
   height: number
+  /** Lage auf der Leinwand seiner Gruppe; fehlt = automatisch in einer Reihe */
+  x?: number
+  y?: number
 }
+
+/** Notizzettel oder Überschrift auf einer Leinwand (Gruppe) */
+export interface DesignNote {
+  id: string
+  group: string | null
+  kind: 'note' | 'heading'
+  text: string
+  x: number
+  y: number
+  width: number
+}
+
+/** canvas: Boards nebeneinander auf Leinwänden (App-Designs); slides: eins nach dem anderen (Folien) */
+export type DesignMode = 'canvas' | 'slides'
 
 export interface DesignManifest {
   format: 'leitstand-design'
   version: 1
   title: string
+  mode?: DesignMode
   boards: DesignBoard[]
+  notes?: DesignNote[]
+}
+
+export const DESIGN_BOARD_GAP = 120
+
+/** Lage jedes Boards auf seiner Leinwand: gespeicherte Position oder automatisch rechts neben dem vorigen. */
+export function designLayout(boards: DesignBoard[]): Map<string, { x: number; y: number }> {
+  const out = new Map<string, { x: number; y: number }>()
+  for (const g of designGroups(boards)) {
+    let right = 0
+    for (const b of g.boards) {
+      if (b.x !== undefined && b.y !== undefined) {
+        out.set(b.id, { x: b.x, y: b.y })
+        right = Math.max(right, b.x + b.width + DESIGN_BOARD_GAP)
+      }
+    }
+    for (const b of g.boards) {
+      if (out.has(b.id)) continue
+      out.set(b.id, { x: right, y: 0 })
+      right += b.width + DESIGN_BOARD_GAP
+    }
+  }
+  return out
 }
 
 /** Boards nach Gruppen in Manifest-Reihenfolge, ohne Gruppe zuerst – gleiche Ordnung in Übersicht und Seitenliste. */
@@ -99,8 +140,15 @@ export interface DesignChange {
   setHtml?: { id: string; html: string }[]
   /** Neue Boards; after = Board-ID, hinter der sie eingefügt werden (sonst ans Ende) */
   add?: (DesignBoardInput & { after?: string })[]
-  /** Umbenennen, Gruppe, Größe */
-  update?: { id: string; name?: string; group?: string | null; width?: number; height?: number }[]
+  /** Umbenennen, Gruppe, Größe, Lage auf der Leinwand */
+  update?: { id: string; name?: string; group?: string | null; width?: number; height?: number; x?: number; y?: number }[]
+  /** Alle Notizen und Überschriften ersetzen (Breite optional) */
+  notes?: (Omit<DesignNote, 'width'> & { width?: number })[]
+  mode?: DesignMode
+  /** Stand, auf dem die Änderung beruht: HTML-Änderungen werden abgelehnt, wenn das Design inzwischen weiter ist */
+  baseVersion?: number
+  /** Editor: an die eigene, kurz zuvor gespeicherte Version anhängen (gleiche Notiz, ≤ 10 min) statt eine neue anzulegen */
+  amend?: boolean
   /** Neue Reihenfolge (alle oder ein Teil der IDs; der Rest folgt in alter Reihenfolge) */
   order?: string[]
   remove?: string[]

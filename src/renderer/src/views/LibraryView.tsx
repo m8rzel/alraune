@@ -648,10 +648,13 @@ export function LibraryView() {
   const grid = f.layout === 'grid'
 
   // Artefakt als eigene Seite (wie claude.ai), nicht als Dialog
-  if (open)
+  // Geöffnetes Artefakt mit dem neuesten Stand der Liste (Version, Titel nach Änderungen)
+  const live = open && arts.data?.find((a) => a.id === open.id)
+  const shown = open && live && live.version !== open.version ? { ...open, ...live } : open
+  if (shown)
     return (
       <main className="flex min-w-0 flex-1 flex-col">
-        <ArtifactPage key={open.id} artifact={open} threadTitle={open.threadTitle} onBack={() => setOpen(null)} onChanged={arts.reload} />
+        <ArtifactPage key={shown.id} artifact={shown} threadTitle={shown.threadTitle} onBack={() => setOpen(null)} onChanged={arts.reload} />
       </main>
     )
 

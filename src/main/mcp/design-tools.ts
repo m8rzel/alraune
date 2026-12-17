@@ -32,7 +32,11 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
     def(
       MCP_TOOL_NAMES.designCreate,
       'Legt ein NEUES Design mit mehreren Seiten (Boards) an – z. B. ein App-Design mit Startseite, Login und Unterseiten oder Slides zu einem Thema. Jedes Board ist ein eigenständiges HTML-Dokument; Gruppen ordnen sie. Für eine einzelne Seite artifact_publish.',
-      { title: z.string().min(1), boards: z.array(boardIn).min(1) },
+      {
+        title: z.string().min(1),
+        boards: z.array(boardIn).min(1),
+        mode: z.enum(['canvas', 'slides']).optional().describe('slides für Folien (eins nach dem anderen, präsentierbar); Standard canvas: Boards einer Gruppe nebeneinander auf einer Leinwand')
+      },
       (a) => {
         const art = createDesignForTool(scope, a)
         return text(`Design angelegt: ${art.title} (${art.id}). Boards: design_read mit artifact_id.`)
@@ -61,13 +65,37 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
     ),
     def(
       MCP_TOOL_NAMES.designUpdate,
-      'Ändert die Struktur eines Designs (neue Version): Boards umbenennen, gruppieren, Größe, Reihenfolge, duplizieren, entfernen, Titel. Inhalte mit design_set_board.',
+      'Ändert die Struktur eines Designs (neue Version): Boards umbenennen, gruppieren, Größe, Lage auf der Leinwand, Reihenfolge, duplizieren, entfernen, Titel, Notizen/Überschriften, Darstellung (canvas/slides). Inhalte mit design_set_board.',
       {
         artifact_id: z.string().min(1),
         title: z.string().optional(),
         boards: z
-          .array(z.object({ id: z.string().min(1), name: z.string().optional(), group: z.string().nullable().optional().describe('null = ohne Gruppe'), ...size }))
+          .array(
+            z.object({
+              id: z.string().min(1),
+              name: z.string().optional(),
+              group: z.string().nullable().optional().describe('null = ohne Gruppe'),
+              ...size,
+              x: z.number().optional().describe('Lage auf der Leinwand der Gruppe (nur zusammen mit y)'),
+              y: z.number().optional()
+            })
+          )
           .optional(),
+        notes: z
+          .array(
+            z.object({
+              id: z.string().min(1).describe('kurz, a-z0-9-'),
+              group: z.string().nullable().describe('Leinwand = Gruppe, null = ohne Gruppe'),
+              kind: z.enum(['note', 'heading']),
+              text: z.string(),
+              x: z.number(),
+              y: z.number(),
+              width: z.number().optional()
+            })
+          )
+          .optional()
+          .describe('Ersetzt ALLE Notizzettel und Überschriften der Leinwände (vorher mit design_read ansehen)'),
+        mode: z.enum(['canvas', 'slides']).optional(),
         order: z.array(z.string()).optional().describe('Board-IDs in neuer Reihenfolge (fehlende folgen dahinter)'),
         duplicate: z.array(z.object({ id: z.string().min(1), name: z.string().optional() })).optional(),
         remove: z.array(z.string()).optional(),
@@ -78,7 +106,7 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
           changeDesignForTool(
             scope,
             a.artifact_id,
-            { title: a.title, update: a.boards, order: a.order, duplicate: a.duplicate, remove: a.remove },
+            { title: a.title, update: a.boards, order: a.order, duplicate: a.duplicate, remove: a.remove, notes: a.notes, mode: a.mode },
             a.note ?? 'Struktur geändert'
           ).text
         )

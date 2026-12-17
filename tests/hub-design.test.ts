@@ -9,7 +9,9 @@ import { boardIdFor, changeDesign, parseManifest, readBoardHtml, readDesign } fr
 import { addComment, artifactCommentText, getHubArtifact, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
 import { duplicateArtifact } from '../src/main/hub/library-browse'
 import { changeDesignForTool, createDesignForTool, readArtifactForTool, readDesignForTool, updateArtifactForTool } from '../src/main/mcp/tools'
-import { resolveArtifactFile } from '../src/main/artifact-protocol'
+import { isEditableBoard, resolveArtifactFile } from '../src/main/artifact-protocol'
+import { EDITOR_MARK, withEditor } from '../src/main/hub/design-editor'
+import { designLayout } from '../src/shared/api/hub'
 
 const sent: string[] = []
 let projectId: string
@@ -133,5 +135,63 @@ describe('Designs', () => {
     sent.length = 0
     await addComment(a.id, 'Seite Kontakt ergänzen')
     expect(sent[0]).toMatch(/design_read.*design_add_board/)
+  })
+
+  it('Leinwand: Lage, Notizen und Folien bleiben über Inhaltsänderungen erhalten; ohne Lage automatisch in einer Reihe', () => {
+    const a = make()
+    const auto = designLayout(readDesign(a.id).manifest.boards)
+    expect(auto.get('login')).toEqual({ x: 0, y: 0 })
+    expect(auto.get('registrierung')).toEqual({ x: 390 + 120, y: 0 })
+    changeDesign(a.id, {
+      update: [{ id: 'login', x: 800, y: 40 }],
+      notes: [{ id: 'n1', group: 'Onboarding', kind: 'note', text: 'Passkey zuerst', x: 0, y: -300 }],
+      mode: 'slides'
+    })
+    changeDesign(a.id, { setHtml: [{ id: 'registrierung', html: page('REG2') }] })
+    const m = readDesign(a.id).manifest
+    expect(m.mode).toBe('slides')
+    expect(m.boards.find((b) => b.id === 'login')).toMatchObject({ x: 800, y: 40 })
+    expect(m.notes).toEqual([{ id: 'n1', group: 'Onboarding', kind: 'note', text: 'Passkey zuerst', x: 0, y: -300, width: 240 }])
+    // Freie Boards rücken rechts neben die festen
+    expect(designLayout(m.boards).get('registrierung')).toEqual({ x: 800 + 390 + 120, y: 0 })
+    expect(readDesignForTool(projectId, a.id)).toMatch(/Folien[\s\S]*Passkey zuerst/)
+    expect(() => changeDesign(a.id, { update: [{ id: 'login', x: 5 }] })).toThrow(/zusammen/)
+    expect(() => changeDesign(a.id, { notes: [{ id: 'BAD ID', group: null, kind: 'note', text: '', x: 0, y: 0 }] })).toThrow(/Notiz ungültig/)
+    changeDesign(a.id, { mode: 'canvas', notes: [] })
+    expect(readDesign(a.id).manifest.mode).toBeUndefined()
+    expect(readDesign(a.id).manifest.notes).toBeUndefined()
+  })
+
+  it('Editor: veraltete Basis wird abgelehnt, ein Bearbeitungsgang bleibt eine Version', () => {
+    const a = make()
+    const v2 = changeDesign(a.id, { setHtml: [{ id: 'login', html: page('A') }], baseVersion: 1, amend: true }, 'Board „Login“ bearbeitet').view.version
+    expect(v2).toBe(2) // v1 wird nie überschrieben
+    const v = changeDesign(a.id, { setHtml: [{ id: 'login', html: page('B') }], baseVersion: 2, amend: true }, 'Board „Login“ bearbeitet').view.version
+    expect(v).toBe(2)
+    expect(readBoardHtml(a.id, 'login')).toContain('>B<')
+    expect(listVersions(a.id).map((x) => x.version)).toEqual([2, 1])
+    // Andere Notiz oder fremder Schreiber dazwischen: neue Version
+    changeDesign(a.id, { setHtml: [{ id: 'startseite', html: page('H') }] }, 'von der Harness')
+    expect(() => changeDesign(a.id, { setHtml: [{ id: 'login', html: page('C') }], baseVersion: 2, amend: true }, 'Board „Login“ bearbeitet')).toThrow(/inzwischen geändert/)
+    expect(readBoardHtml(a.id, 'login')).toContain('>B<')
+    // Notizen: Leinwand auf altem Stand darf fremde Notizen nicht überschreiben
+    changeDesign(a.id, { notes: [{ id: 'h1', group: null, kind: 'note', text: 'von der Harness', x: 0, y: 0 }] }, 'Notiz der Harness')
+    expect(() => changeDesign(a.id, { notes: [], baseVersion: 3, amend: true }, 'Notizen geändert')).toThrow(/Notizen wurden inzwischen geändert/)
+    expect(readDesign(a.id).manifest.notes?.[0].text).toBe('von der Harness')
+    // Lage darf auf neuerem Stand landen (keine HTML-Änderung)
+    expect(changeDesign(a.id, { update: [{ id: 'login', x: 1, y: 2 }], baseVersion: 2, amend: true }, 'Anordnung geändert').view.version).toBe(5)
+  })
+
+  it('Editor-Skript: nur bei aktuellen Boards, Quelltext eingebettet und sicher maskiert', () => {
+    expect(isEditableBoard('/boards/login.html', '/x/v2/boards/login.html')).toBe(true)
+    expect(isEditableBoard('/index.html', '/x/v2/index.html')).toBe(false)
+    expect(isEditableBoard('/@v1/boards/login.html', '/x/v1/boards/login.html')).toBe(false)
+    const src = '<!DOCTYPE html><html><body><p>a</p><script>var s="</script>"</script></body></html>'
+    const out = withEditor(src)
+    expect(out.startsWith('<!DOCTYPE html><html><body><p>a</p>')).toBe(true)
+    expect(out.indexOf(EDITOR_MARK)).toBeLessThan(out.lastIndexOf('</body>'))
+    const json = /<script type="application\/json"[^>]*>([^<]*)<\/script>/.exec(out)![1]
+    expect(JSON.parse(json)).toBe(src)
+    expect(withEditor('<p>ohne body</p>')).toMatch(/^<p>ohne body<\/p><script/)
   })
 })

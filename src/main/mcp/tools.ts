@@ -15,7 +15,7 @@ import { evaluateWithLevel } from '../permissions/levels'
 import { effectivePermissions, permissionContext, rememberPermission, rememberPermissionGlobal } from '../permissions/store'
 import { addVersionFromText, designDirOf, ensureVersions, readArtifactText } from '../hub/library'
 import { changeDesign, designFilesFor, designSummaryText, readBoardHtml, readDesign, writeDesignFiles } from '../hub/design'
-import type { DesignBoardInput, DesignChange } from '@shared/api/hub'
+import type { DesignBoardInput, DesignChange, DesignMode } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 
 export class ToolError extends Error {}
@@ -441,9 +441,9 @@ const asTool = <T>(fn: () => T): T => {
 }
 
 /** Neues Design; Version 1 liegt wie alle späteren in einem eigenen v1-Ordner (Gerätewechsel nimmt ihn so mit). */
-export function createDesignForTool(scope: { projectId: string; threadId: string | null }, input: { title: string; boards: DesignBoardInput[] }): Artifact {
+export function createDesignForTool(scope: { projectId: string; threadId: string | null }, input: { title: string; boards: DesignBoardInput[]; mode?: DesignMode }): Artifact {
   return asTool(() => {
-    const { manifest, html } = designFilesFor(input.title, input.boards)
+    const { manifest, html } = designFilesFor(input.title, input.boards, input.mode)
     const repo = getRepo()
     const id = newId('art')
     const rel = join(scope.projectId, id, 'v1')
