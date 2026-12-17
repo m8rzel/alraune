@@ -1,7 +1,7 @@
 // Bibliothek / Artefakt-Hub: Import (Datei, HTML, Link), Quelle, Versionen, Kommentare → Thread oder Projekt-Chat.
 // Ohne Electron testbar; Dateien liegen unter <dataDir>/artifacts/<projectId>/<artifactId>/v<n>/.
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import type { ArtifactComment, ArtifactSource, ArtifactVersion, ArtifactVersionPreview, HubArtifact, WorkdirArtifactFile } from '@shared/api/hub'
@@ -60,9 +60,17 @@ function sourceFor(a: Artifact): { source: ArtifactSource; originUrl: string | n
   return { source: a.threadId ? 'thread' : 'coordinator', originUrl: null }
 }
 
+/** Designs (mehrseitig, siehe design.ts) erkennt man am Manifest neben der Übersichtsseite. */
+export const DESIGN_FILE = 'design.json'
+export function designDirOf(kind: Artifact['kind'], path: string): string | null {
+  if (kind !== 'html') return null
+  const dir = join(artifactsRoot(), dirname(path))
+  return existsSync(join(dir, DESIGN_FILE)) ? dir : null
+}
+
 function toHub(a: Artifact): HubArtifact {
   const c = db().prepare('SELECT COUNT(*) AS n FROM hub_artifact_comments WHERE artifact_id = ?').get(a.id) as Row
-  return { ...a, ...sourceFor(a), commentCount: c.n as number }
+  return { ...a, ...sourceFor(a), commentCount: c.n as number, isDesign: designDirOf(a.kind, a.path) !== null }
 }
 
 function requireArtifact(id: string): Artifact {
@@ -88,7 +96,7 @@ export function listHubArtifacts(projectId: string | null): HubArtifact[] {
 // ---------- Versionen ----------
 
 /** Legt für Artefakte ohne Versionsliste (z. B. per MCP veröffentlicht) den aktuellen Stand als Version an. */
-function ensureVersions(a: Artifact): void {
+export function ensureVersions(a: Artifact): void {
   const n = db().prepare('SELECT COUNT(*) AS n FROM hub_artifact_versions WHERE artifact_id = ?').get(a.id) as Row
   if ((n.n as number) > 0) return
   db()
@@ -109,6 +117,11 @@ const mapVersion = (r: Row): ArtifactVersion => ({
 export function listVersions(artifactId: string): ArtifactVersion[] {
   ensureVersions(requireArtifact(artifactId))
   return (db().prepare('SELECT * FROM hub_artifact_versions WHERE artifact_id = ? ORDER BY version DESC').all(artifactId) as Row[]).map(mapVersion)
+}
+
+/** Pfad der Hauptdatei einer Version (relativ zum Artefakt-Ordner). */
+export function getVersionPath(artifactId: string, version: number): string {
+  return getVersion(artifactId, version).path
 }
 
 function getVersion(artifactId: string, version: number): ArtifactVersion {
@@ -137,14 +150,14 @@ function storeFile(projectId: string, artifactId: string, version: number, srcFi
   return { path: join(rel, name), kind }
 }
 
-function addVersionRow(artifactId: string, version: number, kind: Artifact['kind'], path: string, note: string | null): void {
+export function addVersionRow(artifactId: string, version: number, kind: Artifact['kind'], path: string, note: string | null): void {
   db()
     .prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(newId('arv'), artifactId, version, kind, path, note, nowIso())
   db().prepare('UPDATE artifacts SET version = ?, path = ?, kind = ? WHERE id = ?').run(version, path, kind, artifactId)
 }
 
-function notifyArtifact(a: Artifact): void {
+export function notifyArtifact(a: Artifact): void {
   // Die Bibliothek lädt bei message.created/kind=artifact nach; für Versionen genügt ein Projekt-Hinweis.
   emitUi({ type: 'project.updated', projectId: a.projectId })
 }
@@ -152,6 +165,8 @@ function notifyArtifact(a: Artifact): void {
 export function uploadVersion(artifactId: string, filePath: string, note?: string): HubArtifact {
   const a = requireArtifact(artifactId)
   if (a.kind === 'link') throw new Error('Ein Link hat keine Dateiversionen – lege den neuen Link als eigenes Artefakt an.')
+  // Eine einzelne Datei würde Manifest und Boards ersetzen
+  if (designDirOf(a.kind, a.path)) throw new Error(`„${a.title}“ ist ein Design mit mehreren Boards – ändern mit design_set_board, design_add_board oder design_update`)
   ensureVersions(a)
   const next = a.version + 1
   const stored = storeFile(a.projectId, a.id, next, filePath, a.title)
@@ -175,6 +190,8 @@ export function restoreVersion(artifactId: string, version: number): HubArtifact
     const dir = join(artifactsRoot(), rel)
     mkdirSync(dir, { recursive: true })
     copyFileSync(src, join(dir, basename(src)))
+    // Design: ganzer Ordner (Manifest und Boards)
+    if (designDirOf(old.kind, old.path)) cpSync(dirname(src), dir, { recursive: true })
     // Markdown-Quelle liegt neben der Vorschau
     if (old.kind === 'markdown') {
       for (const f of readdirSync(dirname(src))) {
@@ -197,6 +214,7 @@ export function versionPreview(artifactId: string, version: number): ArtifactVer
   if (!file.startsWith(artifactsRoot())) throw new Error('Ungültiger Pfad')
   if (!existsSync(file)) throw new Error('Die Dateien dieser Version fehlen')
   const ext = extname(file).toLowerCase()
+  if (designDirOf(v.kind, v.path)) return { kind: 'html', designUrl: `leitstand-artifact://${artifactId}/@v${version}/` }
   if (v.kind === 'markdown') {
     // Quelltext liegt neben der erzeugten Vorschauseite (siehe Ablage oben)
     const md = readdirSync(dirname(file)).find((f) => /\.(md|markdown)$/i.test(f))
@@ -292,9 +310,14 @@ export function listComments(artifactId: string): ArtifactComment[] {
 }
 
 /** Text, der an Thread bzw. Koordinator geht. */
-export function artifactCommentText(a: Pick<Artifact, 'title' | 'version'> & { id?: string; kind?: Artifact['kind'] }, body: string, version = a.version): string {
+export function artifactCommentText(a: Pick<Artifact, 'title' | 'version'> & { id?: string; kind?: Artifact['kind']; path?: string }, body: string, version = a.version): string {
   // Hinweis auf die harness-neutralen Werkzeuge, damit jede Harness dasselbe Artefakt fortschreibt statt neu anzulegen
-  const how = a.id && a.kind && a.kind !== 'link' ? ` (id ${a.id}; mit artifact_read lesen, Änderung mit artifact_update als neue Version speichern)` : ''
+  const design = a.id && 'path' in a && typeof a.path === 'string' && a.kind ? designDirOf(a.kind, a.path) !== null : false
+  const how = design
+    ? ` (Design mit mehreren Boards, id ${a.id}; mit design_read lesen, Boards mit design_set_board, design_add_board oder design_update ändern – nicht artifact_update)`
+    : a.id && a.kind && a.kind !== 'link'
+      ? ` (id ${a.id}; mit artifact_read lesen, Änderung mit artifact_update als neue Version speichern)`
+      : ''
   return `Kommentar zu Artefakt „${a.title}“ v${version}${how}: ${body.trim()}`
 }
 
@@ -347,6 +370,7 @@ export function readArtifactText(artifactId: string, version?: number): Artifact
   const a = requireArtifact(artifactId)
   const v = getVersion(artifactId, version ?? a.version)
   if (v.kind === 'link') throw new Error('Ein Link hat keinen Inhalt im Leitstand')
+  if (designDirOf(v.kind, v.path)) throw new Error(`„${a.title}“ ist ein Design mit mehreren Boards – mit design_read lesen`)
   const file = join(artifactsRoot(), v.path)
   if (!file.startsWith(artifactsRoot()) || !existsSync(file)) throw new Error('Die Dateien dieser Version fehlen')
   let src = file

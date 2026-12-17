@@ -33,9 +33,9 @@ export interface CreateTile {
 
 export const CREATE_TILES: CreateTile[] = [
   { id: 'document', label: 'Dokumente', color: TYPE_STYLE.document.color, icon: FileText, prompt: 'Erstelle ein Dokument (Markdown) zu folgendem Thema: ' },
-  { id: 'slides', label: 'Folien', color: TYPE_STYLE.slides.color, icon: Presentation, prompt: 'Erstelle eine Folien-Präsentation als HTML-Seite (eine Folie pro Abschnitt, mit Pfeiltasten blätterbar) zu: ' },
+  { id: 'slides', label: 'Folien', color: TYPE_STYLE.slides.color, icon: Presentation, prompt: 'Erstelle eine Folien-Präsentation als Design mit design_create (ein Board je Folie, 1920 × 1080, einheitlicher Stil) zu: ' },
   { id: 'table', label: 'Tabelle', color: TYPE_STYLE.table.color, icon: Sheet, prompt: 'Erstelle eine Tabelle (CSV und als HTML-Ansicht) zu: ' },
-  { id: 'design', label: 'Design', color: TYPE_STYLE.design.color, icon: Palette, prompt: 'Entwirf ein Oberflächen-Design als HTML-Seite für: ' },
+  { id: 'design', label: 'Design', color: TYPE_STYLE.design.color, icon: Palette, prompt: 'Entwirf ein Oberflächen-Design mit mehreren Seiten mit design_create (ein Board je Seite, z. B. Startseite, Login, Unterseiten; Gruppen für Themenbereiche) für: ' },
   { id: 'data', label: 'Daten', color: TYPE_STYLE.data.color, icon: ChartColumn, prompt: 'Werte folgende Daten aus und erstelle ein Dashboard als HTML-Seite: ' },
   { id: 'whiteboard', label: 'Whiteboard', color: '#A23B5E', icon: Shapes, beta: true, prompt: 'Erstelle ein Whiteboard als HTML-Seite (verschiebbare Karten, Pfeile zwischen Karten) zu: ' },
   { id: 'custom', label: 'Eigenes erstellen', color: '#6E6C66', icon: Plus, prompt: '' }

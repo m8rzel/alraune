@@ -6,6 +6,7 @@ import type { HubArtifact } from '@shared/api/hub'
 import { AttachmentContent } from '../../components/Attachments'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { ArtifactDetail } from '../../components/hub/ArtifactDetail'
+import { DesignViewer } from '../../components/hub/DesignViewer'
 import { IconButton, Spinner } from '../../components/ui'
 import { friendlyError, invoke } from '../../lib/api'
 import { KIND_TINT } from '../../lib/artifacts'
@@ -40,6 +41,19 @@ function ArtifactContent({ scope, tabId, title, artifactId }: { scope: string; t
   const [err, setErr] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
   const [detail, setDetail] = useState<HubArtifact | null>(null)
+  // Design (mehrere Boards): eigene Ansicht mit Seitenliste statt der Übersichtsseite
+  const [design, setDesign] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!a || a.kind !== 'html') return setDesign(false)
+    setDesign(null)
+    let live = true
+    invoke('hub.design.get', a.id)
+      .then((v) => live && setDesign(v !== null))
+      .catch(() => live && setDesign(false))
+    return () => {
+      live = false
+    }
+  }, [a?.id, a?.version, a?.kind]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!a) return
     setErr(null)
@@ -82,7 +96,8 @@ function ArtifactContent({ scope, tabId, title, artifactId }: { scope: string; t
         </a>
       )}
       {/* Abgeschottet: eigenes Schema, ohne allow-same-origin */}
-      {url && a.kind !== 'link' && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
+      {url && design && <DesignViewer key={nonce} artifactId={a.id} version={a.version} />}
+      {url && a.kind !== 'link' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
       {detail && <ArtifactDetail artifact={detail} onClose={() => setDetail(null)} onChanged={() => setNonce((n) => n + 1)} />}
     </div>
   )

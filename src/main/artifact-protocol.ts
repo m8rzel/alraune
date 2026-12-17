@@ -27,18 +27,23 @@ const MIME: Record<string, string> = {
 }
 const mimeFor = (f: string) => MIME[extname(f).toLowerCase()] ?? 'application/octet-stream'
 
-/** Löst eine Anfrage-URL auf einen Dateipfad auf oder null, wenn sie aus dem Artefakt-Ordner ausbrechen würde. */
-export function resolveArtifactFile(url: string, artifactsRoot: string, lookup: (id: string) => { path: string } | null): string | null {
+/**
+ * Löst eine Anfrage-URL auf einen Dateipfad auf oder null, wenn sie aus dem Artefakt-Ordner ausbrechen würde.
+ * Ältere Versionen über ein erstes Segment @v<n> (z. B. leitstand-artifact://art_x/@v2/boards/login.html).
+ */
+export function resolveArtifactFile(url: string, artifactsRoot: string, lookup: (id: string, version?: number) => { path: string } | null): string | null {
   const u = new URL(url)
-  const art = lookup(u.hostname)
-  if (!art) return null
-  const base = resolve(artifactsRoot, dirname(art.path))
   let rel: string
   try {
     rel = decodeURIComponent(u.pathname).replace(/^\/+/, '')
   } catch {
     return null // kaputte Prozentkodierung → 404
   }
+  const ver = /^@v(\d{1,6})(?:\/|$)/.exec(rel)
+  if (ver) rel = rel.slice(ver[0].length)
+  const art = lookup(u.hostname, ver ? Number(ver[1]) : undefined)
+  if (!art) return null
+  const base = resolve(artifactsRoot, dirname(art.path))
   const file = rel ? resolve(base, normalize(rel)) : resolve(artifactsRoot, art.path)
   if (file !== base && !file.startsWith(base + sep)) return null
   return file
@@ -46,7 +51,12 @@ export function resolveArtifactFile(url: string, artifactsRoot: string, lookup: 
 
 export function handleArtifactProtocol(): void {
   protocol.handle(ARTIFACT_SCHEME, async (req) => {
-    const file = resolveArtifactFile(req.url, join(getCtx().dataDir, 'artifacts'), (id) => getRepo().getArtifact(id))
+    const file = resolveArtifactFile(req.url, join(getCtx().dataDir, 'artifacts'), (id, version) => {
+      const a = getRepo().getArtifact(id)
+      if (!a || version === undefined || version === a.version) return a
+      const v = getRepo().db.prepare('SELECT path FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(id, version) as { path: string } | undefined
+      return v ?? null
+    })
     if (!file) return new Response('Nicht gefunden', { status: 404 })
     const body = await readFile(file).catch(() => null)
     if (!body) return new Response('Nicht gefunden', { status: 404 })

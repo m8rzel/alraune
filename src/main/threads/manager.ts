@@ -144,6 +144,9 @@ const THREAD_RULES = `# Regeln für diesen Thread (Leitstand)
   speichern – nicht doppelt anlegen. Die Werkzeuge gehören zum Leitstand-MCP-Server (je nach Harness heißen sie z. B.
   mcp__leitstand__artifact_update oder leitstand__artifact_update). Nutze dafür nicht die Artefakt-Funktion eines
   Anbieter-Kontos.
+- Mehrseitige Designs (App-Screens wie Startseite/Login/Unterseiten, Folien, Themen zu einem Oberthema) als Design
+  mit Boards: design_create, design_read, design_set_board (ein Board ändern), design_add_board, design_update
+  (umbenennen, gruppieren, ordnen). Ein Design nie mit artifact_update überschreiben.
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
 

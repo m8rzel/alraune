@@ -3,6 +3,7 @@ import { BrowserWindow, clipboard, ClipboardItem, dialog, nativeImage, safeStora
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
+import { changeDesign, getDesignOrNull, requestBoard } from './design'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
 import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
@@ -116,6 +117,10 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.versionPreview', (id, version) => versionPreview(id, version))
   handle('hub.artifacts.comments', (id) => listComments(id))
   handle('hub.artifacts.comment', (id, body) => addComment(id, body))
+  handle('hub.design.get', (id, version) => getDesignOrNull(id, version))
+  handle('hub.design.change', (id, change, note) => changeDesign(id, change, note).view)
+  handle('hub.design.requestBoard', (id, input) => requestBoard(id, input))
+
   // Block 5: Bibliothek mit Vorschau, Suche, Aktionen
   setImageThumbnailer((src, dest, width) => {
     const img = nativeImage.createFromPath(src)

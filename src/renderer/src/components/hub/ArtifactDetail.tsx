@@ -1,5 +1,6 @@
 // Detailansicht eines Artefakts: Vorschau (aktuell über leitstand-artifact://, ältere Versionen abgeschottet per srcdoc),
 // Versionen (hochladen, ansehen, wiederherstellen) und Kommentare, die an den erzeugenden Thread bzw. den Projekt-Chat gehen.
+import { DesignViewer } from './DesignViewer'
 import { Markdown } from '../Markdown'
 import { useEffect, useState } from 'react'
 import { Columns2, ExternalLink, RotateCcw, Send, Upload, Wand2 } from 'lucide-react'
@@ -43,6 +44,7 @@ function MarkdownPreview({ text }: { text: string }) {
 }
 
 export function CurrentPreview({ artifact }: { artifact: HubArtifact }) {
+  if (artifact.isDesign) return <DesignViewer artifactId={artifact.id} version={artifact.version} />
   if (artifact.kind === 'markdown') return <OldPreview artifactId={artifact.id} version={artifact.version} />
   return <CurrentFramePreview artifact={artifact} />
 }
@@ -86,6 +88,8 @@ function OldPreview({ artifactId, version }: { artifactId: string; version: numb
       </div>
     )
   if (p.kind === 'markdown' && p.markdown !== undefined) return <MarkdownPreview text={p.markdown} />
+  // Design: Übersicht dieser Version über das abgeschottete Schema (Boards liegen relativ dazu)
+  if (p.designUrl) return <DesignViewer artifactId={artifactId} version={version} atVersion={version} />
   if (p.html !== undefined) return <iframe title={`Version ${version}`} srcDoc={p.html} sandbox="" className="h-full w-full flex-1 border-0 bg-white" />
   if (p.dataUrl) return <img src={p.dataUrl} alt={`Version ${version}`} className="m-auto max-h-full max-w-full object-contain" />
   if (p.url)

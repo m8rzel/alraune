@@ -13,7 +13,9 @@ import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
 import { evaluateWithLevel } from '../permissions/levels'
 import { effectivePermissions, permissionContext, rememberPermission, rememberPermissionGlobal } from '../permissions/store'
-import { addVersionFromText, readArtifactText } from '../hub/library'
+import { addVersionFromText, designDirOf, ensureVersions, readArtifactText } from '../hub/library'
+import { changeDesign, designFilesFor, designSummaryText, readBoardHtml, readDesign, writeDesignFiles } from '../hub/design'
+import type { DesignBoardInput, DesignChange } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 
 export class ToolError extends Error {}
@@ -389,6 +391,8 @@ function artifactOfProject(projectId: string, artifactId: string): void {
 /** Quelltext einer Version (Markdown-Quelle bzw. HTML) – Grundlage für artifact_update. */
 export function readArtifactForTool(projectId: string, artifactId: string, version?: number): string {
   artifactOfProject(projectId, artifactId)
+  const a = getRepo().getArtifact(artifactId)!
+  if (version === undefined && designDirOf(a.kind, a.path)) return designSummaryText(readDesign(artifactId))
   const t = readArtifactText(artifactId, version)
   return `# ${t.title} (${t.id}, Version ${t.version}, ${t.format})${t.truncated ? ' – gekürzt auf 1 MB' : ''}\n\n${t.text}`
 }
@@ -412,4 +416,62 @@ export function updateArtifactForTool(
     meta: { artifactId: a.id, ...(scope.threadId ? { threadId: scope.threadId, threadTitle: getRepo().getThread(scope.threadId)?.title } : {}) }
   })
   return a
+}
+
+// ---------- Designs (mehrseitig: Boards wie Startseite, Login, Unterseiten) ----------
+
+function designCard(scope: { projectId: string; threadId: string | null }, a: Artifact, content: string): void {
+  postMessage({
+    projectId: scope.projectId,
+    threadId: null,
+    role: scope.threadId ? 'thread' : 'coordinator',
+    kind: 'artifact',
+    content,
+    meta: { artifactId: a.id, ...(scope.threadId ? { threadId: scope.threadId, threadTitle: getRepo().getThread(scope.threadId)?.title } : {}) }
+  })
+}
+
+const asTool = <T>(fn: () => T): T => {
+  try {
+    return fn()
+  } catch (e) {
+    if (e instanceof ToolError) throw e
+    throw new ToolError(e instanceof Error ? e.message : String(e))
+  }
+}
+
+/** Neues Design; Version 1 liegt wie alle späteren in einem eigenen v1-Ordner (Gerätewechsel nimmt ihn so mit). */
+export function createDesignForTool(scope: { projectId: string; threadId: string | null }, input: { title: string; boards: DesignBoardInput[] }): Artifact {
+  return asTool(() => {
+    const { manifest, html } = designFilesFor(input.title, input.boards)
+    const repo = getRepo()
+    const id = newId('art')
+    const rel = join(scope.projectId, id, 'v1')
+    writeDesignFiles(join(getCtx().dataDir, 'artifacts', rel), manifest, html)
+    const art = repo.addArtifact({ id, projectId: scope.projectId, threadId: scope.threadId, title: manifest.title, kind: 'html', path: join(rel, 'index.html') })
+    ensureVersions(art)
+    repo.addEvent('artifact.published', { artifactId: art.id, title: art.title }, scope.projectId, scope.threadId)
+    designCard(scope, art, art.title)
+    return art
+  })
+}
+
+export function readDesignForTool(projectId: string, artifactId: string, boardId?: string, version?: number): string {
+  artifactOfProject(projectId, artifactId)
+  return asTool(() => {
+    if (!boardId) return designSummaryText(readDesign(artifactId, version))
+    const html = readBoardHtml(artifactId, boardId, version)
+    const cut = Buffer.byteLength(html) > 1024 * 1024
+    return `# Board ${boardId} (Design ${artifactId})${cut ? ' – gekürzt auf 1 MB' : ''}\n\n${cut ? Buffer.from(html).subarray(0, 1024 * 1024).toString('utf8') : html}`
+  })
+}
+
+export function changeDesignForTool(scope: { projectId: string; threadId: string | null }, artifactId: string, change: DesignChange, note?: string): { text: string } {
+  artifactOfProject(scope.projectId, artifactId)
+  return asTool(() => {
+    const { view, added } = changeDesign(artifactId, change, note)
+    const a = getRepo().getArtifact(artifactId)!
+    designCard(scope, a, `${a.title} · Version ${view.version}`)
+    return { text: `Gespeichert: ${view.title} (${artifactId}) ist jetzt Version ${view.version}.${added.length ? ` Neue Boards: ${added.join(', ')}.` : ''}` }
+  })
 }

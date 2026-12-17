@@ -8,7 +8,7 @@ import type { Artifact } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { newId } from '../db/db'
-import { getHubArtifact, listHubArtifacts, listVersions } from './library'
+import { DESIGN_FILE, designDirOf, getHubArtifact, listHubArtifacts, listVersions } from './library'
 import { forgetLibraryKeys } from './library-prefs'
 
 type Row = Record<string, any>
@@ -89,6 +89,14 @@ const isTextFile = (f: string) => TEXT_EXT.has(extname(f).toLowerCase())
 function textOf(a: Artifact, bytes: number): string | null {
   const f = sourceFile(a)
   if (!f || !existsSync(f) || !statSync(f).isFile()) return null
+  // Design: Board-Namen und Text aller Boards statt der Übersichtsseite
+  const design = designDirOf(a.kind, a.path)
+  if (design) {
+    const dir = join(design, 'boards')
+    const parts = [readHead(join(design, DESIGN_FILE), bytes)]
+    for (const b of existsSync(dir) ? readdirSync(dir) : []) if (b.endsWith('.html')) parts.push(htmlToText(readHead(join(dir, b), bytes)))
+    return parts.join(' ').slice(0, bytes * 4)
+  }
   if (a.kind === 'html') return htmlToText(readHead(f, bytes))
   if (a.kind === 'markdown' || isTextFile(f)) return readHead(f, bytes)
   return null

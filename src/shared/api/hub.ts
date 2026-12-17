@@ -38,6 +38,74 @@ export interface HubArtifact extends Artifact {
   /** Ursprungs-URL bei Link-Importen (sonst null). */
   originUrl: string | null
   commentCount: number
+  /** Mehrseitiges Design (Boards, siehe hub/design.ts) */
+  isDesign?: boolean
+}
+
+// ---------- Designs (mehrseitige Artefakte) ----------
+
+export const DESIGN_BOARD_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
+
+export interface DesignBoard {
+  /** Stabil: beim Anlegen aus dem Namen, danach unveränderlich */
+  id: string
+  name: string
+  /** Einstufige Gruppe, z. B. „Onboarding“; null = oben ohne Gruppe */
+  group: string | null
+  width: number
+  height: number
+}
+
+export interface DesignManifest {
+  format: 'leitstand-design'
+  version: 1
+  title: string
+  boards: DesignBoard[]
+}
+
+/** Boards nach Gruppen in Manifest-Reihenfolge, ohne Gruppe zuerst – gleiche Ordnung in Übersicht und Seitenliste. */
+export function designGroups(boards: DesignBoard[]): { group: string | null; boards: DesignBoard[] }[] {
+  const out: { group: string | null; boards: DesignBoard[] }[] = []
+  const none = boards.filter((b) => !b.group)
+  if (none.length) out.push({ group: null, boards: none })
+  for (const b of boards) {
+    if (!b.group) continue
+    const g = out.find((x) => x.group === b.group)
+    if (g) g.boards.push(b)
+    else out.push({ group: b.group, boards: [b] })
+  }
+  return out
+}
+
+export interface DesignView {
+  artifactId: string
+  title: string
+  version: number
+  /** false = ältere Version (nur ansehen) */
+  current: boolean
+  manifest: DesignManifest
+}
+
+export interface DesignBoardInput {
+  name: string
+  group?: string | null
+  html: string
+  width?: number
+  height?: number
+}
+
+export interface DesignChange {
+  /** Board-Inhalte ersetzen */
+  setHtml?: { id: string; html: string }[]
+  /** Neue Boards; after = Board-ID, hinter der sie eingefügt werden (sonst ans Ende) */
+  add?: (DesignBoardInput & { after?: string })[]
+  /** Umbenennen, Gruppe, Größe */
+  update?: { id: string; name?: string; group?: string | null; width?: number; height?: number }[]
+  /** Neue Reihenfolge (alle oder ein Teil der IDs; der Rest folgt in alter Reihenfolge) */
+  order?: string[]
+  remove?: string[]
+  duplicate?: { id: string; name?: string }[]
+  title?: string
 }
 
 export interface ArtifactVersion {
@@ -56,6 +124,8 @@ export interface ArtifactVersionPreview {
   kind: Artifact['kind']
   /** html/markdown: fertiges HTML für ein abgeschottetes iframe (srcdoc). */
   html?: string
+  /** Design: Adresse der Übersicht dieser Version im abgeschotteten Schema (Boards relativ dazu). */
+  designUrl?: string
   /** markdown: der Quelltext, wenn er neben der Vorschauseite liegt (gerendert wie im Chat). */
   markdown?: string
   /** image: data-URL. */
@@ -551,6 +621,11 @@ export interface HubApi {
   'hub.artifacts.versionPreview': (artifactId: string, version: number) => ArtifactVersionPreview
   'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
   'hub.artifacts.comment': (artifactId: string, body: string) => ArtifactComment
+  /** null, wenn das Artefakt kein Design ist */
+  'hub.design.get': (artifactId: string, version?: number) => DesignView | null
+  'hub.design.change': (artifactId: string, change: DesignChange, note: string) => DesignView
+  /** Auftrag „neue Seite“ an den Thread des Designs bzw. den Projekt-Chat */
+  'hub.design.requestBoard': (artifactId: string, input: { name: string; group: string | null; brief: string }) => ArtifactComment
   /** Dateien unter .leitstand/artifacts/ im Arbeitsordner des Threads. */
   'hub.artifacts.workdirList': (threadId: string) => WorkdirArtifactFile[]
   /** Datei als Artefakt übernehmen; schon übernommen → neue Version. */

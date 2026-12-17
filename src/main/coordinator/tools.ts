@@ -13,6 +13,7 @@ import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule,
 import { ruleLabel } from '../routing/router'
 import { sendToThread, startThread } from '../threads/manager'
 import { postMessage } from './chat'
+import { designToolDefs } from '../mcp/design-tools'
 
 export const COORDINATOR_MCP_NAME = 'leitstand'
 
@@ -178,6 +179,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           return text(`Gespeichert: ${art.title} (${art.id}) ist jetzt Version ${art.version}.`)
         })
     ),
+    ...designToolDefs({ projectId, threadId: null }),
     tool(
       'checklist_set',
       'Setzt die Checkliste eines Threads (ersetzt sie ganz).',

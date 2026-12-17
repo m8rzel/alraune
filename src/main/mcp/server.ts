@@ -11,6 +11,7 @@ import { registerAppControlMcpTools } from '../accessibility/mcp-tools'
 import { registerBrowserMcpTools } from '../browser/mcp-tools'
 import { getRepo } from '../context'
 import { coordinatorToolDefs } from '../coordinator/tools'
+import { designToolDefs } from './design-tools'
 import { proxyConnectorRequest } from '../hub/connector-proxy'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
 import {
@@ -170,6 +171,12 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
         return text(`Artefakt veröffentlicht: ${art.title} (${art.id}).`)
       })
   )
+
+  for (const def of designToolDefs(scope)) {
+    server.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema }, async (args: unknown, extra: { signal?: AbortSignal }) =>
+      def.handler(args as never, { signal: extra.signal })
+    )
+  }
 
   server.registerTool(
     MCP_TOOL_NAMES.artifactList,
