@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { toolLabel } from '@shared/tool-labels'
+import { HarnessLogo } from '../../components/HarnessLogo'
+import { splitAttachments } from '@shared/attachments'
+import { MessageAttachments } from '../../components/Attachments'
 import {
   ArrowRightLeft,
   Bell,
@@ -63,14 +67,16 @@ function group(messages: Message[]): Item[] {
 /** open/onToggle von außen: der Zustand überlebt das Aus- und Einhängen durch die Virtualisierung. */
 function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; onToggle: () => void }) {
   const uses = list.filter((m) => m.kind === 'tool_use')
-  const names = [...new Set(uses.map((m) => (typeof m.meta.name === 'string' ? m.meta.name : m.content.split(/[\s(]/)[0])))]
+  // Lesbare Namen („Dateien auflisten“) statt roher Befehle; die Befehle selbst erst beim Aufklappen
+  const labelOf = (m: Message) => toolLabel(typeof m.meta.name === 'string' ? m.meta.name : m.content.split(/[\s(]/)[0], m.meta.input)
+  const names = [...new Set(uses.map(labelOf))]
   const shown = names.slice(0, 3)
   return (
     <div className="flex flex-col gap-1">
       <button onClick={onToggle} aria-expanded={open} className="flex items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-[13px] text-muted hover:bg-hover hover:text-ink">
         <Wrench size={13} />
         <span>
-          Verwendet {shown.join(', ') || 'Werkzeuge'}
+          {shown.join(', ') || 'Werkzeuge'}
           {names.length > shown.length ? ` und ${names.length - shown.length} weitere` : ''}
         </span>
         <span className="text-faint">· {uses.length || list.length}×</span>
@@ -79,10 +85,12 @@ function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; o
       {open && (
         <div className="flex flex-col gap-1 rounded-[10px] border border-line-soft bg-raised p-2">
           {list.map((m) => (
-            <pre key={m.id} className={cx('selectable m-0 max-h-[160px] overflow-auto font-mono text-[11.5px] leading-[1.5] whitespace-pre-wrap', m.kind === 'tool_result' ? 'text-muted' : 'text-ink2')}>
-              {m.kind === 'tool_use' ? '› ' : '  '}
-              {m.content.length > 1200 ? m.content.slice(0, 1200) + ' …' : m.content}
-            </pre>
+            <div key={m.id} className="flex flex-col gap-0.5">
+              {m.kind === 'tool_use' && <span className="text-[12px] font-medium text-text2">{labelOf(m)}</span>}
+              <pre className={cx('selectable m-0 max-h-[160px] overflow-auto font-mono text-[11.5px] leading-[1.5] break-words whitespace-pre-wrap', m.kind === 'tool_result' ? 'text-muted' : 'text-ink2')}>
+                {m.content.length > 1200 ? m.content.slice(0, 1200) + ' …' : m.content}
+              </pre>
+            </div>
           ))}
         </div>
       )}
@@ -90,15 +98,20 @@ function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; o
   )
 }
 
+/** Kompakt wie in der Claude-App: Zähler, aktueller Schritt, Rest hinter „N weitere Schritte anzeigen“. */
 function Checklist({ items, running = true }: { items: { id: string; text: string; state: string }[]; running?: boolean }) {
+  const [open, setOpen] = useState(false)
   if (items.length === 0) return null
   const done = items.filter((c) => c.state === 'done').length
+  const current = items.find((c) => c.state === 'doing') ?? items.find((c) => c.state === 'todo') ?? items[items.length - 1]
+  const shown = open ? items : [current]
+  const rest = items.length - 1
   return (
-    <div className="flex flex-col gap-[9px] rounded-xl border border-line-soft bg-raised px-4 py-3.5">
+    <div className="flex flex-col gap-2 rounded-xl border border-line-soft bg-raised px-4 py-3">
       <span className="text-xs text-muted">
         {done} von {items.length} erledigt
       </span>
-      {items.map((c) => (
+      {shown.map((c) => (
         <div key={c.id} className={cx('flex items-start gap-2.5 text-[14px]', c.state === 'done' ? 'text-muted line-through decoration-line3' : c.state === 'todo' ? 'text-muted' : 'text-ink')}>
           {c.state === 'done' ? (
             <span className="mt-[2px] flex h-4 w-4 flex-none items-center justify-center rounded-full bg-[#8A8985]">
@@ -112,6 +125,12 @@ function Checklist({ items, running = true }: { items: { id: string; text: strin
           <span className="min-w-0">{c.text}</span>
         </div>
       ))}
+      {rest > 0 && (
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex items-center gap-1 self-start text-[13px] text-muted hover:text-ink">
+          {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          {open ? 'Weniger anzeigen' : `${rest} weitere ${rest === 1 ? 'Schritt' : 'Schritte'} anzeigen`}
+        </button>
+      )}
     </div>
   )
 }
@@ -177,7 +196,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
     setPendingModel(null)
     setLive({})
     invoke('threads.markRead', threadId).catch(() => {})
-    return () => window.removeEventListener(THREAD_TAB_EVENT, onTab)
+    // Harness für die nächste Nachricht schon starten (spart den CLI-Start beim Absenden) – erst wenn der Thread
+    // eine Weile offen bleibt, damit Durchklicken keine Prozesse startet und gleich wieder beendet
+    const warmTimer = setTimeout(() => invoke('threads.prewarm', threadId).catch(() => {}), 2500)
+    return () => {
+      clearTimeout(warmTimer)
+      window.removeEventListener(THREAD_TAB_EVENT, onTab)
+    }
   }, [threadId])
 
   useEffect(
@@ -243,6 +268,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
   for (const m of d.messages) if (m.kind === 'decision_card' && typeof m.meta.decisionId === 'string' && !firstCardFor.has(m.meta.decisionId)) firstCardFor.set(m.meta.decisionId, m.id)
   const looseDecisions = d.decisions.filter((x) => !usedDecisionIds.has(x.id) && x.status === 'open')
   const firstUserIdx = items.findIndex((i) => i.type === 'msg' && i.m.role === 'user')
+  // Die laufende Checkliste gehört zum aktuellen Durchgang: direkt unter die neueste Nutzernachricht
+  const lastUserIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role === 'user')
   const isRunning = t.status === 'running' || t.status === 'queued'
   const lockedBy = project.lockedByDevice
   const canResume = !lockedBy && (t.status === 'stopped' || t.status === 'failed')
@@ -258,6 +285,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const device = s.info?.deviceName ?? 'diesem Gerät'
 
   const send = async (text: string) => {
+    // Beim Absenden ans Ende springen und dem Strom folgen
+    stick.current = true
     const opts = pendingSwitch ? { harness: pendingSwitch.harness, switchMode: pendingSwitch.mode } : undefined
     const ok = await run('threads.send', threadId, text, opts)
     if (ok) {
@@ -333,15 +362,21 @@ export function ThreadView({ threadId }: { threadId: string }) {
     // (Thread-Nachrichten werden per updateMessage abgeschlossen, ohne neues message.created).
     const streaming = m.meta.streaming === true && live[m.id] !== undefined && t.status === 'running'
     const content = streaming ? live[m.id] : m.content || (live[m.id] ?? '')
+    // Abgeschlossene Checkliste eines früheren Durchgangs, an ihrer Stelle im Verlauf
+    if (m.kind === 'status' && m.meta.checklistSnapshot && Array.isArray(m.meta.items))
+      return <Checklist key={m.id} items={m.meta.items as { id: string; text: string; state: string }[]} running={false} />
     if (m.kind === 'decision_card') {
       const dec = d.decisions.find((x) => x.id === m.meta.decisionId)
       if (!dec || firstCardFor.get(dec.id) !== m.id) return null
       return <DecisionCard key={m.id} decision={dec} onAnswered={detail.reload} />
     }
-    if (m.role === 'user')
+    if (m.role === 'user') {
+      // Anhänge als Kacheln über der Blase, nie als Pfad-Text
+      const parts = splitAttachments(content)
       return (
-        <MessageShell key={m.id} id={m.id} text={content} align="end" reactions>
-          <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] whitespace-pre-wrap">{content}</div>
+        <MessageShell key={m.id} id={m.id} text={parts.text} align="end" reactions>
+          <MessageAttachments list={parts.attachments} />
+          {parts.text.trim() && <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap">{parts.text}</div>}
           {idx === firstUserIdx && (m.meta.forwarded || m.meta.source === 'chat') ? (
             <span className="flex items-center gap-1 text-xs text-faint">
               <CornerDownRight size={12} /> Aus dem Projektchat weitergeleitet
@@ -349,6 +384,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           ) : null}
         </MessageShell>
       )
+    }
     if (m.kind === 'activity') return <ActivityCard key={m.id} message={m} />
     if (m.kind === 'status')
       return (
@@ -468,7 +504,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
                     ) : (
                       renderMsg(it.m, i)
                     )}
-                    {i === Math.max(0, firstUserIdx) && <Checklist items={d.checklist} running={t.status === 'running'} />}
+                    {i === Math.max(0, lastUserIdx) && <Checklist items={d.checklist} running={t.status === 'running'} />}
                   </div>
                 )}
               />
@@ -489,8 +525,9 @@ export function ThreadView({ threadId }: { threadId: string }) {
               </div>
             )}
             {t.status === 'running' && Object.keys(live).length === 0 && (
+              // Nur eine schlichte Zeile; was konkret läuft, steht in den Werkzeugaufrufen des Durchgangs
               <div className="flex items-center gap-2 text-[13px] text-muted">
-                <Spinner /> {hl} arbeitet{t.stepText ? `: ${t.stepText}` : ' …'}
+                <HarnessLogo harness={t.harness} size={16} className="animate-pulse" /> {hl} arbeitet …
               </div>
             )}
           </div>
@@ -513,6 +550,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           placeholder={lockedBy ? `Läuft gerade auf ${lockedBy}` : 'Im Thread antworten'}
           disabled={!!lockedBy}
           onSend={send}
+          onFocus={() => void invoke('threads.prewarm', threadId).catch(() => {})}
           busy={t.status === 'running'}
           onStop={() => void run('threads.stop', threadId)}
           projectId={project.id}

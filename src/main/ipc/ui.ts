@@ -7,7 +7,7 @@ import { join, relative, resolve, isAbsolute } from 'node:path'
 import type { RecentRepo, ThemeSource } from '@shared/api/ui'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
-import { runningThreadIds } from '../threads/manager'
+import { discardWarmRuns, runningThreadIds } from '../threads/manager'
 import { isCoordinatorBusy } from '../coordinator/coordinator'
 import { handle } from './handle'
 
@@ -127,6 +127,8 @@ export function registerUiIpc(): void {
     const active = new Set([...runningThreadIds(projectId, true), ...repo.listThreads(projectId).filter((t) => t.status === 'running' || t.status === 'queued').map((t) => t.id)])
     if (isCoordinatorBusy(projectId)) throw new Error('Der Koordinator arbeitet gerade in diesem Projekt. Erst warten oder stoppen, dann löschen.')
     if (active.size) throw new Error(`Im Projekt laufen noch ${active.size} Thread(s). Erst stoppen, dann löschen.`)
+    // Vorgewärmte Harness-Prozesse der Threads gleich beenden statt erst nach Ablauf
+    for (const t of repo.listThreads(projectId)) void discardWarmRuns(t.id)
     repo.db.transaction(() => {
       // Tabellen ohne Fremdschlüssel von Hand, der Rest folgt per ON DELETE CASCADE
       repo.db.prepare('DELETE FROM location_checks WHERE project_id = ?').run(projectId)

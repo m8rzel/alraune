@@ -57,9 +57,11 @@ export function claudeNeedsMcpConfig(input: HarnessRunInput): boolean {
  * Baut die Argumente. mcpConfigPath zeigt auf eine Datei mit Rechten 0600, damit das Token nicht in der
  * Prozessliste (ps) steht.
  */
-export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = [], mcpConfigPath?: string, perms?: ClaudePermissionArgs): string[] {
+export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = [], mcpConfigPath?: string, perms?: ClaudePermissionArgs, warm = false): string[] {
   const withMcp = !!input.mcp?.url
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
+  // Vorgewärmt: Auftrag kommt später als stream-json-Zeile über stdin
+  if (warm) args.push('--input-format', 'stream-json')
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
   if (input.model) args.push('--model', input.model)
   if (input.effort) args.push('--effort', input.effort)
@@ -253,9 +255,68 @@ export interface ClaudeAdapterOptions {
 
 const PLAN_LABELS: Record<string, string> = { max: 'Claude Max', pro: 'Claude Pro', team: 'Claude Team', enterprise: 'Claude Enterprise' }
 
+/** Auftrag als stream-json-Zeile für einen vorgewärmten Prozess (`--input-format stream-json`). */
+export function claudeStreamJsonPrompt(prompt: string): string {
+  return JSON.stringify({ type: 'user', message: { role: 'user', content: prompt } }) + '\n'
+}
+
+/** Vorgewärmte Prozesse höchstens so lange halten, danach beenden (Speicher, Sitzungsstand). */
+export const CLAUDE_WARM_TTL_MS = 10 * 60_000
+/** Höchstens so viele vorgewärmte Prozesse gleichzeitig (älteste fliegen raus). */
+export const CLAUDE_WARM_MAX = 2
+
+interface WarmRun {
+  key: string
+  run: HarnessRun
+  timer: ReturnType<typeof setTimeout>
+}
+
 export class ClaudeCodeAdapter implements HarnessAdapter {
   readonly id = 'claude-code' as const
+  /** Je Thread höchstens ein vorgewärmter Prozess (Einfügereihenfolge = Alter). */
+  private warm = new Map<string, WarmRun>()
   constructor(private opts: ClaudeAdapterOptions = {}) {}
+
+  /** Alles, was den Prozess bestimmt, außer dem Auftrag: gleicher Schlüssel → vorgewärmter Prozess passt. */
+  private warmKey(input: HarnessRunInput): string {
+    const { prompt: _prompt, ...rest } = input
+    return JSON.stringify({ ...rest, perms: permissionsForRun(input.projectId), bin: this.bin(), extra: this.opts.extraArgs ?? [] })
+  }
+
+  prewarm(input: HarnessRunInput): void {
+    // Nur lokal: entfernte Läufe gehen über eine Boot-Präambel auf stdin
+    if (input.location.kind !== 'local') return
+    const key = this.warmKey(input)
+    const cur = this.warm.get(input.threadId)
+    if (cur && cur.key === key && cur.run.alive?.()) return
+    void this.discardWarm(input.threadId)
+    while (this.warm.size >= CLAUDE_WARM_MAX) void this.discardWarm(this.warm.keys().next().value!)
+    const run = this.spawn(input, true)
+    if (!run.send) {
+      void run.stop()
+      return
+    }
+    const timer = setTimeout(() => void this.discardWarm(input.threadId), CLAUDE_WARM_TTL_MS)
+    timer.unref?.()
+    this.warm.set(input.threadId, { key, run, timer })
+  }
+
+  /** Beendet vorgewärmte Prozesse; das Versprechen erfüllt sich, wenn sie weg sind (Temp-Konfiguration aufgeräumt). */
+  async discardWarm(threadId?: string): Promise<void> {
+    const stops: Promise<void>[] = []
+    for (const id of threadId ? [threadId] : [...this.warm.keys()]) {
+      const w = this.warm.get(id)
+      if (!w) continue
+      this.warm.delete(id)
+      clearTimeout(w.timer)
+      stops.push(w.run.stop().catch(() => {}))
+    }
+    await Promise.all(stops)
+  }
+
+  warmCount(): number {
+    return this.warm.size
+  }
 
   private bin(): string | null {
     return this.opts.binary ?? findBinary('claude')
@@ -298,6 +359,20 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 
   start(input: HarnessRunInput): HarnessRun {
+    const w = this.warm.get(input.threadId)
+    if (w) {
+      this.warm.delete(input.threadId)
+      clearTimeout(w.timer)
+      if (w.key === this.warmKey(input) && w.run.alive?.() && w.run.send) {
+        w.run.send(claudeStreamJsonPrompt(input.prompt))
+        return w.run
+      }
+      void w.run.stop().catch(() => {})
+    }
+    return this.spawn(input, false)
+  }
+
+  private spawn(input: HarnessRunInput, warm: boolean): HarnessRun {
     const bin = this.bin() ?? 'claude'
     const parser = new ClaudeStreamParser()
     const perms = permissionsForRun(input.projectId)
@@ -326,12 +401,12 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     return spawnJsonlRun({
       label: 'Claude Code',
       cmd: bin,
-      args: buildClaudeArgs(input, this.opts.extraArgs, cfgPath, permArgs),
+      args: buildClaudeArgs(input, this.opts.extraArgs, cfgPath, permArgs, warm),
       cwd: input.location.cwd,
       location: input.location,
       // decision_request/permission_request blockieren bis zur Antwort des Nutzers → MCP-Timeout auf 24 h
       env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...input.env },
-      stdin: input.prompt,
+      ...(warm ? { deferStdin: true } : { stdin: input.prompt }),
       onJson: (o) => parser.parse(o),
       onClose: () => {
         cleanup()

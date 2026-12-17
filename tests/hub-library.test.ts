@@ -73,6 +73,8 @@ describe('Bibliothek', () => {
     expect(a.kind).toBe('markdown')
     expect(a.path.endsWith('index.html')).toBe(true)
     expect(versionPreview(a.id, 1).html).toContain('&lt;script&gt;')
+    // Quelltext für die gerenderte Vorschau (react-markdown ohne rohes HTML)
+    expect(versionPreview(a.id, 1).markdown).toBe('# Titel\n<script>x</script>')
     const bin = join(files, 'daten.bin')
     writeFileSync(bin, Buffer.from([1, 2, 3]))
     const b = importFile({ projectId, filePath: bin, title: 'Rohdaten' })

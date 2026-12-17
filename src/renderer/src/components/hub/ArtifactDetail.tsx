@@ -1,5 +1,6 @@
 // Detailansicht eines Artefakts: Vorschau (aktuell über leitstand-artifact://, ältere Versionen abgeschottet per srcdoc),
 // Versionen (hochladen, ansehen, wiederherstellen) und Kommentare, die an den erzeugenden Thread bzw. den Projekt-Chat gehen.
+import { Markdown } from '../Markdown'
 import { useEffect, useState } from 'react'
 import { Columns2, ExternalLink, RotateCcw, Send, Upload, Wand2 } from 'lucide-react'
 import type { HarnessId } from '@shared/types'
@@ -30,7 +31,23 @@ export function continueArtifactPrompt(a: Pick<HubArtifact, 'id' | 'title' | 've
   ].join('\n')
 }
 
+/** Markdown-Artefakte gerendert wie im Chat statt als Rohtext im iframe. */
+function MarkdownPreview({ text }: { text: string }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto bg-surface">
+      <div className="mx-auto max-w-[48rem] px-8 py-6">
+        <Markdown text={text} />
+      </div>
+    </div>
+  )
+}
+
 function CurrentPreview({ artifact }: { artifact: HubArtifact }) {
+  if (artifact.kind === 'markdown') return <OldPreview artifactId={artifact.id} version={artifact.version} />
+  return <CurrentFramePreview artifact={artifact} />
+}
+
+function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
   const [url, setUrl] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
@@ -68,6 +85,7 @@ function OldPreview({ artifactId, version }: { artifactId: string; version: numb
         <Spinner />
       </div>
     )
+  if (p.kind === 'markdown' && p.markdown !== undefined) return <MarkdownPreview text={p.markdown} />
   if (p.html !== undefined) return <iframe title={`Version ${version}`} srcDoc={p.html} sandbox="" className="h-full w-full flex-1 border-0 bg-white" />
   if (p.dataUrl) return <img src={p.dataUrl} alt={`Version ${version}`} className="m-auto max-h-full max-w-full object-contain" />
   if (p.url)

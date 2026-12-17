@@ -1,22 +1,17 @@
 // Eingabefeld nach claude.ai: Textfeld oben, darunter links „+“ (Dateien, Bilder, Kontext), rechts die Fußzeile
 // (Harness/Modell/Aufwand, Nutzungsring), Diktieren und Senden bzw. Stopp. Enter sendet, Shift+Enter bricht um.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUp, BookText, FileText, Image as ImageIcon, Mic, Paperclip, Plus, X } from 'lucide-react'
+import { ArrowUp, BookText, Image as ImageIcon, Mic, Paperclip, Plus } from 'lucide-react'
 import type { DictationAvailability, DictationEvent } from '@shared/api/dictation'
-import { friendlyError, invoke, onUiEvent } from '../lib/api'
+import { ATTACHMENT_MAX_BYTES, isImagePath, joinAttachments, type MessageAttachment } from '@shared/attachments'
+import { friendlyError, invoke, onUiEvent, pathForFile } from '../lib/api'
+import { AttachmentTile } from './Attachments'
 import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, type MenuEntry } from './Menu'
 
-interface Attachment {
-  id: string
-  kind: 'file' | 'image' | 'doc'
-  label: string
-  /** Pfad bei Dateien/Bildern. */
-  path?: string
-  /** Inhalt bei Kontext-Dokumenten. */
-  content?: string
-}
+/** Anhang im Eingabefeld: Datei/Bild (schon in den Anhang-Ordner kopiert) oder Kontext-Dokument. */
+type Attachment = MessageAttachment & { id: string; size?: number; pages?: number | null }
 
 interface Props {
   placeholder: string
@@ -31,23 +26,10 @@ interface Props {
   initial?: string
   /** Projekt für „Kontext“ im Plus-Menü. */
   projectId?: string | null
+  /** Eingabefeld bekommt den Fokus (z. B. Harness vorwärmen). */
+  onFocus?: () => void
 }
 
-const CONTEXT_LIMIT = 12_000
-
-/** Hängt Anhänge als Text an: Pfade für Dateien/Bilder (die Harness liest sie selbst), Inhalt für Kontext-Docs. */
-function withAttachments(text: string, list: Attachment[]): string {
-  if (!list.length) return text
-  const files = list.filter((a) => a.kind !== 'doc')
-  const docs = list.filter((a) => a.kind === 'doc')
-  let out = text
-  if (files.length) out += '\n\nAnhänge (lokale Pfade):\n' + files.map((a) => `- ${a.path}${a.kind === 'image' ? ' (Bild)' : ''}`).join('\n')
-  for (const d of docs) {
-    const body = (d.content ?? '').length > CONTEXT_LIMIT ? d.content!.slice(0, CONTEXT_LIMIT) + '\n…(gekürzt)' : (d.content ?? '')
-    out += `\n\n---\nKontext aus „${d.label}“:\n\n${body}`
-  }
-  return out
-}
 
 type Recognition = {
   lang: string
@@ -204,7 +186,7 @@ function useDictation(onText: (t: string) => void) {
   return { listening, broken, hint, interim, start, stop }
 }
 
-export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, projectId }: Props) {
+export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, projectId, onFocus }: Props) {
   const [text, setText] = useState(initial ?? '')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -226,7 +208,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   const send = async () => {
     const t = text.trim()
     if ((!t && !attachments.length) || disabled) return
-    const full = withAttachments(t || 'Siehe Anhänge.', attachments)
+    const full = joinAttachments(t || 'Siehe Anhänge.', attachments)
     const keep = attachments
     setText('')
     setAttachments([])
@@ -237,12 +219,47 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     }
   }
 
+  /** Kopiert Dateien in den Anhang-Ordner (bleiben erhalten, auch wenn das Original verschwindet) und zeigt sie als Kacheln. */
+  const importPaths = async (paths: string[]) => {
+    if (!paths.length) return
+    const res = await invoke('attachments.import', paths).catch((e) => (toast.error(friendlyError(e)), []))
+    const ok = res.filter((r) => r.path)
+    for (const r of res.filter((x) => x.error)) toast.error(`${r.name}: ${r.error}`)
+    setAttachments((a) => [...a, ...ok.map<Attachment>((r) => ({ id: r.path!, kind: isImagePath(r.name) ? 'image' : 'file', path: r.path!, name: r.name, size: r.size }))])
+    ref.current?.focus()
+    // Seitenzahl für PDFs nachreichen (Kachel zeigt „PDF · 2 Seiten“ wie an der gesendeten Nachricht)
+    const pdfs = ok.filter((r) => /\.pdf$/i.test(r.name)).map((r) => r.path!)
+    if (pdfs.length) {
+      const infos = await invoke('attachments.info', pdfs).catch(() => [])
+      setAttachments((list) => list.map((x) => ({ ...x, pages: infos.find((i) => x.kind !== 'doc' && i.path === x.path)?.pages ?? x.pages })))
+    }
+  }
+
   const addFiles = async (kind: 'files' | 'images') => {
     const paths = await invoke('ui.pickFiles', kind).catch(() => [] as string[])
-    if (!paths.length) return
-    setAttachments((a) => [...a, ...paths.map<Attachment>((p) => ({ id: p, kind: kind === 'images' ? 'image' : 'file', label: p.split('/').pop() ?? p, path: p }))])
-    ref.current?.focus()
+    await importPaths(paths)
   }
+
+  /** Gezogene oder eingefügte Dateien: mit Pfad kopieren, ohne Pfad (Screenshot aus der Zwischenablage) als Daten speichern. */
+  const addDropped = async (files: File[]) => {
+    const withPath: string[] = []
+    for (const f of files) {
+      const p = pathForFile(f)
+      if (p) withPath.push(p)
+      else if (f.size > ATTACHMENT_MAX_BYTES) toast.error(`${f.name || 'Datei'}: Zu groß (höchstens ${Math.round(ATTACHMENT_MAX_BYTES / 1024 / 1024)} MB)`)
+      else {
+        const buf = new Uint8Array(await f.arrayBuffer())
+        let bin = ''
+        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+        const ext = f.type === 'image/jpeg' ? 'jpg' : (f.type.split('/')[1] ?? 'png')
+        const r = await invoke('attachments.saveData', f.name || `Bild-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`, btoa(bin)).catch((e) => ({ name: f.name, error: friendlyError(e), path: undefined, size: undefined }))
+        if (r.error || !r.path) toast.error(`${r.name}: ${r.error ?? 'nicht gespeichert'}`)
+        else setAttachments((a) => [...a, { id: r.path!, kind: f.type.startsWith('image/') ? 'image' : 'file', path: r.path!, name: r.name, size: r.size }])
+      }
+    }
+    await importPaths(withPath)
+  }
+  const [dragOver, setDragOver] = useState(false)
 
   const plusItems = (): MenuEntry[] => [
     { label: 'Dateien hinzufügen', icon: <Paperclip size={15} />, onSelect: () => void addFiles('files') },
@@ -262,19 +279,35 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
       className={cx(
         'flex flex-col border border-line2 bg-surface transition-shadow focus-within:border-line3',
         lg ? 'gap-3 rounded-[20px] px-4 pt-4 pb-3 shadow-[0_4px_20px_rgba(0,0,0,0.05)]' : sm ? 'gap-2 rounded-[16px] px-3 pt-2.5 pb-2' : 'gap-2.5 rounded-[18px] px-3.5 pt-3 pb-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]',
-        'focus-within:shadow-[0_4px_22px_rgba(0,0,0,0.08)]'
+        'focus-within:shadow-[0_4px_22px_rgba(0,0,0,0.08)]',
+        dragOver && 'border-accent! bg-hover'
       )}
+      onDragOver={(e) => {
+        if (disabled || !e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragOver(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false)
+      }}
+      onDrop={(e) => {
+        if (disabled || !e.dataTransfer.files.length) return
+        e.preventDefault()
+        setDragOver(false)
+        void addDropped([...e.dataTransfer.files])
+      }}
+      onPaste={(e) => {
+        // Bilder und Dateien aus der Zwischenablage (z. B. Screenshot) als Anhang; reiner Text bleibt normales Einfügen
+        const files = [...e.clipboardData.files]
+        if (disabled || !files.length) return
+        e.preventDefault()
+        void addDropped(files)
+      }}
     >
       {attachments.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2 pt-1">
           {attachments.map((a) => (
-            <span key={a.id} className="flex max-w-[260px] items-center gap-1.5 rounded-lg border border-line bg-raised py-1 pr-1 pl-2 text-xs text-text2" title={a.path ?? a.label}>
-              {a.kind === 'image' ? <ImageIcon size={13} /> : a.kind === 'doc' ? <BookText size={13} /> : <FileText size={13} />}
-              <span className="truncate">{a.label}</span>
-              <button aria-label={`${a.label} entfernen`} className="flex h-5 w-5 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink" onClick={() => setAttachments((l) => l.filter((x) => x.id !== a.id))}>
-                <X size={12} />
-              </button>
-            </span>
+            <AttachmentTile key={a.id} a={a} info={a.kind === 'doc' ? undefined : { path: a.path, exists: true, size: a.size ?? null, type: a.kind === 'image' ? 'image' : 'file', pages: a.pages ?? null }} onRemove={() => setAttachments((l) => l.filter((x) => x.id !== a.id))} />
           ))}
         </div>
       )}
@@ -286,6 +319,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
         aria-label={placeholder}
         placeholder={placeholder}
         onChange={(e) => setText(e.target.value)}
+        onFocus={onFocus}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()

@@ -6,9 +6,11 @@
 //
 // Live-Text: Teil-Text erzeugt einmal message.created (leere Nachricht) und danach message.delta mit dem
 // jeweils NEUEN Textstück (anhängen). Der fertige Text steht anschließend in der DB, dazu kommt thread.updated.
+import { splitAttachments } from '@shared/attachments'
+import { mark, startClock, takeTiming, timingLine } from './timing'
 import type { SendToThreadOptions, StartThreadInput } from '@shared/ipc'
 import type { ChecklistState, HarnessId, Message, MessageKind, MessageRole, RoutingResolution, Thread, ThreadStatus } from '@shared/types'
-import { HARNESS_LABELS } from '@shared/types'
+import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { emitUi, internal } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { HARNESS_EFFORTS, type ThreadSessionInfo } from '@shared/api/phase2'
@@ -17,7 +19,7 @@ import { nowIso } from '../db/db'
 import { getAdapter } from '../harness/registry'
 import { refreshExpiringTokens } from '../hub/connector-oauth'
 import { getActiveConnectors } from '../hub/connectors'
-import { assertLocationSupported, type HarnessEvent, type HarnessRun, workLocationFor } from '../harness/types'
+import { assertLocationSupported, type HarnessEvent, type HarnessRun, type HarnessRunInput, type WorkLocation, workLocationFor } from '../harness/types'
 import { getMcpEndpoint } from '../mcp/endpoint'
 import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
 import { savedRemoteHarnesses } from '../locations/remote-harness'
@@ -255,9 +257,68 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
         console.error('[threads] Offene Karten nicht abgebrochen:', err)
       }
       resolveDone()
+      // Nächste Nachricht ohne Startzeit der CLI: Prozess gleich vorwärmen (nicht nach Stopp oder Gerätewechsel)
+      if (!ar.stopping) void prewarmThread(threadId)
     }
   })()
   return ar
+}
+
+/** Eingaben eines Laufs; dieselbe Funktion baut die Eingaben fürs Vorwärmen, damit der Schlüssel übereinstimmt. */
+function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSessionId: string | null, mcp: { url: string; token: string }, extraMcp: McpServerSpec[]): HarnessRunInput {
+  return {
+    threadId: t.id,
+    projectId: t.projectId,
+    location,
+    prompt: opts.prompt,
+    systemContext: buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local') }),
+    model: t.model,
+    effort: t.effort,
+    resumeSessionId,
+    mcp,
+    extraMcp
+  }
+}
+
+/**
+ * Startet den Harness-Prozess für die nächste Folge-Nachricht schon jetzt (nur Adapter mit prewarm, nur lokal, nur mit
+ * Sitzung). Spart beim Absenden den Start der CLI samt Hooks und MCP. Fehler sind egal: dann startet der Lauf normal.
+ */
+export async function prewarmThread(threadId: string): Promise<void> {
+  try {
+    const repo = getRepo()
+    const t = repo.getThread(threadId)
+    if (!t || !t.sessionId || active.has(threadId) || moving.has(threadId)) return
+    const adapter = getAdapter(t.harness)
+    if (!adapter.prewarm) return
+    const project = repo.getProject(t.projectId)
+    if (!project) return
+    assertProjectUnlocked(project.id)
+    const location = workLocationFor(project.location, t.worktreePath ?? project.path)
+    if (location.kind !== 'local') return
+    const mcp = getMcpEndpoint({ projectId: t.projectId, threadId: t.id })
+    const extraMcp = await activeConnectors(t.projectId)
+    // Zwischen den awaits kann ein Lauf gestartet worden sein
+    const now = repo.getThread(threadId)
+    if (!now || active.has(threadId) || moving.has(threadId) || shuttingDown || now.sessionId !== t.sessionId) return
+    adapter.prewarm(runInput(now, location, { prompt: '', resume: true }, now.sessionId, mcp, extraMcp))
+  } catch (err) {
+    console.warn('[threads] Vorwärmen übersprungen:', (err as Error).message)
+  }
+}
+
+/** Vorgewärmte Prozesse aller Harnesses beenden (App-Ende, Thread verschoben, Projekt gelöscht). */
+/** App wird beendet: kein neues Vorwärmen mehr (ein noch laufendes prewarmThread würde sonst danach starten). */
+let shuttingDown = false
+
+export async function discardWarmRuns(threadId?: string): Promise<void> {
+  if (!threadId) shuttingDown = true
+  await Promise.all(HARNESS_IDS.map((id) => getAdapter(id).discardWarm?.(threadId)))
+}
+
+/** Gibt es gerade vorgewärmte Prozesse (für das App-Ende)? */
+export function warmRunCount(): number {
+  return HARNESS_IDS.reduce((n, id) => n + (getAdapter(id).warmCount?.() ?? 0), 0)
 }
 
 async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOptions } | void> {
@@ -278,18 +339,10 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   assertLocationSupported(location)
   const resumeSessionId = opts.resume ? t.sessionId : null
   t = patchThread(t.id, { status: 'running', stepText: resumeSessionId ? 'Setzt fort …' : 'Startet …' })
-  const run = adapter.start({
-    threadId: t.id,
-    projectId: t.projectId,
-    location,
-    prompt: opts.prompt,
-    systemContext: buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local') }),
-    model: t.model,
-    effort: t.effort,
-    resumeSessionId,
-    mcp,
-    extraMcp: await activeConnectors(t.projectId)
-  })
+  const extraMcp = await activeConnectors(t.projectId)
+  mark(t.id, 'connectors')
+  const run = adapter.start(runInput(t, location, opts, resumeSessionId, mcp, extraMcp))
+  mark(t.id, 'spawn')
   ar.run = run
 
   // Zustand dieses Laufs
@@ -324,10 +377,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     }
     switch (e.type) {
       case 'session':
+        mark(t.id, 'session')
         if (e.sessionId && e.sessionId !== repo.getThread(t.id)?.sessionId) repo.updateThread(t.id, { sessionId: e.sessionId })
         if (e.sessionId) saveThreadSession(t.id, t.harness, e.sessionId)
         break
       case 'text':
+        mark(t.id, 'firstText')
         if (e.partial) {
           if (!streamMsg) {
             const m = addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'text', content: '', meta: { harness: t.harness, streaming: true } })
@@ -397,8 +452,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       case 'result':
         finalizeStream()
         result = { text: e.text, isError: !!e.isError }
-        if (e.costUsd !== undefined || e.durationMs !== undefined || e.inputTokens !== undefined || e.outputTokens !== undefined)
-          repo.addEvent('thread.run', { costUsd: e.costUsd, durationMs: e.durationMs, inputTokens: e.inputTokens, outputTokens: e.outputTokens, harness: t.harness }, t.projectId, t.id)
+        mark(t.id, 'done')
+        const timing = takeTiming(t.id)
+        // Zeiten stehen immer im thread.run-Ereignis; ins Protokoll nur für Messläufe (Testinstanz oder LEITSTAND_TIMING=1)
+        if (timing && (process.env.LEITSTAND_TEST === '1' || process.env.LEITSTAND_TIMING === '1')) console.log(timingLine(t.id, t.harness, timing))
+        if (e.costUsd !== undefined || e.durationMs !== undefined || e.inputTokens !== undefined || e.outputTokens !== undefined || timing)
+          repo.addEvent('thread.run', { costUsd: e.costUsd, durationMs: e.durationMs, inputTokens: e.inputTokens, outputTokens: e.outputTokens, harness: t.harness, timing }, t.projectId, t.id)
         break
       case 'error':
         finalizeStream()
@@ -645,6 +704,7 @@ async function planLimitFallback(t: Thread, opts: RunOptions, resetsAt: string |
 // Öffentliche Funktionen (Vertrag)
 
 export async function startThread(opts: StartThreadOptions): Promise<Thread> {
+  const t0 = performance.now()
   initThreadManager()
   const repo = getRepo()
   const project = repo.getProject(opts.projectId)
@@ -659,12 +719,15 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
     (await resolveRouting({ projectId: opts.projectId, prompt: opts.prompt, taskKind: opts.taskKind, explicitHarness: opts.harness, explicitModel: opts.model }))
   let t = repo.createThread({
     projectId: opts.projectId,
-    title: opts.title.trim() || clip(opts.prompt.trim(), 60) || 'Neuer Thread',
+    // Titel aus dem sichtbaren Text, nie aus dem Anhang-Block mit Pfaden
+    title: opts.title.trim() || clip(splitAttachments(opts.prompt).text.trim(), 60) || 'Neuer Thread',
     harness: routing.harness,
     model: routing.model ?? opts.model ?? null,
     effort: routing.effort,
     taskKind: routing.taskKind ?? opts.taskKind ?? null
   })
+  startClock(t.id, t0)
+  mark(t.id, 'routing')
   repo.setSetting(fallbackKey(t.id), routing.fallback ?? [])
   try {
     recordRoutingDecision(t.id, t.projectId, routing)
@@ -680,11 +743,33 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   }
 
   const wd = await prepareWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: t.projectId, threadId: t.id, title: t.title, location: project.location })
+  mark(t.id, 'workdir')
   t = patchThread(t.id, { worktreePath: wd.path, branch: wd.branch })
   statusLine(t, wd.note, { workdir: wd.kind, path: wd.path, branch: wd.branch })
 
   launch(t.id, { prompt: opts.prompt, resume: false, reason: routing.reason, workdirNote: wd.kind === 'project' ? wd.note : null })
   return repo.getThread(t.id)!
+}
+
+/**
+ * Neuer Durchgang: eine fertige Checkliste bleibt als Stand beim vorigen Durchgang im Verlauf stehen (Status-Nachricht
+ * mit meta.checklistSnapshot) und die aktuelle wird geleert. Eine unfertige läuft im neuen Durchgang weiter.
+ */
+export function closeChecklistTurn(t: Thread): void {
+  if (active.has(t.id)) return // läuft noch: die Nachricht reiht sich ein, der Durchgang ist nicht zu Ende
+  const repo = getRepo()
+  const items = repo.getChecklist(t.id)
+  if (!items.length || items.some((i) => i.state !== 'done')) return
+  addMsg({
+    projectId: t.projectId,
+    threadId: t.id,
+    role: 'system',
+    kind: 'status',
+    content: `Checkliste: ${items.length} von ${items.length} erledigt`,
+    meta: { checklistSnapshot: true, items: items.map((i) => ({ id: i.id, text: i.text, state: i.state })) }
+  })
+  repo.setChecklist(t.id, [])
+  emitUi({ type: 'checklist.updated', projectId: t.projectId, threadId: t.id })
 }
 
 export async function sendToThread(threadId: string, text: string, opts?: SendToThreadOptions & { from?: 'user' | 'coordinator' }): Promise<void> {
@@ -694,6 +779,8 @@ export async function sendToThread(threadId: string, text: string, opts?: SendTo
   if (!t) throw new Error('Thread nicht gefunden')
   assertProjectUnlocked(t.projectId)
   assertNotMoving(threadId)
+  if (!active.has(threadId)) startClock(threadId) // eingereihte Nachricht: die Uhr des laufenden Laufs nicht zurücksetzen
+  closeChecklistTurn(t)
   addMsg({ projectId: t.projectId, threadId, role: opts?.from === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: text })
   patchThread(threadId, { unread: false })
 
@@ -703,6 +790,7 @@ export async function sendToThread(threadId: string, text: string, opts?: SendTo
     const to: HarnessId = opts.harness
     const mode = opts.switchMode ?? 'once'
     if (active.has(threadId)) await stopRun(threadId)
+    await discardWarmRuns(threadId) // vorgewärmter Prozess der alten Harness
     try {
       recordHarnessSwitch(threadId, to, mode)
     } catch (err) {
@@ -748,6 +836,8 @@ export async function stopThread(threadId: string, opts?: { reason?: string; /**
   const repo = getRepo()
   const t = repo.getThread(threadId)
   if (!t) throw new Error('Thread nicht gefunden')
+  // Gestoppt oder für den Gerätewechsel angehalten: kein vorgewärmter Prozess bleibt stehen
+  await discardWarmRuns(threadId)
   const wasRunning = await stopRun(threadId)
   if (!wasRunning && !['running', 'queued', 'needs_you'].includes(t.status)) return
   if (opts?.forHandoff) {
@@ -794,8 +884,10 @@ export function isThreadActive(threadId: string): boolean {
 /** Threads, die gerade in ein anderes Projekt verschoben werden: in dieser Zeit startet kein Lauf. */
 const moving = new Set<string>()
 export function setThreadMoving(threadId: string, on: boolean): void {
-  if (on) moving.add(threadId)
-  else moving.delete(threadId)
+  if (on) {
+    moving.add(threadId)
+    void discardWarmRuns(threadId)
+  } else moving.delete(threadId)
 }
 function assertNotMoving(threadId: string): void {
   if (moving.has(threadId)) throw new Error('Der Thread wird gerade in ein anderes Projekt verschoben – gleich noch einmal versuchen.')
@@ -813,6 +905,7 @@ export async function waitForThreadIdle(threadId: string): Promise<void> {
 
 /** Beim Beenden der App: alle Läufe anhalten (Status 'stopped', später fortsetzbar). */
 export async function stopAllThreads(reason = 'Leitstand wurde beendet'): Promise<void> {
+  void discardWarmRuns()
   await Promise.all([...active.keys()].map((id) => stopThread(id, { reason }).catch(() => {})))
 }
 

@@ -1,4 +1,6 @@
 // Karten im Projekt-Chat: Thread-Status, Routing, Entscheidungen, Artefakte.
+import { splitAttachments } from '@shared/attachments'
+import { MessageAttachments } from '../../components/Attachments'
 import { useState } from 'react'
 import { AlertTriangle, Info, Trash2, Wrench } from 'lucide-react'
 import type { Artifact, Message, RoutingRule, RoutingSuggestion } from '@shared/types'
@@ -52,9 +54,11 @@ export function ChatMessage({ m, streaming, onEdit, onRetry }: { m: Message; str
   const thread = threads.find((t) => t.id === (str(m.meta.threadId) ?? decisionThreadId ?? m.threadId))
 
   if (m.role === 'user' && m.kind === 'text') {
+    const parts = splitAttachments(m.content)
     return (
-      <MessageShell id={m.id} text={m.content} align="end" reactions onEdit={onEdit ? () => onEdit(m.content) : undefined}>
-        <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] whitespace-pre-wrap animate-pop-in">{m.content}</div>
+      <MessageShell id={m.id} text={parts.text} align="end" reactions onEdit={onEdit ? () => onEdit(parts.text) : undefined}>
+        <MessageAttachments list={parts.attachments} />
+        {parts.text.trim() && <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap animate-pop-in">{parts.text}</div>}
       </MessageShell>
     )
   }

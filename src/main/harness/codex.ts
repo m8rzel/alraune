@@ -3,6 +3,7 @@
 // (developers.openai.com/codex, "Non-interactive mode"): Events thread.started, turn.started/completed/failed,
 // item.started/updated/completed mit item.type agent_message, reasoning, command_execution, file_change,
 // mcp_tool_call, web_search, todo_list, error.
+import { imagePathsOf } from '@shared/attachments'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -153,6 +154,8 @@ export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermission
   args.push(...extra.args)
   args.push(...codexSecretEnvArgs([...Object.keys(extra.env), ...(input.mcp?.url ? [TOKEN_ENV] : [])]))
   if (input.resumeSessionId) args.push('resume', input.resumeSessionId)
+  // Angehängte Bilder nativ übergeben (nur lokal, nur vorhandene Dateien). `--image=` statt `-i`: die Option ist variadisch.
+  if (input.location.kind === 'local') for (const img of imagePathsOf(input.prompt).filter((p) => existsSync(p))) args.push(`--image=${img}`)
   args.push('-') // Auftrag von stdin
   return args
 }

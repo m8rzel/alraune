@@ -197,7 +197,13 @@ export function versionPreview(artifactId: string, version: number): ArtifactVer
   if (!file.startsWith(artifactsRoot())) throw new Error('Ungültiger Pfad')
   if (!existsSync(file)) throw new Error('Die Dateien dieser Version fehlen')
   const ext = extname(file).toLowerCase()
-  if (v.kind === 'html' || v.kind === 'markdown') return { kind: v.kind, html: readFileSync(file, 'utf8') }
+  if (v.kind === 'markdown') {
+    // Quelltext liegt neben der erzeugten Vorschauseite (siehe Ablage oben)
+    const md = readdirSync(dirname(file)).find((f) => /\.(md|markdown)$/i.test(f))
+    const src = md ? join(dirname(file), md) : null
+    return { kind: v.kind, html: readFileSync(file, 'utf8'), ...(src && statSync(src).size < 2 * 1024 * 1024 ? { markdown: readFileSync(src, 'utf8') } : {}) }
+  }
+  if (v.kind === 'html') return { kind: v.kind, html: readFileSync(file, 'utf8') }
   if (v.kind === 'image' && IMAGE_MIME[ext]) return { kind: 'image', dataUrl: `data:${IMAGE_MIME[ext]};base64,${readFileSync(file).toString('base64')}` }
   if (TEXT_EXT.has(ext) && statSync(file).size < 2 * 1024 * 1024) return { kind: v.kind, html: textPage(basename(file), readFileSync(file, 'utf8')) }
   return { kind: v.kind, fileName: basename(file) }

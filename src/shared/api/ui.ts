@@ -18,12 +18,47 @@ export interface RecentRepo {
   updatedAt: string
 }
 
+export interface AttachmentImport {
+  /** Ursprünglicher Pfad (bzw. Name bei Daten ohne Pfad). */
+  source: string
+  /** Pfad der Kopie, wenn es geklappt hat. */
+  path?: string
+  name: string
+  size?: number
+  error?: string
+}
+
+export interface AttachmentInfo {
+  path: string
+  exists: boolean
+  size: number | null
+  type: 'image' | 'pdf' | 'text' | 'file'
+  pages: number | null
+}
+
+export type AttachmentPreview = { type: 'image'; dataUrl: string } | { type: 'text'; text: string; truncated: boolean }
+
 export interface UiApi {
   /** Setzt nativeTheme.themeSource, damit prefers-color-scheme und native Elemente folgen. */
   'ui.setThemeSource': (source: ThemeSource) => void
   'ui.account': () => AccountInfo
   /** Dateiauswahl für Anhänge im Composer. Leere Liste = abgebrochen. */
   'ui.pickFiles': (kind: 'files' | 'images') => string[]
+  /**
+   * Kopiert Dateien in den Anhang-Ordner von Leitstand, damit sie nicht verschwinden, wenn das Original gelöscht wird.
+   * Zu große oder fehlende Dateien kommen mit error zurück.
+   */
+  'attachments.import': (paths: string[]) => AttachmentImport[]
+  /** Speichert eingefügte oder gezogene Daten ohne Pfad (z. B. Screenshot aus der Zwischenablage). */
+  'attachments.saveData': (name: string, base64: string) => AttachmentImport
+  /** Größe, Typ, Seitenzahl (PDF) und ob die Datei noch da ist. */
+  'attachments.info': (paths: string[]) => AttachmentInfo[]
+  /** Vorschau: Bild als data-URL, Text als Auszug; sonst null (dann öffnen). */
+  'attachments.preview': (path: string) => AttachmentPreview | null
+  /** Öffnet die Datei mit dem Standardprogramm – nur Dokument- und Bildtypen, nie Programme oder Skripte. */
+  'attachments.open': (path: string) => boolean
+  /** Zeigt eine angehängte Datei im Finder (nur Dateien; öffnet nichts). */
+  'attachments.reveal': (path: string) => boolean
   /** Zeigt eine Datei oder einen Ordner im Finder. false = existiert nicht. */
   'ui.revealPath': (path: string) => boolean
   /** Öffnet einen Ordner im Finder (nur Ordner, keine Dateien). */

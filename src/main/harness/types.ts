@@ -58,6 +58,10 @@ export interface HarnessRun {
   stop(): Promise<void>
   /** Prozess-ID, falls vorhanden. */
   pid?: number
+  /** Nur bei vorgewärmten Läufen: schreibt den Auftrag an stdin und schließt es. */
+  send?(text: string): void
+  /** Nur bei vorgewärmten Läufen: läuft der Prozess noch? */
+  alive?(): boolean
 }
 
 export interface HarnessAdapter {
@@ -70,6 +74,15 @@ export interface HarnessAdapter {
    * eine Sitzung offen halten.
    */
   start(input: HarnessRunInput): HarnessRun
+  /**
+   * Optional: Prozess für die nächste Nachricht schon starten (Hooks, MCP, Sitzung laden), Auftrag kommt später.
+   * start() mit sonst gleichen Eingaben übernimmt ihn, sonst wird er verworfen. prompt wird ignoriert.
+   */
+  prewarm?(input: HarnessRunInput): void
+  /** Vorgewärmte Prozesse beenden: einen Thread oder alle. */
+  discardWarm?(threadId?: string): Promise<void>
+  /** Anzahl vorgewärmter Prozesse. */
+  warmCount?(): number
 }
 
 /** Erlaubte Zeichen für SSH-Hosts und Container-Namen (kein führendes „-“, damit nichts als Option gelesen wird). */

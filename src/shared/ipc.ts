@@ -94,6 +94,8 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubAp
   'threads.start': (input: StartThreadInput) => Thread
   'threads.send': (threadId: string, text: string, opts?: SendToThreadOptions) => void
   'threads.stop': (threadId: string) => void
+  /** Harness-Prozess für die nächste Nachricht vorwärmen (Thread geöffnet, Eingabefeld fokussiert). Still, ohne Fehler. */
+  'threads.prewarm': (threadId: string) => void
   'threads.resume': (threadId: string) => void
   'threads.setStatus': (threadId: string, status: ThreadStatus) => void
   'threads.setReminder': (threadId: string, at: string | null) => void
@@ -151,4 +153,6 @@ export interface PreloadBridge {
   invoke<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>): Promise<ApiResult<K>>
   onEvent(cb: (e: UiEvent) => void): () => void
   onPty(cb: (e: PtyDataEvent) => void): () => void
+  /** Pfad einer gezogenen Datei (Electron webUtils); leer, wenn sie keinen hat (z. B. aus der Zwischenablage). */
+  pathForFile(file: File): string
 }

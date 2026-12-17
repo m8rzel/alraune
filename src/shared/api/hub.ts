@@ -56,6 +56,8 @@ export interface ArtifactVersionPreview {
   kind: Artifact['kind']
   /** html/markdown: fertiges HTML für ein abgeschottetes iframe (srcdoc). */
   html?: string
+  /** markdown: der Quelltext, wenn er neben der Vorschauseite liegt (gerendert wie im Chat). */
+  markdown?: string
   /** image: data-URL. */
   dataUrl?: string
   /** link: URL. */

@@ -15,6 +15,7 @@ import { stopScheduler } from './hub/scheduler'
 import { registerDictationIpc } from './dictation/ipc'
 import { registerCoreIpc } from './ipc/core'
 import { registerUiIpc } from './ipc/ui'
+import { registerAttachmentsIpc } from './ipc/attachments'
 import { registerSearchIpc } from './ipc/search'
 import { registerLocationsIpc } from './locations/ipc'
 import { registerPhase2Ipc } from './permissions/ipc'
@@ -23,7 +24,7 @@ import { registerReviewIpc } from './review/ipc'
 import { registerGithubIpc } from './github/ipc'
 import { registerThreadIpc } from './threads/ipc'
 import { rememberRunningAtQuit } from './threads/interrupted'
-import { runningCount, stopAllThreads } from './threads/manager'
+import { discardWarmRuns, runningCount, stopAllThreads, warmRunCount } from './threads/manager'
 import { closeAllPtys } from './threads/pty'
 
 // Zweite Instanz für Tests/Gerätewechsel: LEITSTAND_DATA_DIR=/pfad npm run dev
@@ -109,6 +110,7 @@ app.whenReady().then(async () => {
   registerGithubIpc()
   registerHarnessLoginIpc()
   registerUiIpc()
+  registerAttachmentsIpc()
   registerSearchIpc()
   registerReviewIpc()
   registerProjectToolsIpc()
@@ -129,12 +131,15 @@ function installQuitHook(): void {
   app.on('before-quit', (e) => {
     closeAllPtys()
     stopScheduler()
-    if (quitting || runningCount() === 0) return
+    if (quitting || (runningCount() === 0 && warmRunCount() === 0)) return
     quitting = true
     e.preventDefault()
+    // Vorgewärmte Harness-Prozesse beenden (samt Temp-Konfiguration), auch wenn gerade nichts läuft
+    const warm = discardWarmRuns()
+    if (runningCount() === 0) return void warm.finally(() => app.quit())
     // Für den Hinweis nach dem Neustart: welche Threads liefen gerade
     rememberRunningAtQuit()
-    void stopAllThreads().finally(() => app.quit())
+    void Promise.all([warm, stopAllThreads()]).finally(() => app.quit())
   })
 }
 

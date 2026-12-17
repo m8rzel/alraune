@@ -208,6 +208,8 @@ export interface JsonlRunOptions {
   env?: Record<string, string | undefined>
   /** Wird an stdin geschrieben und dann geschlossen (z. B. der Auftrag). */
   stdin?: string
+  /** stdin offen lassen; der Auftrag kommt später über run.send() (vorgewärmter Prozess, nur lokal). */
+  deferStdin?: boolean
   /** Übersetzt eine JSON-Zeile in Events. Darf Zustand halten. */
   onJson: (obj: Record<string, any>) => HarnessEvent[]
   /** Nicht-JSON-Zeilen auf stdout (optional). */
@@ -298,7 +300,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
       child = spawn(o.cmd, o.args, {
         cwd: o.cwd,
         env: { ...process.env, PATH: childPathEnv(), ...o.env } as NodeJS.ProcessEnv,
-        stdio: [o.stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe']
+        stdio: [o.stdin !== undefined || o.deferStdin ? 'pipe' : 'ignore', 'pipe', 'pipe']
       })
     }
   } catch (err) {
@@ -338,6 +340,8 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
   } else if (o.stdin !== undefined && child.stdin) {
     child.stdin.on('error', () => {})
     child.stdin.end(o.stdin)
+  } else if (o.deferStdin && child.stdin) {
+    child.stdin.on('error', () => {})
   }
 
   const waitExit = (ms: number) =>
@@ -353,6 +357,14 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
   return {
     events: q,
     pid: child.pid,
+    ...(o.deferStdin && !remote
+      ? {
+          send(text: string) {
+            if (!exited && child.stdin && !child.stdin.writableEnded) child.stdin.end(text)
+          },
+          alive: () => !exited
+        }
+      : {}),
     async stop() {
       if (exited) return
       stopRequested = true

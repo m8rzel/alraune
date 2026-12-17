@@ -132,3 +132,8 @@ export async function run<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>)
     return false
   }
 }
+
+/** Pfad einer gezogenen Datei; leer ohne Pfad (Zwischenablage) oder ohne Brücke. */
+export function pathForFile(file: File): string {
+  return bridge?.pathForFile?.(file) ?? ''
+}
