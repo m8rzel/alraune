@@ -164,5 +164,30 @@ export const migrations: FeatureMigration[] = [
     updated_at TEXT NOT NULL
   );
   `
+  },
+  {
+    // Plugins (Format von Claude Code) und Marktplätze: Dateien unter <dataDir>/plugins bzw. <dataDir>/marketplaces
+    name: 'hub-6-plugins',
+    sql: `
+  CREATE TABLE hub_marketplaces (
+    name TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE hub_plugins (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    marketplace TEXT NOT NULL,
+    version TEXT,
+    description TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    off_harnesses TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  `
   }
 ]

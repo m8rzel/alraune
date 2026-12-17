@@ -99,6 +99,18 @@ export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath
 }
 
 /**
+ * Plugins der Leitstand-Bibliothek: ihre Fassung aus der Claude-Konfiguration für diesen Lauf abschalten (--settings,
+ * schreibt nichts) und die aktiven aus Leitstands Kopie laden (--plugin-dir). So greift die Auswahl je Thread.
+ */
+export function claudePluginArgs(input: HarnessRunInput): string[] {
+  if (input.location.kind !== 'local') return []
+  const args: string[] = []
+  if (input.managedPlugins?.length) args.push('--settings', JSON.stringify({ enabledPlugins: Object.fromEntries(input.managedPlugins.map((id) => [id, false])) }))
+  for (const p of input.plugins ?? []) args.push('--plugin-dir', p.dir)
+  return args
+}
+
+/**
  * Baut die Argumente. mcpConfigPath zeigt auf eine Datei mit Rechten 0600, damit das Token nicht in der
  * Prozessliste (ps) steht.
  */
@@ -126,6 +138,7 @@ export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = []
   // Projekt-Rechte (src/main/permissions): abgelehnte Muster, erlaubte Ordner. Variadisch, aber jeweils von einer Option gefolgt.
   if (perms?.disallowedTools.length) args.push('--disallowedTools', perms.disallowedTools.join(','))
   if (perms?.addDirs.length) args.push('--add-dir', ...perms.addDirs)
+  args.push(...claudePluginArgs(input))
   args.push(...extraArgs)
   // Variadische Option zuletzt; danach kommt kein Positionsargument (Auftrag über stdin).
   // Mit Leitstand-MCP keine Bash-Pauschalen: jeder Befehl geht über permission_request (Wrapper, Pfade und Optionen werden dort geprüft)

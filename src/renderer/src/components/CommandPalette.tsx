@@ -23,7 +23,8 @@ import {
   SquareStack,
   Sun,
   SunMoon,
-  BookOpen
+  BookOpen,
+  Puzzle
 } from 'lucide-react'
 import type { SearchHit } from '@shared/api/search'
 import { invoke } from '../lib/api'
@@ -147,6 +148,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       a('harness', 'Harnesses & Abos', <Server size={15} />, () => s.go('harness')),
       a('connectors', 'Connectors', <Plug size={15} />, () => s.go('connectors')),
       a('skills', 'Skills', <BookOpen size={15} />, () => s.go('skills')),
+      a('plugins', 'Plugins', <Puzzle size={15} />, () => s.go('plugins')),
       a('schedule', 'Geplante Aufgaben', <CalendarClock size={15} />, () => s.go('schedule')),
       a('onboarding', 'Einrichtung erneut zeigen', <Rocket size={15} />, () => setPref(PREF.onboardingDone, false))
     )

@@ -13,6 +13,7 @@ import { closeContent, contentVisible, getContent } from './lib/contentTabs'
 import { StoreProvider, useStore } from './lib/store'
 import { ConnectorsView } from './views/ConnectorsView'
 import { SkillsView } from './views/SkillsView'
+import { PluginsView } from './views/PluginsView'
 import { DocsView } from './views/DocsView'
 import { HarnessView } from './views/HarnessView'
 import { HomeView } from './views/HomeView'
@@ -159,6 +160,7 @@ function Shell() {
         {s.view === 'schedule' && <ScheduleView />}
         {s.view === 'connectors' && <ConnectorsView />}
         {s.view === 'skills' && <SkillsView />}
+        {s.view === 'plugins' && <PluginsView />}
         {s.view === 'settings' && <SettingsView />}
       </ErrorBoundary>
       <ErrorBoundary label="Der Dialog">

@@ -295,6 +295,89 @@ export interface SkillPickItem {
   tokens: number
 }
 
+export interface PluginComponents {
+  skills: number
+  commands: number
+  agents: number
+  /** Hooks führen Befehle ohne Rückfrage aus. */
+  hooks: boolean
+  mcp: boolean
+  lsp: boolean
+}
+
+/** Hooks, MCP- oder LSP-Server: Claude Code startet beim Laden Befehle ohne Rückfrage. */
+export const pluginRunsCommands = (c: PluginComponents): boolean => c.hooks || c.mcp || c.lsp
+/** Gründe für die Kennzeichnung in der Oberfläche. */
+export const pluginCommandKinds = (c: PluginComponents): string[] => [c.hooks && 'Hooks', c.mcp && 'MCP-Server', c.lsp && 'LSP-Server'].filter((x): x is string => !!x)
+
+/** Plugin im Format von Claude Code in der Leitstand-Bibliothek. */
+export interface PluginView {
+  /** <name>@<marktplatz> wie bei Claude Code */
+  id: string
+  name: string
+  marketplace: string
+  version: string | null
+  description: string
+  origin: string
+  enabled: boolean
+  offHarnesses: string[]
+  components: PluginComponents
+  missing: boolean
+  updatedAt: string
+}
+
+export interface MarketplaceView {
+  name: string
+  description: string
+  /** besitzer/repo, Git-Adresse oder „lokal“ */
+  source: string
+  canUpdate: boolean
+  origin: string
+  plugins: number
+  missing: boolean
+  updatedAt: string
+}
+
+export interface MarketplaceEntry {
+  marketplace: string
+  name: string
+  description: string
+  category: string | null
+  version: string | null
+  author: string | null
+  homepage: string | null
+  sourceKind: string
+  supported: boolean
+  installed: boolean
+}
+
+export interface MarketplaceCandidate {
+  name: string
+  source: string
+  plugins: number
+  exists: boolean
+  problem: string | null
+}
+
+export interface PluginCandidate {
+  id: string
+  name: string
+  marketplace: string
+  version: string | null
+  description: string
+  exists: boolean
+  problem: string | null
+}
+
+export interface PluginPickItem {
+  id: string
+  name: string
+  on: boolean
+  unavailable: string | null
+  /** ohne Skills: wirkt nur in Claude Code */
+  onlyClaude: boolean
+}
+
 /** Connector in einem Thread: im Projekt aktiv, für diese Harness zugelassen, im Thread an/aus. */
 export interface ThreadConnector {
   id: string
@@ -545,6 +628,25 @@ export interface HubApi {
   'hub.skills.scan': () => SkillCandidate[]
   'hub.skills.import': (paths: string[]) => { imported: SkillView[]; failed: { name: string; reason: string }[] }
   'hub.skills.forPick': (pick: ConnectorPick) => SkillPickItem[]
+  'hub.plugins.list': () => PluginView[]
+  'hub.plugins.setEnabled': (id: string, enabled: boolean) => PluginView
+  'hub.plugins.setOffHarnesses': (id: string, harnesses: string[]) => PluginView
+  /** Entfernen: Ordner wandert nach <Datenordner>/plugins-entfernt. */
+  'hub.plugins.uninstall': (id: string) => void
+  'hub.plugins.install': (marketplace: string, name: string) => PluginView
+  /** In Claude Code installierte Plugins (nur lesend). */
+  'hub.plugins.scanClaude': () => PluginCandidate[]
+  'hub.plugins.importClaude': (ids: string[]) => { imported: PluginView[]; failed: { name: string; reason: string }[] }
+  'hub.plugins.forPick': (pick: ConnectorPick) => PluginPickItem[]
+  'hub.plugins.setForPick': (pick: ConnectorPick, id: string, on: boolean) => PluginPickItem[]
+  'hub.marketplaces.list': () => MarketplaceView[]
+  /** „besitzer/repo“ oder https-Adresse; holt das Repo (öffentlich, ohne Anmeldung). */
+  'hub.marketplaces.add': (input: string) => MarketplaceView
+  'hub.marketplaces.update': (name: string) => MarketplaceView
+  'hub.marketplaces.remove': (name: string) => void
+  'hub.marketplaces.catalog': (name: string) => MarketplaceEntry[]
+  'hub.marketplaces.scanClaude': () => MarketplaceCandidate[]
+  'hub.marketplaces.importClaude': (names: string[]) => { imported: MarketplaceView[]; failed: { name: string; reason: string }[] }
   'hub.skills.setForPick': (pick: ConnectorPick, name: string, on: boolean) => SkillPickItem[]
   /** Connectors für das Plus-Menü (Thread, neuer Chat oder Koordinator). */
   'hub.connectors.forPick': (pick: ConnectorPick) => ThreadConnector[]

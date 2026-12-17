@@ -24,7 +24,8 @@ import {
   Settings,
   Shapes,
   SquareStack,
-  BookOpen
+  BookOpen,
+  Puzzle
 } from 'lucide-react'
 import { INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
@@ -353,6 +354,7 @@ function Rail() {
         {item('Harnesses & Abos', <Server size={17} strokeWidth={1.8} />, () => s.go('harness'), s.view === 'harness')}
         {item('Connectors', <Plug size={17} strokeWidth={1.8} />, () => s.go('connectors'), s.view === 'connectors')}
         {item('Skills', <BookOpen size={17} strokeWidth={1.8} />, () => s.go('skills'), s.view === 'skills')}
+        {item('Plugins', <Puzzle size={17} strokeWidth={1.8} />, () => s.go('plugins'), s.view === 'plugins')}
       </div>
       <div className="mt-auto pb-1">
         <AccountRow collapsed />
@@ -427,6 +429,7 @@ export function Sidebar() {
         <NavItem icon={<Server size={16} strokeWidth={1.8} />} label="Harnesses & Abos" active={s.view === 'harness'} onClick={() => s.go('harness')} />
         <NavItem icon={<Plug size={16} strokeWidth={1.8} />} label="Connectors" active={s.view === 'connectors'} onClick={() => s.go('connectors')} />
         <NavItem icon={<BookOpen size={16} strokeWidth={1.8} />} label="Skills" active={s.view === 'skills'} onClick={() => s.go('skills')} />
+        <NavItem icon={<Puzzle size={16} strokeWidth={1.8} />} label="Plugins" active={s.view === 'plugins'} onClick={() => s.go('plugins')} />
       </div>
 
       <InterruptedNotice />

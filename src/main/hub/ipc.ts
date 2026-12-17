@@ -21,6 +21,24 @@ import {
   setConnectorScope,
   setSecretCipher
 } from './connectors'
+import {
+  addMarketplace,
+  importClaudeMarketplaces,
+  importClaudePlugins,
+  installPlugin,
+  listMarketplaces,
+  listPlugins,
+  marketplaceCatalog,
+  pluginsForPick,
+  removeMarketplace,
+  scanClaudeMarketplaces,
+  scanClaudePlugins,
+  setPluginEnabled,
+  setPluginInPick,
+  setPluginOffHarnesses,
+  uninstallPlugin,
+  updateMarketplace
+} from './plugins'
 import { deleteSkill, getSkill, importSkills, listSkills, saveSkill, scanSkillSources, setSkillEnabled, setSkillInPick, setSkillOffHarnesses, skillsForPick } from './skills'
 import { addDocComment, createDoc, deleteDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
@@ -191,6 +209,22 @@ export function registerHubIpc(): void {
   handle('hub.skills.scan', () => scanSkillSources())
   handle('hub.skills.import', (paths) => importSkills(paths))
   handle('hub.skills.forPick', (pick) => skillsForPick(pick))
+  handle('hub.plugins.list', () => listPlugins())
+  handle('hub.plugins.setEnabled', (id, enabled) => setPluginEnabled(id, enabled))
+  handle('hub.plugins.setOffHarnesses', (id, harnesses) => setPluginOffHarnesses(id, harnesses))
+  handle('hub.plugins.uninstall', (id) => uninstallPlugin(id))
+  handle('hub.plugins.install', (marketplace, name) => installPlugin(marketplace, name))
+  handle('hub.plugins.scanClaude', () => scanClaudePlugins())
+  handle('hub.plugins.importClaude', (ids) => importClaudePlugins(ids))
+  handle('hub.plugins.forPick', (pick) => pluginsForPick(pick))
+  handle('hub.plugins.setForPick', (pick, id, on) => setPluginInPick(pick, id, on))
+  handle('hub.marketplaces.list', () => listMarketplaces())
+  handle('hub.marketplaces.add', (input) => addMarketplace(input))
+  handle('hub.marketplaces.update', (name) => updateMarketplace(name))
+  handle('hub.marketplaces.remove', (name) => removeMarketplace(name))
+  handle('hub.marketplaces.catalog', (name) => marketplaceCatalog(name))
+  handle('hub.marketplaces.scanClaude', () => scanClaudeMarketplaces())
+  handle('hub.marketplaces.importClaude', (names) => importClaudeMarketplaces(names))
   handle('hub.skills.setForPick', (pick, name, on) => setSkillInPick(pick, name, on))
   handle('hub.connectors.forPick', (pick) => connectorsForPick(pick))
   handle('hub.connectors.setForPick', (pick, id, on) => setConnectorInPick(pick, id, on))

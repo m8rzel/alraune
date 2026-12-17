@@ -35,6 +35,10 @@ export interface HarnessRunInput {
   extraMcp?: McpServerSpec[]
   /** Skills der Leitstand-Bibliothek (nur lokal): Claude Code lädt sie nativ, die übrigen bekommen sie im Systemkontext. */
   skills?: { name: string; description: string; dir: string }[]
+  /** Claude-Plugins der Leitstand-Bibliothek (nur Claude Code, nur lokal): Ordner für --plugin-dir. */
+  plugins?: { id: string; dir: string }[]
+  /** Von Leitstand verwaltete Plugin-IDs: ihre Fassung aus der Claude-Konfiguration wird für den Lauf abgeschaltet. */
+  managedPlugins?: string[]
   /** Für Gerätewechsel/Tests: andere Umgebungsvariablen. */
   env?: Record<string, string>
   /**

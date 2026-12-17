@@ -21,6 +21,7 @@ import { readableToolStep } from '../harness/util'
 import { refreshExpiringTokens } from '../hub/connector-oauth'
 import { getActiveConnectors, adoptDraftConnectors } from '../hub/connectors'
 import { activeSkills, adoptDraftSkills, skillsContextNote } from '../hub/skills'
+import { activePlugins, adoptDraftPlugins, managedPluginIds } from '../hub/plugins'
 import { assertLocationSupported, type HarnessEvent, type HarnessRun, type HarnessRunInput, type WorkLocation, workLocationFor } from '../harness/types'
 import { connectorProxyUrl, getMcpEndpoint, releaseMcpThread, reserveMcpThread } from '../mcp/endpoint'
 import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
@@ -280,7 +281,11 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
 /** Eingaben eines Laufs; dieselbe Funktion baut die Eingaben fürs Vorwärmen, damit der Schlüssel übereinstimmt. */
 function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSessionId: string | null, mcp: { url: string; token: string }, extraMcp: McpServerSpec[], skillPick?: ConnectorPick): HarnessRunInput {
   // Skills liegen auf diesem Mac: nur für lokale Läufe (entfernte Rechner kämen an die Dateien nicht heran)
-  const skills = location.kind === 'local' ? activeSkills(skillPick ?? { kind: 'thread', threadId: t.id }, t.harness) : []
+  const pick: ConnectorPick = skillPick ?? { kind: 'thread', threadId: t.id }
+  const local = location.kind === 'local'
+  const plugins = local ? activePlugins(pick, t.harness) : []
+  // Claude Code lädt Plugins vollständig; die übrigen Harnesses bekommen die Skills daraus
+  const skills = local ? [...activeSkills(pick, t.harness), ...(t.harness === 'claude-code' ? [] : plugins.flatMap((p) => p.skills))] : []
   const base = buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local') })
   return {
     threadId: t.id,
@@ -290,6 +295,7 @@ function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSes
     // Claude Code lädt Skills selbst (--add-dir); die übrigen bekommen die Übersicht mit Pfaden
     systemContext: t.harness === 'claude-code' || !skills.length ? base : `${base}\n\n${skillsContextNote(skills)}`,
     skills,
+    ...(t.harness === 'claude-code' && local ? { plugins: plugins.map((p) => ({ id: p.id, dir: p.dir })), managedPlugins: managedPluginIds() } : {}),
     model: t.model,
     effort: t.effort,
     resumeSessionId,
@@ -867,6 +873,7 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   if (opts.fromDraft) {
     adoptDraftConnectors(t.projectId, t.id)
     adoptDraftSkills(t.projectId, t.id)
+    adoptDraftPlugins(t.projectId, t.id)
   }
   try {
     recordRoutingDecision(t.id, t.projectId, routing)
