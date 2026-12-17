@@ -146,7 +146,8 @@ const THREAD_RULES = `# Regeln für diesen Thread (Leitstand)
   Anbieter-Kontos.
 - Mehrseitige Designs (App-Screens wie Startseite/Login/Unterseiten, Folien, Themen zu einem Oberthema) als Design
   mit Boards: design_create, design_read, design_set_board (ein Board ändern), design_add_board, design_update
-  (umbenennen, gruppieren, ordnen). Ein Design nie mit artifact_update überschreiben.
+  (umbenennen, gruppieren, ordnen). Kommentare zu einem Design mit design_comments lesen, nach dem Umsetzen
+  design_resolve_comment mit kurzer Notiz. Ein Design nie mit artifact_update überschreiben.
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
 

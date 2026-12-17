@@ -96,7 +96,7 @@ function ArtifactContent({ scope, tabId, title, artifactId }: { scope: string; t
         </a>
       )}
       {/* Abgeschottet: eigenes Schema, ohne allow-same-origin */}
-      {url && design && <DesignViewer key={nonce} artifactId={a.id} version={a.version} />}
+      {url && design && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} />}
       {url && a.kind !== 'link' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
       {detail && <ArtifactDetail artifact={detail} onClose={() => setDetail(null)} onChanged={() => setNonce((n) => n + 1)} />}
     </div>

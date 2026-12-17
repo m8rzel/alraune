@@ -5,10 +5,10 @@ import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { setDispatcherForTests } from '../src/main/hub/dispatch'
-import { boardIdFor, changeDesign, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
-import { addComment, artifactCommentText, getHubArtifact, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
+import { addDesignComment, boardIdFor, changeDesign, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
+import { addComment, artifactCommentText, getHubArtifact, listComments, resolveComment, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
 import { duplicateArtifact } from '../src/main/hub/library-browse'
-import { changeDesignForTool, createDesignForTool, readArtifactForTool, readDesignForTool, updateArtifactForTool } from '../src/main/mcp/tools'
+import { changeDesignForTool, createDesignForTool, designCommentsForTool, readArtifactForTool, resolveDesignCommentForTool, readDesignForTool, updateArtifactForTool } from '../src/main/mcp/tools'
 import { isEditableBoard, resolveArtifactFile } from '../src/main/artifact-protocol'
 import { EDITOR_MARK, withEditor } from '../src/main/hub/design-editor'
 import { designLayout } from '../src/shared/api/hub'
@@ -135,6 +135,33 @@ describe('Designs', () => {
     sent.length = 0
     await addComment(a.id, 'Seite Kontakt ergänzen')
     expect(sent[0]).toMatch(/design_read.*design_add_board/)
+  })
+
+  it('Kommentar-Pins: Stelle und Element gehen an die Harness, sie erledigt mit Notiz; Zähler nur offene', async () => {
+    const a = make()
+    sent.length = 0
+    const c = await addDesignComment(a.id, 'Überschrift größer', { board: 'login', x: 9999, y: 40.4, anchor: 'e2', target: 'h1 „LOGIN“' })
+    expect(c.pin).toEqual({ board: 'login', x: 390, y: 40, anchor: 'e2', target: 'h1 „LOGIN“' })
+    expect(sent[0]).toContain(`Kommentar ${c.id}`)
+    expect(sent[0]).toMatch(/Board „Login“ \(board_id login\), am Element h1 „LOGIN“ \(data-ls-id="e2"/)
+    expect(sent[0]).toContain(`design_resolve_comment mit artifact_id ${a.id}, comment_id ${c.id}`)
+    await expect(addDesignComment(a.id, 'x', { board: 'gibtsnicht', x: 1, y: 1 })).rejects.toThrow(/Board/)
+    // unsauberer Anker wird verworfen
+    expect((await addDesignComment(a.id, 'Abstand', { board: 'login', x: 1, y: 1, anchor: '"><x' })).pin?.anchor).toBeNull()
+    expect(getHubArtifact(a.id).commentCount).toBe(2)
+    expect(readDesignForTool(projectId, a.id)).toContain(`Offene Kommentare (2)`)
+    expect(designCommentsForTool(projectId, a.id, false)).toContain(c.id)
+    expect(() => resolveDesignCommentForTool(projectId, a.id, 'acm_fremd', 'x')).toThrow(/gehört nicht/)
+    expect(resolveDesignCommentForTool(projectId, a.id, c.id, 'Auf 48 px vergrößert')).toContain('erledigt')
+    const done = listComments(a.id).find((x) => x.id === c.id)!
+    expect(done.resolvedAt).not.toBeNull()
+    expect(done.resolution).toBe('Auf 48 px vergrößert')
+    expect(getHubArtifact(a.id).commentCount).toBe(1)
+    expect(designCommentsForTool(projectId, a.id, false)).not.toContain(c.id)
+    expect(designCommentsForTool(projectId, a.id, true)).toContain('erledigt: Auf 48 px vergrößert')
+    // wieder öffnen löscht die Notiz
+    expect(resolveComment(c.id, false).resolution).toBeNull()
+    expect(getHubArtifact(a.id).commentCount).toBe(2)
   })
 
   it('Leinwand: Lage, Notizen und Folien bleiben über Inhaltsänderungen erhalten; ohne Lage automatisch in einer Reihe', () => {

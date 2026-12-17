@@ -15,16 +15,18 @@ import {
   Square,
   Trash2,
   Type,
-  Undo2
+  Undo2,
+  MessageSquarePlus
 } from 'lucide-react'
-import type { DesignBoard, DesignView } from '@shared/api/hub'
+import type { ArtifactComment, DesignBoard, DesignView } from '@shared/api/hub'
+import { CommentCard, CommentComposer } from './DesignComments'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
 import { MenuButton } from '../Menu'
 import { Select } from '../controls'
 import { Button, IconButton } from '../ui'
 
-type Tool = 'select' | 'text' | 'box'
+type Tool = 'select' | 'text' | 'box' | 'comment'
 type Zoom = 'fit' | 0.5 | 1
 type TreeNode = { id: string; tag: string; text: string; cls: string; depth: number; leaf: boolean; generated: boolean }
 type Info = {
@@ -50,8 +52,11 @@ type Msg =
   | { type: 'code'; id: string; html: string | null }
   | { type: 'vars'; vars: { name: string; value: string }[] }
   | { type: 'error'; message: string }
+  | { type: 'pin'; anchor: string | null; target: string | null; x: number; y: number; cx: number; cy: number }
+  | { type: 'pinClick'; id: string; cx: number; cy: number }
 
-const TOOLS: Tool[] = ['select', 'text', 'box']
+const TOOLS: Tool[] = ['select', 'text', 'box', 'comment']
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 const str = (v: unknown, max = 4000) => (typeof v === 'string' ? v.slice(0, max) : '')
 /** Nachrichten aus dem Board prüfen: Skripte des Boards können sie fälschen, also nur erwartete Felder und Typen. */
 function cleanMsg(raw: unknown): Msg | null {
@@ -98,6 +103,10 @@ function cleanMsg(raw: unknown): Msg | null {
       return Array.isArray(d.vars) ? { type: 'vars', vars: d.vars.slice(0, 200).map((v: any) => ({ name: str(v?.name, 82), value: str(v?.value, 200) })).filter((v) => v.name.startsWith('--')) } : null
     case 'error':
       return { type: 'error', message: str(d.message, 160) }
+    case 'pin':
+      return { type: 'pin', anchor: str(d.anchor, 64) || null, target: str(d.target, 160) || null, x: num(d.x), y: num(d.y), cx: num(d.cx), cy: num(d.cy) }
+    case 'pinClick':
+      return { type: 'pinClick', id: str(d.id, 64), cx: num(d.cx), cy: num(d.cy) }
   }
   return null
 }
@@ -135,7 +144,13 @@ export function BoardEditor({
   onBack,
   backLabel,
   guard,
-  onSaved
+  onSaved,
+  comments,
+  numbers,
+  showResolved,
+  sendTo,
+  onComment,
+  onCommentsChanged
 }: {
   artifactId: string
   view: DesignView
@@ -149,6 +164,12 @@ export function BoardEditor({
   /** Vom Viewer aufgerufen, bevor er das Board wechselt oder den Editor schließt */
   guard: MutableRefObject<((then: () => void) => void) | null>
   onSaved: (v: DesignView) => void
+  comments: ArtifactComment[]
+  numbers: Map<string, number>
+  showResolved: boolean
+  sendTo: string
+  onComment: (x: number, y: number, text: string, anchor: string | null, target: string | null) => Promise<boolean>
+  onCommentsChanged: () => void
 }) {
   const readOnly = !view.current
   const frame = useRef<HTMLIFrameElement>(null)
@@ -164,6 +185,11 @@ export function BoardEditor({
   const [code, setCode] = useState<{ id: string; html: string | null } | null>(null)
   const [vars, setVars] = useState<{ name: string; value: string }[] | null>(null)
   const [state, setState] = useState<'saved' | 'dirty' | 'saving' | 'conflict'>('saved')
+  const [composer, setComposer] = useState<{ x: number; y: number; sx: number; sy: number; anchor: string | null; target: string | null } | null>(null)
+  const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
+  /** Nach dem Schließen eines Kommentar-Felds den Fokus im Editor halten (sonst schlösse Esc die ganze Seite) */
+  const rootEl = useRef<HTMLDivElement>(null)
+  const refocus = () => requestAnimationFrame(() => rootEl.current?.focus())
   const base = useRef(view.version)
   const own = useRef(new Set<number>())
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -299,12 +325,41 @@ export function BoardEditor({
           break
         case 'ready':
           if (panelRef.current === 'vars') send({ cmd: 'getVars' })
+          sendPins()
           break
+        case 'pin': {
+          if (readOnly) break
+          const s = toScreen(d.cx, d.cy)
+          setCard(null)
+          setComposer({ x: Math.round(d.x), y: Math.round(d.y), sx: s.x, sy: s.y, anchor: d.anchor, target: d.target })
+          break
+        }
+        case 'pinClick': {
+          const s = toScreen(d.cx, d.cy)
+          setComposer(null)
+          setCard((c) => (c?.id === d.id ? null : { id: d.id, sx: s.x, sy: s.y }))
+          refocus()
+          break
+        }
       }
     }
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
   })
+
+  /** Stelle im iframe (Fensterkoordinaten des Boards) → Bildschirm */
+  const toScreen = (cx: number, cy: number) => {
+    const r = frame.current?.getBoundingClientRect()
+    const k = r && board.width ? r.width / board.width : 1
+    return { x: (r?.left ?? 0) + cx * k, y: (r?.top ?? 0) + cy * k }
+  }
+  const pins = comments
+    .filter((c) => c.pin?.board === board.id && (showResolved || !c.resolvedAt))
+    .map((c) => ({ id: c.id, n: numbers.get(c.id) ?? 0, x: c.pin!.x, y: c.pin!.y, done: !!c.resolvedAt, active: card?.id === c.id }))
+  if (composer) pins.push({ id: 'neu', n: numbers.size + 1, x: composer.x, y: composer.y, done: false, active: true })
+  const pinKey = JSON.stringify(pins)
+  const sendPins = () => send({ cmd: 'pins', pins })
+  useEffect(sendPins, [pinKey])
 
   const panelRef = useRef(panel)
   panelRef.current = panel
@@ -318,11 +373,19 @@ export function BoardEditor({
     send({ cmd: 'tool', tool: t })
   }
   const onKey = (key: string) => {
-    if (key === 'Escape') return leave(onBack)
+    if (key === 'Escape') {
+      if (card || composer) {
+        setCard(null)
+        setComposer(null)
+        return refocus()
+      }
+      return leave(onBack)
+    }
     const k = key.toLowerCase()
     if (k === 'v') pickTool('select')
     else if (k === 't' && !readOnly) pickTool('text')
     else if (k === 'r' && !readOnly) pickTool('box')
+    else if (k === 'c' && !readOnly) pickTool('comment')
   }
 
   // Board auf die verfügbare Breite einpassen
@@ -344,12 +407,14 @@ export function BoardEditor({
 
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1"
+      ref={rootEl}
+      tabIndex={-1}
+      className="flex min-h-0 min-w-0 flex-1 outline-none"
       onKeyDown={(e) => {
         if ((e.target as HTMLElement).closest('input,textarea,[role=listbox]')) return
         if (e.key === 'Escape') {
-          e.preventDefault() // zurück zur Leinwand statt die Seite zu schließen
-          leave(onBack)
+          e.preventDefault() // zurück zur Leinwand statt die Seite zu schließen (offene Kommentar-Felder zuerst)
+          onKey('Escape')
         } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
           e.preventDefault()
           send({ cmd: e.shiftKey ? 'redo' : 'undo' })
@@ -395,6 +460,9 @@ export function BoardEditor({
               </button>
               <button type="button" aria-label="Rechteck einfügen" aria-pressed={tool === 'box'} data-tip="Rechteck (R) – ins angeklickte Element" className={tbtn(tool === 'box')} onClick={() => pickTool('box')}>
                 <Square size={14} />
+              </button>
+              <button type="button" aria-label="Kommentar" aria-pressed={tool === 'comment'} data-tip="Kommentar (C) – ans angeklickte Element" className={tbtn(tool === 'comment')} onClick={() => pickTool('comment')}>
+                <MessageSquarePlus size={14} />
               </button>
               <div className="mx-1 h-4 w-px bg-line-soft" />
               <button type="button" aria-label="Rückgängig" data-tip="Rückgängig (⌘Z)" disabled={!hist.canUndo} className={tbtn(false)} onClick={() => send({ cmd: 'undo' })}>
@@ -443,6 +511,22 @@ export function BoardEditor({
             />
           </div>
         </div>
+        {composer && (
+          <CommentComposer
+            x={composer.sx}
+            y={composer.sy}
+            target={composer.target ? `${board.name} · ${composer.target}` : board.name}
+            sendTo={sendTo}
+            onSend={(text) => onComment(composer.x, composer.y, text, composer.anchor, composer.target)}
+            onClose={() => {
+              setComposer(null)
+              refocus()
+            }}
+          />
+        )}
+        {card && comments.find((c) => c.id === card.id) && (
+          <CommentCard x={card.sx} y={card.sy} n={numbers.get(card.id) ?? 0} comment={comments.find((c) => c.id === card.id)!} boardName={board.name} onChanged={onCommentsChanged} onClose={() => { setCard(null); refocus() }} />
+        )}
       </div>
       {!readOnly && (
         <aside className="flex w-[264px] flex-none flex-col border-l border-line-soft" aria-label="Eigenschaften">

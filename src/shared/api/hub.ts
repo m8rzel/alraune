@@ -238,6 +238,21 @@ export interface ArtifactComment {
   threadId: string | null
   error: string | null
   createdAt: string
+  /** Pin auf einem Design-Board (Stelle in px im Board-Dokument), sonst null */
+  pin: CommentPin | null
+  /** Erledigt (von dir oder der Harness), mit Notiz der Harness */
+  resolvedAt: string | null
+  resolution: string | null
+}
+
+export interface CommentPin {
+  board: string
+  x: number
+  y: number
+  /** data-ls-id des Elements – nur ein Hinweis, die Harness kann das Board neu schreiben */
+  anchor?: string | null
+  /** Lesbare Beschreibung des Elements, z. B. h1 „Willkommen zurück“ */
+  target?: string | null
 }
 
 // ---------- Docs ----------
@@ -668,7 +683,11 @@ export interface HubApi {
   'hub.artifacts.restoreVersion': (artifactId: string, version: number) => HubArtifact
   'hub.artifacts.versionPreview': (artifactId: string, version: number) => ArtifactVersionPreview
   'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
-  'hub.artifacts.comment': (artifactId: string, body: string) => ArtifactComment
+  'hub.artifacts.comment': (artifactId: string, body: string, pin?: CommentPin) => ArtifactComment
+  /** Erledigt setzen oder wieder öffnen (sendet nichts an die Harness) */
+  'hub.artifacts.resolveComment': (commentId: string, resolved: boolean) => ArtifactComment
+  /** Nicht zugestellten Kommentar erneut an Thread bzw. Projekt-Chat schicken */
+  'hub.artifacts.resendComment': (commentId: string) => ArtifactComment
   /** null, wenn das Artefakt kein Design ist */
   'hub.design.get': (artifactId: string, version?: number) => DesignView | null
   'hub.design.change': (artifactId: string, change: DesignChange, note: string) => DesignView

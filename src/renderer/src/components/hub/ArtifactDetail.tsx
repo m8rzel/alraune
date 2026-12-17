@@ -44,7 +44,7 @@ function MarkdownPreview({ text }: { text: string }) {
 }
 
 export function CurrentPreview({ artifact }: { artifact: HubArtifact }) {
-  if (artifact.isDesign) return <DesignViewer artifactId={artifact.id} version={artifact.version} />
+  if (artifact.isDesign) return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} />
   if (artifact.kind === 'markdown') return <OldPreview artifactId={artifact.id} version={artifact.version} />
   return <CurrentFramePreview artifact={artifact} />
 }

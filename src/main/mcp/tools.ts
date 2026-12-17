@@ -13,8 +13,8 @@ import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
 import { evaluateWithLevel } from '../permissions/levels'
 import { effectivePermissions, permissionContext, rememberPermission, rememberPermissionGlobal } from '../permissions/store'
-import { addVersionFromText, designDirOf, ensureVersions, readArtifactText } from '../hub/library'
-import { changeDesign, designFilesFor, designSummaryText, readBoardHtml, readDesign, writeDesignFiles } from '../hub/design'
+import { addVersionFromText, designDirOf, ensureVersions, listComments, readArtifactText, resolveComment } from '../hub/library'
+import { changeDesign, designCommentsText, designFilesFor, designSummaryText, readBoardHtml, readDesign, writeDesignFiles } from '../hub/design'
 import type { DesignBoardInput, DesignChange, DesignMode } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 
@@ -463,6 +463,22 @@ export function readDesignForTool(projectId: string, artifactId: string, boardId
     const html = readBoardHtml(artifactId, boardId, version)
     const cut = Buffer.byteLength(html) > 1024 * 1024
     return `# Board ${boardId} (Design ${artifactId})${cut ? ' – gekürzt auf 1 MB' : ''}\n\n${cut ? Buffer.from(html).subarray(0, 1024 * 1024).toString('utf8') : html}`
+  })
+}
+
+export function designCommentsForTool(projectId: string, artifactId: string, all: boolean): string {
+  artifactOfProject(projectId, artifactId)
+  return asTool(() => designCommentsText(artifactId, all))
+}
+
+export function resolveDesignCommentForTool(projectId: string, artifactId: string, commentId: string, note: string): string {
+  artifactOfProject(projectId, artifactId)
+  return asTool(() => {
+    const c = listComments(artifactId).find((x) => x.id === commentId)
+    if (!c) throw new ToolError(`Kommentar ${commentId} gehört nicht zu diesem Design (design_comments zeigt die offenen).`)
+    if (!note.trim()) throw new ToolError('Bitte kurz notieren, was du geändert hast.')
+    resolveComment(commentId, true, note)
+    return `Kommentar ${commentId} ist erledigt.`
   })
 }
 

@@ -178,7 +178,22 @@ export function ArtifactPage({
 }
 
 function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact: HubArtifact; threadTitle?: string | null; onClose: () => void; onChanged: () => void }) {
-  const comments = useApi('hub.artifacts.comments', [artifact.id])
+  const comments = useApi('hub.artifacts.comments', [artifact.id], (e) => e.type === 'project.updated')
+  const [onlyOpen, setOnlyOpen] = useState(false)
+  const design = useApi('hub.design.get', artifact.isDesign ? [artifact.id] : null)
+  const boardName = (id: string) => design.data?.manifest.boards.find((b) => b.id === id)?.name ?? `${id} (entfernt)`
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const runFor = async (id: string, fn: () => Promise<unknown>) => {
+    if (busyId) return
+    setBusyId(id)
+    await fn()
+    setBusyId(null)
+    comments.reload()
+    onChanged()
+  }
+  const all = comments.data ?? []
+  const pinNo = new Map(all.filter((c) => c.pin).map((c, i) => [c.id, i + 1]))
+  const shown = onlyOpen ? all.filter((c) => !c.resolvedAt) : all
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const target = artifact.threadId ? `an den Thread${threadTitle ? ` „${threadTitle}“` : ''}` : 'in den Projekt-Chat'
@@ -198,17 +213,56 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
     <aside aria-label="Kommentare" className="flex w-[340px] flex-none flex-col border-l border-line bg-surface">
       <div className="flex h-11 flex-none items-center gap-2 border-b border-line-soft pr-2 pl-4">
         <span className="flex-1 text-[13.5px] font-medium">Kommentare</span>
+        <button
+          type="button"
+          aria-pressed={onlyOpen}
+          onClick={() => setOnlyOpen((v) => !v)}
+          className={cx('h-7 rounded-md px-2 text-[12px]', onlyOpen ? 'bg-active text-ink' : 'text-muted hover:bg-hover hover:text-ink')}
+        >
+          Nur offene
+        </button>
         <IconButton label="Kommentare schließen" className="h-7 w-7 text-muted" onClick={onClose}>
           <X size={14} />
         </IconButton>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
-        {(comments.data ?? []).length === 0 && <div className="py-3 text-[13px] text-muted">Noch keine Kommentare. Was du schreibst, geht {target}.</div>}
-        {(comments.data ?? []).map((c) => (
-          <div key={c.id} className="flex flex-col gap-0.5 border-b border-line-soft py-2.5 text-[13px]">
+        {all.length === 0 && <div className="py-3 text-[13px] text-muted">Noch keine Kommentare. Was du schreibst, geht {target}.{artifact.isDesign ? ' Auf einem Board: Werkzeug „Kommentar“ (C) und an die Stelle klicken.' : ''}</div>}
+        {all.length > 0 && shown.length === 0 && <div className="py-3 text-[13px] text-muted">Alles erledigt.</div>}
+        {shown.map((c) => (
+          <div key={c.id} className={cx('group/c flex flex-col gap-0.5 border-b border-line-soft py-2.5 text-[13px]', c.resolvedAt && 'text-muted')}>
+            {c.pin && (
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                <span className={cx('flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10.5px] font-semibold', c.resolvedAt ? 'bg-raised2 text-muted' : 'bg-accent text-accent-fg')}>{pinNo.get(c.id)}</span>
+                <span className="truncate">
+                  {boardName(c.pin.board)}
+                  {c.pin.target ? ` · ${c.pin.target}` : ''}
+                </span>
+              </span>
+            )}
             <span className="whitespace-pre-wrap">{c.body}</span>
-            <span className="text-xs text-muted">
-              v{c.version} · {agoShort(c.createdAt)} · {c.error ? <span className="text-danger">nicht zugestellt</span> : c.deliveredTo === 'thread' ? 'an Thread' : 'an Projekt-Chat'}
+            {c.resolvedAt && (
+              <span className="text-xs">
+                <span className="font-medium text-ok">Erledigt</span>
+                {c.resolution ? ` – ${c.resolution}` : ''}
+              </span>
+            )}
+            <span className="flex items-center gap-1 text-xs text-muted">
+              <span className="min-w-0 flex-1 truncate">
+                v{c.version} · {agoShort(c.createdAt)} · {c.error ? <span className="text-danger">nicht zugestellt</span> : c.deliveredTo === 'thread' ? 'an Thread' : 'an Projekt-Chat'}
+              </span>
+              {c.error && (
+                <button type="button" disabled={busyId === c.id} className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-50" onClick={() => void runFor(c.id, () => act('hub.artifacts.resendComment', c.id))}>
+                  Erneut senden
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busyId === c.id}
+                className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-ink disabled:opacity-50"
+                onClick={() => void runFor(c.id, () => act('hub.artifacts.resolveComment', c.id, !c.resolvedAt))}
+              >
+                {c.resolvedAt ? 'Wieder öffnen' : 'Erledigt'}
+              </button>
             </span>
           </div>
         ))}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, Copy, FolderInput, LayoutGrid, Maximize2, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, FolderInput, LayoutGrid, Maximize2, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
 import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
@@ -9,6 +9,7 @@ import { Button, Field, IconButton, Modal, Spinner, inputCls, textareaCls } from
 import { BoardEditor } from './BoardEditor'
 import { DesignCanvas, type CanvasSel } from './DesignCanvas'
 import { DesignSlides } from './DesignSlides'
+import { sendPinComment, useDesignComments } from './DesignComments'
 
 /** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
 const pageKey = (g: string | null) => g ?? ''
@@ -19,7 +20,7 @@ const pageName = (g: string | null) => g ?? 'Allgemein'
  * Notizen und Überschriften; ein Board groß geöffnet ist der Editor (Ebenen, Eigenschaften). Folien laufen eine nach
  * der anderen. Jede Änderung ist eine Version; neue Inhalte kann auch eine Harness schreiben.
  */
-export function DesignViewer({ artifactId, version, atVersion }: { artifactId: string; version: number; atVersion?: number }) {
+export function DesignViewer({ artifactId, version, atVersion, hasThread }: { artifactId: string; version: number; atVersion?: number; hasThread?: boolean }) {
   const [view, setView] = useState<DesignView | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [page, setPage] = useState<string | null>(null)
@@ -31,6 +32,14 @@ export function DesignViewer({ artifactId, version, atVersion }: { artifactId: s
   const [renaming, setRenaming] = useState<string | null>(null)
   const [dialog, setDialog] = useState<null | { kind: 'add' } | { kind: 'group'; board: DesignBoard }>(null)
   const [busy, setBusy] = useState(false)
+  const comments = useDesignComments(artifactId)
+  const [showResolved, setShowResolved] = useState(false)
+  const SEND_TO = hasThread ? 'an den Thread des Designs' : 'in den Projekt-Chat'
+  const onComment = async (board: string, x: number, y: number, text: string, anchor?: string | null, target?: string | null) => {
+    const c = await sendPinComment(artifactId, text, { board, x, y, anchor, target })
+    if (c) comments.reload()
+    return !!c
+  }
   /** Der offene Editor speichert vor dem Verlassen noch ausstehende Änderungen; erst danach wird gewechselt. */
   const leaveGuard = useRef<((then: () => void) => void) | null>(null)
   const leaveEditor = (then: () => void) => (leaveGuard.current ? leaveGuard.current(then) : then())
@@ -238,6 +247,8 @@ export function DesignViewer({ artifactId, version, atVersion }: { artifactId: s
         { id: 'canvas', label: 'Leinwand', description: 'Boards einer Gruppe nebeneinander', icon: <LayoutGrid size={14} />, checked: !slides, disabled: !view.current, onSelect: () => slides && void change({ mode: 'canvas' }, 'Als Leinwand') },
         { id: 'slides', label: 'Folien', description: 'Eins nach dem anderen, präsentierbar', icon: <Presentation size={14} />, checked: slides, disabled: !view.current, onSelect: () => !slides && void change({ mode: 'slides' }, 'Als Folien') },
         { kind: 'separator' },
+        { id: 'resolved', label: 'Erledigte Kommentare zeigen', icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
+        { kind: 'separator' },
         { id: 'add', label: 'Board hinzufügen …', icon: <Plus size={14} />, disabled: !view.current, onSelect: () => setDialog({ kind: 'add' }) }
       ]}
     >
@@ -292,6 +303,12 @@ export function DesignViewer({ artifactId, version, atVersion }: { artifactId: s
           trailing={trailing}
           backLabel={slides ? 'Folien' : pageName(openBoard.group)}
           guard={leaveGuard}
+          comments={comments.all}
+          numbers={comments.numbers}
+          showResolved={showResolved}
+          sendTo={SEND_TO}
+          onCommentsChanged={comments.reload}
+          onComment={(x, y, text, anchor, target) => onComment(openBoard.id, x, y, text, anchor, target)}
           onBack={() => {
             if (!slides) {
               setPage(pageKey(openBoard.group))
@@ -323,6 +340,12 @@ export function DesignViewer({ artifactId, version, atVersion }: { artifactId: s
           onOpen={setOpen}
           onMove={place}
           onNotes={setNotes}
+          comments={comments.all}
+          numbers={comments.numbers}
+          showResolved={showResolved}
+          sendTo={SEND_TO}
+          onCommentsChanged={comments.reload}
+          onComment={(board, x, y, text) => onComment(board, x, y, text)}
         />
       )}
       {dialog?.kind === 'add' && addRef && (
@@ -458,7 +481,7 @@ function AddBoardDialog({
           <GroupField value={group} onChange={setGroup} groups={groups} />
         </Field>
         <Field label="Was soll drauf?">
-          <textarea className={textareaCls} rows={4} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Inhalt, Zweck, Besonderheiten …" />
+          <textarea className={textareaCls} rows={4} maxLength={3500} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Inhalt, Zweck, Besonderheiten …" />
         </Field>
       </div>
     </Modal>

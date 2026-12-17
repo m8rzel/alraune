@@ -3,7 +3,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { CoordinatorToolDef } from '../coordinator/tools'
 import { MCP_TOOL_NAMES } from './endpoint'
-import { changeDesignForTool, createDesignForTool, readDesignForTool, ToolError } from './tools'
+import { changeDesignForTool, createDesignForTool, designCommentsForTool, readDesignForTool, resolveDesignCommentForTool, ToolError } from './tools'
 
 const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] })
 async function run(fn: () => CallToolResult): Promise<CallToolResult> {
@@ -110,6 +110,18 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
             a.note ?? 'Struktur geändert'
           ).text
         )
+    ),
+    def(
+      MCP_TOOL_NAMES.designComments,
+      'Listet die Kommentare zu einem Design: je Kommentar id, Board, Stelle (x/y in px im Board), Element (Hinweis) und Text. Standard: nur offene.',
+      { artifact_id: z.string().min(1), all: z.boolean().optional().describe('auch erledigte zeigen') },
+      (a) => text(designCommentsForTool(scope.projectId, a.artifact_id, !!a.all))
+    ),
+    def(
+      MCP_TOOL_NAMES.designResolveComment,
+      'Markiert einen Kommentar als erledigt, nachdem du ihn umgesetzt hast (die Änderung selbst mit design_set_board usw.). note: kurz, was du geändert hast – der Nutzer sieht es am Kommentar.',
+      { artifact_id: z.string().min(1), comment_id: z.string().min(1), note: z.string().min(1) },
+      (a) => text(resolveDesignCommentForTool(scope.projectId, a.artifact_id, a.comment_id, a.note))
     )
   ]
 }

@@ -189,5 +189,19 @@ export const migrations: FeatureMigration[] = [
     updated_at TEXT NOT NULL
   );
   `
+  },
+  {
+    // Kommentar-Pins auf Design-Boards (Stelle im Board, Element als Hinweis) und Erledigt-Status.
+    // Alte Kommentare: ohne Pin, offen.
+    name: 'hub-7-comment-pins',
+    sql: `
+  ALTER TABLE hub_artifact_comments ADD COLUMN board_id TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN anchor TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN target TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN x REAL;
+  ALTER TABLE hub_artifact_comments ADD COLUMN y REAL;
+  ALTER TABLE hub_artifact_comments ADD COLUMN resolved_at TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN resolution TEXT;
+  `
   }
 ]

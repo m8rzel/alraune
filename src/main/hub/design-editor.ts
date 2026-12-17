@@ -98,6 +98,11 @@ const SCRIPT = String.raw`(function () {
     'html[' + MARK + '-tool=select] body *,html[' + MARK + '-tool=select] body{cursor:default!important}' +
     'html[' + MARK + '-tool=text] body *,html[' + MARK + '-tool=text] body{cursor:text!important}' +
     'html[' + MARK + '-tool=box] body *,html[' + MARK + '-tool=box] body{cursor:crosshair!important}' +
+    'html[' + MARK + '-tool=comment] body *,html[' + MARK + '-tool=comment] body{cursor:crosshair!important}' +
+    '[' + MARK + '-pin]{position:absolute;z-index:2147483645;transform:translate(-50%,-100%);min-width:24px;height:24px;padding:0 6px;box-sizing:border-box;border-radius:12px 12px 12px 0;' +
+    'display:flex;align-items:center;justify-content:center;font:600 11.5px/1 -apple-system,system-ui,sans-serif;color:#fff;background:#c96a4a;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer!important}' +
+    '[' + MARK + '-pin][data-done]{background:#e8e6df;color:#6b6a66}' +
+    '[' + MARK + '-pin][data-active]{outline:2px solid #2f7cf6;outline-offset:1px}' +
     '[contenteditable=true]{outline:2px solid #2f7cf6!important;cursor:text!important}'
   ;(document.head || root).appendChild(css)
   function box(kind) {
@@ -121,6 +126,31 @@ const SCRIPT = String.raw`(function () {
     if (e === document.body) return 'Seite'
     var txt = isLeaf(e) ? (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40) : ''
     return txt ? t + ' · ' + txt : t + (e.classList.length ? '.' + e.classList[0] : '')
+  }
+  function targetName(e) {
+    var t = e.tagName.toLowerCase()
+    var txt = (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)
+    return txt ? t + ' „' + txt + '“' : t + (e.classList.length ? '.' + e.classList[0] : '')
+  }
+  // Kommentar-Pins: nur Anzeige (Editor-Markierung, landen nie im HTML)
+  var pinLayer = null
+  function drawPins(list) {
+    if (pinLayer) pinLayer.remove()
+    pinLayer = document.createElement('div')
+    pinLayer.setAttribute(MARK, '')
+    pinLayer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;z-index:2147483645'
+    ;(Array.isArray(list) ? list : []).slice(0, 500).forEach(function (p) {
+      var d = document.createElement('div')
+      d.setAttribute(MARK, '')
+      d.setAttribute(MARK + '-pin', String(p.id))
+      if (p.done) d.setAttribute('data-done', '')
+      if (p.active) d.setAttribute('data-active', '')
+      d.style.left = Number(p.x) + 'px'
+      d.style.top = Number(p.y) + 'px'
+      d.textContent = p.done ? '✓' : String(p.n)
+      pinLayer.appendChild(d)
+    })
+    root.appendChild(pinLayer)
   }
   function refresh() {
     place(selBox, selected)
@@ -240,7 +270,7 @@ const SCRIPT = String.raw`(function () {
     post({ type: 'tool', tool: 'select' })
   }
   function setTool(t) {
-    tool = t === 'text' || t === 'box' ? t : 'select'
+    tool = t === 'text' || t === 'box' || t === 'comment' ? t : 'select'
     root.setAttribute(MARK + '-tool', tool)
   }
 
@@ -262,7 +292,15 @@ const SCRIPT = String.raw`(function () {
   }, true)
   document.addEventListener('click', function (ev) {
     if (!swallow(ev)) return
+    var pinEl = ev.target && ev.target.closest ? ev.target.closest('[' + MARK + '-pin]') : null
+    if (pinEl) { post({ type: 'pinClick', id: pinEl.getAttribute(MARK + '-pin'), cx: ev.clientX, cy: ev.clientY }); return }
     var e = selectable(ev.target)
+    if (tool === 'comment') {
+      // Stelle im Dokument; das Element ist nur ein Hinweis für die Harness
+      var src = e && e !== document.body ? srcOf(e) : null
+      post({ type: 'pin', anchor: src ? e.getAttribute('data-ls-id') : null, target: e && e !== document.body ? targetName(e) : null, x: ev.pageX, y: ev.pageY, cx: ev.clientX, cy: ev.clientY })
+      return
+    }
     if (tool === 'text' || tool === 'box') return insert(tool, e)
     select(e)
   }, true)
@@ -444,6 +482,7 @@ const SCRIPT = String.raw`(function () {
         code(byId(one.getAttribute('data-ls-id')))
         break
       case 'getVars': vars(); break
+      case 'pins': drawPins(m.pins); break
       case 'setVar':
         if (!/^--[\w-]{1,80}$/.test(String(m.name)) || /[<>{};]/.test(String(m.value))) break
         checkpoint()

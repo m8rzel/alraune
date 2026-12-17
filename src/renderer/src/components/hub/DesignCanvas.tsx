@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Hand, Heading, Maximize2, MousePointer2, StickyNote, ChevronDown } from 'lucide-react'
-import type { DesignBoard, DesignNote } from '@shared/api/hub'
+import { Hand, Heading, Maximize2, MessageSquarePlus, MousePointer2, StickyNote, ChevronDown } from 'lucide-react'
+import type { ArtifactComment, DesignBoard, DesignNote } from '@shared/api/hub'
+import { CommentCard, CommentComposer, PinDot } from './DesignComments'
 import { MenuButton } from '../Menu'
 
 export type CanvasSel = { kind: 'board' | 'note'; id: string } | null
 type Cam = { x: number; y: number; z: number }
-type Tool = 'select' | 'hand' | 'note' | 'heading'
+type Tool = 'select' | 'hand' | 'note' | 'heading' | 'comment'
 type Box = { x: number; y: number; w: number; h: number }
 
 const MIN_Z = 0.04
@@ -30,7 +31,13 @@ export function DesignCanvas({
   onSelect,
   onOpen,
   onMove,
-  onNotes
+  onNotes,
+  comments,
+  numbers,
+  showResolved,
+  sendTo,
+  onComment,
+  onCommentsChanged
 }: {
   artifactId: string
   version: number
@@ -47,6 +54,14 @@ export function DesignCanvas({
   onOpen: (boardId: string) => void
   onMove: (moves: { id: string; x: number; y: number }[]) => void
   onNotes: (next: DesignNote[]) => void
+  /** Kommentare des Designs (mit Pin werden sie auf ihrem Board gezeigt) */
+  comments: ArtifactComment[]
+  numbers: Map<string, number>
+  showResolved: boolean
+  /** „an den Thread …“ / „in den Projekt-Chat“ */
+  sendTo: string
+  onComment: (board: string, x: number, y: number, text: string) => Promise<boolean>
+  onCommentsChanged: () => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -55,6 +70,8 @@ export function DesignCanvas({
   const [space, setSpace] = useState(false)
   const [drag, setDrag] = useState<{ kind: 'board' | 'note'; id: string; dx: number; dy: number } | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  const [composer, setComposer] = useState<{ board: string; x: number; y: number; sx: number; sy: number } | null>(null)
+  const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
   const readOnly = !current
   const fitted = useRef(false)
 
@@ -168,6 +185,17 @@ export function DesignCanvas({
 
   /** Ziehen eines Boards oder einer Notiz; ohne Bewegung ist es ein Klick (Auswahl). */
   const startDrag = (e: React.PointerEvent, kind: 'board' | 'note', id: string) => {
+    if (tool === 'comment' && e.button === 0 && !space) {
+      e.stopPropagation()
+      e.preventDefault()
+      const b = kind === 'board' ? boards.find((x) => x.id === id) : null
+      const p = b && positions.get(b.id)
+      if (!b || !p || readOnly) return
+      const w = toWorld(e.clientX, e.clientY)
+      setCard(null)
+      setComposer({ board: b.id, x: Math.round(Math.min(b.width, Math.max(0, w.x - p.x))), y: Math.round(Math.max(0, w.y - p.y)), sx: e.clientX, sy: e.clientY })
+      return
+    }
     if (tool === 'note' || tool === 'heading') {
       e.stopPropagation() // Notizen lassen sich überall ablegen, auch über einem Board
       return onBackground(e)
@@ -227,6 +255,7 @@ export function DesignCanvas({
     else if (k === 'h') setTool('hand')
     else if (k === 'n' && !readOnly) setTool('note')
     else if (k === 't' && !readOnly) setTool('heading')
+    else if (k === 'c' && !readOnly) setTool('comment')
     else if (e.key === 'Enter' && selected?.kind === 'board') onOpen(selected.id)
     else if (e.key === 'Enter' && selected?.kind === 'note' && !readOnly) setEditing(selected.id)
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selected?.kind === 'note' && !readOnly) {
@@ -251,7 +280,7 @@ export function DesignCanvas({
       aria-label={label}
       aria-pressed={tool === t}
       data-tip={`${label} (${key})`}
-      disabled={readOnly && (t === 'note' || t === 'heading')}
+      disabled={readOnly && (t === 'note' || t === 'heading' || t === 'comment')}
       onClick={() => setTool(t)}
       className={`flex h-7 w-7 items-center justify-center rounded-md disabled:opacity-40 ${tool === t ? 'bg-hover text-ink' : 'text-muted hover:bg-hover hover:text-ink'}`}
     >
@@ -259,7 +288,8 @@ export function DesignCanvas({
     </button>
   )
   const zoomBtn = 'flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted tabular-nums hover:bg-hover hover:text-ink'
-  const cursor = panning ? 'cursor-grab active:cursor-grabbing' : tool === 'note' || tool === 'heading' ? 'cursor-crosshair' : 'cursor-default'
+  const cursor = panning ? 'cursor-grab active:cursor-grabbing' : tool === 'note' || tool === 'heading' || tool === 'comment' ? 'cursor-crosshair' : 'cursor-default'
+  const nextNumber = numbers.size + 1
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -270,6 +300,7 @@ export function DesignCanvas({
         {toolBtn('hand', 'Verschieben', <Hand size={14} />, 'H')}
         {toolBtn('note', 'Notiz', <StickyNote size={14} />, 'N')}
         {toolBtn('heading', 'Überschrift', <Heading size={14} />, 'T')}
+        {toolBtn('comment', 'Kommentar', <MessageSquarePlus size={14} />, 'C')}
         <span className="ml-auto" />
         <MenuButton
           label="Zoom"
@@ -349,6 +380,28 @@ export function DesignCanvas({
                     <iframe key={src} title={b.name} src={src} sandbox="allow-scripts" tabIndex={-1} loading="lazy" className="pointer-events-none h-full w-full border-0 bg-white" />
                   )}
                 </div>
+                {/* Kommentar-Pins in fester Bildschirmgröße, Spitze auf der Stelle */}
+                {comments.map((c) =>
+                  c.pin?.board === b.id && (showResolved || !c.resolvedAt) ? (
+                    <div key={c.id} className="absolute" style={{ left: Math.min(c.pin.x, b.width), top: Math.min(c.pin.y, b.height), transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
+                      <PinDot
+                        n={numbers.get(c.id) ?? 0}
+                        resolved={!!c.resolvedAt}
+                        active={card?.id === c.id}
+                        label={`Kommentar ${numbers.get(c.id) ?? ''}: ${c.body.slice(0, 60)}`}
+                        onClick={(e) => {
+                          setComposer(null)
+                          setCard(card?.id === c.id ? null : { id: c.id, sx: e.clientX, sy: e.clientY })
+                        }}
+                      />
+                    </div>
+                  ) : null
+                )}
+                {composer?.board === b.id && (
+                  <div className="pointer-events-none absolute" style={{ left: composer.x, top: composer.y, transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
+                    <PinDot n={nextNumber} resolved={false} active label="Neuer Kommentar" onClick={() => undefined} />
+                  </div>
+                )}
               </div>
             )
           })}
@@ -382,6 +435,26 @@ export function DesignCanvas({
           })}
         </div>
         {!boards.length && <div className="absolute inset-0 m-auto flex items-center justify-center text-[13px] text-muted">Diese Leinwand ist leer.</div>}
+        {composer && (
+          <CommentComposer
+            x={composer.sx}
+            y={composer.sy}
+            target={boards.find((b) => b.id === composer.board)?.name ?? null}
+            sendTo={sendTo}
+            onSend={(text) => onComment(composer.board, composer.x, composer.y, text)}
+            onClose={() => {
+              setComposer(null)
+              host.current?.focus()
+            }}
+          />
+        )}
+        {card && comments.find((c) => c.id === card.id) && (
+          <CommentCard x={card.sx} y={card.sy} n={numbers.get(card.id) ?? 0} comment={comments.find((c) => c.id === card.id)!}
+            boardName={boards.find((b) => b.id === comments.find((c) => c.id === card.id)?.pin?.board)?.name}
+            onChanged={onCommentsChanged}
+            onClose={() => { setCard(null); host.current?.focus() }}
+          />
+        )}
       </div>
     </div>
   )

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, sep } from 'node:path'
-import type { ArtifactComment, ArtifactSource, ArtifactVersion, ArtifactVersionPreview, HubArtifact, WorkdirArtifactFile } from '@shared/api/hub'
+import type { ArtifactComment, CommentPin, ArtifactSource, ArtifactVersion, ArtifactVersionPreview, HubArtifact, WorkdirArtifactFile } from '@shared/api/hub'
 import { ARTIFACT_SOURCE_LABELS } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { emitUi } from '../bus'
@@ -69,7 +69,8 @@ export function designDirOf(kind: Artifact['kind'], path: string): string | null
 }
 
 function toHub(a: Artifact): HubArtifact {
-  const c = db().prepare('SELECT COUNT(*) AS n FROM hub_artifact_comments WHERE artifact_id = ?').get(a.id) as Row
+  // Nur offene Kommentare zählen (wie bei Docs)
+  const c = db().prepare('SELECT COUNT(*) AS n FROM hub_artifact_comments WHERE artifact_id = ? AND resolved_at IS NULL').get(a.id) as Row
   return { ...a, ...sourceFor(a), commentCount: c.n as number, isDesign: designDirOf(a.kind, a.path) !== null }
 }
 
@@ -302,15 +303,28 @@ const mapComment = (r: Row): ArtifactComment => ({
   deliveredTo: r.delivered_to ?? null,
   threadId: r.thread_id ?? null,
   error: r.error ?? null,
-  createdAt: r.created_at
+  createdAt: r.created_at,
+  pin: r.board_id ? { board: r.board_id, x: r.x ?? 0, y: r.y ?? 0, anchor: r.anchor ?? null, target: r.target ?? null } : null,
+  resolvedAt: r.resolved_at ?? null,
+  resolution: r.resolution ?? null
 })
+const getComment = (id: string): ArtifactComment => {
+  const r = db().prepare('SELECT * FROM hub_artifact_comments WHERE id = ?').get(id) as Row | undefined
+  if (!r) throw new Error('Diesen Kommentar gibt es nicht mehr')
+  return mapComment(r)
+}
 
 export function listComments(artifactId: string): ArtifactComment[] {
   return (db().prepare('SELECT * FROM hub_artifact_comments WHERE artifact_id = ? ORDER BY created_at ASC').all(artifactId) as Row[]).map(mapComment)
 }
 
 /** Text, der an Thread bzw. Koordinator geht. */
-export function artifactCommentText(a: Pick<Artifact, 'title' | 'version'> & { id?: string; kind?: Artifact['kind']; path?: string }, body: string, version = a.version): string {
+export function artifactCommentText(
+  a: Pick<Artifact, 'title' | 'version'> & { id?: string; kind?: Artifact['kind']; path?: string },
+  body: string,
+  version = a.version,
+  pinned?: { id: string; pin: CommentPin; boardName: string }
+): string {
   // Hinweis auf die harness-neutralen Werkzeuge, damit jede Harness dasselbe Artefakt fortschreibt statt neu anzulegen
   const design = a.id && 'path' in a && typeof a.path === 'string' && a.kind ? designDirOf(a.kind, a.path) !== null : false
   const how = design
@@ -318,6 +332,15 @@ export function artifactCommentText(a: Pick<Artifact, 'title' | 'version'> & { i
     : a.id && a.kind && a.kind !== 'link'
       ? ` (id ${a.id}; mit artifact_read lesen, Änderung mit artifact_update als neue Version speichern)`
       : ''
+  if (pinned) {
+    const { pin } = pinned
+    const el = pin.target ? `, am Element ${pin.target}${pin.anchor ? ` (data-ls-id="${pin.anchor}", falls noch vorhanden)` : ''}` : ''
+    return (
+      `Kommentar ${pinned.id} zu Artefakt „${a.title}“ v${version}${how}, Board „${pinned.boardName}“ (board_id ${pin.board})${el}, ` +
+      `Stelle x ${Math.round(pin.x)} / y ${Math.round(pin.y)} px im Board: ${body.trim()}\n` +
+      `Wenn umgesetzt: design_resolve_comment mit artifact_id ${a.id}, comment_id ${pinned.id} und einer kurzen Notiz, was du geändert hast.`
+    )
+  }
   return `Kommentar zu Artefakt „${a.title}“ v${version}${how}: ${body.trim()}`
 }
 
@@ -325,27 +348,63 @@ export function artifactCommentText(a: Pick<Artifact, 'title' | 'version'> & { i
  * Kommentar speichern und weiterleiten: an den erzeugenden Thread, sonst in den Projekt-Chat.
  * Fehler beim Zustellen werden am Kommentar vermerkt, der Kommentar bleibt erhalten.
  */
-export async function addComment(artifactId: string, body: string): Promise<ArtifactComment> {
+export async function addComment(artifactId: string, body: string, pinned?: { pin: CommentPin; boardName: string }): Promise<ArtifactComment> {
   const a = requireArtifact(artifactId)
   const text = body.trim()
   if (!text) throw new Error('Kommentar ist leer')
+  if (text.length > 4000) throw new Error('Kommentar ist zu lang (höchstens 4000 Zeichen)')
   const thread = a.threadId ? getRepo().getThread(a.threadId) : null
   const id = newId('acm')
-  const target: 'thread' | 'chat' = thread ? 'thread' : 'chat'
+  const p = pinned?.pin
   db()
-    .prepare('INSERT INTO hub_artifact_comments (id, artifact_id, version, body, delivered_to, thread_id, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, a.id, a.version, text, null, thread?.id ?? null, null, nowIso())
-  const msg = artifactCommentText(a, text)
+    .prepare(
+      'INSERT INTO hub_artifact_comments (id, artifact_id, version, body, delivered_to, thread_id, error, created_at, board_id, anchor, target, x, y) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(id, a.id, a.version, text, null, thread?.id ?? null, null, nowIso(), p?.board ?? null, p?.anchor ?? null, p?.target ?? null, p?.x ?? null, p?.y ?? null)
+  return deliverComment(a, id, pinned?.boardName)
+}
+
+/** Kommentar an den erzeugenden Thread schicken, sonst in den Projekt-Chat; Fehler stehen am Kommentar. */
+async function deliverComment(a: Artifact, id: string, boardName?: string): Promise<ArtifactComment> {
+  const c = getComment(id)
+  const thread = c.threadId ? getRepo().getThread(c.threadId) : null
+  const target: 'thread' | 'chat' = thread ? 'thread' : 'chat'
+  const msg = artifactCommentText(a, c.body, c.version, c.pin ? { id, pin: c.pin, boardName: boardName ?? c.pin.board } : undefined)
   try {
     if (thread) await getDispatcher().sendToThread(thread.id, msg)
     else await getDispatcher().sendChat(a.projectId, msg)
-    db().prepare('UPDATE hub_artifact_comments SET delivered_to = ? WHERE id = ?').run(target, id)
+    db().prepare('UPDATE hub_artifact_comments SET delivered_to = ?, error = NULL WHERE id = ?').run(target, id)
   } catch (err) {
     const m = err instanceof Error ? err.message : String(err)
     db().prepare('UPDATE hub_artifact_comments SET error = ? WHERE id = ?').run(m, id)
   }
   getRepo().addEvent('artifact.comment', { artifactId: a.id, commentId: id, target }, a.projectId, thread?.id ?? null)
-  return mapComment(db().prepare('SELECT * FROM hub_artifact_comments WHERE id = ?').get(id) as Row)
+  notifyArtifact(a)
+  return getComment(id)
+}
+
+const resending = new Set<string>()
+export async function resendComment(commentId: string, boardName?: string): Promise<ArtifactComment> {
+  const c = getComment(commentId)
+  if (c.deliveredTo && !c.error) throw new Error('Dieser Kommentar ist schon zugestellt')
+  if (resending.has(commentId)) throw new Error('Wird gerade gesendet')
+  resending.add(commentId)
+  try {
+    return await deliverComment(requireArtifact(c.artifactId), commentId, boardName)
+  } finally {
+    resending.delete(commentId)
+  }
+}
+
+/** Erledigt setzen oder wieder öffnen. resolution: Notiz der Harness, was sie umgesetzt hat. */
+export function resolveComment(commentId: string, resolved: boolean, resolution?: string | null): ArtifactComment {
+  const c = getComment(commentId)
+  const note = resolution?.trim().slice(0, 2000) || null
+  db()
+    .prepare('UPDATE hub_artifact_comments SET resolved_at = ?, resolution = ? WHERE id = ?')
+    .run(resolved ? nowIso() : null, resolved ? (note ?? c.resolution) : null, commentId)
+  notifyArtifact(requireArtifact(c.artifactId))
+  return getComment(commentId)
 }
 
 // ---------- Harness-neutral: Inhalt lesen, fortschreiben, aus dem Arbeitsordner übernehmen ----------

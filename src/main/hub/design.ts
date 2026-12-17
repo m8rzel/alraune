@@ -3,11 +3,11 @@
 // und index.html (Übersicht aller Boards). Jede Änderung ist eine neue Version; Harnesses arbeiten über die design_*-Werkzeuge.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DESIGN_BOARD_ID_RE, designGroups, type ArtifactComment, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type DesignView } from '@shared/api/hub'
+import { DESIGN_BOARD_ID_RE, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type DesignView } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { getCtx, getRepo } from '../context'
 import { renameArtifact } from './library-browse'
-import { addComment, addVersionRow, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
+import { addComment, addVersionRow, listComments, resendComment, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
 
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_BOARDS = 60
@@ -335,8 +335,59 @@ export function designSummaryText(v: DesignView): string {
     lines.push('', 'Notizen/Überschriften auf den Leinwänden:')
     for (const n of v.manifest.notes) lines.push(`- ${n.kind === 'heading' ? 'Überschrift' : 'Notiz'} (${n.group ?? 'ohne Gruppe'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
   }
+  const open = v.current ? openCommentLines(v) : []
+  if (open.length) lines.push('', `Offene Kommentare (${open.length}) – umsetzen, dann design_resolve_comment:`, ...open)
   lines.push('', 'Inhalt eines Boards: design_read mit board_id. Ändern: design_set_board, design_add_board, design_update.')
   return lines.join('\n')
+}
+
+function openCommentLines(v: DesignView, all = false): string[] {
+  const names = new Map(v.manifest.boards.map((b) => [b.id, b.name]))
+  return listComments(v.artifactId)
+    .filter((c) => all || !c.resolvedAt)
+    .map((c) => {
+      const where = c.pin
+        ? ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` („${names.get(c.pin.board)}“)` : ' (entfernt)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
+        : ''
+      const state = c.resolvedAt ? ` · erledigt${c.resolution ? `: ${c.resolution.replace(/\s+/g, ' ').slice(0, 200)}` : ''}` : ''
+      return `- ${c.id} (v${c.version}${where}${state}): ${c.body.replace(/\s+/g, ' ').slice(0, 600)}`
+    })
+}
+
+/** Für design_comments: offene (oder alle) Kommentare eines Designs als Text. */
+export function designCommentsText(artifactId: string, all: boolean): string {
+  const v = readDesign(artifactId)
+  const lines = openCommentLines(v, all)
+  if (!lines.length) return all ? 'Zu diesem Design gibt es keine Kommentare.' : 'Keine offenen Kommentare.'
+  return [`# Kommentare zu ${v.title} (${artifactId})${all ? '' : ' – offen'}`, '', ...lines, '', 'Nach dem Umsetzen: design_resolve_comment mit comment_id und Notiz.'].join('\n')
+}
+
+/** Erneut senden, mit dem Board-Namen aus der aktuellen Version (falls es ein Design ist) */
+export function resendDesignComment(commentId: string): Promise<ArtifactComment> {
+  const c = getRepo().db.prepare('SELECT artifact_id, board_id FROM hub_artifact_comments WHERE id = ?').get(commentId) as { artifact_id: string; board_id: string | null } | undefined
+  let name: string | undefined
+  if (c?.board_id) {
+    try {
+      name = readDesign(c.artifact_id).manifest.boards.find((b) => b.id === c.board_id)?.name
+    } catch {
+      name = undefined
+    }
+  }
+  return resendComment(commentId, name)
+}
+
+const MAX_TARGET = 160
+
+/** Kommentar an einer Stelle eines Boards (aktuelle Version); Stelle wird auf das Board begrenzt. */
+export async function addDesignComment(artifactId: string, body: string, pin: CommentPin): Promise<ArtifactComment> {
+  const v = readDesign(artifactId)
+  const b = v.manifest.boards.find((x) => x.id === pin.board)
+  if (!b) throw new Error('Dieses Board gibt es im Design nicht (mehr)')
+  if (!finite(pin.x) || !finite(pin.y)) throw new Error('Stelle des Kommentars fehlt')
+  const anchor = typeof pin.anchor === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(pin.anchor) ? pin.anchor : null
+  const target = typeof pin.target === 'string' ? pin.target.replace(/\s+/g, ' ').trim().slice(0, MAX_TARGET) || null : null
+  const clean: CommentPin = { board: b.id, x: Math.round(Math.min(b.width, Math.max(0, pin.x))), y: Math.round(Math.max(0, Math.min(COORD, pin.y))), anchor, target }
+  return addComment(artifactId, body, { pin: clean, boardName: b.name })
 }
 
 /** Für die Oberfläche: Design dieser Version oder null, wenn das Artefakt keins ist. */
