@@ -51,6 +51,9 @@ function deviceName(): string {
   return process.env.LEITSTAND_DEVICE_NAME || hostname().replace(/\.local$/, '')
 }
 
+/** Test-Instanz (LEITSTAND_TEST=1): klar beschriftet, im Hintergrund, ohne Fokus zu stehlen. */
+const IS_TEST_INSTANCE = process.env.LEITSTAND_TEST === '1'
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
@@ -58,7 +61,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1000,
     minHeight: 640,
     show: false,
-    title: 'Leitstand',
+    title: IS_TEST_INSTANCE ? 'Leitstand Test' : 'Leitstand',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 14 },
     backgroundColor: '#FFFFFF',
@@ -69,7 +72,11 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false
     }
   })
-  win.once('ready-to-show', () => win.show())
+  if (IS_TEST_INSTANCE) {
+    // Titel aus index.html nicht übernehmen; Fenster ohne Aktivierung zeigen
+    win.on('page-title-updated', (e) => e.preventDefault())
+    win.once('ready-to-show', () => win.showInactive())
+  } else win.once('ready-to-show', () => win.show())
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url)
     return { action: 'deny' }
@@ -84,6 +91,8 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(async () => {
+  // Test-Instanz: kein Dock-Symbol, holt die App nicht in den Vordergrund
+  if (IS_TEST_INSTANCE && process.platform === 'darwin') app.setActivationPolicy('accessory')
   nativeTheme.themeSource = 'light'
   initContext({ dataDir, deviceName: deviceName() })
   handleArtifactProtocol()

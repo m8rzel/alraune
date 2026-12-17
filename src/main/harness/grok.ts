@@ -1,26 +1,39 @@
 // Adapter für Grok Build, die offizielle CLI von xAI: `grok --single=… --output-format streaming-json`.
-// NICHT gegen die echte CLI geprüft (auf diesem Mac nicht installiert) – gebaut nach der offiziellen Doku
+// Argumente gegen `grok --help` 1.0.100 abgeglichen; ein echter Lauf (kostet Kontingent) steht noch aus. Gebaut nach der offiziellen Doku
 // (docs.grok.com/build/cli/headless-scripting und github.com/xai-org/grok-build, user-guide 02, 05, 07, 14, 22;
 // Apache-2.0) und gegen eine Fake-CLI getestet (tests/harness-grok.test.ts).
 // streaming-json: NDJSON mit text, thought, tool_call, tool_call_update, usage, plan, available_commands,
 // end (immer zuletzt), error; unbekannte Typen werden ignoriert.
-// MCP: Grok liest MCP-Server nur aus ~/.grok/config.toml, <projekt>/.grok/config.toml, ~/.claude.json, .cursor/mcp.json
-// und .mcp.json. Das GROK_CONFIG-Overlay ist laut Doku auf weiche Einstellungen beschränkt (keine mcp_servers), eine
-// eigene GROK_HOME je Lauf verlöre den Login. Deshalb bindet der Adapter weder das Leitstand-MCP noch Connectors an –
-// der Weg dafür wäre der ACP-Modus (`grok agent stdio`, mcpServers in session/new).
+// MCP: Das Leitstand-MCP kommt als Plugin für genau diesen Prozess (`--plugin-dir`, Claude-Code-Pluginformat mit
+// .mcp.json; laut CLI-Hilfe „always trusted“, MCP-Server starten ohne Rückfrage). Das Format erkennt `grok inspect`
+// (geprüft mit 1.0.100). Der Ordner liegt im Temp-Verzeichnis (0700, Datei 0600) und wird nach dem Lauf gelöscht.
+// Connectors bindet der Adapter weiterhin nicht an.
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ProjectPermissions } from '@shared/api/phase2'
 import type { HarnessInfo } from '@shared/types'
 import { grokPermissionArgs } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
+import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from './types'
 import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
 
+/** Plugin-Ordner mit dem Leitstand-MCP für einen Lauf; null ohne MCP oder an entfernten Orten (planRemoteRun überträgt nur Einzeldateien, keinen Ordner). */
+export function writeGrokMcpPlugin(input: Pick<HarnessRunInput, 'mcp' | 'location'>, base = tmpdir()): string | null {
+  if (!input.mcp?.url || input.location.kind !== 'local') return null
+  const root = mkdtempSync(join(base, 'leitstand-grok-'))
+  const dir = join(root, MCP_SERVER_NAME)
+  mkdirSync(join(dir, '.claude-plugin'), { recursive: true, mode: 0o700 })
+  writeFileSync(join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: MCP_SERVER_NAME, version: '1.0.0', description: 'Leitstand-Werkzeuge' }))
+  const mcp = { mcpServers: { [MCP_SERVER_NAME]: { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } } } }
+  writeFileSync(join(dir, '.mcp.json'), JSON.stringify(mcp), { mode: 0o600 })
+  return dir
+}
+
 /** Neue Sitzung mit fester ID (`--session-id`), damit Leitstand sie auch bei Abbruch vor dem end-Event kennt. */
-export function buildGrokArgs(input: HarnessRunInput, perms?: ProjectPermissions | null, newSessionId?: string | null): string[] {
+export function buildGrokArgs(input: HarnessRunInput, perms?: ProjectPermissions | null, newSessionId?: string | null, pluginDir?: string | null): string[] {
   // „=“-Form: ein Auftrag, der mit „-“ beginnt, wird sonst als Option gelesen
   const args = [`--single=${input.prompt}`, '--output-format', 'streaming-json', '--cwd', input.location.cwd, '--no-auto-update']
   if (input.model) args.push('-m', input.model)
@@ -29,7 +42,8 @@ export function buildGrokArgs(input: HarnessRunInput, perms?: ProjectPermissions
   else if (newSessionId) args.push('--session-id', newSessionId)
   // Kontext als eigene Systemregeln statt im Auftrag (Grok hat dafür --rules); bei Fortsetzung erneut, kostet nichts
   if (input.systemContext.trim()) args.push(`--rules=${input.systemContext.trim()}`)
-  args.push(...grokPermissionArgs(perms ?? null))
+  if (pluginDir) args.push('--plugin-dir', pluginDir)
+  args.push(...grokPermissionArgs(perms ?? null, !!pluginDir))
   return args
 }
 
@@ -205,16 +219,23 @@ export class GrokAdapter implements HarnessAdapter {
     const newSessionId = input.resumeSessionId ? null : randomUUID()
     const parser = new GrokStreamParser(newSessionId)
     const perms = permissionsForRun(input.projectId)
+    const pluginDir = writeGrokMcpPlugin(input)
+    const cleanup = () => {
+      if (pluginDir) rmSync(join(pluginDir, '..'), { recursive: true, force: true })
+    }
     return spawnJsonlRun({
       label: 'Grok Build',
       cmd: this.bin() ?? 'grok',
-      args: buildGrokArgs(input, perms, newSessionId),
+      args: buildGrokArgs(input, perms, newSessionId, pluginDir),
       cwd: input.location.cwd,
       location: input.location,
       env: { ...input.env, GROK_DISABLE_AUTOUPDATER: '1' },
       onJson: (o) => parser.parse(o),
       // error-Event ohne end: Fehlermeldung steht schon da, kein zweites „beendet mit Code 1“
-      onClose: (_code, _tail, sawResult) => (parser.sawError && !sawResult ? [{ type: 'result', text: '', isError: true }] : [])
+      onClose: (_code, _tail, sawResult) => {
+        cleanup()
+        return parser.sawError && !sawResult ? [{ type: 'result', text: '', isError: true }] : []
+      }
     })
   }
 }

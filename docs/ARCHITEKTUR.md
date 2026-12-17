@@ -68,6 +68,9 @@ tests/                     vitest (läuft unter Electron-Node: `npm test`)
 - Prüfen: `npm run typecheck` (zeigt ggf. auch Fehler anderer, die gerade arbeiten – nur eigene beheben), `npm test`,
   `npx electron-vite build`.
 - Zweite, getrennte App-Instanz: `LEITSTAND_DATA_DIR=/tmp/x LEITSTAND_DEVICE_NAME=Test npm run dev`.
+- Test-Instanz, die nicht stört: zusätzlich `LEITSTAND_TEST=1` → Fenstertitel „Leitstand Test“, Fenster ohne Aktivierung
+  (`showInactive`), unter macOS kein Dock-Symbol (`accessory`), keine System-Mitteilungen, Browser-Fenster nicht nach vorn.
+  In Playwright die Fenstergröße per `setContentSize` setzen, nicht per `setViewportSize` (sonst bleibt unten ein unbemalter Streifen).
 
 ## Interne Events
 
@@ -114,8 +117,9 @@ Senden: `internal.emit('thread.finished', { projectId, threadId, status, summary
 ## Grok-Adapter (src/main/harness/grok.ts)
 
 Quelle: offizielle Doku von Grok Build (docs.grok.com/build/cli/headless-scripting; github.com/xai-org/grok-build,
-`crates/codegen/xai-grok-pager/docs/user-guide/` 02, 05, 07, 14, 22; Apache-2.0). Nicht gegen die echte CLI geprüft,
-nur gegen eine Fake-CLI (tests/harness-grok.test.ts).
+`crates/codegen/xai-grok-pager/docs/user-guide/` 02, 05, 07, 14, 22; Apache-2.0). Argumente gegen `grok --help`
+1.0.100 abgeglichen (auch das nicht gelistete `--no-auto-update` wird angenommen); ein echter Lauf steht aus (kostet
+Kontingent), sonst gegen eine Fake-CLI geprüft (tests/harness-grok.test.ts).
 
 - Aufruf: `grok --single=<auftrag> --output-format streaming-json --cwd <pfad> --no-auto-update` (plus
   `GROK_DISABLE_AUTOUPDATER=1`), `-m`, `--reasoning-effort`, Kontext als `--rules=…`. Neue Läufe bekommen eine eigene
@@ -129,10 +133,14 @@ nur gegen eine Fake-CLI (tests/harness-grok.test.ts).
 - Annahmen: (1) Login-Erkennung = `$GROK_HOME/auth.json` existiert oder `XAI_API_KEY` gesetzt (kein Status-Befehl;
   Inhalt wird nie gelesen). (2) Limit-Format ist nicht dokumentiert: Fehlertexte mit rate limit/quota/429 gelten als Limit.
   (3) `dontAsk` und die Edit/Write-Muster wie dokumentiert.
-- MCP: nicht angebunden. Grok liest MCP-Server nur aus `~/.grok/config.toml`, Projekt-`.grok/config.toml`, `~/.claude.json`,
-  `.cursor/mcp.json` und `.mcp.json`; das `GROK_CONFIG`-Overlay darf laut Doku keine `mcp_servers` setzen, eine eigene
-  `GROK_HOME` je Lauf verlöre den Login (Token-Erneuerung schreibt `auth.json` per rename). Späterer Weg: ACP-Modus
-  (`grok agent stdio`, `mcpServers` in `session/new`). Connector-Import liest `~/.grok/config.toml` nur lesend.
+- MCP: Das Leitstand-MCP kommt als Plugin nur für diesen Prozess: `--plugin-dir <tmp>/leitstand-grok-*/leitstand` mit
+  `.claude-plugin/plugin.json` und `.mcp.json` (http, Bearer-Header; Ordner 0700, Datei 0600, nach dem Lauf gelöscht).
+  `--plugin-dir` ist laut CLI-Hilfe „always trusted“ (MCP startet ohne Rückfrage); dass Grok das Format erkennt, zeigt
+  `grok inspect` (1.0.100). Werkzeugnamen in Grok: `leitstand__<werkzeug>`, freigegeben per `--allow MCPTool(leitstand__*)`.
+  Nur lokal: `planRemoteRun` überträgt nur einzelne Dateien ans SSH/Docker-Ziel, keinen Plugin-Ordner – dort hat Grok
+  (noch) keine Leitstand-Werkzeuge. Grok kennt kein eigenes MCP-Timeout wie Claude Code (`MCP_TOOL_TIMEOUT`); ob eine lange
+  offene Entscheidung abbricht, zeigt erst ein echter Lauf. Connectors bindet der Adapter weiterhin nicht an;
+  Connector-Import liest `~/.grok/config.toml` nur lesend.
 - Orte: SSH ja (Status am Ziel nur lesend: Version, Existenz von auth.json); Docker ohne eingehängten Login.
 
 ## Abmachungen Koordinator / Routing / MCP

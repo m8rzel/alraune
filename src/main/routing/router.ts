@@ -7,8 +7,8 @@ import { containsKeyword } from './classify'
 
 export const DEFAULT_HARNESS: HarnessId = 'claude-code'
 /** Ausweich-Reihenfolge, wenn eine Regel keine eigene hat oder alle Kandidaten ausfallen. */
-// Grok bekommt keine Leitstand-Werkzeuge (kein MCP, siehe harness/grok.ts): nur bei ausdrücklicher Wahl oder Regel,
-// nie als automatischer Standard oder Ausweich.
+// Grok ist noch nicht im echten Lauf geprüft (auch die MCP-Anbindung per --plugin-dir nicht, siehe harness/grok.ts):
+// nur bei ausdrücklicher Wahl oder Regel, nie als automatischer Standard oder Ausweich.
 export const DEFAULT_ORDER: HarnessId[] = HARNESS_IDS.filter((h) => h !== 'grok')
 /** Erkannte Regeln unter dieser Sicherheit werden ignoriert. */
 export const MIN_DETECTED_CONFIDENCE = 0.4

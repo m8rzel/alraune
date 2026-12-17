@@ -19,7 +19,8 @@ function focusApp(): void {
 }
 
 function notify(title: string, body: string): void {
-  if (!Notification.isSupported()) return
+  // Test-Instanzen (LEITSTAND_TEST=1) melden sich nie per System-Mitteilung
+  if (!Notification.isSupported() || process.env.LEITSTAND_TEST === '1') return
   if (BrowserWindow.getAllWindows().some((w) => w.isFocused())) return
   const n = new Notification({ title, body: body.slice(0, 240), silent: false })
   n.on('click', focusApp)

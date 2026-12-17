@@ -44,7 +44,7 @@ function HarnessRow({ h, first }: { h: HarnessInfo; first: boolean }) {
         </span>
         {h.models.length > 0 && <span className="truncate text-xs text-faint">Modelle: {h.models.slice(0, 4).join(', ')}</span>}
         {h.id === 'grok' && (
-          <span className="text-xs text-[#B45309]">Ohne Leitstand-Werkzeuge (Entscheidungen, Checkliste, Memory) – wird nur gewählt, wenn du Grok ausdrücklich nimmst.</span>
+          <span className="text-xs text-[#B45309]">Noch nicht im echten Lauf geprüft – wird nur gewählt, wenn du Grok ausdrücklich nimmst. An SSH- und Docker-Orten ohne Leitstand-Werkzeuge.</span>
         )}
       </div>
       <span className="flex-none rounded-full px-[9px] py-[3px] text-xs font-medium" style={{ background: chip.bg, color: chip.fg }}>

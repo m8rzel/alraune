@@ -279,7 +279,9 @@ async function captureWithFallback(e: Entry): Promise<Electron.NativeImage> {
     if (!/display surface/i.test(err instanceof Error ? err.message : String(err))) throw err
   }
   const prev = BrowserWindow.getFocusedWindow()
-  e.win.show()
+  // Test-Instanz: nicht nach vorn holen
+  if (process.env.LEITSTAND_TEST === '1') e.win.showInactive()
+  else e.win.show()
   await new Promise((r) => setTimeout(r, 300))
   try {
     return await withTimeout(wc.capturePage(), 10_000, 'Bildschirmfoto')

@@ -1,10 +1,10 @@
 // Grok Build: Parser, Argumente, Rechte-Abbildung und ein Lauf gegen eine Fake-CLI (Shell-Skript, das NDJSON ausgibt).
 // Die Zeilen folgen der offiziellen Doku (user-guide 14-headless-mode, streaming-json) – die echte CLI ist nicht geprüft.
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GrokAdapter, GrokStreamParser, buildGrokArgs } from '../src/main/harness/grok'
+import { GrokAdapter, GrokStreamParser, buildGrokArgs, writeGrokMcpPlugin } from '../src/main/harness/grok'
 import type { HarnessEvent, HarnessRunInput } from '../src/main/harness/types'
 import { parseJsonLine } from '../src/main/harness/util'
 import { enforcementFor, grokPermissionArgs } from '../src/main/permissions/harness-args'
@@ -84,6 +84,21 @@ describe('Grok Build: Argumente und Rechte', () => {
     expect(a).not.toContain('--resume')
     // das Leitstand-Token steht nirgends in den Argumenten
     expect(a.join(' ')).not.toContain('geheim')
+  })
+
+  it('Leitstand-MCP als Plugin nur für diesen Lauf (--plugin-dir), Token nur in der Datei, nicht in den Argumenten', () => {
+    const base = mkdtempSync(join(tmpdir(), 'grok-plug-'))
+    const dir = writeGrokMcpPlugin({ mcp: { url: 'http://127.0.0.1:1/mcp?thread=t1', token: 'geheim' }, location: baseInput.location }, base)!
+    expect(JSON.parse(readFileSync(join(dir, '.claude-plugin', 'plugin.json'), 'utf8')).name).toBe('leitstand')
+    const cfg = JSON.parse(readFileSync(join(dir, '.mcp.json'), 'utf8'))
+    expect(cfg.mcpServers.leitstand).toEqual({ type: 'http', url: 'http://127.0.0.1:1/mcp?thread=t1', headers: { Authorization: 'Bearer geheim' } })
+    expect(statSync(join(dir, '.mcp.json')).mode & 0o077).toBe(0)
+    const a = buildGrokArgs(baseInput, null, 'sid-1', dir)
+    expect(a).toEqual(expect.arrayContaining(['--plugin-dir', dir, '--allow', 'MCPTool(leitstand__*)']))
+    expect(a.join(' ')).not.toContain('geheim')
+    // entfernter Ort: der Plugin-Ordner käme nicht ans Ziel → kein Plugin
+    expect(writeGrokMcpPlugin({ mcp: { url: 'http://127.0.0.1:1/mcp', token: 'x' }, location: { kind: 'ssh', host: 'h', cwd: '/p' } as never }, base)).toBeNull()
+    rmSync(base, { recursive: true, force: true })
   })
 
   it('Fortsetzen mit --resume statt --session-id', () => {

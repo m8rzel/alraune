@@ -210,10 +210,12 @@ const GROK_PROTECTED_GLOBS = [
  * und Grok-eigene Nur-lese-Werkzeuge laufen, alles andere wird abgelehnt. Schreiben im Arbeitsordner und in erlaubten
  * Ordnern per --allow Edit/Write, ausführungsrelevante Dateien per --deny. Shell: nur sichere Präfixe als
  * „Bash(<präfix> *)“ (Grok vergleicht Präfixe ohne Wortgrenze, deshalb immer mit Leerzeichen); „immer fragen“ und
- * „abgelehnt“ werden zu --deny. Nach Doku (user-guide 14/22), nicht gegen die echte CLI geprüft.
+ * „abgelehnt“ werden zu --deny. Nach Doku (user-guide 14/22), Flags gegen `grok --help` 1.0.100 abgeglichen; Wirkung im echten Lauf noch ungeprüft.
  */
-export function grokPermissionArgs(perms: ProjectPermissions | null): string[] {
+export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitstandMcp = false): string[] {
   const allow: string[] = ['Edit(./**)', 'Write(./**)']
+  // Leitstand-Werkzeuge (Checkliste, Entscheidungen, Artefakte …) prüfen ihre Rechte selbst
+  if (withLeitstandMcp) allow.push('MCPTool(leitstand__*)')
   const deny: string[] = []
   for (const g of GROK_PROTECTED_GLOBS) deny.push(`Edit(${g})`, `Write(${g})`)
   if (perms) {
