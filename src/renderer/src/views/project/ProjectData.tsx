@@ -9,6 +9,8 @@ interface ProjectData {
   threadsMissing: boolean
   decisions: Decision[]
   artifacts: Artifact[]
+  /** true, sobald die Artefaktliste einmal geladen ist (sonst gilt ein fehlendes Artefakt nicht als gelöscht). */
+  artifactsLoaded: boolean
   rules: RoutingRule[]
   suggestions: RoutingSuggestion[]
   busy: boolean
@@ -29,7 +31,8 @@ export function ProjectDataProvider({ project, children }: { project: Project; c
   const pid = project.id
   const threads = useApi('threads.list', [pid], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || (e.type === 'message.created' && e.message.kind === 'thread_card')) && e.projectId === pid)
   const decisions = useApi('decisions.list', [pid], (e) => e.type === 'decision.updated' && e.projectId === pid)
-  const artifacts = useApi('artifacts.list', [pid], (e) => e.type === 'message.created' && e.projectId === pid && e.message.kind === 'artifact')
+  // project.updated kommt u. a. nach dem Löschen eines Artefakts und nach dem Verschieben eines Threads
+  const artifacts = useApi('artifacts.list', [pid], (e) => (e.type === 'message.created' && e.projectId === pid && e.message.kind === 'artifact') || (e.type === 'project.updated' && e.projectId === pid))
   const rules = useApi('routing.rules', [pid], (e) => e.type === 'routing.updated')
   const suggestions = useApi('routing.suggestions', [pid], (e) => e.type === 'routing.updated')
   const [busy, setBusy] = useState(busyMap.get(pid) ?? false)
@@ -49,6 +52,7 @@ export function ProjectDataProvider({ project, children }: { project: Project; c
         threadsMissing: threads.missing,
         decisions: decisions.data ?? [],
         artifacts: artifacts.data ?? [],
+        artifactsLoaded: artifacts.data !== undefined,
         rules: rules.data ?? [],
         suggestions: suggestions.data ?? [],
         busy,

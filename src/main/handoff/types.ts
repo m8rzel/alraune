@@ -69,6 +69,7 @@ export interface ManifestEntry {
 export const TABLE_ORDER = [
   'projects',
   'project_permissions',
+  'project_pins',
   'browser_origin_grants',
   'threads',
   'thread_sessions',

@@ -37,6 +37,7 @@ import { DecisionCard } from '../../components/DecisionCard'
 import { Markdown } from '../../components/Markdown'
 import { MenuButton, type MenuEntry } from '../../components/Menu'
 import { MessageShell } from '../../components/MessageActions'
+import { MoveThreadDialog } from '../../components/MoveThreadDialog'
 import { TerminalView } from '../../components/TerminalView'
 import { Chip, Empty, HarnessBadge, IconButton, Spinner } from '../../components/ui'
 import { act, invoke, onUiEvent, run, useApi } from '../../lib/api'
@@ -140,6 +141,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const [pendingSwitch, setPendingSwitch] = useState<{ harness: HarnessId; mode: 'once' | 'rule' } | null>(null)
   const [pendingModel, setPendingModel] = useState<{ model: string | null; effort: string | null } | null>(null)
   const [preview, setPreview] = useState<Artifact | null>(null)
+  const [moving, setMoving] = useState(false)
   const sessions = useApi('threads.sessions', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const scroller = useRef<HTMLDivElement>(null)
 
@@ -288,7 +290,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
       disabled: lockedBy ? `Läuft gerade auf ${lockedBy}` : false,
       onSelect: () => s.setDialog({ kind: 'handoff', projectId: project.id })
     },
-    { label: 'In ein anderes Projekt', icon: <FolderInput size={14} />, disabled: 'Noch nicht verfügbar – braucht Unterstützung im Hauptprozess' }
+    {
+      label: 'In ein anderes Projekt',
+      description: 'samt Verlauf, Kosten und Artefakten',
+      icon: <FolderInput size={14} />,
+      disabled: isRunning ? 'Erst stoppen – der Thread arbeitet gerade' : lockedBy ? `Läuft gerade auf ${lockedBy}` : false,
+      onSelect: () => setMoving(true)
+    }
   ]
 
   const renderMsg = (m: Message, idx: number) => {
@@ -491,6 +499,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         />
       </div>
       {preview && <ArtifactPreview artifact={preview} onClose={() => setPreview(null)} />}
+      {moving && <MoveThreadDialog thread={t} onClose={() => setMoving(false)} />}
     </div>
   )
 }

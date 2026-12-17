@@ -124,3 +124,24 @@ Senden: `internal.emit('thread.finished', { projectId, threadId, status, summary
   Weggelassen, weil es keine Funktion dafür gibt: Folien, Tabelle, Design, Daten, Whiteboard.
 - Zusätzlich: Projekt-Filter, Sortierung, Raster/Liste. Vorschaubilder unter `<dataDir>/thumbs` (wandern beim Gerätewechsel
   nicht mit, werden neu erzeugt). HTML-Vorschau per iframe mit `sandbox=""` (keine Skripte).
+
+## Projekt-Werkzeuge (src/main/projects/, IPC in src/shared/api/project-tools.ts)
+
+- **Thread verschieben** (`move-thread.ts`, `threads.moveTargets`/`threads.move`): nur wenn kein Lauf aktiv ist, der Status
+  nicht running/queued ist und keine Karte offen ist; beide Projekte lokal und nicht auf einem anderen Gerät; Ziel ist ein Git-Repo.
+  Drei Fälle: ohne eigenen Worktree → umhängen, im Ziel sofort ein neuer eigener Worktree (nie der Projektordner); **gleiches Repo** → `git worktree move` (bei DB-Fehler zurück)
+  nach `worktrees/<ziel>/<thread>`, Branch und uncommittete Änderungen bleiben; **anderes Repo** → nur ohne uncommittete
+  Änderungen und ohne eigene Commits gegenüber HEAD des Quellprojekts, der alte Worktree bleibt liegen (im Speicher als verwaist
+  aufräumbar), sonst Abbruch mit Meldung. Mit dem Thread wandern messages/decisions/routing_decisions/events (Kosten)/artifacts
+  (Dateien bleiben im Artefaktordner des Quellprojekts, Pfad bleibt gültig; der Gerätewechsel nimmt sie als `artifact-file` mit).
+  Harness-Sitzungen werden gelöscht (anderer Arbeitsordner) – der nächste Lauf bekommt den Verlauf als Zusammenfassung.
+  Projekt-Chat-Karten (thread_id NULL) bleiben im Quellprojekt; Statuszeile `thread.moved` in beiden Chats.
+- **Angeheftete Dateien** (`pins.ts`, Tabelle `project_pins`, wandert beim Gerätewechsel mit): Pfad relativ zum Projektordner,
+  geprüft per realpath (kein Symlink-Ausbruch, nicht `.git`). `buildProjectContext` nennt die Pfade (keine Inhalte) als Abschnitt
+  „Angeheftete Dateien“ – damit sehen Koordinator und Threads sie.
+- **Speicher** (`storage.ts`, `projects.storage`): Größen per `du -sk` (eigener Prozess). Worktrees, Artefakte, Vorschaubilder,
+  Verlauf (Textmenge von messages/events in der DB). Aufräumen (`projects.cleanWorktrees`) nur nach Rückfrage, nur Ordner unter
+  `worktrees/<projectId>/`, die kein Thread nutzt, die git als Neben-Worktree kennt, mit `leitstand/*`-Branch und ohne
+  uncommittete/ungetrackte Dateien; `git worktree remove` ohne `--force`, Branch bleibt.
+- **Harness verbinden** (`harness/binaries.ts`): eigener CLI-Pfad je Harness (Einstellung `harness.binaryPaths`, nur dieses Gerät),
+  von `findBinary` bevorzugt. „Im Terminal anmelden“ öffnet nur Terminal.app und legt den Login-Befehl in die Zwischenablage.

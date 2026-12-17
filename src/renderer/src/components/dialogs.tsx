@@ -205,8 +205,8 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
                   <span className="text-[14px] font-medium">{d.name}</span>
                   <span className="truncate text-xs text-muted">{[d.hostname, d.tailscaleIp, d.os].filter(Boolean).join(' · ')}</span>
                 </span>
-                <span className="flex items-center gap-1.5 text-xs" style={{ color: ok ? '#2E7D57' : '#8A8985' }}>
-                  <span className="h-[7px] w-[7px] rounded-full" style={{ background: ok ? '#2E7D57' : d.online ? '#D97706' : '#C9C7C1' }} />
+                <span className="flex items-center gap-1.5 text-xs" style={{ color: ok ? 'var(--c-ok)' : 'var(--c-faint)' }}>
+                  <span className="h-[7px] w-[7px] rounded-full" style={{ background: ok ? 'var(--c-ok)' : d.online ? 'var(--c-warn)' : 'var(--c-line3)' }} />
                   {ok ? 'Leitstand läuft' : d.online ? 'Online, Leitstand aus' : 'Offline'}
                 </span>
               </button>

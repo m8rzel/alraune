@@ -187,6 +187,7 @@ export function readTables(repo: Repo, projectId: string): Record<TableName, Row
   return {
     projects: all('SELECT * FROM projects WHERE id = ?', projectId),
     project_permissions: all('SELECT * FROM project_permissions WHERE project_id = ?', projectId),
+    project_pins: all('SELECT * FROM project_pins WHERE project_id = ?', projectId),
     browser_origin_grants: all('SELECT * FROM browser_origin_grants WHERE project_id = ?', projectId),
     threads,
     thread_sessions: all('SELECT * FROM thread_sessions WHERE thread_id IN (SELECT value FROM json_each(?))', threadIds),
@@ -529,6 +530,7 @@ const ARTIFACT_IDS = 'SELECT id FROM artifacts WHERE project_id = @pid'
 const HUB_DOC_IDS = 'SELECT id FROM hub_docs WHERE project_id = @pid'
 const PROJECT_SCOPED: Partial<Record<TableName, string>> = {
   project_permissions: 'project_id = @pid',
+  project_pins: 'project_id = @pid',
   browser_origin_grants: 'project_id = @pid',
   threads: 'project_id = @pid',
   thread_sessions: `thread_id IN (${THREAD_IDS})`,
@@ -553,6 +555,7 @@ const PROJECT_SCOPED: Partial<Record<TableName, string>> = {
 /** Primärschlüssel, falls nicht `id`. */
 const KEY_COLUMNS: Partial<Record<TableName, string[]>> = {
   project_permissions: ['project_id'],
+  project_pins: ['project_id', 'path'],
   browser_origin_grants: ['project_id', 'site'],
   thread_sessions: ['thread_id', 'harness'],
   hub_artifact_meta: ['artifact_id'],

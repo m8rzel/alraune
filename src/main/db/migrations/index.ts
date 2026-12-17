@@ -4,6 +4,7 @@ import { migrations as browser } from './browser'
 import { migrations as hub } from './hub'
 import { migrations as locations } from './locations'
 import { migrations as phase2 } from './phase2'
+import { migrations as projects } from './projects'
 import type { FeatureMigration } from './types'
 
-export const FEATURE_MIGRATIONS: FeatureMigration[] = [...phase2, ...browser, ...locations, ...hub]
+export const FEATURE_MIGRATIONS: FeatureMigration[] = [...phase2, ...browser, ...locations, ...hub, ...projects]

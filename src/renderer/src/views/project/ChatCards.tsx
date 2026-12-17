@@ -1,6 +1,6 @@
 // Karten im Projekt-Chat: Thread-Status, Routing, Entscheidungen, Artefakte.
 import { useState } from 'react'
-import { AlertTriangle, Info, Wrench } from 'lucide-react'
+import { AlertTriangle, Info, Trash2, Wrench } from 'lucide-react'
 import type { Artifact, Message, RoutingRule, RoutingSuggestion } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { DecisionCard } from '../../components/DecisionCard'
@@ -9,9 +9,10 @@ import { Markdown } from '../../components/Markdown'
 import { RuleDialog } from '../../components/RuleDialog'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
 import { HarnessBadge, HarnessTile, Pill, ProgressRing, StatusIcon } from '../../components/ui'
-import { act, run } from '../../lib/api'
+import { act, invoke, run, useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { KIND_TINT } from '../../lib/artifacts'
+import { ld } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { ThreadSummaryCard } from './ThreadSummaryCard'
@@ -131,7 +132,14 @@ function ThreadCard({ m }: { m: Message }) {
       {m.content && t && m.content !== title && <Markdown text={m.content} />}
       <button
         disabled={!tid}
-        onClick={() => tid && s.openThread(project.id, tid, title)}
+        onClick={() => {
+          if (!tid) return
+          if (t) return s.openThread(project.id, tid, title)
+          // Thread liegt evtl. in einem anderen Projekt (verschoben) – dort öffnen
+          void invoke('threads.get', tid)
+            .then((d) => s.openThread(d.thread.projectId, tid, d.thread.title))
+            .catch(() => toast.info('Diesen Thread gibt es nicht mehr.'))
+        }}
         className="flex max-w-[560px] items-center gap-2.5 rounded-xl border border-line bg-[#FCFBF9] px-3 py-2.5 text-left transition-colors hover:border-[#DEDBD4] hover:bg-[#F9F8F5]"
       >
         {t && (t.status === 'needs_you' || t.status === 'failed' || t.status === 'stopped') ? <StatusIcon status={t.status} /> : <ProgressRing value={progress} spin={t?.status === 'running' && !(step && total)} />}
@@ -175,7 +183,7 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
             <b className="text-[14px] font-medium">{undone ? 'Routing zurückgenommen' : weakened ? 'Regel oft überstimmt – stimmt sie noch?' : 'Routing gemerkt'}</b>
             <span className="text-[13px] text-muted">{r ? ruleText(r) : 'Regel nicht mehr vorhanden'}</span>
           </div>
-          {r && (r.source === 'detected' ? <span className="ml-auto"><Pill bg="#E5ECFB" fg="#3559B8">Erkannt</Pill></span> : <span className="ml-auto"><Pill bg="#F8E6DF" fg="#9A4A2E">Von dir</Pill></span>)}
+          {r && (r.source === 'detected' ? <span className="ml-auto"><Pill bg={ld('#E5ECFB', 'rgba(138,168,240,0.16)')} fg={ld('#3559B8', '#9DB6F2')}>Erkannt</Pill></span> : <span className="ml-auto"><Pill bg={ld('#F8E6DF', 'rgba(217,119,87,0.18)')} fg={ld('#9A4A2E', '#E8A58A')}>Von dir</Pill></span>)}
         </div>
         {r && !undone && (
           <>
@@ -249,7 +257,7 @@ function SuggestionCard({ m }: { m: Message }) {
         <div className="flex items-center gap-2.5">
           <b className="text-[14px] font-medium">{state === 'accepted' ? 'Als Regel gespeichert' : state === 'rejected' ? 'Nicht gespeichert' : 'Als Regel speichern?'}</b>
           <span className="ml-auto">
-            <Pill bg="#F6EBCF" fg="#7A5B12">
+            <Pill bg={ld('#F6EBCF', 'rgba(224,182,92,0.16)')} fg={ld('#7A5B12', '#E0B65C')}>
               Vorschlag
             </Pill>
           </span>
@@ -299,29 +307,48 @@ function DecisionFromMessage({ m }: { m: Message }) {
 }
 
 function ArtifactTiles({ m }: { m: Message }) {
-  const { artifacts } = useProjectData()
+  const { artifacts, artifactsLoaded } = useProjectData()
   const [open, setOpen] = useState<Artifact | null>(null)
-  const ids = Array.isArray(m.meta.artifactIds) ? (m.meta.artifactIds as string[]) : [str(m.meta.artifactId)].filter(Boolean)
-  const list = ids.map((id) => artifacts.find((a) => a.id === id)).filter((a): a is Artifact => !!a)
+  const ids = Array.isArray(m.meta.artifactIds) ? (m.meta.artifactIds as string[]) : [str(m.meta.artifactId)].filter((x): x is string => !!x)
+  // Nicht im Projekt: nachschlagen (z. B. mit einem Thread in ein anderes Projekt gewandert) – sonst gelöscht
+  const notHere = artifactsLoaded ? ids.filter((id) => !artifacts.some((a) => a.id === id)) : []
+  const lookup = useApi('artifacts.lookup', notHere.length ? [notHere] : null)
+  const tiles = ids.map((id) => {
+    const a = artifacts.find((x) => x.id === id) ?? lookup.data?.find((x) => x.id === id)?.artifact ?? null
+    const gone = !a && artifactsLoaded && (notHere.length === 0 || (!!lookup.data && !lookup.loading))
+    return { id, a, gone }
+  })
+  const label = (t: string) => <span className="absolute right-0 bottom-0 left-0 bg-gradient-to-b from-[rgba(30,29,27,0.35)] to-[rgba(30,29,27,0.92)] px-2 pt-[22px] pb-[7px] text-[11px] leading-[1.3] text-white">{t}</span>
   return (
     <>
-      {m.content && list.length > 0 && <Markdown text={m.content} />}
+      {m.content && tiles.some((t) => t.a) && <Markdown text={m.content} />}
       <div className="flex flex-wrap gap-2.5">
-        {list.length === 0 && (
-          <div className="flex h-[112px] w-[112px] items-end overflow-hidden rounded-xl border border-line bg-[#F3F1EC]">
-            <span className="w-full bg-gradient-to-b from-[rgba(30,29,27,0.35)] to-[rgba(30,29,27,0.92)] px-2 pt-[22px] pb-[7px] text-[11px] leading-[1.3] text-white">{m.content || 'Artefakt'}</span>
-          </div>
+        {ids.length === 0 && <div className="relative h-[112px] w-[112px] overflow-hidden rounded-xl border border-line bg-[#F3F1EC]">{label(m.content || 'Artefakt')}</div>}
+        {tiles.map(({ id, a, gone }) =>
+          a ? (
+            <button key={id} onClick={() => setOpen(a)} className="relative h-[112px] w-[112px] overflow-hidden rounded-xl border border-line text-left transition-transform hover:-translate-y-px" style={{ background: KIND_TINT[a.kind].tint }}>
+              {a.kind === 'markdown' ? (
+                <span className="absolute top-2.5 right-2.5 left-2.5 font-serif text-xs leading-[1.15] text-ink">{a.title}</span>
+              ) : (
+                <span className="absolute top-3 right-2.5 left-2.5 h-[52px] rounded-[5px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08)]" />
+              )}
+              {label(a.title)}
+            </button>
+          ) : gone ? (
+            <div
+              key={id}
+              data-testid="artifact-deleted"
+              title="Dieses Artefakt wurde gelöscht und lässt sich nicht mehr öffnen."
+              className="flex h-[112px] w-[112px] cursor-default flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-line3 bg-raised px-2 text-center"
+            >
+              <Trash2 size={16} className="text-faint" />
+              <span className="text-xs font-medium text-muted">Gelöscht</span>
+              {m.content && <span className="line-clamp-2 text-[11px] leading-[1.3] text-faint">{m.content}</span>}
+            </div>
+          ) : (
+            <div key={id} className="h-[112px] w-[112px] animate-pulse rounded-xl border border-line bg-raised" />
+          )
         )}
-        {list.map((a) => (
-          <button key={a.id} onClick={() => setOpen(a)} className="relative h-[112px] w-[112px] overflow-hidden rounded-xl border border-line text-left transition-transform hover:-translate-y-px" style={{ background: KIND_TINT[a.kind].tint }}>
-            {a.kind === 'markdown' ? (
-              <span className="absolute top-2.5 right-2.5 left-2.5 font-serif text-xs leading-[1.15] text-ink">{a.title}</span>
-            ) : (
-              <span className="absolute top-3 right-2.5 left-2.5 h-[52px] rounded-[5px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08)]" />
-            )}
-            <span className="absolute right-0 bottom-0 left-0 bg-gradient-to-b from-[rgba(30,29,27,0.35)] to-[rgba(30,29,27,0.92)] px-2 pt-[22px] pb-[7px] text-[11px] leading-[1.3] text-white">{a.title}</span>
-          </button>
-        ))}
       </div>
       {open && <ArtifactPreview artifact={open} onClose={() => setOpen(null)} />}
     </>

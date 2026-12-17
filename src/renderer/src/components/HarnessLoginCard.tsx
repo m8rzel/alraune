@@ -49,7 +49,7 @@ export function useLoginRecheck(ids: HarnessId[]): void {
 }
 
 /** Befehl mit Kopier-Knopf. */
-function CommandLine({ command }: { command: string }) {
+export function CommandLine({ command }: { command: string }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     try {

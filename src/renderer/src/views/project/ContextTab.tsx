@@ -15,6 +15,7 @@ import { PermissionsSection } from '../../components/phase2/PermissionsSection'
 import { useProjectData } from './ProjectData'
 import { HarnessLogo } from '../../components/HarnessLogo'
 import { CostGrid } from '../../components/review/cost'
+import { PinnedFilesSection, StorageSection } from './ContextExtras'
 
 const HINT_KEY = 'leitstand.hint.files'
 
@@ -151,6 +152,8 @@ export function ContextTab() {
           </div>
         </div>
 
+        <PinnedFilesSection project={project} />
+
         <PermissionsSection projectId={project.id} />
 
         <div className="flex flex-col gap-2" data-testid="project-costs">
@@ -158,6 +161,8 @@ export function ContextTab() {
           <CostGrid cost={costs.data?.total} />
           <span className="text-xs text-muted">Nur was die Harnesses melden (Claude Code: Listenpreis-Gegenwert, Codex: Token). Nichts geschätzt – sonst „unbekannt“.</span>
         </div>
+
+        <StorageSection project={project} />
 
         {artifacts.length > 0 ? (
           <table className="w-full border-separate border-spacing-0 text-[14px]">

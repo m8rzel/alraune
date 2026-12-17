@@ -200,6 +200,8 @@ interface RunOptions {
 }
 
 function launch(threadId: string, opts: RunOptions): ActiveRun {
+  // Letzte Prüfung direkt vor dem Start (z. B. nach dem await im Harness-Wechsel)
+  assertNotMoving(threadId)
   const t = getRepo().getThread(threadId)!
   let resolveDone!: () => void
   const ar: ActiveRun = { threadId, projectId: t.projectId, run: null, queue: [], stopping: false, done: new Promise((r) => (resolveDone = r)) }
@@ -674,6 +676,7 @@ export async function sendToThread(threadId: string, text: string, opts?: SendTo
   let t = repo.getThread(threadId)
   if (!t) throw new Error('Thread nicht gefunden')
   assertProjectUnlocked(t.projectId)
+  assertNotMoving(threadId)
   addMsg({ projectId: t.projectId, threadId, role: opts?.from === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: text })
   patchThread(threadId, { unread: false })
 
@@ -746,6 +749,7 @@ export async function resumeThread(threadId: string, note?: string): Promise<voi
   const t = repo.getThread(threadId)
   if (!t) throw new Error('Thread nicht gefunden')
   assertProjectUnlocked(t.projectId)
+  assertNotMoving(threadId)
   const paused = repo.getSetting<string[]>(HANDOFF_KEY, [])
   if (paused.includes(threadId)) repo.setSetting(HANDOFF_KEY, paused.filter((id) => id !== threadId))
   if (active.has(threadId)) return
@@ -768,6 +772,16 @@ export function threadsPausedForHandoff(projectId?: string): string[] {
 /** true, solange ein Harness-Lauf des Threads lebt (auch wenn er auf eine Karte wartet). */
 export function isThreadActive(threadId: string): boolean {
   return active.has(threadId)
+}
+
+/** Threads, die gerade in ein anderes Projekt verschoben werden: in dieser Zeit startet kein Lauf. */
+const moving = new Set<string>()
+export function setThreadMoving(threadId: string, on: boolean): void {
+  if (on) moving.add(threadId)
+  else moving.delete(threadId)
+}
+function assertNotMoving(threadId: string): void {
+  if (moving.has(threadId)) throw new Error('Der Thread wird gerade in ein anderes Projekt verschoben – gleich noch einmal versuchen.')
 }
 
 /** Alle laufenden Threads eines Projekts (für Gerätewechsel); includeStopping zählt auch gerade endende Läufe mit. */

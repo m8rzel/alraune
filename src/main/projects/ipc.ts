@@ -1,0 +1,90 @@
+// IPC der Projekt-Werkzeuge: Thread verschieben, angeheftete Dateien, Speicher, Harness verbinden, Artefakte nachschlagen.
+import { execFile } from 'node:child_process'
+import { homedir } from 'node:os'
+import { BrowserWindow, clipboard, dialog, type OpenDialogOptions } from 'electron'
+import type { ArtifactLookup } from '@shared/api/project-tools'
+import { getRepo } from '../context'
+import { applyBinaryOverrides, binaryStates, isHarnessId, setCustomBinary } from '../harness/binaries'
+import { LOGIN_COMMANDS } from '../harness/login'
+import { refreshHarnesses } from '../harness/registry'
+import { HARNESS_LABELS } from '@shared/types'
+import { handle } from '../ipc/handle'
+import { moveTargets, moveThread } from './move-thread'
+import { addPin, listPins, removePin } from './pins'
+import { cleanWorktrees, projectStorage } from './storage'
+
+async function openDialog(opts: OpenDialogOptions): Promise<string[]> {
+  const win = BrowserWindow.getFocusedWindow()
+  const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+  return res.canceled ? [] : res.filePaths
+}
+
+function lookupArtifacts(ids: string[]): ArtifactLookup[] {
+  const repo = getRepo()
+  const deleted = repo.db.prepare("SELECT 1 FROM events WHERE type = 'artifact.deleted' AND json_extract(payload, '$.artifactId') = ? LIMIT 1")
+  return (Array.isArray(ids) ? ids : [])
+    .filter((id): id is string => typeof id === 'string' && !!id)
+    .slice(0, 200)
+    .map((id) => {
+      const artifact = repo.getArtifact(id)
+      return { id, artifact, deleted: !artifact && !!deleted.get(id) }
+    })
+}
+
+export function registerProjectToolsIpc(): void {
+  applyBinaryOverrides()
+
+  handle('threads.moveTargets', (threadId) => moveTargets(threadId))
+  handle('threads.move', (threadId, targetProjectId) => moveThread(threadId, targetProjectId))
+
+  handle('projects.pins.list', (projectId) => listPins(projectId))
+  handle('projects.pins.add', (projectId, path) => addPin(projectId, path))
+  handle('projects.pins.remove', (projectId, path) => removePin(projectId, path))
+  handle('projects.pins.pick', async (projectId) => {
+    const p = getRepo().getProject(projectId)
+    if (!p) throw new Error('Projekt nicht gefunden')
+    const files = await openDialog({ title: 'Datei anheften', defaultPath: p.path, properties: ['openFile', 'openDirectory', 'multiSelections'] })
+    const problems: string[] = []
+    for (const f of files) {
+      try {
+        addPin(projectId, f)
+      } catch (err) {
+        problems.push((err as Error).message)
+      }
+    }
+    if (problems.length && problems.length === files.length) throw new Error(problems[0])
+    return listPins(projectId)
+  })
+
+  handle('projects.storage', (projectId) => projectStorage(projectId))
+  handle('projects.cleanWorktrees', (projectId, paths) => cleanWorktrees(projectId, paths))
+
+  handle('harness.loginCommand', (id) => {
+    if (!isHarnessId(id)) throw new Error('Unbekannte Harness')
+    const c = LOGIN_COMMANDS[id]
+    return { harness: id, label: HARNESS_LABELS[id], command: c.command, after: c.after, optional: id === 'opencode' }
+  })
+  handle('harness.openLoginTerminal', async (id) => {
+    if (!isHarnessId(id)) throw new Error('Unbekannte Harness')
+    const command = LOGIN_COMMANDS[id].command
+    // Nur Terminal öffnen und den Befehl bereitlegen – ausgeführt wird er vom Nutzer selbst.
+    clipboard.writeText(command)
+    const opened = await new Promise<boolean>((resolve) => execFile('open', ['-a', 'Terminal', homedir()], { timeout: 10000 }, (err) => resolve(!err)))
+    return { opened, command }
+  })
+  handle('harness.binaryPaths', () => binaryStates())
+  handle('harness.pickBinary', async (id) => {
+    if (!isHarnessId(id)) throw new Error('Unbekannte Harness')
+    const [file] = await openDialog({ title: `Pfad zur ${HARNESS_LABELS[id]} wählen`, defaultPath: '/usr/local/bin', properties: ['openFile', 'showHiddenFiles', 'treatPackageAsDirectory'] })
+    if (!file) return null
+    setCustomBinary(id, file)
+    return refreshHarnesses()
+  })
+  handle('harness.resetBinary', async (id) => {
+    if (!isHarnessId(id)) throw new Error('Unbekannte Harness')
+    setCustomBinary(id, null)
+    return refreshHarnesses()
+  })
+
+  handle('artifacts.lookup', (ids) => lookupArtifacts(ids))
+}

@@ -3,6 +3,7 @@ import type { MemoryDoc } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
+import { pinnedContextSection } from '../projects/pins'
 
 export function saveMemoryDoc(docId: string, content: string, author: string): MemoryDoc {
   const repo = getRepo()
@@ -48,6 +49,9 @@ export function buildProjectContext(projectId: string, opts: { maxChars?: number
   const docs = repo.listDocs(projectId, true)
   const parts: string[] = [`# Projekt: ${p.name}`, `Arbeitsordner: ${p.path}`]
   if (p.instructions.trim()) parts.push(`## Projekt-Anweisungen\n${p.instructions.trim()}`)
+  // Angeheftete Dateien vor den Dokumenten, damit sie beim Kürzen nicht als Erstes wegfallen
+  const pins = pinnedContextSection(projectId)
+  if (pins) parts.push(pins)
   const order = (d: MemoryDoc) => (d.kind === 'goal' ? 0 : d.kind === 'instructions' ? 1 : d.kind === 'memory' ? 2 : 3)
   for (const d of [...docs].sort((a, b) => order(a) - order(b))) {
     const scope = d.projectId ? '' : ' (konto-weit)'

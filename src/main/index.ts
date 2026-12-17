@@ -17,6 +17,7 @@ import { registerUiIpc } from './ipc/ui'
 import { registerSearchIpc } from './ipc/search'
 import { registerLocationsIpc } from './locations/ipc'
 import { registerPhase2Ipc } from './permissions/ipc'
+import { registerProjectToolsIpc } from './projects/ipc'
 import { registerReviewIpc } from './review/ipc'
 import { registerThreadIpc } from './threads/ipc'
 import { runningCount, stopAllThreads } from './threads/manager'
@@ -97,6 +98,7 @@ app.whenReady().then(async () => {
   registerUiIpc()
   registerSearchIpc()
   registerReviewIpc()
+  registerProjectToolsIpc()
   // Module mit Hintergrunddiensten hängen sich über startServices ein (siehe services/startup.ts)
   const { startServices } = await import('./services/startup')
   await startServices()

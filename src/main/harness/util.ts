@@ -94,8 +94,26 @@ export function childPathEnv(): string {
   return searchPath().join(delimiter)
 }
 
-/** Sucht eine ausführbare Datei im erweiterten PATH. */
+/** Selbst gewählte Pfade je Programmname (z. B. claude → /opt/…/claude), gesetzt aus den Einstellungen. */
+const binaryOverrides = new Map<string, string>()
+
+/** Eigenen Pfad für ein Programm setzen (null = wieder im PATH suchen). */
+export function setBinaryOverride(name: string, path: string | null): void {
+  if (path) binaryOverrides.set(name, path)
+  else binaryOverrides.delete(name)
+}
+
+/** Sucht eine ausführbare Datei: zuerst ein selbst gewählter Pfad, dann der erweiterte PATH. */
 export function findBinary(name: string): string | null {
+  const own = binaryOverrides.get(name)
+  if (own) {
+    try {
+      accessSync(own, constants.X_OK)
+      return own
+    } catch {
+      /* gewählter Pfad nicht (mehr) ausführbar – normale Suche */
+    }
+  }
   for (const dir of searchPath()) {
     const p = join(dir, name)
     try {

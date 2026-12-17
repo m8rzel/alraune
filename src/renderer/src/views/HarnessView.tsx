@@ -3,6 +3,7 @@ import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { HarnessInfo, RoutingRule } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
+import { HarnessConnectMenu } from '../components/HarnessConnect'
 import { HarnessLoginCards } from '../components/HarnessLoginCard'
 import { HarnessLogo } from '../components/HarnessLogo'
 import { RuleDialog } from '../components/RuleDialog'
@@ -88,9 +89,10 @@ export function HarnessView() {
               <h1 className="m-0 font-serif text-[30px] font-normal">Harnesses &amp; Abos</h1>
               <span className="text-[14px] text-muted">Jeder Agent läuft mit deinem eigenen Login. Der Koordinator wählt pro Thread den passenden.</span>
             </div>
-            <Button variant="primary" className="ml-auto" disabled={refreshing} onClick={refresh}>
+            <Button className="ml-auto" disabled={refreshing} onClick={refresh}>
               <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} /> Neu prüfen
             </Button>
+            <HarnessConnectMenu harnesses={harness.data ?? []} onChanged={harness.reload} />
           </div>
 
           <section className="flex flex-col rounded-[14px] border border-line">
@@ -162,11 +164,11 @@ export function HarnessView() {
                       </td>
                       <td className="border-b border-[#F0EEEA] px-3 py-2.5">
                         {r.source === 'user' ? (
-                          <Pill bg="#F8E6DF" fg="#9A4A2E">
+                          <Pill bg={ld('#F8E6DF', 'rgba(217,119,87,0.18)')} fg={ld('#9A4A2E', '#E8A58A')}>
                             Von dir
                           </Pill>
                         ) : (
-                          <Pill bg="#E5ECFB" fg="#3559B8">
+                          <Pill bg={ld('#E5ECFB', 'rgba(138,168,240,0.16)')} fg={ld('#3559B8', '#9DB6F2')}>
                             Erkannt · {Math.round(r.confidence * 100)} %
                           </Pill>
                         )}

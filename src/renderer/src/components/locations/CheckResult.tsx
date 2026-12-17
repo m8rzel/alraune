@@ -1,10 +1,10 @@
 import type { LocationCheck } from '@shared/api/locations'
 import { Pill } from '../ui'
-import { agoShort } from '../../lib/format'
+import { agoShort, ld } from '../../lib/format'
 
-const ok = { bg: '#EEF6EF', fg: '#2F6B3A' }
-const bad = { bg: '#FDF1EF', fg: '#A33A31' }
-const neutral = { bg: '#F3F1EC', fg: '#4A4945' }
+const ok = { bg: ld('#EEF6EF', 'rgba(124,195,154,0.15)'), fg: ld('#2F6B3A', '#8FD0AB') }
+const bad = { bg: ld('#FDF1EF', 'rgba(229,134,122,0.16)'), fg: ld('#A33A31', '#E5867A') }
+const neutral = { bg: 'var(--c-hover)', fg: 'var(--c-text2)' }
 
 /** Ergebnis der Ort-Prüfung: erreichbar, CLIs am Ort, Arbeitsordner. */
 export function CheckResult({ check }: { check: LocationCheck }) {
