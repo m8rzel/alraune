@@ -30,6 +30,9 @@ export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissio
   if (perms) args.push(...geminiPermissionArgs(perms))
   // „Frei im Arbeitsordner“: lesende Befehle (auch in Pipes) über eine Richtliniendatei
   if (policyPath) args.push('--policy', policyPath)
+  // Skills der Leitstand-Bibliothek: Ordner lesbar machen (die Übersicht steht im Systemkontext)
+  const skillDirs = [...new Set((input.skills ?? []).map((s) => s.dir))]
+  if (skillDirs.length && input.location.kind === 'local') args.push('--include-directories', skillDirs.join(','))
   return args
 }
 

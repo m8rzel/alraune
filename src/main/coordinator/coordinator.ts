@@ -19,6 +19,7 @@ import { cachedHarness, getAdapter } from '../harness/registry'
 import type { HarnessEvent, HarnessRun, HarnessRunInput } from '../harness/types'
 import { connectorProxyUrl, getMcpEndpoint } from '../mcp/endpoint'
 import { coordinatorConnectors, setCoordinatorHarnessResolver } from '../hub/connectors'
+import { activeSkills, setSkillsCoordinatorHarnessResolver, skillsContextNote } from '../hub/skills'
 import { buildCatchUpNote } from '../routing/handover'
 import { markHarnessLimited } from '../routing/availability'
 import { buildProjectContext } from '../services/memory'
@@ -320,6 +321,9 @@ function emptyCoordinatorDir(projectId: string): string {
 
 /** Lauf-Eingabe eines Koordinator-Zugs; Zug und Vorwärmen bauen sie gleich, damit der vorgewärmte Prozess passt. */
 function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: TurnPlan, mcp: { url: string; token: string }, prompt: string): HarnessRunInput {
+  // Skills sind Anleitungen (keine Werkzeuge): der Koordinator bekommt sie wie Threads, im Plus-Menü abwählbar
+  const skills = activeSkills({ kind: 'coordinator', projectId: project.id }, choice.harness)
+  const ctx = buildCoordinatorSystemContext(choice.harness, plan.history)
   return {
     threadId: `coordinator:${project.id}`,
     projectId: project.id,
@@ -327,7 +331,8 @@ function coordinatorRunInput(project: Project, choice: CoordinatorChoice, plan: 
     // Der Koordinator läuft immer auf diesem Mac (nur lesend); Threads gehen an den Arbeitsort des Projekts
     location: { kind: 'local', cwd: existsSync(project.path) ? project.path : emptyCoordinatorDir(project.id) },
     prompt,
-    systemContext: buildCoordinatorSystemContext(choice.harness, plan.history),
+    systemContext: choice.harness === 'claude-code' || !skills.length ? ctx : `${ctx}\n\n${skillsContextNote(skills)}`,
+    skills,
     model: choice.model,
     effort: choice.effort,
     resumeSessionId: plan.resumeSessionId,
@@ -535,10 +540,12 @@ export interface ThreadFinishedEvent {
 let initialized = false
 /** Abonniert interne Events (siehe docs/ARCHITEKTUR.md, „Interne Events“). */
 export function initCoordinator(): void {
-  setCoordinatorHarnessResolver((projectId) => {
+  const harnessOf = (projectId: string) => {
     const p = getRepo().getProject(projectId)
     return p ? coordinatorChoiceFor(p).harness : null
-  })
+  }
+  setCoordinatorHarnessResolver(harnessOf)
+  setSkillsCoordinatorHarnessResolver(harnessOf)
   if (initialized) return
   initialized = true
   internal.on('thread.finished', (e: ThreadFinishedEvent) => {

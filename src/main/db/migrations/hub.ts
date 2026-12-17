@@ -149,5 +149,20 @@ export const migrations: FeatureMigration[] = [
   ALTER TABLE hub_connectors ADD COLUMN disabled_tools TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE hub_connectors ADD COLUMN off_harnesses TEXT NOT NULL DEFAULT '[]';
   `
+  },
+  {
+    // Skills: Dateien unter <dataDir>/skills/<name>/, hier nur Herkunft und Schalter
+    name: 'hub-5-skills',
+    sql: `
+  CREATE TABLE hub_skills (
+    name TEXT PRIMARY KEY,
+    description TEXT NOT NULL,
+    source TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    off_harnesses TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  `
   }
 ]

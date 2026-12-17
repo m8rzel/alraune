@@ -1,12 +1,12 @@
 // Eingabefeld nach claude.ai: Textfeld oben, darunter links „+“ (Dateien, Bilder, Kontext), rechts die Fußzeile
 // (Harness/Modell/Aufwand, Nutzungsring), Diktieren und Senden bzw. Stopp. Enter sendet, Shift+Enter bricht um.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUp, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus } from 'lucide-react'
+import { ArrowUp, BookOpen, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus } from 'lucide-react'
 import type { DictationAvailability, DictationEvent } from '@shared/api/dictation'
 import { ATTACHMENT_MAX_BYTES, isImagePath, joinAttachments, type MessageAttachment } from '@shared/attachments'
 import { act, friendlyError, invoke, onUiEvent, pathForFile } from '../lib/api'
 import { useStore } from '../lib/store'
-import type { ConnectorPick, ThreadConnector } from '@shared/api/hub'
+import type { ConnectorPick, SkillPickItem, ThreadConnector } from '@shared/api/hub'
 import { AttachmentTile } from './Attachments'
 import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
@@ -193,6 +193,7 @@ function useDictation(onText: (t: string) => void) {
 export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, projectId, onFocus, connectorPick }: Props) {
   const store = useStore()
   const [pickConnectors, setPickConnectors] = useState<ThreadConnector[] | null>(null)
+  const [pickSkills, setPickSkills] = useState<SkillPickItem[] | null>(null)
   const pickKey = connectorPick ? JSON.stringify(connectorPick) : null
   const currentPick = useRef(pickKey)
   currentPick.current = pickKey
@@ -203,10 +204,14 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     invoke('hub.connectors.forPick', connectorPick)
       .then((r) => currentPick.current === key && setPickConnectors(r))
       .catch(() => currentPick.current === key && setPickConnectors(null))
+    invoke('hub.skills.forPick', connectorPick)
+      .then((r) => currentPick.current === key && setPickSkills(r))
+      .catch(() => currentPick.current === key && setPickSkills(null))
   }
   // Beim Wechsel laden; beim Öffnen des Plus-Menüs zusätzlich (onOpenChange)
   useEffect(() => {
     setPickConnectors(null)
+    setPickSkills(null)
     loadPickConnectors()
   }, [pickKey])
   const [text, setText] = useState(initial ?? '')
@@ -294,8 +299,35 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   ]
 
   function extensionItems(): MenuEntry[] {
-    const sections = [connectorItems()].filter((s) => s.length)
+    const sections = [connectorItems(), skillItems()].filter((s) => s.length)
     return sections.length ? [...sections.flat(), { kind: 'separator' }] : []
+  }
+
+  function skillItems(): MenuEntry[] {
+    const pick = connectorPick
+    if (!pick) return []
+    const list = pickSkills ?? []
+    const scopeLabel = pick.kind === 'thread' ? 'Nur in diesem Thread, ab der nächsten Nachricht' : pick.kind === 'draft' ? 'Für diesen neuen Chat' : 'Für den Koordinator'
+    const sub: MenuEntry[] = list.length
+      ? [
+          { kind: 'label', label: scopeLabel },
+          ...list.map(
+            (s): MenuEntry => ({
+              id: `skill-${s.name}`,
+              label: s.name,
+              checked: s.on && !s.unavailable,
+              keepOpen: true,
+              disabled: s.unavailable ?? false,
+              hint: tokenText(s.tokens),
+              onSelect: () => void act('hub.skills.setForPick', pick, s.name, !s.on).then((r) => r && setPickSkills(r))
+            })
+          ),
+          { kind: 'separator' },
+          { label: 'Skills verwalten …', onSelect: () => store.go('skills') }
+        ]
+      : [{ label: 'Skills hinzufügen …', description: 'Aus Claude Code, Codex & Co. übernehmen oder selbst anlegen', onSelect: () => store.go('skills') }]
+    const active = list.filter((s) => s.on && !s.unavailable).length
+    return [{ label: 'Skills', icon: <BookOpen size={15} />, hint: list.length ? `${active}/${list.length}` : undefined, submenu: sub }]
   }
 
   function connectorItems(): MenuEntry[] {

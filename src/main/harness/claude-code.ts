@@ -2,7 +2,7 @@
 // Geprüft gegen claude 2.1.348 (`claude --help`). Der Auftrag geht über stdin, damit variadische Optionen
 // (--allowedTools, --mcp-config) ihn nicht verschlucken und Aufträge mit führendem "-" funktionieren.
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { McpServerSpec } from '@shared/api/hub'
@@ -62,7 +62,20 @@ export const CLAUDE_COORDINATOR_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'W
  * Koordinator: nur lesende Werkzeuge plus die Koordinator-Werkzeuge des Leitstands. Keine Rechte-Abfrage – was nicht
  * erlaubt ist, lehnt die CLI im Hintergrundbetrieb ab. Einstellungen nur aus dem Projekt (wie zuvor im Agent SDK).
  */
-export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath?: string, warm = false): string[] {
+/**
+ * Skills der Leitstand-Bibliothek für einen Lauf: temporärer Ordner mit .claude/skills/<name> als Verknüpfung auf die
+ * Bibliothek. Claude lädt Skills aus Ordnern, die per --add-dir dazukommen. Gibt den Ordner zurück (zum Aufräumen).
+ */
+export function claudeSkillsDir(skills: HarnessRunInput['skills']): string | null {
+  if (!skills?.length) return null
+  const dir = mkdtempSync(join(tmpdir(), 'leitstand-skills-'))
+  const target = join(dir, '.claude', 'skills')
+  mkdirSync(target, { recursive: true })
+  for (const s of skills) symlinkSync(s.dir, join(target, s.name), 'dir')
+  return dir
+}
+
+export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath?: string, warm = false, skillsDir?: string | null): string[] {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
   // Vorgewärmt: Nachricht kommt später als stream-json-Zeile über stdin
   if (warm) args.push('--input-format', 'stream-json')
@@ -75,6 +88,7 @@ export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath
     args.push('--mcp-config', mcpConfigPath, '--strict-mcp-config')
   }
   args.push('--setting-sources', 'project', '--permission-mode', 'default')
+  if (skillsDir) args.push('--add-dir', skillsDir)
   args.push('--tools', CLAUDE_COORDINATOR_TOOLS.join(','))
   args.push('--disallowedTools', 'Bash,Edit,Write,MultiEdit,NotebookEdit')
   const mcp = input.mcp?.url
@@ -429,6 +443,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       }
       permArgs = { ...permArgs, allowedTools: permArgs?.allowedTools ?? [], disallowedTools: permArgs?.disallowedTools ?? [], addDirs: [...new Set([...(permArgs?.addDirs ?? []), projectDir])] }
     }
+    const skillsDir = input.location.kind === 'local' ? claudeSkillsDir(input.skills) : null
+    if (skillsDir) permArgs = { ...permArgs, allowedTools: permArgs?.allowedTools ?? [], disallowedTools: permArgs?.disallowedTools ?? [], addDirs: [...new Set([...(permArgs?.addDirs ?? []), skillsDir])] }
     let cfgDir: string | null = null
     let cfgPath: string | undefined
     if (claudeNeedsMcpConfig(input)) {
@@ -439,6 +455,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const cleanup = () => {
       if (cfgDir) rmSync(cfgDir, { recursive: true, force: true })
       cfgDir = null
+      // Nur die Verknüpfungen entfernen, nie ihr Ziel (rmSync folgt Verknüpfungen nicht)
+      if (skillsDir) rmSync(skillsDir, { recursive: true, force: true })
     }
     return spawnJsonlRun({
       label: 'Claude Code',
@@ -461,6 +479,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   private startCoordinator(raw: HarnessRunInput, warm = false): HarnessRun {
     const input = { ...raw, extraMcp: coordinatorExtraMcp(raw) }
     const parser = new ClaudeStreamParser()
+    const skillsDir = claudeSkillsDir(input.skills)
     let cfgDir: string | null = null
     let cfgPath: string | undefined
     if (input.mcp?.url) {
@@ -472,7 +491,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     return spawnJsonlRun({
       label: 'Claude Code',
       cmd: this.bin() ?? 'claude',
-      args: buildClaudeCoordinatorArgs(input, cfgPath, warm),
+      args: buildClaudeCoordinatorArgs(input, cfgPath, warm, skillsDir),
       cwd: input.location.cwd,
       location: input.location,
       env: { MCP_TOOL_TIMEOUT: CLAUDE_MCP_TOOL_TIMEOUT, ...input.env },
@@ -481,6 +500,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       onClose: () => {
         if (cfgDir) rmSync(cfgDir, { recursive: true, force: true })
         cfgDir = null
+        if (skillsDir) rmSync(skillsDir, { recursive: true, force: true })
         return []
       }
     })

@@ -251,6 +251,50 @@ export interface ConnectorTool {
 /** Wo im Plus-Menü Connectors gewählt werden: bestehender Thread, Entwurf eines neuen Chats, Projekt-Koordinator. */
 export type ConnectorPick = { kind: 'thread'; threadId: string } | { kind: 'draft'; projectId: string; harness?: string | null } | { kind: 'coordinator'; projectId: string }
 
+/** Agent-Skills-Spezifikation: Kleinbuchstaben, Ziffern, Bindestriche, höchstens 64 Zeichen. */
+export const SKILL_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
+
+/** Skill der Leitstand-Bibliothek (Ordner mit SKILL.md). */
+export interface SkillView {
+  name: string
+  description: string
+  /** Woher: 'own' (selbst angelegt) oder die CLI, aus der er übernommen wurde. */
+  source: string
+  enabled: boolean
+  offHarnesses: string[]
+  /** Ständig im Kontext (Name + Beschreibung), geschätzt. */
+  tokens: number
+  files: number
+  missing: boolean
+  updatedAt: string
+}
+
+export interface SkillInput {
+  name: string
+  description: string
+  body: string
+  /** Beim Bearbeiten: bisheriger Name (Umbenennen). */
+  originalName?: string
+}
+
+/** Fund in den Skill-Ordnern der CLIs. */
+export interface SkillCandidate {
+  path: string
+  source: string
+  name: string
+  description: string
+  exists: boolean
+  problem: string | null
+}
+
+export interface SkillPickItem {
+  name: string
+  description: string
+  on: boolean
+  unavailable: string | null
+  tokens: number
+}
+
 /** Connector in einem Thread: im Projekt aktiv, für diese Harness zugelassen, im Thread an/aus. */
 export interface ThreadConnector {
   id: string
@@ -489,6 +533,19 @@ export interface HubApi {
   'hub.connectors.setDisabledTools': (id: string, tools: string[]) => ConnectorView
   /** Harnesses, die den Connector nicht bekommen. */
   'hub.connectors.setOffHarnesses': (id: string, harnesses: string[]) => ConnectorView
+  'hub.skills.list': () => SkillView[]
+  'hub.skills.get': (name: string) => SkillView & { body: string }
+  /** Anlegen oder SKILL.md ändern (Umbenennen über originalName). */
+  'hub.skills.save': (input: SkillInput) => SkillView
+  'hub.skills.setEnabled': (name: string, enabled: boolean) => SkillView
+  'hub.skills.setOffHarnesses': (name: string, harnesses: string[]) => SkillView
+  /** Entfernen: Ordner wandert nach <Datenordner>/skills-entfernt. */
+  'hub.skills.delete': (name: string) => void
+  /** Skills in den Ordnern von Claude Code, Codex, Gemini CLI und OpenCode finden (nur lesend). */
+  'hub.skills.scan': () => SkillCandidate[]
+  'hub.skills.import': (paths: string[]) => { imported: SkillView[]; failed: { name: string; reason: string }[] }
+  'hub.skills.forPick': (pick: ConnectorPick) => SkillPickItem[]
+  'hub.skills.setForPick': (pick: ConnectorPick, name: string, on: boolean) => SkillPickItem[]
   /** Connectors für das Plus-Menü (Thread, neuer Chat oder Koordinator). */
   'hub.connectors.forPick': (pick: ConnectorPick) => ThreadConnector[]
   /** Connector dort an/aus (gilt ab der nächsten Nachricht). */

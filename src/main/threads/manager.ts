@@ -14,12 +14,13 @@ import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { emitUi, internal } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { HARNESS_EFFORTS, type ThreadSessionInfo } from '@shared/api/phase2'
-import type { McpServerSpec } from '@shared/api/hub'
+import type { ConnectorPick, McpServerSpec } from '@shared/api/hub'
 import { newId, nowIso } from '../db/db'
 import { getAdapter } from '../harness/registry'
 import { readableToolStep } from '../harness/util'
 import { refreshExpiringTokens } from '../hub/connector-oauth'
 import { getActiveConnectors, adoptDraftConnectors } from '../hub/connectors'
+import { activeSkills, adoptDraftSkills, skillsContextNote } from '../hub/skills'
 import { assertLocationSupported, type HarnessEvent, type HarnessRun, type HarnessRunInput, type WorkLocation, workLocationFor } from '../harness/types'
 import { connectorProxyUrl, getMcpEndpoint, releaseMcpThread, reserveMcpThread } from '../mcp/endpoint'
 import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
@@ -277,13 +278,18 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
 }
 
 /** Eingaben eines Laufs; dieselbe Funktion baut die Eingaben fürs Vorwärmen, damit der Schlüssel übereinstimmt. */
-function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSessionId: string | null, mcp: { url: string; token: string }, extraMcp: McpServerSpec[]): HarnessRunInput {
+function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSessionId: string | null, mcp: { url: string; token: string }, extraMcp: McpServerSpec[], skillPick?: ConnectorPick): HarnessRunInput {
+  // Skills liegen auf diesem Mac: nur für lokale Läufe (entfernte Rechner kämen an die Dateien nicht heran)
+  const skills = location.kind === 'local' ? activeSkills(skillPick ?? { kind: 'thread', threadId: t.id }, t.harness) : []
+  const base = buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local') })
   return {
     threadId: t.id,
     projectId: t.projectId,
     location,
     prompt: opts.prompt,
-    systemContext: buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local') }),
+    // Claude Code lädt Skills selbst (--add-dir); die übrigen bekommen die Übersicht mit Pfaden
+    systemContext: t.harness === 'claude-code' || !skills.length ? base : `${base}\n\n${skillsContextNote(skills)}`,
+    skills,
     model: t.model,
     effort: t.effort,
     resumeSessionId,
@@ -406,7 +412,7 @@ async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; 
     const extraMcp = await activeConnectors(project.id, mcp, { harness: routing.harness, draft: true })
     if (pendingNew?.id !== id) return
     if (gen !== newChatGen) return void dropPendingNew()
-    adapter.prewarm(runInput(draft, location, { prompt: '', resume: false, reason: routing.reason, workdirNote: wd.kind === 'project' ? wd.note : null }, null, mcp, extraMcp))
+    adapter.prewarm(runInput(draft, location, { prompt: '', resume: false, reason: routing.reason, workdirNote: wd.kind === 'project' ? wd.note : null }, null, mcp, extraMcp, { kind: 'draft', projectId: project.id }))
   } catch (err) {
     console.warn('[threads] Neuen Chat vorwärmen übersprungen:', (err as Error).message)
   }
@@ -858,7 +864,10 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   mark(t.id, 'routing')
   repo.setSetting(fallbackKey(t.id), routing.fallback ?? [])
   // Im Plus-Menü der Startseite abgewählte Connectors gelten ab der ersten Nachricht
-  if (opts.fromDraft) adoptDraftConnectors(t.projectId, t.id)
+  if (opts.fromDraft) {
+    adoptDraftConnectors(t.projectId, t.id)
+    adoptDraftSkills(t.projectId, t.id)
+  }
   try {
     recordRoutingDecision(t.id, t.projectId, routing)
   } catch (err) {

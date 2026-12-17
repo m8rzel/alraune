@@ -15,7 +15,7 @@ function clearProjectUnread(id: string): void {
   }
 }
 
-export type View = 'home' | 'project' | 'projects' | 'library' | 'harness' | 'docs' | 'schedule' | 'connectors' | 'settings'
+export type View = 'home' | 'project' | 'projects' | 'library' | 'harness' | 'docs' | 'schedule' | 'connectors' | 'skills' | 'settings'
 export type SettingsSection = 'general' | 'permissions' | 'account' | 'usage' | 'shortcuts' | 'data'
 export type RightTab = 'threads' | 'context'
 export type DialogState =

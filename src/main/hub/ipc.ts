@@ -21,6 +21,7 @@ import {
   setConnectorScope,
   setSecretCipher
 } from './connectors'
+import { deleteSkill, getSkill, importSkills, listSkills, saveSkill, scanSkillSources, setSkillEnabled, setSkillInPick, setSkillOffHarnesses, skillsForPick } from './skills'
 import { addDocComment, createDoc, deleteDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
   addComment,
@@ -181,6 +182,16 @@ export function registerHubIpc(): void {
   handle('hub.connectors.forProject', (projectId) => connectorsForProject(projectId))
   handle('hub.connectors.setDisabledTools', (id, tools) => setConnectorDisabledTools(id, tools))
   handle('hub.connectors.setOffHarnesses', (id, harnesses) => setConnectorOffHarnesses(id, harnesses))
+  handle('hub.skills.list', () => listSkills())
+  handle('hub.skills.get', (name) => getSkill(name))
+  handle('hub.skills.save', (input) => saveSkill(input))
+  handle('hub.skills.setEnabled', (name, enabled) => setSkillEnabled(name, enabled))
+  handle('hub.skills.setOffHarnesses', (name, harnesses) => setSkillOffHarnesses(name, harnesses))
+  handle('hub.skills.delete', (name) => deleteSkill(name))
+  handle('hub.skills.scan', () => scanSkillSources())
+  handle('hub.skills.import', (paths) => importSkills(paths))
+  handle('hub.skills.forPick', (pick) => skillsForPick(pick))
+  handle('hub.skills.setForPick', (pick, name, on) => setSkillInPick(pick, name, on))
   handle('hub.connectors.forPick', (pick) => connectorsForPick(pick))
   handle('hub.connectors.setForPick', (pick, id, on) => setConnectorInPick(pick, id, on))
   handle('hub.connectors.setForProject', (id, projectId, on) => setConnectorInProject(id, projectId, on))

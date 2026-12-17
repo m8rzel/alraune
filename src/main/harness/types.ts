@@ -33,6 +33,8 @@ export interface HarnessRunInput {
   mcp: { url: string; token: string }
   /** Eigene MCP-Server des Nutzers (Connectors), gelten für alle Harnesses. Jeder Adapter bildet sie auf seine Konfiguration ab. */
   extraMcp?: McpServerSpec[]
+  /** Skills der Leitstand-Bibliothek (nur lokal): Claude Code lädt sie nativ, die übrigen bekommen sie im Systemkontext. */
+  skills?: { name: string; description: string; dir: string }[]
   /** Für Gerätewechsel/Tests: andere Umgebungsvariablen. */
   env?: Record<string, string>
   /**
