@@ -9,16 +9,12 @@ import {
   CircleCheck,
   Copy,
   CornerDownRight,
-  FileText,
   FolderInput,
   FolderOpen,
   GitBranch,
-  Globe,
   Info,
   Laptop,
-  Layers,
-  Monitor,
-  MoreHorizontal,
+  PanelRight,
   Play,
   Route,
   Square,
@@ -41,14 +37,14 @@ import { MessageShell } from '../../components/MessageActions'
 import { MoveThreadDialog } from '../../components/MoveThreadDialog'
 import { VirtualList } from '../../components/VirtualList'
 import { TerminalView } from '../../components/TerminalView'
-import { Chip, Empty, HarnessBadge, IconButton, Spinner } from '../../components/ui'
+import { Chip, Empty, IconButton, Spinner } from '../../components/ui'
 import { act, invoke, onUiEvent, run, useApi } from '../../lib/api'
-import { cx, relTime, STATUS_CHIP } from '../../lib/format'
+import { cx, STATUS_CHIP } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { THREAD_TAB_EVENT, takeThreadTab, ThreadChanges } from './ThreadChanges'
-import { costShort, costTitle } from '../../components/review/cost'
+import { ThreadDetails } from './ThreadDetails'
 
 type Item = { type: 'msg'; m: Message } | { type: 'tools'; list: Message[] }
 
@@ -162,6 +158,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const [pendingModel, setPendingModel] = useState<{ model: string | null; effort: string | null } | null>(null)
   const [preview, setPreview] = useState<Artifact | null>(null)
   const [moving, setMoving] = useState(false)
+  // Details rechts: bei Chats ohne Projekt zu (ruhige Spalte), bei Projekt-Threads auf Abruf
+  const [showDetails, setShowDetails] = useState(false)
   const sessions = useApi('threads.sessions', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const scroller = useRef<HTMLDivElement>(null)
   // Unten kleben, solange der Nutzer nicht nach oben gescrollt hat (Thread-Wechsel/Reiter: wieder unten)
@@ -203,7 +201,12 @@ export function ThreadView({ threadId }: { threadId: string }) {
   )
 
   const d = detail.data
-  const items = useMemo(() => group(d?.messages ?? []), [d?.messages])
+  // Routine-Hinweise (Routing, eigener Worktree, eigener Chat-Ordner) stehen im Detail-Panel; Warnungen wie
+  // „arbeitet direkt im Projektordner“ bleiben im Verlauf
+  const items = useMemo(
+    () => group((d?.messages ?? []).filter((m) => !(m.kind === 'status' && (m.meta.routing || m.meta.workdir === 'worktree' || (inbox && m.meta.workdir))))),
+    [d?.messages, inbox]
+  )
   useEffect(() => {
     stick.current = true
   }, [threadId, tab])
@@ -367,83 +370,61 @@ export function ThreadView({ threadId }: { threadId: string }) {
     )
   }
 
+  const titleItems = (): MenuEntry[] => [...moreItems(), { kind: 'separator' }, { label: 'Verschieben', icon: <ArrowRightLeft size={14} />, submenu: moveItems() }]
+  // Status-Pille nur, wenn sie etwas sagt: bei Chats ohne Projekt nie, bei laufenden Threads zeigt der Verlauf den Fortschritt
+  const showChip = !inbox && !isRunning
+  const details = (
+    <ThreadDetails
+      thread={t}
+      inbox={inbox}
+      routing={d.routing}
+      cost={costs.data}
+      plan={info?.plan}
+      artifacts={threadArtifacts}
+      device={device}
+      lockedBy={lockedBy}
+      usesBrowser={usesBrowser}
+      usesApps={usesApps}
+      view={tab}
+      onView={setTab}
+      onPreview={setPreview}
+      onClose={() => setShowDetails(false)}
+      overlay={!inbox}
+    />
+  )
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col animate-slide-in">
-      <div className="flex items-center gap-1.5 border-b border-line-soft px-2.5 py-2">
+    <div className="relative flex min-h-0 flex-1 animate-slide-in">
+    <div className="flex min-w-0 flex-1 flex-col">
+      <div className={cx('flex items-center gap-1 px-2.5', inbox ? 'drag h-12 flex-none' : 'py-2')}>
         <IconButton label={inbox ? 'Zur Startseite' : 'Zurück zu den Threads'} className="h-7 w-7" onClick={back}>
           <ChevronLeft size={16} />
         </IconButton>
-        <h2 className="m-0 min-w-0 flex-1 truncate text-[14px] font-medium" title={t.title}>
-          {t.title}
-        </h2>
-        <span
-          title={lockedBy ? `Das Projekt läuft auf ${lockedBy}` : `Läuft auf ${device}`}
-          className={cx('flex flex-none items-center gap-1.5 rounded-full px-2 py-0.5 text-xs', lockedBy ? 'text-muted' : 'text-ok')}
-        >
-          <span className={cx('h-[7px] w-[7px] rounded-full', lockedBy ? 'bg-faint' : 'bg-[#2E7D57]')} />
-          {lockedBy ? `Auf ${lockedBy}` : 'Verbunden'}
-        </span>
-        {usesBrowser && (
-          <span title="Dieser Thread nutzt den eingebauten Browser" className="flex flex-none items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-[11px] text-text2">
-            <Globe size={11} /> Browser
-          </span>
-        )}
-        {usesApps && (
-          <span title="Dieser Thread steuert Apps auf diesem Gerät" className="flex flex-none items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-[11px] text-text2">
-            <Monitor size={11} /> Gerät
-          </span>
-        )}
-        <MenuButton label="Thread verschieben" items={moveItems} placement="bottom-end" width={270} className="flex h-7 w-7 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink">
-          <ArrowRightLeft size={14} />
+        <MenuButton label="Thread-Optionen" items={titleItems} placement="bottom-start" width={260} className="flex min-w-0 items-center gap-1 rounded-lg px-2 py-1 text-ink hover:bg-hover">
+          <h2 className="m-0 min-w-0 truncate text-[14px] font-medium" title={t.title}>
+            {t.title}
+          </h2>
+          <ChevronDown size={13} className="flex-none text-muted" />
         </MenuButton>
-        <MenuButton label="Weitere Thread-Optionen" items={moreItems} placement="bottom-end" width={260} className="flex h-7 w-7 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink">
-          <MoreHorizontal size={15} />
-        </MenuButton>
-      </div>
-      <div className="flex items-center gap-2 border-b border-line-soft bg-sidebar px-3.5 py-[7px] text-xs text-text2">
-        <Chip bg={chip.bg} fg={chip.fg}>
-          {THREAD_STATUS_LABELS[t.status]}
-        </Chip>
-        <HarnessBadge harness={t.harness} title={d.routing?.reason} />
-        <span className="min-w-0 flex-1 truncate text-muted" title={d.routing?.reason}>
-          {d.routing?.reason ?? `${hl} gewählt`}
-          {d.routing?.fallbackUsed ? ' · Ausweich genutzt' : ''}
-        </span>
-        {costShort(costs.data) && (
-          <span title={costTitle(costs.data)} data-testid="thread-cost" className="flex-none text-[11.5px] whitespace-nowrap text-muted tabular-nums">
-            {costShort(costs.data)}
-          </span>
+        <span className="flex-1" />
+        {showChip && (
+          <Chip bg={chip.bg} fg={chip.fg}>
+            {THREAD_STATUS_LABELS[t.status]}
+          </Chip>
         )}
-        {threadArtifacts.length > 0 && (
-          <MenuButton
-            label={`${threadArtifacts.length} ${threadArtifacts.length === 1 ? 'Artefakt' : 'Artefakte'}`}
-            items={threadArtifacts.map<MenuEntry>((a) => ({ id: a.id, label: a.title, hint: relTime(a.createdAt), icon: <FileText size={14} />, onSelect: () => setPreview(a) }))}
-            placement="bottom-end"
-            width={260}
-            className="flex flex-none items-center gap-1 rounded-full border border-line2 bg-surface px-2 py-0.5 text-[11.5px] text-ink hover:bg-hover"
-          >
-            <Layers size={11} /> {threadArtifacts.length} {threadArtifacts.length === 1 ? 'Artefakt' : 'Artefakte'}
-          </MenuButton>
-        )}
+        {lockedBy && <span className="flex-none text-xs text-muted">Auf {lockedBy}</span>}
+        <IconButton label={showDetails ? 'Details ausblenden' : 'Details zeigen'} className={cx('h-7 w-7', showDetails && 'bg-hover text-ink')} aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>
+          <PanelRight size={15} />
+        </IconButton>
       </div>
-      {(t.branch || t.worktreePath) && (
-        <div className="flex items-center gap-2 border-b border-line-soft px-3.5 py-1.5 text-xs text-muted">
-          <GitBranch size={12} className="flex-none" />
-          {t.branch && <span className="font-mono text-[11.5px] text-ink2">{t.branch}</span>}
-          {t.worktreePath && (
-            <span className="min-w-0 truncate font-mono text-[11.5px]" title={t.worktreePath}>
-              {t.worktreePath.replace(/^\/Users\/[^/]+/, '~')}
-            </span>
-          )}
+      {tab !== 'log' && (
+        <div className="flex items-center gap-2 border-y border-line-soft bg-sidebar px-3 py-1 text-xs">
+          <button type="button" onClick={() => setTab('log')} className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-text2 hover:bg-hover hover:text-ink">
+            <ChevronLeft size={13} /> Zurück zum Chat
+          </button>
+          <span className="text-muted">{tab === 'terminal' ? 'Terminal' : 'Änderungen'}</span>
         </div>
       )}
-      <div className="flex gap-4 border-b border-line-soft px-4" role="tablist">
-        {(inbox ? (['log', 'terminal'] as const) : (['log', 'changes', 'terminal'] as const)).map((k) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 py-2 text-[13px]', tab === k ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>
-            {k === 'log' ? 'Verlauf' : k === 'changes' ? 'Änderungen' : 'Terminal'}
-          </button>
-        ))}
-      </div>
 
       {tab === 'terminal' ? (
         <TerminalView threadId={threadId} />
@@ -458,7 +439,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
           }}
         >
-          <div className="flex flex-col gap-4 px-[22px] py-[18px]">
+          <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-4 px-[22px] py-[18px]">
             {items.length === 0 && d.checklist.length === 0 && <div className="text-[13px] text-muted">Noch kein Verlauf. Der Thread startet gleich.</div>}
             {items.length > 0 && (
               <VirtualList
@@ -516,7 +497,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5 px-3 pt-2 pb-3">
+      <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-1.5 px-3 pt-2 pb-3">
         <WorkdirArtifactsBar threadId={threadId} />
         {pendingSwitch && (
           <span className="flex items-center gap-1.5 self-start rounded-md bg-[#FFFBF0] px-2 py-0.5 text-xs text-[#7A5B12]">
@@ -561,6 +542,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
           }
         />
       </div>
+    </div>
+      {showDetails && details}
       {preview && <ArtifactPreview artifact={preview} onClose={() => setPreview(null)} />}
       {moving && <MoveThreadDialog thread={t} onClose={() => setMoving(false)} />}
     </div>

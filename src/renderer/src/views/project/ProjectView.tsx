@@ -228,8 +228,9 @@ export function ProjectView() {
     return (
       <ProjectDataProvider project={project}>
         <main className="flex min-w-0 flex-1 flex-col">
-          <div className="drag flex h-12 flex-none items-center px-4 text-[13px] text-muted">Chat · ohne Projekt</div>
-          <div className="mx-auto flex min-h-0 w-full max-w-[900px] flex-1 flex-col">
+          {/* Mit offenem Chat ist dessen Kopfzeile die Fensterleiste (eine Zeile wie bei claude.ai) */}
+          {!s.threadId && <div className="drag flex h-12 flex-none items-center px-4 text-[13px] text-muted">Chat · ohne Projekt</div>}
+          <div className="flex min-h-0 w-full flex-1 flex-col">
             <ErrorBoundary label="Der Chat">
               {s.threadId ? (
                 <ThreadView key={s.threadId} threadId={s.threadId} />
