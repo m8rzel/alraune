@@ -139,14 +139,17 @@ export function ThreadView({ threadId }: { threadId: string }) {
   // SSH-Ort: zuletzt geprüfter Harness-Status am Ziel (installiert/angemeldet) für die Auswahl
   const sshLoc = project?.location?.startsWith('ssh:') ? project.location : null
   const remoteCheck = useApi('locations.lastCheck', sshLoc && project ? [project.id, sshLoc] : null, (e) => e.type === 'harness.updated' || (e.type === 'project.updated' && e.projectId === project?.id))
-  const remoteUnavailable = useMemo(() => {
+  const [remoteUnavailable, remoteWarnings] = useMemo(() => {
     const out: Partial<Record<HarnessId, string>> = {}
+    const warn: Partial<Record<HarnessId, string>> = {}
     const host = sshLoc?.slice(4)
     for (const h of remoteCheck.data?.harnesses ?? []) {
       if (!h.installed) out[h.harness] = `Auf ${host} nicht installiert`
-      else if (h.loggedIn === false) out[h.harness] = h.detail?.startsWith('Login vermutlich') ? `Auf ${host}: Login vermutlich abgelaufen` : `Auf ${host} nicht angemeldet`
+      // Nur vermutlich abgelaufen: nicht automatisch wählen, aber von Hand „trotzdem versuchen“
+      else if (h.loggedIn === false && h.detail?.startsWith('Login vermutlich')) warn[h.harness] = `Auf ${host}: Login vermutlich abgelaufen`
+      else if (h.loggedIn === false) out[h.harness] = `Auf ${host} nicht angemeldet`
     }
-    return out
+    return [out, warn]
   }, [remoteCheck.data, sshLoc])
   const [tab, setTab] = useState<'log' | 'terminal' | 'changes'>('log')
   const costs = useApi('threads.costs', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
@@ -538,6 +541,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 quotas={quotas.data}
                 disabled={!!lockedBy}
                 unavailable={remoteUnavailable}
+                warnings={remoteWarnings}
                 note={sshLoc ? (remoteCheck.data?.harnesses ? `Status am Ziel ${sshLoc.slice(4)} (geprüft ${new Date(remoteCheck.data.checkedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}).` : `Arbeitsort ${sshLoc.slice(4)}: Harness-Status am Ziel noch nicht geprüft (Projekt → Arbeitsort → Prüfen).`) : undefined}
                 allowCustomModel
                 onHarness={(h, mode) => {

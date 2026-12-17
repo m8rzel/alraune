@@ -34,6 +34,8 @@ export interface HarnessPickerProps {
   disabled?: boolean
   /** Entfernter Arbeitsort: Harnesses, die dort nicht nutzbar sind, mit Grund (z. B. „am Ziel nicht angemeldet“). */
   unavailable?: Partial<Record<HarnessId, string>>
+  /** Entfernter Arbeitsort: Harnesses mit Warnung (z. B. Login vermutlich abgelaufen) – wählbar („Trotzdem versuchen“), nie automatisch. */
+  warnings?: Partial<Record<HarnessId, string>>
 }
 
 export function HarnessPicker(p: HarnessPickerProps) {
@@ -135,8 +137,8 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
         const q = p.quotas?.find((x) => x.harness === id)
         const st = harnessState(hi, q)
         const selected = id === p.harness
-        const away = p.unavailable?.[id]
-        const reason = p.harnessLocked && !selected ? p.harnessLocked : away ? away : st === 'not_installed' ? 'Nicht installiert' : st === 'error' ? (hi?.detail ?? 'Fehler') : undefined
+        const away = p.unavailable?.[id] ?? (p.warnings?.[id] ? `${p.warnings[id]} · trotzdem versuchen` : undefined)
+        const reason = p.harnessLocked && !selected ? p.harnessLocked : p.unavailable?.[id] ? p.unavailable[id] : st === 'not_installed' ? 'Nicht installiert' : st === 'error' ? (hi?.detail ?? 'Fehler') : undefined
         const disabled = !!reason && !(id === p.currentHarness)
         return (
           <button
