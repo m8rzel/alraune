@@ -6,6 +6,7 @@ import { INBOX_PROJECT_ID } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { selectCls } from '../components/hub/ImportDialog'
 import { CatalogDialog } from '../components/hub/CatalogDialog'
+import { ConnectorTools } from '../components/hub/ConnectorTools'
 import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch } from '../components/ui'
 import { act, invoke, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
@@ -392,7 +393,7 @@ export function ConnectorsView() {
                     {c.status === 'unknown' ? 'Noch nicht geprüft' : c.statusDetail}
                     {c.checkedAt && <span className="text-muted"> · geprüft {relTime(c.checkedAt)}</span>}
                   </div>
-                  {c.status === 'ok' && c.tools.length > 0 && <div className="truncate text-xs text-faint" title={c.tools.join(', ')}>{c.tools.join(', ')}</div>}
+                  <ConnectorTools c={c} onChanged={list.reload} />
                   {c.auth === 'oauth' && c.oauth && (
                     <div className={cx('flex items-center gap-1.5 text-xs', c.oauth.error ? 'text-[#A33A31]' : 'text-muted')}>
                       <KeyRound size={12} className="flex-none" />

@@ -99,3 +99,6 @@ export const STATUS_CHIP: Record<ThreadStatus, { bg: string; fg: string }> = {
 export function cx(...c: (string | false | null | undefined)[]): string {
   return c.filter(Boolean).join(' ')
 }
+
+/** Geschätzte Kontextkosten, z. B. „~126 Token“ oder „~1,2k Token“. */
+export const tokenText = (n: number): string => (n >= 1000 ? `~${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace('.', ',')}k Token` : `~${n} Token`)

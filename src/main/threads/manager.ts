@@ -309,7 +309,7 @@ export async function prewarmThread(threadId: string): Promise<void> {
     const location = workLocationFor(project.location, t.worktreePath ?? project.path)
     if (location.kind !== 'local') return
     const mcp = getMcpEndpoint({ projectId: t.projectId, threadId: t.id })
-    const extraMcp = await activeConnectors(t.projectId, mcp)
+    const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness })
     // Zwischen den awaits kann ein Lauf gestartet worden sein
     const now = repo.getThread(threadId)
     if (!now || active.has(threadId) || moving.has(threadId) || shuttingDown || now.sessionId !== t.sessionId) return
@@ -403,7 +403,7 @@ async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; 
       branch: wd.branch
     } as Thread
     const mcp = getMcpEndpoint({ projectId: project.id, threadId: id })
-    const extraMcp = await activeConnectors(project.id, mcp)
+    const extraMcp = await activeConnectors(project.id, mcp, { harness: routing.harness })
     if (pendingNew?.id !== id) return
     if (gen !== newChatGen) return void dropPendingNew()
     adapter.prewarm(runInput(draft, location, { prompt: '', resume: false, reason: routing.reason, workdirNote: wd.kind === 'project' ? wd.note : null }, null, mcp, extraMcp))
@@ -448,7 +448,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   assertLocationSupported(location)
   const resumeSessionId = opts.resume ? t.sessionId : null
   t = patchThread(t.id, { status: 'running', stepText: resumeSessionId ? 'Setzt fort …' : 'Startet …' })
-  const extraMcp = await activeConnectors(t.projectId, mcp)
+  const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness })
   mark(t.id, 'connectors')
   const run = adapter.start(runInput(t, location, opts, resumeSessionId, mcp, extraMcp))
   mark(t.id, 'spawn')
@@ -673,14 +673,14 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
 // Sitzungen je Harness, Übergabe und Ausweich bei Limit
 
 /** Connectors des Nutzers (entschlüsselt); Fehler dürfen den Lauf nicht verhindern. OAuth-Token vorher auffrischen (höchstens 10 s). */
-async function activeConnectors(projectId: string, mcp?: { url: string; token: string }): Promise<McpServerSpec[]> {
+async function activeConnectors(projectId: string, mcp?: { url: string; token: string }, ctx: { threadId?: string | null; harness?: string | null } = {}): Promise<McpServerSpec[]> {
   try {
     // Mit Leitstand-Endpunkt laufen HTTP-Connectors über den Proxy (Token bleibt hier, Auffrischen beim Aufruf)
-    if (mcp?.url) return getActiveConnectors(projectId, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token }))
+    if (mcp?.url) return getActiveConnectors(projectId, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token }), ctx)
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([refreshExpiringTokens().catch(() => undefined), new Promise((r) => (timer = setTimeout(r, 10_000)))])
     clearTimeout(timer)
-    return getActiveConnectors(projectId)
+    return getActiveConnectors(projectId, undefined, ctx)
   } catch (err) {
     console.error('[threads] Connectors nicht lesbar:', (err as Error).message)
     return []

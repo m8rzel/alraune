@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { connectorPolicy } from '@shared/connector-policy'
 import { effectivePermissions } from '../permissions/store'
-import { connectorUpstream } from './connectors'
+import { connectorDisabledTools, connectorUpstream } from './connectors'
 import { needsRefresh, refreshConnectorToken } from './connector-oauth'
 
 /** Kopfzeilen, die zwischen Harness und Server durchgereicht werden (alles andere bleibt hier). */
@@ -54,15 +54,51 @@ function rpcBlocked(m: RpcMessage, server: string) {
   }
 }
 
+/** tools/list-Antwort ohne abgeschaltete Werkzeuge (JSON oder SSE-Strom mit data:-Zeilen). */
+export function filterToolList(body: string, contentType: string, hidden: Set<string>): string {
+  const strip = (json: string): string => {
+    try {
+      const m = JSON.parse(json) as { result?: { tools?: { name: string }[] } }
+      if (!Array.isArray(m?.result?.tools)) return json
+      m.result.tools = m.result.tools.filter((t) => !hidden.has(t.name))
+      return JSON.stringify(m)
+    } catch {
+      return json
+    }
+  }
+  if (/text\/event-stream/i.test(contentType)) return body.replace(/^data: ?(.*)$/gm, (_l, d: string) => `data: ${strip(d)}`)
+  return strip(body)
+}
+
+/** Enthält der SSE-Text ein abgeschlossenes Ereignis mit einer JSON-RPC-Antwort (id + result/error)? */
+export function hasRpcAnswer(text: string): boolean {
+  const events = text.split(/\r?\n\r?\n/)
+  events.pop() // letztes Stück ist noch nicht abgeschlossen
+  return events.some((ev) => {
+    const data = ev
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith('data:'))
+      .map((l) => l.slice(5).replace(/^ /, ''))
+      .join('\n')
+    try {
+      const m = JSON.parse(data) as Record<string, unknown>
+      return m !== null && typeof m === 'object' && m.id !== undefined && ('result' in m || 'error' in m)
+    } catch {
+      return false
+    }
+  })
+}
+
 function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
 }
 
-export async function proxyConnectorRequest(req: IncomingMessage, res: ServerResponse, connectorId: string, projectId: string): Promise<void> {
-  let up = connectorUpstream(connectorId, projectId)
+export async function proxyConnectorRequest(req: IncomingMessage, res: ServerResponse, connectorId: string, projectId: string, threadId?: string | null): Promise<void> {
+  let up = connectorUpstream(connectorId, projectId, threadId)
   if (!up) return send(res, 404, { error: 'Connector nicht aktiv in diesem Projekt' })
   const method = (req.method ?? 'GET').toUpperCase()
   let body = method === 'POST' ? await readRaw(req) : undefined
+  let listsTools = false
 
   // Gesperrte Werkzeuge gar nicht erst weitergeben. MCP verlangt JSON: was sich nicht lesen lässt, geht nicht weiter
   // (sonst ließe sich die Sperre z. B. mit einem BOM vor dem JSON umgehen, das die Gegenseite verzeiht).
@@ -73,7 +109,10 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     } catch {
       return send(res, 400, { error: 'Anfrage ist kein gültiges JSON' })
     }
-    const blocked = blockedCalls(parsed, up.name, effectivePermissions(projectId))
+    // Rechte des Projekts plus die unter Connectors abgeschalteten Werkzeuge
+    const perms = effectivePermissions(projectId)
+    const off = connectorDisabledTools(up.id).map((t) => `mcp__${up!.name}__${t}`)
+    const blocked = blockedCalls(parsed, up.name, { allowTools: perms.allowTools, denyTools: [...(perms.denyTools ?? []), ...off] })
     if (blocked.length) {
       // Stapel mit gesperrtem Aufruf: als Ganzes ablehnen, nichts davon läuft
       if (Array.isArray(parsed)) {
@@ -83,6 +122,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
       if (blocked[0].id === undefined) return void res.writeHead(202).end()
       return send(res, 200, rpcBlocked(blocked[0], up.name))
     }
+    listsTools = !Array.isArray(parsed) && (parsed as RpcMessage)?.method === 'tools/list'
     // Weiter geht genau das, was geprüft wurde (doppelte Schlüssel, BOM o. Ä. kann die Gegenseite nicht anders lesen)
     body = Buffer.from(JSON.stringify(parsed), 'utf8')
   }
@@ -101,7 +141,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
 
   if (up.auth === 'oauth' && needsRefresh(up.id)) {
     await refreshConnectorToken(up.id).catch(() => undefined)
-    up = connectorUpstream(connectorId, projectId) ?? up
+    up = connectorUpstream(connectorId, projectId, threadId) ?? up
   }
   let r: Response
   try {
@@ -114,7 +154,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
         () => false
       )
       if (ok) {
-        up = connectorUpstream(connectorId, projectId) ?? up
+        up = connectorUpstream(connectorId, projectId, threadId) ?? up
         r = await call()
       }
     }
@@ -138,12 +178,50 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     const v = r.headers.get(h)
     if (v) out[h] = v
   }
+  // Abgeschaltete Werkzeuge gar nicht erst zeigen (spart Kontext). Gepuffert wird höchstens MAX_BODY und bei SSE nur bis
+  // zur Antwort – bleibt der Strom danach offen, hängt die Liste nicht. Zu groß: ungefiltert weiter (Aufrufe bleiben gesperrt).
+  const hidden = listsTools ? new Set(connectorDisabledTools(up.id)) : null
+  let source: ReadableStream<Uint8Array> | null = r.body
+  if (hidden?.size && r.ok && r.body) {
+    const ct = out['content-type'] ?? ''
+    const sse = /text\/event-stream/i.test(ct)
+    const reader = r.body.getReader()
+    const chunks: Uint8Array[] = []
+    let size = 0
+    let done = false
+    let complete = false
+    while (!done && size <= MAX_BODY) {
+      const c = await reader.read()
+      done = c.done
+      if (c.value) (chunks.push(c.value), (size += c.value.length))
+      // SSE: fertig, sobald das Ereignis mit der Antwort abgeschlossen ist (data-Zeile + Leerzeile)
+      if (sse && !done && c.value && hasRpcAnswer(Buffer.concat(chunks, size).toString('utf8'))) complete = true
+      if (complete) break
+    }
+    const head = Buffer.concat(chunks)
+    if (done || complete) {
+      res.writeHead(r.status, out)
+      res.end(filterToolList(head.toString('utf8'), ct, hidden))
+      if (!done) await reader.cancel().catch(() => undefined)
+      return
+    }
+    // Über der Grenze: Gelesenes plus Rest unverändert durchreichen
+    source = new ReadableStream<Uint8Array>({
+      start: (ctl) => ctl.enqueue(new Uint8Array(head)),
+      pull: async (ctl) => {
+        const c = await reader.read()
+        if (c.done) ctl.close()
+        else ctl.enqueue(c.value)
+      },
+      cancel: () => reader.cancel()
+    })
+  }
   res.writeHead(r.status, out)
   // Kopfzeilen sofort schicken (SSE-Strom kann lange still sein)
   res.flushHeaders()
-  if (!r.body) return void res.end()
+  if (!source) return void res.end()
   try {
-    await pipeline(Readable.fromWeb(r.body as unknown as WebReadableStream), res)
+    await pipeline(Readable.fromWeb(source as unknown as WebReadableStream), res)
   } catch {
     /* Verbindung von einer Seite beendet */
     abort.abort()

@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorScope, ConnectorView, McpServerSpec, ProjectConnector } from '@shared/api/hub'
+import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 
@@ -167,6 +167,28 @@ export function clearOAuth(id: string, keepClient = false): void {
   setAuthMeta(id, { signedInAt: null, expiresAt: null, hasRefreshToken: false, error: null })
 }
 
+const jsonList = (v: unknown): string[] => {
+  try {
+    const x = JSON.parse(typeof v === 'string' && v ? v : '[]')
+    return Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** Werkzeuge der letzten Prüfung; ältere Zeilen speichern nur Namen. */
+function toolInfoOf(r: Row): ConnectorTool[] {
+  let raw: unknown[] = []
+  try {
+    raw = JSON.parse(r.tools || '[]')
+  } catch {
+    /* kaputt = keine */
+  }
+  return raw.flatMap((t): ConnectorTool[] =>
+    typeof t === 'string' ? [{ name: t, description: '', writes: false, destructive: false, tokens: 0 }] : t && typeof (t as ConnectorTool).name === 'string' ? [t as ConnectorTool] : []
+  )
+}
+
 function toView(r: Row): ConnectorView {
   const masked = (kind: SecretKind) => secretsOf(r.id, kind).map((s) => ({ key: s.key, hasValue: !!s.value_enc }))
   const auth: ConnectorAuth = r.auth === 'oauth' ? 'oauth' : 'none'
@@ -189,7 +211,10 @@ function toView(r: Row): ConnectorView {
     env: masked('env'),
     status: r.status,
     statusDetail: r.status_detail ?? null,
-    tools: JSON.parse(r.tools || '[]') as string[],
+    tools: toolInfoOf(r).map((t) => t.name),
+    toolInfo: toolInfoOf(r),
+    disabledTools: jsonList(r.disabled_tools),
+    offHarnesses: jsonList(r.off_harnesses),
     checkedAt: r.checked_at ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at
@@ -334,10 +359,15 @@ function specOf(r: Row, proxy?: ConnectorProxy): McpServerSpec {
  * Aktive Connectors mit entschlüsselten Werten für die Harness-Adapter (HarnessRunInput.extraMcp).
  * Nicht entschlüsselbare Connectors werden ausgelassen (ohne Werte im Log).
  */
-export function getActiveConnectors(projectId?: string | null, proxy?: ConnectorProxy): McpServerSpec[] {
+export function getActiveConnectors(projectId?: string | null, proxy?: ConnectorProxy, ctx: { threadId?: string | null; harness?: string | null } = {}): McpServerSpec[] {
   const out: McpServerSpec[] = []
+  const threadOff = ctx.threadId ? threadOffList(ctx.threadId) : []
   for (const r of db().prepare('SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY name').all() as Row[]) {
     if (projectId !== undefined && !activeIn(r, projectId)) continue
+    if (ctx.harness && jsonList(r.off_harnesses).includes(ctx.harness)) continue
+    if (threadOff.includes(r.id)) continue
+    // Ohne Proxy (Leitstands MCP-Server läuft nicht) könnte niemand abgeschaltete HTTP-Werkzeuge sperren: dann ganz weglassen
+    if (!proxy && r.transport === 'http' && jsonList(r.disabled_tools).length) continue
     try {
       out.push(specOf(r, proxy))
     } catch {
@@ -351,9 +381,15 @@ export function getActiveConnectors(projectId?: string | null, proxy?: Connector
  * Ziel eines Proxy-Aufrufs: nur aktive HTTP-Connectors, die im Projekt gelten. Werte entschlüsselt – nur im
  * Hauptprozess verwenden, nie loggen oder an eine Harness geben.
  */
-export function connectorUpstream(id: string, projectId: string): { id: string; name: string; url: string; auth: ConnectorAuth; headers: Record<string, string> } | null {
+export function connectorUpstream(id: string, projectId: string, threadId?: string | null): { id: string; name: string; url: string; auth: ConnectorAuth; headers: Record<string, string> } | null {
   const r = db().prepare('SELECT * FROM hub_connectors WHERE id = ?').get(id) as Row | undefined
   if (!r || r.enabled !== 1 || r.transport !== 'http' || !r.url || !activeIn(r, projectId)) return null
+  // Im Thread abgewählt oder für dessen Harness ausgeschlossen: auch ein noch laufender Prozess kommt nicht mehr durch
+  if (threadId) {
+    if (threadOffList(threadId).includes(r.id)) return null
+    const h = getRepo().getThread(threadId)?.harness
+    if (h && jsonList(r.off_harnesses).includes(h)) return null
+  }
   return { id: r.id, name: r.name, url: r.url, auth: r.auth, headers: upstreamHeaders(r) }
 }
 
@@ -399,6 +435,78 @@ export function setConnectorInProject(id: string, projectId: string, on: boolean
   return getConnector(id)
 }
 
+// ---------- Werkzeug-Schalter, Harnesses, Threads ----------
+
+export function setConnectorDisabledTools(id: string, tools: string[]): ConnectorView {
+  row(id)
+  const list = [...new Set(tools.filter((t) => typeof t === 'string' && t && !t.includes('__')))].sort()
+  db().prepare('UPDATE hub_connectors SET disabled_tools = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(list), nowIso(), id)
+  return getConnector(id)
+}
+
+export function setConnectorOffHarnesses(id: string, harnesses: string[]): ConnectorView {
+  row(id)
+  const list = [...new Set(harnesses.filter((h) => /^[a-z0-9-]{1,40}$/.test(h)))].sort()
+  db().prepare('UPDATE hub_connectors SET off_harnesses = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(list), nowIso(), id)
+  return getConnector(id)
+}
+
+/**
+ * Abgeschaltete Werkzeuge lokaler (stdio-)Connectors, die im Projekt aktiv sind, als Rechte-Schlüssel
+ * mcp__<connector>__<werkzeug>: die laufen nicht über den Proxy, also muss die Harness sie sperren.
+ * HTTP-Connectors sperrt der Proxy selbst – so bleibt „Frei“ ohne Rückfragen, wo kein lokaler betroffen ist.
+ */
+export function disabledToolKeys(projectId: string): string[] {
+  const out: string[] = []
+  for (const r of db().prepare("SELECT * FROM hub_connectors WHERE enabled = 1 AND transport != 'http' AND disabled_tools != '[]'").all() as Row[]) {
+    if (!activeIn(r, projectId)) continue
+    for (const t of jsonList(r.disabled_tools)) out.push(`mcp__${r.name}__${t}`)
+  }
+  return out
+}
+
+export function connectorDisabledTools(id: string): string[] {
+  const r = db().prepare('SELECT disabled_tools FROM hub_connectors WHERE id = ?').get(id) as Row | undefined
+  return r ? jsonList(r.disabled_tools) : []
+}
+
+// Wie threads.fallback.<id>; wandert bewusst nicht mit der Übergabe (Connectors sind Geräte-Einrichtung)
+const threadKey = (threadId: string) => `threads.connectorsOff.${threadId}`
+function threadOffList(threadId: string): string[] {
+  return getRepo().getSetting<string[]>(threadKey(threadId), [])
+}
+
+/** Connectors eines Threads fürs Plus-Menü: im Projekt aktiv; für die Harness des Threads ausgeschlossene mit Grund. */
+export function connectorsForThread(threadId: string): ThreadConnector[] {
+  const t = getRepo().getThread(threadId)
+  if (!t) throw new Error('Thread nicht gefunden')
+  const off = threadOffList(threadId)
+  return (db().prepare('SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY name').all() as Row[])
+    .filter((r) => activeIn(r, t.projectId))
+    .map((r) => {
+      const disabled = new Set(jsonList(r.disabled_tools))
+      const tools = toolInfoOf(r).filter((x) => !disabled.has(x.name))
+      return {
+        id: r.id,
+        name: r.name,
+        on: !off.includes(r.id),
+        unavailable: jsonList(r.off_harnesses).includes(t.harness) ? 'Für diese Harness abgeschaltet' : r.status === 'error' ? 'Gestört – unter Connectors prüfen' : null,
+        tokens: tools.reduce((n, x) => n + x.tokens, 0),
+        tools: tools.length
+      }
+    })
+}
+
+export function setConnectorInThread(threadId: string, id: string, on: boolean): ThreadConnector[] {
+  row(id)
+  if (!getRepo().getThread(threadId)) throw new Error('Thread nicht gefunden')
+  const off = new Set(threadOffList(threadId))
+  if (on) off.delete(id)
+  else off.add(id)
+  getRepo().setSetting(threadKey(threadId), [...off])
+  return connectorsForThread(threadId)
+}
+
 /** Alle Connectors mit „gilt hier?“ für ein Projekt (auch „Ohne Projekt“). */
 export function connectorsForProject(projectId: string): ProjectConnector[] {
   return (db().prepare('SELECT * FROM hub_connectors ORDER BY name').all() as Row[]).map((r) => ({ connector: toView(r), inProject: activeIn(r, projectId) }))
@@ -432,6 +540,11 @@ function transportFor(spec: McpServerSpec, stderrTail: { text: string }): Transp
 
 /** Verbindet sich mit einem MCP-Server (initialize + tools/list) und trennt wieder. Liefert die Werkzeugnamen. */
 export async function probeMcpServer(spec: McpServerSpec, timeoutMs = CHECK_TIMEOUT_MS): Promise<string[]> {
+  return (await probeMcpTools(spec, timeoutMs)).map((t) => t.name)
+}
+
+/** Werkzeuge eines Servers mit Schreib-Kennzeichen (MCP-Annotationen) und geschätzten Kontextkosten. */
+export async function probeMcpTools(spec: McpServerSpec, timeoutMs = CHECK_TIMEOUT_MS): Promise<ConnectorTool[]> {
   const secrets = [...Object.values(spec.headers ?? {}), ...Object.values(spec.env ?? {})]
   const stderrTail = { text: '' }
   const transport = transportFor(spec, stderrTail)
@@ -441,7 +554,15 @@ export async function probeMcpServer(spec: McpServerSpec, timeoutMs = CHECK_TIME
     const work = (async () => {
       await client.connect(transport)
       const res = await client.listTools()
-      return res.tools.map((t) => t.name)
+      return res.tools.map((t) => ({
+        name: t.name,
+        description: (t.description ?? '').slice(0, 400),
+        // Ohne Angabe gilt ein Werkzeug als schreibend (MCP: readOnlyHint fehlt = darf ändern)
+        writes: t.annotations?.readOnlyHint !== true,
+        // Nur ausdrücklich angegeben (sonst wäre laut Spezifikation jedes schreibende Werkzeug „destruktiv“)
+        destructive: t.annotations?.readOnlyHint !== true && t.annotations?.destructiveHint === true,
+        tokens: Math.ceil(JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema }).length / 4)
+      }))
     })()
     const timeout = new Promise<never>((_, rej) => {
       timer = setTimeout(() => rej(new Error(`Keine Antwort nach ${Math.round(timeoutMs / 1000)} s`)), timeoutMs)
@@ -462,9 +583,9 @@ export async function checkConnector(id: string): Promise<ConnectorView> {
   const r = row(id)
   let status: 'ok' | 'error' = 'ok'
   let detail: string | null = null
-  let tools: string[] = []
+  let tools: ConnectorTool[] = []
   try {
-    tools = await probeMcpServer(specOf(r))
+    tools = await probeMcpTools(specOf(r))
     detail = `${tools.length} ${tools.length === 1 ? 'Werkzeug' : 'Werkzeuge'}`
   } catch (err) {
     status = 'error'

@@ -311,7 +311,7 @@ export async function startMcpServer(opts: { port?: number; token?: string } = {
         if (!scope) return sendJson(res, 400, { error: 'Unbekanntes Projekt oder unbekannter Thread' })
         // Der Koordinator bekommt bewusst keine Connectors (extraMcp: []) – auch nicht über den Proxy
         if (scope.role === 'coordinator') return sendJson(res, 403, { error: 'Connectors nur in Threads' })
-        return await proxyConnectorRequest(req, res, proxied[1], scope.projectId)
+        return await proxyConnectorRequest(req, res, proxied[1], scope.projectId, scope.threadId)
       }
       if (url.pathname !== '/mcp') return sendJson(res, 404, { error: 'Nicht gefunden' })
       // Token ist an Projekt+Thread gebunden: ein Thread kann sich nicht als anderer ausgeben

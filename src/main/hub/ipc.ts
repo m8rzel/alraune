@@ -6,7 +6,21 @@ import { handle } from '../ipc/handle'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
 import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
-import { checkConnector, connectorsForProject, deleteConnector, listConnectors, saveConnector, setConnectorEnabled, setConnectorInProject, setConnectorScope, setSecretCipher } from './connectors'
+import {
+  checkConnector,
+  connectorsForProject,
+  connectorsForThread,
+  deleteConnector,
+  listConnectors,
+  saveConnector,
+  setConnectorDisabledTools,
+  setConnectorEnabled,
+  setConnectorInProject,
+  setConnectorInThread,
+  setConnectorOffHarnesses,
+  setConnectorScope,
+  setSecretCipher
+} from './connectors'
 import { addDocComment, createDoc, deleteDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
   addComment,
@@ -165,5 +179,9 @@ export function registerHubIpc(): void {
   })
   handle('hub.connectors.setScope', (id, scope, projectIds) => setConnectorScope(id, scope, projectIds ?? []))
   handle('hub.connectors.forProject', (projectId) => connectorsForProject(projectId))
+  handle('hub.connectors.setDisabledTools', (id, tools) => setConnectorDisabledTools(id, tools))
+  handle('hub.connectors.setOffHarnesses', (id, harnesses) => setConnectorOffHarnesses(id, harnesses))
+  handle('hub.connectors.forThread', (threadId) => connectorsForThread(threadId))
+  handle('hub.connectors.setForThread', (threadId, id, on) => setConnectorInThread(threadId, id, on))
   handle('hub.connectors.setForProject', (id, projectId, on) => setConnectorInProject(id, projectId, on))
 }

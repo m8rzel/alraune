@@ -1,12 +1,14 @@
 // Eingabefeld nach claude.ai: Textfeld oben, darunter links „+“ (Dateien, Bilder, Kontext), rechts die Fußzeile
 // (Harness/Modell/Aufwand, Nutzungsring), Diktieren und Senden bzw. Stopp. Enter sendet, Shift+Enter bricht um.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUp, BookText, Image as ImageIcon, Mic, Paperclip, Plus } from 'lucide-react'
+import { ArrowUp, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus } from 'lucide-react'
 import type { DictationAvailability, DictationEvent } from '@shared/api/dictation'
 import { ATTACHMENT_MAX_BYTES, isImagePath, joinAttachments, type MessageAttachment } from '@shared/attachments'
-import { friendlyError, invoke, onUiEvent, pathForFile } from '../lib/api'
+import { act, friendlyError, invoke, onUiEvent, pathForFile } from '../lib/api'
+import { useStore } from '../lib/store'
+import type { ThreadConnector } from '@shared/api/hub'
 import { AttachmentTile } from './Attachments'
-import { cx } from '../lib/format'
+import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, type MenuEntry } from './Menu'
 
@@ -28,6 +30,8 @@ interface Props {
   projectId?: string | null
   /** Eingabefeld bekommt den Fokus (z. B. Harness vorwärmen). */
   onFocus?: () => void
+  /** Thread für „Connectors“ im Plus-Menü (an/aus nur für diesen Thread). */
+  threadId?: string | null
 }
 
 
@@ -186,7 +190,24 @@ function useDictation(onText: (t: string) => void) {
   return { listening, broken, hint, interim, start, stop }
 }
 
-export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, projectId, onFocus }: Props) {
+export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, projectId, onFocus, threadId }: Props) {
+  const store = useStore()
+  const [threadConnectors, setThreadConnectors] = useState<ThreadConnector[] | null>(null)
+  const currentThread = useRef(threadId)
+  currentThread.current = threadId
+  const loadThreadConnectors = () => {
+    const id = threadId
+    if (!id) return
+    // Späte Antwort eines vorherigen Threads verwerfen
+    invoke('hub.connectors.forThread', id)
+      .then((r) => currentThread.current === id && setThreadConnectors(r))
+      .catch(() => currentThread.current === id && setThreadConnectors(null))
+  }
+  // Beim Thread-Wechsel laden; beim Öffnen des Plus-Menüs zusätzlich (onOpenChange)
+  useEffect(() => {
+    setThreadConnectors(null)
+    loadThreadConnectors()
+  }, [threadId])
   const [text, setText] = useState(initial ?? '')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -262,12 +283,38 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   const [dragOver, setDragOver] = useState(false)
 
   const plusItems = (): MenuEntry[] => [
+    ...connectorItems(),
     { label: 'Dateien hinzufügen', icon: <Paperclip size={15} />, onSelect: () => void addFiles('files') },
     { label: 'Bilder hinzufügen', icon: <ImageIcon size={15} />, onSelect: () => void addFiles('images') },
     projectId
       ? { label: 'Kontext aus dem Projekt', icon: <BookText size={15} />, submenu: [{ kind: 'custom', id: 'ctx', render: (close) => <ContextPicker projectId={projectId} onPick={(a) => (setAttachments((l) => [...l, a]), close())} /> }] }
       : { label: 'Kontext aus dem Projekt', icon: <BookText size={15} />, disabled: 'Nur in einem Projekt' }
   ]
+
+  function connectorItems(): MenuEntry[] {
+    if (!threadId) return []
+    const list = threadConnectors ?? []
+    const sub: MenuEntry[] = list.length
+      ? [
+          { kind: 'label', label: 'Nur in diesem Thread, ab der nächsten Nachricht' },
+          ...list.map(
+            (c): MenuEntry => ({
+              id: `con-${c.id}`,
+              label: c.name,
+              checked: c.on && !c.unavailable,
+              keepOpen: true,
+              disabled: c.unavailable ?? false,
+              hint: c.tokens > 0 ? tokenText(c.tokens) : undefined,
+              onSelect: () => void act('hub.connectors.setForThread', threadId, c.id, !c.on).then((r) => r && setThreadConnectors(r))
+            })
+          ),
+          { kind: 'separator' },
+          { label: 'Connectors verwalten …', onSelect: () => store.go('connectors') }
+        ]
+      : [{ label: 'Connectors hinzufügen …', description: 'Katalog, eigene Server, aus CLIs übernehmen', onSelect: () => store.go('connectors') }]
+    const active = list.filter((c) => c.on && !c.unavailable).length
+    return [{ label: 'Connectors', icon: <Plug size={15} />, hint: list.length ? `${active}/${list.length}` : undefined, submenu: sub }, { kind: 'separator' }]
+  }
 
   const showStop = busy && onStop && !text.trim()
   const canSend = (!!text.trim() || attachments.length > 0) && !disabled
@@ -340,6 +387,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
         <MenuButton
           label="Hinzufügen: Dateien, Bilder, Kontext"
           items={plusItems}
+          onOpenChange={(open) => open && loadThreadConnectors()}
           placement="top-start"
           width={250}
           className={cx('flex flex-none items-center justify-center rounded-lg border border-line2 text-text2 hover:bg-hover hover:text-ink', sm ? 'h-7 w-7' : 'h-8 w-8')}

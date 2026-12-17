@@ -12,6 +12,7 @@ import {
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { nowIso } from '../db/db'
+import { disabledToolKeys } from '../hub/connectors'
 import { applyRemember, defaultPermissions, normalizePatterns, type PermissionContext } from './rules'
 import type { PermissionCheck } from '@shared/api/phase2'
 
@@ -124,6 +125,8 @@ export function effectivePermissions(projectId: string): ProjectPermissions {
     autoAllow: merge(p.autoAllow, g.autoAllow),
     allowedDirs: merge(p.allowedDirs, g.allowedDirs),
     allowTools: merge(p.allowTools, g.allowTools),
+    // Abgeschaltete Werkzeuge lokaler Connectors gelten wie „ablehnen“ (HTTP sperrt der Proxy)
+    denyTools: merge(p.denyTools ?? [], disabledToolKeys(projectId)),
     level: p.levelOverride ?? g.level,
     sensitive: g.sensitive
   }

@@ -217,6 +217,12 @@ export interface ConnectorView {
   status: 'unknown' | 'ok' | 'error'
   statusDetail: string | null
   tools: string[]
+  /** Werkzeuge mit Beschreibung, Schreib-Kennzeichen und geschätzten Kontextkosten (seit der letzten Prüfung). */
+  toolInfo: ConnectorTool[]
+  /** Abgeschaltete Werkzeuge: Harnesses sehen sie nicht, Aufrufe sind gesperrt. */
+  disabledTools: string[]
+  /** Harnesses, die diesen Connector nicht bekommen. */
+  offHarnesses: string[]
   checkedAt: string | null
   createdAt: string
   updatedAt: string
@@ -231,6 +237,27 @@ export interface ConnectorView {
 }
 
 export type ConnectorScope = 'all' | 'only'
+
+export interface ConnectorTool {
+  name: string
+  description: string
+  /** Ändert etwas (laut MCP-Angabe readOnlyHint nicht gesetzt); destructive: löscht oder überschreibt. */
+  writes: boolean
+  destructive: boolean
+  /** Geschätzte Token, die die Werkzeug-Beschreibung im Kontext belegt (Zeichen / 4). */
+  tokens: number
+}
+
+/** Connector in einem Thread: im Projekt aktiv, für diese Harness zugelassen, im Thread an/aus. */
+export interface ThreadConnector {
+  id: string
+  name: string
+  on: boolean
+  /** Grund, warum er hier nicht verfügbar ist (Harness ausgeschlossen, gestört …). */
+  unavailable: string | null
+  tokens: number
+  tools: number
+}
 
 export interface ProjectConnector {
   connector: ConnectorView
@@ -455,6 +482,14 @@ export interface HubApi {
   'hub.connectors.setScope': (id: string, scope: ConnectorScope, projectIds?: string[]) => ConnectorView
   /** Alle Connectors mit „gilt in diesem Projekt?“. */
   'hub.connectors.forProject': (projectId: string) => ProjectConnector[]
+  /** Werkzeuge ab-/anschalten (Liste der abgeschalteten). */
+  'hub.connectors.setDisabledTools': (id: string, tools: string[]) => ConnectorView
+  /** Harnesses, die den Connector nicht bekommen. */
+  'hub.connectors.setOffHarnesses': (id: string, harnesses: string[]) => ConnectorView
+  /** Connectors eines Threads (für das Plus-Menü). */
+  'hub.connectors.forThread': (threadId: string) => ThreadConnector[]
+  /** Connector nur in diesem Thread an/aus (gilt ab der nächsten Nachricht). */
+  'hub.connectors.setForThread': (threadId: string, id: string, on: boolean) => ThreadConnector[]
   /** In einem Projekt ein- oder ausschalten. */
   'hub.connectors.setForProject': (id: string, projectId: string, on: boolean) => ConnectorView
   /** MCP-Server aus den Konfigurationen von Claude Code, Codex, Gemini CLI und OpenCode lesen (nur lesend, Werte maskiert). */

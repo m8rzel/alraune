@@ -587,6 +587,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           busy={t.status === 'running'}
           onStop={() => void run('threads.stop', threadId)}
           projectId={project.id}
+          threadId={threadId}
           footer={
             <>
               <HarnessPicker

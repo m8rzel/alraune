@@ -140,5 +140,14 @@ export const migrations: FeatureMigration[] = [
     PRIMARY KEY (connector_id, project_id)
   );
   `
+  },
+  {
+    // Werkzeug-Schalter (abgeschaltete Werkzeuge: Harness sieht sie nicht, Aufrufe gesperrt) und Harness-Auswahl
+    // (Harnesses, die den Connector nicht bekommen). tools speichert ab jetzt Werkzeug-Infos statt nur Namen.
+    name: 'hub-4-connector-tools-harnesses',
+    sql: `
+  ALTER TABLE hub_connectors ADD COLUMN disabled_tools TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE hub_connectors ADD COLUMN off_harnesses TEXT NOT NULL DEFAULT '[]';
+  `
   }
 ]
