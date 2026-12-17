@@ -1,7 +1,7 @@
 // Globaler Oberflächen-Zustand: Ansicht, gewähltes Projekt, rechtes Panel, Dialoge.
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import type { AppInfo } from '@shared/ipc'
-import type { Project } from '@shared/types'
+import { INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { useApi } from './api'
 import { getPref, PREF, setPref } from './prefs'
 
@@ -52,6 +52,8 @@ interface Store {
   openSettings: (section?: SettingsSection) => void
   recents: Recent[]
   projects: Project[]
+  /** Eingebautes „Ohne Projekt“ für Chats (null, solange es noch keinen Chat gab). Nie Teil von projects. */
+  inbox: Project | null
   projectsMissing: boolean
   /** true, sobald projects.list einmal geantwortet hat. */
   projectsLoaded: boolean
@@ -99,6 +101,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const projectsApi = useApi('projects.list', [], (e) => e.type === 'projects.changed' || e.type === 'project.updated')
   const infoApi = useApi('app.info', [])
+  const inboxApi = useApi('projects.get', [INBOX_PROJECT_ID], (e) => e.type === 'projects.changed' || (e.type === 'project.updated' && e.projectId === INBOX_PROJECT_ID))
 
   const remember = useCallback((r: Recent) => {
     setRecents((prev) => {
@@ -127,6 +130,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       recents,
       projects,
+      inbox: inboxApi.data ?? null,
       projectsMissing: projectsApi.missing,
       projectsLoaded: projectsApi.data !== undefined,
       reloadProjects: projectsApi.reload,
@@ -178,7 +182,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       clearFocus: () => setFocus(null)
     }),
-    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settingsSection, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, remember]
+    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settingsSection, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, remember]
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }
@@ -190,6 +194,7 @@ export function useStore(): Store {
 }
 
 export function useCurrentProject(): Project | null {
-  const { projects, projectId } = useStore()
+  const { projects, projectId, inbox } = useStore()
+  if (inbox && projectId === inbox.id) return inbox
   return projects.find((p) => p.id === projectId) ?? null
 }

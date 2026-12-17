@@ -1,6 +1,7 @@
 // Globale Suche (⌘K): Projekte, Thread-Titel, Docs (Titel und Inhalt), Artefakt-Titel über alle aktiven Projekte.
 // Ohne Electron, damit testbar. Nur lesend; ASCII-Begriffe filtert SQL vor, die genaue Prüfung (Groß/Klein, Umlaute) läuft in JS.
 import type { SearchHit, SearchHitKind } from '@shared/api/search'
+import { INBOX_PROJECT_ID } from '@shared/types'
 import { getRepo } from '../context'
 
 const KIND_ORDER: Record<SearchHitKind, number> = { project: 0, thread: 1, doc: 2, artifact: 3 }
@@ -67,7 +68,8 @@ export function searchAll(query: string, opts?: { limit?: number }): SearchHit[]
     scored.push({ hit: { kind, id: r.id, projectId: r.project_id, projectName: names.get(r.project_id) ?? '', title: r.title, snippet, updatedAt: r.updated_at }, score })
   }
 
-  for (const p of projects) push('project', { id: p.id, project_id: p.id, title: p.name, updated_at: p.updatedAt }, scoreTitle(p.name, terms))
+  // „Ohne Projekt“ ist kein Projekt zum Öffnen; seine Chats bleiben als Thread-Treffer auffindbar
+  for (const p of projects) if (p.id !== INBOX_PROJECT_ID) push('project', { id: p.id, project_id: p.id, title: p.name, updated_at: p.updatedAt }, scoreTitle(p.name, terms))
   // Leere Anfrage: die Palette zeigt dann nur Projekte – Threads, Docs und Artefakte gar nicht erst laden
   if (!terms.length) return finish(scored, terms, limit)
 

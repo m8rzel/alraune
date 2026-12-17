@@ -29,3 +29,19 @@ Vorbereitet in `electron-builder.yml` und `build/entitlements.mac.plist`, aber a
 4. **Auto-Update**: ein Ort für die Update-Dateien (`latest-mac.yml` + `.zip`), z. B. GitHub Releases des Repos
    oder ein Ordner auf deinem VPS hinter nginx. Dann `publish:` setzen und `electron-updater` einbauen.
    Auto-Update auf macOS funktioniert nur mit signierter App.
+
+## Diktat (nativer Helfer)
+
+Das Mikrofon im Composer nutzt einen kleinen Swift-Helfer (`native/dictation/main.swift`) mit der macOS-Spracherkennung
+(`SFSpeechRecognizer`, auf dem Gerät, wenn verfügbar; ohne Schlüssel). `npm run build:native` baut ihn nach
+`build/native/leitstand-dictation`; `dist:dir`/`dist:mac` tun das selbst und legen ihn nach `Contents/Resources/bin/`.
+
+- Der Helfer läuft als Kindprozess von Leitstand. macOS ordnet die Mikrofon- und Spracherkennungs-Erlaubnis deshalb der
+  App zu; deren Info.plist braucht `NSMicrophoneUsageDescription` und `NSSpeechRecognitionUsageDescription`
+  (`mac.extendInfo`). Fehlen sie, bricht macOS den Helfer mit SIGABRT ab – so auch beim Start aus einem Terminal oder
+  aus `npm run dev` (Electron.app hat keine Spracherkennungs-Begründung). Diktat also in der gepackten App testen.
+- `com.apple.security.device.audio-input` steht in `build/entitlements.mac.plist`. Solange `identity: null` gilt,
+  signiert electron-builder nicht (nur Linker-Ad-hoc-Signatur, ohne Hardened Runtime), die Berechtigung wirkt dann gar
+  nicht und wird auch nicht gebraucht. Mit Developer-ID und Hardened Runtime ist sie Pflicht, sonst bleibt das Mikrofon stumm.
+- Verweigerte Erlaubnis: Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon bzw. Spracherkennung → Leitstand.
+- `leitstand-dictation --probe` zeigt den Stand der Erlaubnisse, ohne Dialog und ohne Aufnahme.

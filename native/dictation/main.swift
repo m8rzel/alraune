@@ -1,0 +1,205 @@
+// Diktat-Helfer für Leitstand: nimmt das Mikrofon auf und erkennt Sprache mit der macOS-Spracherkennung
+// (SFSpeechRecognizer, wenn möglich auf dem Gerät, ohne Schlüssel und ohne Konto).
+//
+// Protokoll: eine JSON-Zeile pro Ereignis auf stdout (NDJSON)
+//   {"type":"ready"}                         Aufnahme läuft
+//   {"type":"partial","text":"…"}            Zwischenstand der ganzen Sitzung
+//   {"type":"final","text":"…"}              Endergebnis der ganzen Sitzung, danach Ende
+//   {"type":"error","code":"…","message":"…"} Fehler, danach Ende
+// Beenden: SIGTERM, SIGINT, Zeile "stop" oder EOF auf stdin. Der Helfer schickt dann noch "final".
+// `--probe` gibt nur den Stand der Berechtigungen aus, ohne Dialog und ohne Aufnahme.
+import AVFoundation
+import Foundation
+import Speech
+
+let out = FileHandle.standardOutput
+let emitLock = NSLock()
+
+func emit(_ obj: [String: Any]) {
+  guard let data = try? JSONSerialization.data(withJSONObject: obj, options: []) else { return }
+  emitLock.lock()
+  out.write(data)
+  out.write("\n".data(using: .utf8)!)
+  emitLock.unlock()
+}
+
+func fail(_ code: String, _ message: String) -> Never {
+  emit(["type": "error", "code": code, "message": message])
+  exit(2)
+}
+
+func micStatusName(_ s: AVAuthorizationStatus) -> String {
+  switch s {
+  case .authorized: return "authorized"
+  case .denied: return "denied"
+  case .restricted: return "restricted"
+  case .notDetermined: return "not_determined"
+  @unknown default: return "unknown"
+  }
+}
+
+func speechStatusName(_ s: SFSpeechRecognizerAuthorizationStatus) -> String {
+  switch s {
+  case .authorized: return "authorized"
+  case .denied: return "denied"
+  case .restricted: return "restricted"
+  case .notDetermined: return "not_determined"
+  @unknown default: return "unknown"
+  }
+}
+
+func makeRecognizer() -> SFSpeechRecognizer? {
+  if let r = SFSpeechRecognizer(locale: Locale(identifier: "de-DE")) { return r }
+  return SFSpeechRecognizer()
+}
+
+if CommandLine.arguments.contains("--probe") {
+  let r = makeRecognizer()
+  emit([
+    "type": "probe",
+    "mic": micStatusName(AVCaptureDevice.authorizationStatus(for: .audio)),
+    "speech": speechStatusName(SFSpeechRecognizer.authorizationStatus()),
+    "locale": r?.locale.identifier ?? NSNull(),
+    "available": r?.isAvailable ?? false,
+    "onDevice": r?.supportsOnDeviceRecognition ?? false,
+  ])
+  exit(0)
+}
+
+// ---- Berechtigungen (fragt selbst an; der Dialog gehört der App, die den Helfer gestartet hat) ----
+
+func ensureMicrophone() {
+  switch AVCaptureDevice.authorizationStatus(for: .audio) {
+  case .authorized: return
+  case .notDetermined:
+    let sem = DispatchSemaphore(value: 0)
+    var granted = false
+    AVCaptureDevice.requestAccess(for: .audio) { ok in
+      granted = ok
+      sem.signal()
+    }
+    sem.wait()
+    if !granted { fail("mic_denied", "Mikrofonzugriff wurde nicht erlaubt.") }
+  case .denied: fail("mic_denied", "Mikrofonzugriff ist verweigert.")
+  case .restricted: fail("mic_denied", "Mikrofonzugriff ist durch eine Richtlinie gesperrt.")
+  @unknown default: fail("mic_denied", "Mikrofonzugriff unbekannt.")
+  }
+}
+
+func ensureSpeech() {
+  var status = SFSpeechRecognizer.authorizationStatus()
+  if status == .notDetermined {
+    let sem = DispatchSemaphore(value: 0)
+    SFSpeechRecognizer.requestAuthorization { s in
+      status = s
+      sem.signal()
+    }
+    sem.wait()
+  }
+  switch status {
+  case .authorized: return
+  case .restricted: fail("speech_denied", "Spracherkennung ist durch eine Richtlinie gesperrt.")
+  default: fail("speech_denied", "Spracherkennung wurde nicht erlaubt.")
+  }
+}
+
+ensureMicrophone()
+ensureSpeech()
+
+guard let recognizer = makeRecognizer() else { fail("unavailable", "Für diese Sprache gibt es keine Spracherkennung.") }
+guard recognizer.isAvailable else { fail("unavailable", "Die Spracherkennung ist gerade nicht verfügbar.") }
+
+let request = SFSpeechAudioBufferRecognitionRequest()
+request.shouldReportPartialResults = true
+// Nur lokal: Ohne Modell auf dem Gerät würde der Ton an Apple gehen – dann lieber abbrechen und erklären
+guard recognizer.supportsOnDeviceRecognition else {
+  fail("unavailable", "Für diese Sprache ist keine Erkennung auf dem Gerät installiert. Systemeinstellungen → Tastatur → Diktat: Sprache hinzufügen, dann erneut versuchen.")
+}
+request.requiresOnDeviceRecognition = true
+if #available(macOS 13.0, *) { request.addsPunctuation = true }
+
+let engine = AVAudioEngine()
+let input = engine.inputNode
+let format = input.outputFormat(forBus: 0)
+if format.channelCount == 0 || format.sampleRate == 0 { fail("no_input", "Kein Mikrofon gefunden.") }
+input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
+engine.prepare()
+do {
+  try engine.start()
+} catch {
+  fail("audio_failed", "Aufnahme ließ sich nicht starten: \(error.localizedDescription)")
+}
+
+// ---- Zustand: alles auf der Hauptwarteschlange ----
+var lastText = ""
+var stopping = false
+var finished = false
+
+func finish(_ text: String) {
+  if finished { return }
+  finished = true
+  emit(["type": "final", "text": text])
+  exit(0)
+}
+
+func stopAudio() {
+  if engine.isRunning { engine.stop() }
+  input.removeTap(onBus: 0)
+}
+
+func requestStop() {
+  if stopping || finished { return }
+  stopping = true
+  stopAudio()
+  request.endAudio()
+  // Kommt das Endergebnis nicht rechtzeitig, gilt der letzte Zwischenstand
+  DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish(lastText) }
+}
+
+let task = recognizer.recognitionTask(with: request) { result, error in
+  DispatchQueue.main.async {
+    if finished { return }
+    if let result = result {
+      lastText = result.bestTranscription.formattedString
+      if result.isFinal {
+        stopAudio()
+        finish(lastText)
+        return
+      }
+      emit(["type": "partial", "text": lastText])
+    }
+    if let error = error {
+      // Nach einem Stopp ist ein Abbruch-Fehler normal: dann zählt, was bisher erkannt wurde
+      if stopping || !lastText.isEmpty {
+        stopAudio()
+        finish(lastText)
+        return
+      }
+      stopAudio()
+      let ns = error as NSError
+      emit(["type": "error", "code": "recognition_failed", "message": "Spracherkennung fehlgeschlagen: \(ns.localizedDescription) (\(ns.domain) \(ns.code))"])
+      exit(3)
+    }
+  }
+}
+_ = task
+
+signal(SIGTERM, SIG_IGN)
+signal(SIGINT, SIG_IGN)
+let sigTerm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+sigTerm.setEventHandler { requestStop() }
+sigTerm.resume()
+let sigInt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+sigInt.setEventHandler { requestStop() }
+sigInt.resume()
+
+// stdin: Zeile "stop" oder EOF beendet die Aufnahme
+Thread.detachNewThread {
+  while let line = readLine(strippingNewline: true) {
+    if line.trimmingCharacters(in: .whitespaces) == "stop" { break }
+  }
+  DispatchQueue.main.async { requestStop() }
+}
+
+emit(["type": "ready", "locale": recognizer.locale.identifier, "onDevice": request.requiresOnDeviceRecognition])
+dispatchMain()

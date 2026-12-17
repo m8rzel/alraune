@@ -15,6 +15,10 @@ asarUnpack:
   - "**/node_modules/@anthropic-ai/claude-agent-sdk/**"
   # native Claude-Code-Binary des Agent SDK (plattformspezifisches Paket, siehe src/main/coordinator/sdk-path.ts)
   - "**/node_modules/@anthropic-ai/claude-agent-sdk-*/**"
+# Diktat-Helfer (Swift, npm run build:native): liegt im Bundle, damit macOS die Mikrofon-/Spracherkennungs-Erlaubnis Leitstand zuordnet.
+extraResources:
+  - from: build/native/leitstand-dictation
+    to: bin/leitstand-dictation
 # Die nativen Module sind schon für Electron gebaut (postinstall: electron-rebuild).
 npmRebuild: false
 mac:
@@ -31,6 +35,8 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     NSAppleEventsUsageDescription: Leitstand steuert auf deinen Wunsch andere Apps (Bedienungshilfen).
+    NSMicrophoneUsageDescription: Leitstand nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.
+    NSSpeechRecognitionUsageDescription: Leitstand wandelt dein Diktat mit der Spracherkennung von macOS in Text um.
   notarize: false
 # Auto-Update: Ziel vorbereitet, solange kein Feed existiert, wird nichts veröffentlicht.
 publish: null

@@ -63,3 +63,23 @@ describe('Worktree je Thread', () => {
     expect(branchNameFor('Straße & Größe!', 'thr_k3j9a8b7c6d5')).toBe('leitstand/strasse-grosse-b7c6d5')
   })
 })
+
+describe('Chats ohne Projekt', () => {
+  it('jeder Chat bekommt einen eigenen Scratch-Ordner, auch wenn das Inbox-Projekt auf ein Git-Repo zeigt', async () => {
+    const data = dataDir()
+    const repo = gitRepo(true)
+    const a = await prepareWorkdir({ projectPath: repo, dataDir: data, projectId: 'prj_inbox', threadId: 'thr_chat_a', title: 'Hallo', location: 'local' })
+    const b = await prepareWorkdir({ projectPath: repo, dataDir: data, projectId: 'prj_inbox', threadId: 'thr_chat_b', title: 'Hallo', location: 'local' })
+    expect(a).toMatchObject({ kind: 'project', branch: null, path: join(data, 'scratch', 'thr_chat_a') })
+    expect(b.path).toBe(join(data, 'scratch', 'thr_chat_b'))
+    expect(existsSync(a.path) && existsSync(b.path)).toBe(true)
+    expect(a.note).toContain('Chat ohne Projekt')
+    // kein Worktree im Repo angelegt
+    expect(existsSync(join(data, 'worktrees'))).toBe(false)
+  })
+  it('Thread-ID mit Pfadzeichen kann den Scratch-Ordner nicht verlassen', async () => {
+    const data = dataDir()
+    const wd = await prepareWorkdir({ projectPath: data, dataDir: data, projectId: 'prj_inbox', threadId: '../../etc', title: 'x', location: 'local' })
+    expect(wd.path).toBe(join(data, 'scratch', 'etc'))
+  })
+})

@@ -7,6 +7,8 @@ import { getCtx, getRepo } from '../context'
 import { answerDecision } from '../services/decisions'
 import { createMemoryDoc, saveMemoryDoc } from '../services/memory'
 import { handle } from './handle'
+import { ensureInbox } from '../threads/inbox'
+import { INBOX_PROJECT_ID } from '@shared/types'
 
 export function registerCoreIpc(): void {
   handle('app.info', () => ({
@@ -16,7 +18,9 @@ export function registerCoreIpc(): void {
     platform: process.platform
   }))
 
-  handle('projects.list', () => getRepo().listProjects())
+  // Das eingebaute „Ohne Projekt“ (Chats) erscheint nie in Projektlisten
+  handle('projects.list', () => getRepo().listProjects().filter((p) => p.id !== INBOX_PROJECT_ID))
+  handle('inbox.ensure', () => ensureInbox())
   handle('projects.get', (id) => getRepo().getProject(id))
   handle('projects.create', (input) => {
     if (!input.path || !existsSync(input.path) || !statSync(input.path).isDirectory()) {

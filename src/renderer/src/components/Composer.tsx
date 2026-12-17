@@ -2,7 +2,8 @@
 // (Harness/Modell/Aufwand, Nutzungsring), Diktieren und Senden bzw. Stopp. Enter sendet, Shift+Enter bricht um.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUp, BookText, FileText, Image as ImageIcon, Mic, Paperclip, Plus, X } from 'lucide-react'
-import { invoke } from '../lib/api'
+import type { DictationAvailability, DictationEvent } from '@shared/api/dictation'
+import { friendlyError, invoke, onUiEvent } from '../lib/api'
 import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, type MenuEntry } from './Menu'
@@ -72,13 +73,91 @@ function recognitionCtor(): RecognitionCtor | null {
 let dictationBroken = false
 const DICTATION_HINT = 'Spracherkennung im Browser ist hier nicht verfügbar. Nutze das macOS-Diktat: Feld anklicken und zweimal Fn (bzw. 🌐) drücken.'
 
+/** Einmal gefragt: gibt es den nativen macOS-Helfer? */
+let nativeAvailability: Promise<DictationAvailability> | null = null
+function loadNativeAvailability(): Promise<DictationAvailability> {
+  nativeAvailability ??= invoke('dictation.available').catch(() => ({ available: false }) as DictationAvailability)
+  return nativeAvailability
+}
+
+/**
+ * Diktat: bevorzugt der native macOS-Helfer (Spracherkennung auf dem Gerät), Zwischenstand als Live-Text,
+ * das Endergebnis wird übernommen. Web Speech nur als Rückfall, wenn der Helfer fehlt (z. B. außerhalb von macOS).
+ */
 function useDictation(onText: (t: string) => void) {
+  const [native, setNative] = useState<DictationAvailability | null>(null)
   const [listening, setListening] = useState(false)
-  const [broken, setBroken] = useState(dictationBroken || !recognitionCtor())
+  const [interim, setInterim] = useState('')
+  const [webBroken, setWebBroken] = useState(dictationBroken || !recognitionCtor())
   const rec = useRef<Recognition | null>(null)
-  const start = () => {
+  const session = useRef<string | null>(null)
+  /** Ereignisse, die vor der Antwort von dictation.start ankommen. */
+  const early = useRef<{ sessionId: string; event: DictationEvent }[] | null>(null)
+  /** Stopp geklickt, solange dictation.start noch nicht geantwortet hatte. */
+  const stopEarly = useRef(false)
+  const onTextRef = useRef(onText)
+  onTextRef.current = onText
+
+  useEffect(() => {
+    let alive = true
+    void loadNativeAvailability().then((a) => alive && setNative(a))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  /** Ein Ereignis der eigenen Sitzung verarbeiten (nur Refs und Setter, daher stabil). */
+  const applyEvent = (ev: DictationEvent): void => {
+    if (ev.kind === 'partial') setInterim(ev.text)
+    else if (ev.kind === 'final') {
+      setInterim('')
+      if (ev.text.trim()) onTextRef.current(ev.text)
+    } else if (ev.kind === 'error') toast.error(ev.message)
+    else if (ev.kind === 'end') {
+      session.current = null
+      setListening(false)
+      setInterim('')
+    }
+  }
+
+  useEffect(() => {
+    const off = onUiEvent((e) => {
+      if (e.type !== 'dictation.event') return
+      if (e.sessionId === session.current) applyEvent(e.event)
+      else if (!session.current && early.current) early.current.push({ sessionId: e.sessionId, event: e.event })
+    })
+    return () => {
+      off()
+      if (session.current) void invoke('dictation.stop', session.current).catch(() => undefined)
+      rec.current?.stop()
+    }
+  }, [])
+
+  const useNative = !!native?.available
+  const broken = !useNative && webBroken
+
+  const startNative = async (): Promise<void> => {
+    early.current = []
+    stopEarly.current = false
+    setListening(true)
+    try {
+      const { sessionId } = await invoke('dictation.start')
+      session.current = sessionId
+      // „Stopp“ kam, bevor der Helfer lief: jetzt nachholen
+      if (stopEarly.current) void invoke('dictation.stop', sessionId).catch(() => undefined)
+      const queued = early.current ?? []
+      early.current = null
+      for (const q of queued) if (q.sessionId === sessionId) applyEvent(q.event)
+    } catch (err) {
+      early.current = null
+      setListening(false)
+      toast.error(friendlyError(err))
+    }
+  }
+
+  const startWeb = (): void => {
     const Ctor = recognitionCtor()
-    if (!Ctor || broken) return
+    if (!Ctor || webBroken) return
     const r = new Ctor()
     r.lang = 'de-DE'
     r.interimResults = false
@@ -86,12 +165,12 @@ function useDictation(onText: (t: string) => void) {
     r.onresult = (e) => {
       let t = ''
       for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) t += e.results[i][0].transcript
-      if (t) onText(t)
+      if (t) onTextRef.current(t)
     }
     r.onerror = (e) => {
       if (['network', 'not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) {
         dictationBroken = true
-        setBroken(true)
+        setWebBroken(true)
         toast.info(DICTATION_HINT)
       }
     }
@@ -102,15 +181,27 @@ function useDictation(onText: (t: string) => void) {
       setListening(true)
     } catch {
       dictationBroken = true
-      setBroken(true)
+      setWebBroken(true)
     }
   }
-  const stop = () => {
+
+  const start = (): void => {
+    if (listening) return
+    if (useNative) void startNative()
+    else startWeb()
+  }
+  const stop = (): void => {
+    if (useNative) {
+      // Aufnahme endet sofort, das Endergebnis kommt noch über 'final'
+      if (session.current) void invoke('dictation.stop', session.current).catch((err) => toast.error(friendlyError(err)))
+      else stopEarly.current = true
+      return
+    }
     rec.current?.stop()
     setListening(false)
   }
-  useEffect(() => () => rec.current?.stop(), [])
-  return { listening, broken, start, stop }
+  const hint = broken ? (native?.reason ?? DICTATION_HINT) : null
+  return { listening, broken, hint, interim, start, stop }
 }
 
 export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, projectId }: Props) {
@@ -206,6 +297,11 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           lg ? 'min-h-[48px] text-[16px] leading-[1.5]' : sm ? 'text-[14px] leading-[1.45]' : 'min-h-[26px] text-[15px] leading-[1.5]'
         )}
       />
+      {dictation.interim && (
+        <div aria-live="polite" className="px-1 text-[13px] leading-[1.45] text-muted italic">
+          {dictation.interim}
+        </div>
+      )}
       <div className="flex items-center gap-1.5">
         <MenuButton
           label="Hinzufügen: Dateien, Bilder, Kontext"
@@ -220,7 +316,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           {footer}
           <button
             aria-label={dictation.listening ? 'Diktat beenden' : 'Diktieren'}
-            title={dictation.broken ? DICTATION_HINT : dictation.listening ? 'Diktat beenden' : 'Diktieren'}
+            title={dictation.hint ?? (dictation.listening ? 'Diktat beenden' : 'Diktieren')}
             disabled={dictation.broken || disabled}
             onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
             className={cx(

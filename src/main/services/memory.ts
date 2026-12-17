@@ -1,6 +1,6 @@
 // Memory, Zielbild und Projekt-Kontext, der automatisch in jeden Thread und den Koordinator geht.
 import type { MemoryDoc } from '@shared/types'
-import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
+import { HARNESS_LABELS, INBOX_PROJECT_ID, TASK_KIND_LABELS } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { pinnedContextSection } from '../projects/pins'
@@ -47,7 +47,8 @@ export function buildProjectContext(projectId: string, opts: { maxChars?: number
   const p = repo.getProject(projectId)
   if (!p) return ''
   const docs = repo.listDocs(projectId, true)
-  const parts: string[] = [`# Projekt: ${p.name}`, `Arbeitsordner: ${p.path}`]
+  // Bei „Ohne Projekt“ wäre p.path die Wurzel aller Chat-Ordner – der eigene Ordner steht im Thread-Kontext
+  const parts: string[] = p.id === INBOX_PROJECT_ID ? [`# ${p.name}`] : [`# Projekt: ${p.name}`, `Arbeitsordner: ${p.path}`]
   if (p.instructions.trim()) parts.push(`## Projekt-Anweisungen\n${p.instructions.trim()}`)
   // Angeheftete Dateien vor den Dokumenten, damit sie beim Kürzen nicht als Erstes wegfallen
   const pins = pinnedContextSection(projectId)

@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronDown, MessageSquare } from 'lucide-react'
 import { Composer } from '../components/Composer'
-import { CoordinatorFooter } from '../components/composer/CoordinatorFooter'
+import { HomeTargetPicker, harnessBlocked, homeTargetLabel, type HomeTarget } from '../components/composer/HomeTargetPicker'
+import { UsageRing } from '../components/composer/UsageRing'
 import { ArtifactPreview, ArtifactThumb } from '../components/ArtifactPreview'
-import { act, useApi } from '../lib/api'
+import { act, invoke, useApi } from '../lib/api'
+import { usePref } from '../lib/prefs'
+import { toast } from '../lib/toast'
 import { useAllArtifacts, type ArtifactRow } from '../lib/artifacts'
 import { useStore } from '../lib/store'
 import { agoShort } from '../lib/format'
-import { Button, ProjectIcon } from '../components/ui'
+import { ProjectIcon } from '../components/ui'
 import { Select } from '../components/controls'
 
 function greeting(): string {
@@ -21,11 +24,17 @@ function greeting(): string {
 export function HomeView() {
   const s = useStore()
   const active = s.projects.filter((p) => !p.archived)
-  const [pid, setPid] = useState<string>('')
-  useEffect(() => {
-    if (!pid && active.length) setPid(s.projectId ?? active[0].id)
-  }, [active, pid, s.projectId])
+  // '' = ohne Projekt (Chat). Vorbelegt mit dem zuletzt geöffneten Projekt, sonst ohne Projekt.
+  const [pid, setPid] = useState<string>(() => (s.projectId && active.some((p) => p.id === s.projectId) ? s.projectId : ''))
   const project = active.find((p) => p.id === pid)
+  // Noch nichts gewählt (null): mit Projekt der Koordinator, ohne Projekt automatisch
+  const [savedTarget, setSavedTarget] = usePref<HomeTarget | null>('homeTarget', null)
+  const [model, setModel] = useState<string | null>(null)
+  // Ohne Projekt gibt es keinen Koordinator → automatisch
+  const target: HomeTarget = !savedTarget ? (project ? 'coordinator' : 'auto') : !project && savedTarget === 'coordinator' ? 'auto' : savedTarget
+  const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
+
   const { rows } = useAllArtifacts(active)
   const [preview, setPreview] = useState<ArtifactRow | null>(null)
   // Wie im Entwurf: „Guten Tag, Marcel“ – Vorname aus dem macOS-Konto
@@ -33,13 +42,38 @@ export function HomeView() {
   const firstName = (account.data?.fullName ?? '').trim().split(/\s+/)[0] ?? ''
 
   const send = async (text: string) => {
-    if (!project) {
-      s.setDialog({ kind: 'newProject' })
+    if (project && target === 'coordinator') {
+      s.openProject(project.id)
+      await act('chat.send', project.id, text)
+      return
+    }
+    const fixed = target === 'auto' || target === 'coordinator' ? undefined : target
+    if (fixed) {
+      if (!harness.data) {
+        toast.info('Harnesses werden noch geprüft – gleich nochmal senden')
+        return false
+      }
+      const why = harnessBlocked(harness.data?.find((h) => h.id === fixed), quotas.data?.find((q) => q.harness === fixed))
+      if (why) {
+        toast.error(`${homeTargetLabel(fixed)}: ${why}`)
+        return false
+      }
+    }
+    // Ohne Projekt: eingebautes „Ohne Projekt“, jeder Chat in einem eigenen Ordner
+    const projectId = project?.id ?? (await invoke('inbox.ensure').catch(() => null))?.id
+    if (!projectId) {
+      toast.error('Chat konnte nicht angelegt werden')
       return false
     }
-    s.openProject(project.id)
-    await act('chat.send', project.id, text)
+    const t = await act('threads.start', { projectId, title: '', prompt: text, harness: fixed, model: fixed ? (model ?? undefined) : undefined })
+    if (!t) return false
+    s.openThread(projectId, t.id, t.title)
   }
+  const ringHarness = target === 'coordinator' ? 'claude-code' : target === 'auto' ? null : target
+  const placeholder =
+    project && target === 'coordinator'
+      ? `Was steht in ${project.name} an?`
+      : `${project ? `Neuer Thread in ${project.name}` : 'Neuer Chat'} – ${target === 'auto' ? 'Harness wählt das Routing' : `mit ${homeTargetLabel(target)}`}`
 
   return (
     <main className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
@@ -59,34 +93,49 @@ export function HomeView() {
           <Composer
             size="lg"
             autoFocus
-            placeholder={project ? `Was steht in ${project.name} an?` : 'Lege zuerst ein Projekt an, dann geht es los'}
+            placeholder={placeholder}
             onSend={send}
             projectId={project?.id}
-            footer={<CoordinatorFooter project={project} />}
+            footer={
+              <>
+                <HomeTargetPicker
+                  target={target}
+                  model={model}
+                  withCoordinator={!!project}
+                  list={harness.data}
+                  quotas={quotas.data}
+                  onTarget={(t) => {
+                    setSavedTarget(t)
+                    setModel(null)
+                  }}
+                  onModel={setModel}
+                />
+                {ringHarness && (
+                  <UsageRing harness={ringHarness} quota={quotas.data?.find((q) => q.harness === ringHarness)} plan={harness.data?.find((h) => h.id === ringHarness)?.plan} />
+                )}
+              </>
+            }
           />
           <div className="flex items-center gap-3.5 px-3 text-[13px] text-ink2">
-            {active.length > 0 ? (
-              <Select
-                label="Projekt wählen"
-                variant="ghost"
-                value={pid}
-                onChange={setPid}
-                width={220}
-                options={active.map((p) => ({ value: p.id, label: p.name, icon: <ProjectIcon id={p.id} name={p.name} color={p.color} size={16} /> }))}
-              />
-            ) : (
-              <Button size="sm" variant="secondary" onClick={() => s.setDialog({ kind: 'newProject' })}>
-                Neues Projekt
-              </Button>
+            <Select
+              label="Projekt wählen"
+              variant="ghost"
+              value={pid}
+              onChange={setPid}
+              width={220}
+              options={[
+                { value: '', label: 'Ohne Projekt', icon: <MessageSquare size={15} className="text-muted" /> },
+                ...active.map((p) => ({ value: p.id, label: p.name, icon: <ProjectIcon id={p.id} name={p.name} color={p.color} size={16} /> }))
+              ]}
+            />
+            <button className="whitespace-nowrap text-muted hover:text-ink" onClick={() => s.setDialog({ kind: 'newProject' })}>
+              + Neues Projekt
+            </button>
+            {!project && (
+              <span className="ml-auto truncate text-muted" title="Chats erscheinen links unter „Chats“ und lassen sich später in ein Projekt verschieben">
+                Landet links unter „Chats“
+              </span>
             )}
-            {active.length > 0 && (
-              <button className="text-muted hover:text-ink" onClick={() => s.setDialog({ kind: 'newProject' })}>
-                + Neues Projekt
-              </button>
-            )}
-            <span className="ml-auto text-muted" title="Threads wählen ihre Harness automatisch über das Routing">
-              Threads: automatisch
-            </span>
           </div>
         </div>
 

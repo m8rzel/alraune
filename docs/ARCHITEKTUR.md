@@ -19,7 +19,9 @@ src/main/services/         decisions.ts (anlegen/beantworten/warten), memory.ts 
                            startup.ts + starters.ts (Hintergrunddienste registrieren)
 src/main/ipc/              handle.ts (typisierter ipcMain.handle), core.ts (app, projects, memory, decisions, artifacts)
 src/main/harness/          types.ts (HarnessAdapter, HarnessEvent, WorkLocation) + Adapter je CLI, login.ts (Login-Befehle, Neuprüfen)
-src/main/threads/          manager.ts (Vertrag: startThread/sendToThread/stopThread/resumeThread), Worktrees, PTY, ipc.ts
+src/main/threads/          manager.ts (Vertrag: startThread/sendToThread/stopThread/resumeThread), Worktrees, PTY, ipc.ts,
+                           inbox.ts („Ohne Projekt“: verstecktes Projekt prj_inbox, je Chat ein Ordner <Daten>/scratch/<threadId>,
+                           kein Koordinator, nie Verschiebe-Ziel, nicht in projects.list)
 src/main/mcp/              endpoint.ts (Vertrag: getMcpEndpoint, Werkzeugnamen), Server
 src/main/routing/          service.ts (Vertrag: resolveRouting/recordRoutingDecision/recordHarnessSwitch), Router
 src/main/coordinator/      Koordinator (Agent SDK), ipc.ts (chat.*, routing.*)
@@ -30,6 +32,8 @@ src/main/browser/          eingebautes Browser-Fenster, MCP-Werkzeuge browser_*,
 src/main/accessibility/    App-Steuerung per Bedienungshilfen (MCP app_*, Rechte-Karte je App, Swift-Helfer mit JXA-Rückfall;
                            fordert die Berechtigung nie selbst an; Leitstand selbst, Terminals und Sicherheits-Apps gesperrt)
 src/main/locations/        Arbeitsorte Docker und SSH (Erkennung, Ordner, Container, entfernter Start mit MCP-Tunnel)
+src/main/dictation/        Diktat über nativen Swift-Helfer (native/dictation, Spracherkennung nur auf dem Gerät),
+                           ein Prozess zugleich, endet bei Stopp, Fenster zu/Neuladen, App-Ende oder nach 10 min
 src/main/hub/              Bibliothek (Artefakt-Versionen, Kommentare), Docs, geplante Aufgaben, Connectors
                            (Import aus CLI-Konfigs nur lesend, OAuth mit PKCE/Loopback, Werkzeug-Rechte je Connector)
 src/renderer/              Oberfläche

@@ -21,6 +21,7 @@ import type {
   UiEvent
 } from './types'
 import type { BrowserApi } from './api/browser'
+import type { DictationApi } from './api/dictation'
 import type { HubApi } from './api/hub'
 import type { InterruptedApi } from './api/interrupted'
 import type { HarnessLoginApi } from './api/harness-login'
@@ -71,11 +72,13 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi {
   'app.info': () => AppInfo
 
   'projects.list': () => Project[]
   'projects.get': (projectId: string) => Project | null
+  /** Eingebautes Projekt für Chats ohne Projekt (wird beim ersten Aufruf angelegt). */
+  'inbox.ensure': () => Project
   'projects.create': (input: { name: string; path: string; color?: string }) => Project
   'projects.update': (projectId: string, patch: Partial<Pick<Project, 'name' | 'color' | 'instructions' | 'pinned' | 'archived' | 'coordinatorModel'>>) => Project
   'projects.pickFolder': () => string | null

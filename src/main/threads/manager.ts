@@ -29,6 +29,7 @@ import { recordHarnessSwitch, recordRoutingDecision, resolveRouting } from '../r
 import { cancelOpenThreadDecisions, onDecisionAnswered } from '../services/decisions'
 import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
+import { isInbox } from './inbox'
 import { prepareWorkdir } from './worktree'
 
 export interface StartThreadOptions extends StartThreadInput {
@@ -160,6 +161,8 @@ function buildSystemContext(
   if (t.branch) info.push(`Branch: ${t.branch}`)
   if (opts.workdirNote) info.push(opts.workdirNote)
   if (opts.reason) info.push(`Routing: ${opts.reason}`)
+  if (isInbox(t.projectId))
+    info.push('Chat ohne Projekt: Es gibt keinen Koordinator und kein Repo. Antworte direkt dem Nutzer; Dateien legst du nur im Arbeitsordner an.')
   parts.push(`## Thread\n${info.join('\n')}`)
   if (opts.history) parts.push(`## Bisheriger Verlauf (Übergabe von einer anderen Harness)\n${opts.history}`)
   return parts.filter(Boolean).join('\n\n')
@@ -671,7 +674,7 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
   statusLine(t, routing.reason || `${HARNESS_LABELS[routing.harness]} gewählt`, { routing: true, ruleId: routing.ruleId, fallbackUsed: routing.fallbackUsed })
   addMsg({ projectId: t.projectId, threadId: t.id, role: opts.startedBy === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: opts.prompt })
-  if (opts.startedBy !== 'coordinator') {
+  if (opts.startedBy !== 'coordinator' && !isInbox(t.projectId)) {
     // Direkt in der Oberfläche gestartet: Verweis im Projekt-Chat (der Koordinator legt seinen eigenen an)
     addMsg({ projectId: t.projectId, threadId: null, role: 'system', kind: 'thread_card', content: t.title, meta: { threadId: t.id, threadTitle: t.title, harness: t.harness, reason: routing.reason } })
   }

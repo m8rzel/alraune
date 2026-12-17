@@ -14,6 +14,7 @@ import type { PermissionCheck } from '@shared/api/phase2'
 import { evaluatePermission } from '../permissions/rules'
 import { getPermissions, permissionContext, rememberPermission } from '../permissions/store'
 import { addVersionFromText, readArtifactText } from '../hub/library'
+import { INBOX_PROJECT_ID } from '@shared/types'
 
 export class ToolError extends Error {}
 
@@ -224,6 +225,7 @@ export async function requestPermission(
 
 // ---------- Nachricht an den Koordinator ----------
 export function messageCoordinator(projectId: string, threadId: string, text: string): void {
+  if (projectId === INBOX_PROJECT_ID) throw new Error('Dieser Chat gehört zu keinem Projekt und hat keinen Koordinator – antworte direkt im Chat.')
   const repo = getRepo()
   const thread = repo.getThread(threadId)
   const title = thread?.title ?? threadId

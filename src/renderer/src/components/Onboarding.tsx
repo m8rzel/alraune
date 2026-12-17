@@ -100,8 +100,8 @@ function Welcome({ onNext }: { onNext: () => void }) {
       </p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[14px] text-text2">
         <li>1. Wir schauen, welche Harnesses installiert und angemeldet sind.</li>
-        <li>2. Du legst dein erstes Projekt aus einem Ordner an.</li>
-        <li>3. Danach geht es im Projekt-Chat los.</li>
+        <li>2. Optional: Du legst dein erstes Projekt aus einem Ordner an.</li>
+        <li>3. Danach geht es los – im Projekt-Chat oder einfach als Chat ohne Projekt auf der Startseite.</li>
       </ul>
       <div className="flex gap-2 pt-2">
         <Button variant="primary" onClick={onNext} data-autofocus>
@@ -302,8 +302,8 @@ function FirstProject({ created, onCreated, onNext, onBack }: { created: Project
           <Button type="button" variant="ghost" onClick={onBack}>
             <ArrowLeft size={14} /> Zurück
           </Button>
-          <Button type="button" variant="ghost" className="ml-auto" onClick={onNext}>
-            Später
+          <Button type="button" variant="ghost" className="ml-auto" onClick={onNext} title="Chats gehen auch ohne Projekt">
+            Ohne Projekt weiter
           </Button>
           <Button type="submit" variant="primary" disabled={!path.trim() || busy}>
             {busy ? 'Lege an …' : 'Projekt anlegen'}

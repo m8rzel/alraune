@@ -48,7 +48,8 @@ export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota:
         className="flex h-8 w-8 flex-none items-center justify-center rounded-lg hover:bg-hover"
       >
         <svg width="18" height="18" viewBox="0 0 20 20" fill="none" strokeWidth="2.4" aria-hidden>
-          <circle cx="10" cy="10" r={r} stroke="var(--c-line2)" strokeDasharray={pct === null ? '2 3' : undefined} />
+          {/* Unbekannter Füllstand: ruhiger, voller Ring – gestrichelt sah er wie ein Ladekreis aus */}
+          <circle cx="10" cy="10" r={r} stroke="var(--c-line2)" opacity={pct === null ? 0.7 : 1} />
           {pct !== null && <circle cx="10" cy="10" r={r} stroke={color} strokeLinecap="round" strokeDasharray={`${(c * Math.max(3, pct)) / 100} ${c}`} transform="rotate(-90 10 10)" />}
         </svg>
       </button>

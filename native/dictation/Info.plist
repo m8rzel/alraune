@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- In den Helfer eingebettet (__TEXT,__info_plist): macOS verlangt die Begründungen auch vom Prozess selbst. -->
+  <key>CFBundleIdentifier</key><string>io.spacelane.leitstand.dictation</string>
+  <key>CFBundleName</key><string>Leitstand Diktat</string>
+  <key>NSMicrophoneUsageDescription</key><string>Leitstand nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Leitstand wandelt dein Diktat mit der Spracherkennung von macOS in Text um.</string>
+</dict>
+</plist>

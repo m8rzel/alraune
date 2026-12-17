@@ -2,6 +2,9 @@
 // Zeitstempel sind immer ISO-Strings (UTC), IDs sind kurze Zufalls-Strings.
 
 export const HARNESS_IDS = ['claude-code', 'codex', 'gemini', 'opencode', 'grok'] as const
+
+/** Eingebautes Projekt für Chats ohne Projekt: nie in Projektlisten, jeder Thread arbeitet in einem eigenen Scratch-Ordner. */
+export const INBOX_PROJECT_ID = 'prj_inbox'
 export type HarnessId = (typeof HARNESS_IDS)[number]
 
 export const HARNESS_LABELS: Record<HarnessId, string> = {
@@ -322,3 +325,4 @@ export type UiEvent =
   | { type: 'devices.updated' }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
+  | { type: 'dictation.event'; sessionId: string; event: import('./api/dictation').DictationEvent }

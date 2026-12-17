@@ -1,5 +1,6 @@
 // Kleine Helfer für Nachrichten im Projekt-Chat (ohne Electron, ohne Agent SDK – testbar).
 import type { Message, MessageKind, MessageRole } from '@shared/types'
+import { INBOX_PROJECT_ID } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 
@@ -22,6 +23,7 @@ const inbox = new Map<string, string[]>()
 const inboxListeners: Array<(projectId: string) => void> = []
 
 export function pushCoordinatorNote(projectId: string, note: string): void {
+  if (projectId === INBOX_PROJECT_ID) return // „Ohne Projekt“ hat keinen Koordinator
   const list = inbox.get(projectId) ?? []
   list.push(note)
   // nicht unbegrenzt wachsen lassen

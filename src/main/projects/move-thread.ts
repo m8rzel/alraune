@@ -21,6 +21,7 @@ import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { git } from '../review/git'
 import { isThreadActive, setThreadMoving } from '../threads/manager'
+import { isInbox, scratchDir, scratchEntryCount } from '../threads/inbox'
 import { prepareWorkdir } from '../threads/worktree'
 import { closeThreadPty } from '../threads/pty'
 
@@ -81,7 +82,12 @@ export async function planMove(thread: Thread, source: Project, target: Project)
 
   const root = worktreeRoot(source.id, thread.id)
   const hasOwn = existsSync(join(root, '.git'))
-  if (!hasOwn) return { mode: 'plain', note: 'Kein eigener Worktree – im Zielprojekt wird sofort ein neuer angelegt.' }
+  if (!hasOwn) {
+    // Chat ohne Projekt: Dateien im Scratch-Ordner wandern nicht mit (kein Git) – ehrlich sagen, wo sie bleiben
+    const n = isInbox(source.id) ? scratchEntryCount(thread.id) : 0
+    if (n) return { mode: 'plain', note: `Im Zielprojekt wird ein neuer Worktree angelegt. ${n} ${n === 1 ? 'Datei bleibt' : 'Dateien bleiben'} im Chat-Ordner ${scratchDir(thread.id)}.` }
+    return { mode: 'plain', note: 'Kein eigener Worktree – im Zielprojekt wird sofort ein neuer angelegt.' }
+  }
 
   const [srcCommon, dstCommon] = await Promise.all([commonDir(root), commonDir(targetTop)])
   if (!srcCommon) throw new Error('Der Worktree des Threads ist kein gültiger Git-Worktree – bitte erst verwerfen.')
@@ -116,7 +122,7 @@ export async function moveTargets(threadId: string): Promise<ThreadMoveTarget[]>
   const general = threadBlocker(thread, source)
   const out: ThreadMoveTarget[] = []
   for (const p of repo.listProjects(false)) {
-    if (p.id === source.id) continue
+    if (p.id === source.id || isInbox(p.id)) continue
     const base = { projectId: p.id, name: p.name, color: p.color }
     if (general) {
       out.push({ ...base, blocked: general, mode: null, note: null })
@@ -156,6 +162,7 @@ export async function moveThread(threadId: string, targetProjectId: string): Pro
   const target = repo.getProject(targetProjectId)
   if (!source) throw new Error('Projekt nicht gefunden')
   if (!target) throw new Error('Zielprojekt nicht gefunden')
+  if (isInbox(target.id)) throw new Error('In „Ohne Projekt“ lässt sich nichts verschieben – Chats entstehen dort neu.')
   const blocker = threadBlocker(thread, source)
   if (blocker) throw new Error(blocker)
   // Ab hier startet kein Lauf mehr (sendToThread/resumeThread prüfen die Sperre); ein zweites Verschieben wird abgewiesen

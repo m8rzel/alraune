@@ -18,6 +18,7 @@ import { ContextTab } from './ContextTab'
 import { ProjectDataProvider, useProjectData } from './ProjectData'
 import { ThreadsTab } from './ThreadsTab'
 import { ThreadView } from './ThreadView'
+import { INBOX_PROJECT_ID } from '@shared/types'
 
 function ProjectHeader() {
   const s = useStore()
@@ -221,6 +222,27 @@ export function ProjectView() {
           <Button onClick={() => s.go('home')}>Zur Startseite</Button>
         </div>
       </main>
+    )
+  // Chat ohne Projekt: kein Projekt-Chat, kein Seitenpanel – der Thread füllt die Arbeitsfläche
+  if (project.id === INBOX_PROJECT_ID)
+    return (
+      <ProjectDataProvider project={project}>
+        <main className="flex min-w-0 flex-1 flex-col">
+          <div className="drag flex h-12 flex-none items-center px-4 text-[13px] text-muted">Chat · ohne Projekt</div>
+          <div className="mx-auto flex min-h-0 w-full max-w-[900px] flex-1 flex-col">
+            <ErrorBoundary label="Der Chat">
+              {s.threadId ? (
+                <ThreadView key={s.threadId} threadId={s.threadId} />
+              ) : (
+                <div className="m-auto flex flex-col items-center gap-3 text-center">
+                  <span className="font-serif text-2xl">Kein Chat gewählt</span>
+                  <Button onClick={() => s.go('home')}>Neuer Chat</Button>
+                </div>
+              )}
+            </ErrorBoundary>
+          </div>
+        </main>
+      </ProjectDataProvider>
     )
   return (
     <ProjectDataProvider project={project}>

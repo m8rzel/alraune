@@ -15,6 +15,7 @@ import { cleanWorktrees, projectStorage } from '../src/main/projects/storage'
 import { resumeThread, saveThreadSession, sendToThread, setThreadMoving } from '../src/main/threads/manager'
 import { buildProjectContext } from '../src/main/services/memory'
 import { prepareWorkdir } from '../src/main/threads/worktree'
+import { ensureInbox } from '../src/main/threads/inbox'
 
 const SCRATCH = process.env.LEITSTAND_TEST_SCRATCH || tmpdir()
 mkdirSync(SCRATCH, { recursive: true })
@@ -148,6 +149,25 @@ describe('Thread verschieben', () => {
     expect(res.thread.worktreePath).toContain(join('worktrees', b.id))
     expect(res.thread.worktreePath).not.toBe(b.path)
     expect(repo.getDecision(d.id)?.projectId).toBe(b.id)
+  })
+
+  it('Chat ohne Projekt: Inbox ist nie Ziel, beim Verschieben bleibt der Scratch-Ordner mit Hinweis liegen', async () => {
+    const repo = getRepo()
+    const inbox = ensureInbox()
+    expect(ensureInbox().id).toBe(inbox.id) // nur einmal angelegt
+    const b = repo.createProject({ name: 'B', path: gitRepo() })
+    const t = repo.createThread({ projectId: inbox.id, title: 'Chat', harness: 'claude-code', status: 'review' })
+    const wd = await prepareWorkdir({ projectPath: inbox.path, dataDir: getCtx().dataDir, projectId: inbox.id, threadId: t.id, title: 'Chat', location: 'local' })
+    writeFileSync(join(wd.path, 'notiz.md'), 'x')
+    repo.updateThread(t.id, { worktreePath: wd.path })
+    const other = repo.createThread({ projectId: b.id, title: 'Anderer', harness: 'codex', status: 'review' })
+    expect((await moveTargets(other.id)).some((x) => x.projectId === inbox.id)).toBe(false)
+    await expect(moveThread(other.id, inbox.id)).rejects.toThrow(/Ohne Projekt/)
+    const targets = await moveTargets(t.id)
+    expect(targets.find((x) => x.projectId === b.id)?.note).toMatch(/1 Datei bleibt im Chat-Ordner/)
+    const res = await moveThread(t.id, b.id)
+    expect(res.thread.projectId).toBe(b.id)
+    expect(existsSync(join(wd.path, 'notiz.md'))).toBe(true)
   })
 })
 

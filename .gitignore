@@ -1,6 +1,8 @@
 node_modules
 out
 dist
+# gebaute native Helfer (npm run build:native)
+/build/native/
 .leitstand-data
 *.log
 .DS_Store

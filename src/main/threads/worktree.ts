@@ -4,6 +4,7 @@
 import { execFile } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { isInbox, scratchDirIn } from './inbox'
 import { slugify } from '../db/repo'
 import { getRepo } from '../context'
 import { workLocationFor } from '../harness/types'
@@ -53,6 +54,12 @@ export async function prepareWorkdir(opts: {
   location?: string
 }): Promise<Workdir> {
   const plain = (note: string): Workdir => ({ path: opts.projectPath, branch: null, kind: 'project', note })
+  // Chat ohne Projekt: eigener Scratch-Ordner pro Thread, kein Git
+  if (isInbox(opts.projectId)) {
+    const dir = scratchDirIn(opts.dataDir, opts.threadId)
+    mkdirSync(dir, { recursive: true })
+    return { path: dir, branch: null, kind: 'project', note: `Chat ohne Projekt – arbeitet im eigenen Ordner ${dir}.` }
+  }
   const loc = workLocationFor(opts.location ?? projectLocation(opts.projectId), opts.projectPath)
   if (loc.kind === 'ssh' && loc.host) {
     const r = await prepareRemoteWorktree(loc.host, opts.projectPath, opts.threadId, branchNameFor(opts.title, opts.threadId))

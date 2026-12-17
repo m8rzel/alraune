@@ -23,7 +23,7 @@ import {
   Settings,
   SquareStack
 } from 'lucide-react'
-import type { Project } from '@shared/types'
+import { INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
 import { activityOf, useProjectActivity, type ProjectActivity } from '../lib/activity'
 import { cx, initials } from '../lib/format'
@@ -38,6 +38,7 @@ import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from './M
 import { projectMenuItems } from './projectMenu'
 import { quotaColor, quotaPercent } from './composer/UsageRing'
 import { ProjectIcon } from './ui'
+import { HarnessLogo } from './HarnessLogo'
 
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left text-[14px] text-ink transition-colors hover:bg-hover'
 const rowActive = 'bg-active hover:bg-active'
@@ -125,6 +126,28 @@ function Group({ id, label, children, count }: { id: string; label: string; chil
       </button>
       {!collapsed && children}
     </div>
+  )
+}
+
+/** Chats ohne Projekt (eingebautes Projekt „Ohne Projekt“): die letzten zehn, neueste zuerst. */
+function ChatsGroup() {
+  const s = useStore()
+  const threads = useApi('threads.list', [INBOX_PROJECT_ID], (e) => (e.type === 'thread.updated' || e.type === 'project.updated' || e.type === 'projects.changed') && (!('projectId' in e) || e.projectId === INBOX_PROJECT_ID))
+  const list = [...(threads.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  return (
+    <Group id="chats" label="Chats" count={list.length}>
+      {list.slice(0, 10).map((t) => {
+        const active = s.view === 'project' && s.projectId === INBOX_PROJECT_ID && s.threadId === t.id
+        return (
+          <button key={t.id} className={cx(row, active && rowActive)} onClick={() => s.openThread(INBOX_PROJECT_ID, t.id, t.title)} title={t.title}>
+            <HarnessLogo harness={t.harness} size={18} />
+            <span className="min-w-0 flex-1 truncate">{t.title}</span>
+            {t.status === 'running' && <span className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-accent" aria-label="läuft" />}
+            {t.status === 'needs_you' && <span className="h-1.5 w-1.5 flex-none rounded-full bg-[#D97706]" aria-label="wartet auf dich" />}
+          </button>
+        )
+      })}
+    </Group>
   )
 }
 
@@ -337,6 +360,7 @@ export function Sidebar() {
 
       <InterruptedNotice />
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+        <ChatsGroup />
         <Group id="pinned" label="Angepinnt" count={pinned.length}>
           {pinned.map((p, i) => (
             <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} />

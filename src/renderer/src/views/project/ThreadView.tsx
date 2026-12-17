@@ -28,7 +28,7 @@ import {
 } from 'lucide-react'
 import { WorkdirArtifactsBar } from '../../components/hub/WorkdirArtifacts'
 import type { Artifact, HarnessId, Message } from '@shared/types'
-import { HARNESS_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
+import { HARNESS_LABELS, INBOX_PROJECT_ID, THREAD_STATUS_LABELS } from '@shared/types'
 import { ActivityCard } from '../../components/ActivityCard'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
 import { Composer } from '../../components/Composer'
@@ -134,6 +134,9 @@ function reminderAt(kind: 'h1' | 'h3' | 'tomorrow' | 'week'): string {
 export function ThreadView({ threadId }: { threadId: string }) {
   const s = useStore()
   const { project, artifacts } = useProjectData()
+  // Chat ohne Projekt: kein Gerätewechsel, keine Änderungen-Ansicht (kein Git), „zurück“ führt zur Startseite
+  const inbox = project.id === INBOX_PROJECT_ID
+  const back = inbox ? () => s.go('home') : s.closeThread
   const detail = useApi('threads.get', [threadId], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || e.type === 'decision.updated' || e.type === 'message.created') && 'threadId' in e && e.threadId === threadId)
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   const quotas = useApi('quota.list', [], (e) => e.type === 'harness.updated')
@@ -213,7 +216,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     return (
       <div className="flex flex-col">
         <div className="flex items-center gap-2 border-b border-line-soft px-3.5 py-2.5">
-          <IconButton label="Zurück zu den Threads" className="h-6 w-6" onClick={s.closeThread}>
+          <IconButton label={inbox ? 'Zur Startseite' : 'Zurück zu den Threads'} className="h-6 w-6" onClick={back}>
             <ChevronLeft size={16} />
           </IconButton>
           <span className="text-[14px] font-medium">Thread</span>
@@ -306,15 +309,15 @@ export function ThreadView({ threadId }: { threadId: string }) {
     { label: 'Routing-Regeln ansehen', icon: <Route size={14} />, onSelect: () => s.go('harness') }
   ]
   const moveItems = (): MenuEntry[] => [
-    {
+    ...(inbox ? [] : [{
       label: 'Auf ein anderes Gerät',
       description: 'zieht das ganze Projekt um',
       icon: <Laptop size={14} />,
       disabled: lockedBy ? `Läuft gerade auf ${lockedBy}` : false,
       onSelect: () => s.setDialog({ kind: 'handoff', projectId: project.id })
-    },
+    } satisfies MenuEntry]),
     {
-      label: 'In ein anderes Projekt',
+      label: inbox ? 'In ein Projekt' : 'In ein anderes Projekt',
       description: 'samt Verlauf, Kosten und Artefakten',
       icon: <FolderInput size={14} />,
       disabled: isRunning ? 'Erst stoppen – der Thread arbeitet gerade' : lockedBy ? `Läuft gerade auf ${lockedBy}` : false,
@@ -367,7 +370,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col animate-slide-in">
       <div className="flex items-center gap-1.5 border-b border-line-soft px-2.5 py-2">
-        <IconButton label="Zurück zu den Threads" className="h-7 w-7" onClick={s.closeThread}>
+        <IconButton label={inbox ? 'Zur Startseite' : 'Zurück zu den Threads'} className="h-7 w-7" onClick={back}>
           <ChevronLeft size={16} />
         </IconButton>
         <h2 className="m-0 min-w-0 flex-1 truncate text-[14px] font-medium" title={t.title}>
@@ -435,7 +438,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         </div>
       )}
       <div className="flex gap-4 border-b border-line-soft px-4" role="tablist">
-        {(['log', 'changes', 'terminal'] as const).map((k) => (
+        {(inbox ? (['log', 'terminal'] as const) : (['log', 'changes', 'terminal'] as const)).map((k) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('-mb-px border-b-2 py-2 text-[13px]', tab === k ? 'border-ink font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}>
             {k === 'log' ? 'Verlauf' : k === 'changes' ? 'Änderungen' : 'Terminal'}
           </button>
@@ -444,7 +447,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
 
       {tab === 'terminal' ? (
         <TerminalView threadId={threadId} />
-      ) : tab === 'changes' ? (
+      ) : tab === 'changes' && !inbox ? (
         <ThreadChanges thread={t} />
       ) : (
         <div

@@ -65,6 +65,7 @@ export function HarnessLogo({ harness, size = 20, plain, className, title }: { h
     const s = harnessStyle(harness)
     return (
       <span
+        data-harness-logo={harness}
         title={title ?? harnessName(harness)}
         aria-hidden={title ? undefined : true}
         className={cx('flex flex-none items-center justify-center font-bold tracking-[-0.02em]', className)}
@@ -77,12 +78,13 @@ export function HarnessLogo({ harness, size = 20, plain, className, title }: { h
   const svg = <BrandSvg id={harness} size={plain ? size : Math.round(size * 0.64)} />
   if (plain)
     return (
-      <span title={title ?? icon.title} className={cx('flex flex-none', className)}>
+      <span data-harness-logo={harness} title={title ?? icon.title} className={cx('flex flex-none', className)}>
         {svg}
       </span>
     )
   return (
     <span
+      data-harness-logo={harness}
       title={title ?? harnessName(harness)}
       className={cx('flex flex-none items-center justify-center border border-line bg-raised', className)}
       style={{ width: size, height: size, borderRadius: radius }}
