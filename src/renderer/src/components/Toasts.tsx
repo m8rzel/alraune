@@ -13,7 +13,8 @@ export function Toasts() {
           key={t.id}
           className={cx(
             'pointer-events-auto flex max-w-[480px] items-center gap-3 rounded-xl px-4 py-2.5 text-[13px] shadow-[0_8px_24px_rgba(0,0,0,0.14)] animate-pop-in',
-            t.kind === 'error' ? 'border border-[#F1D2CD] bg-[#FDF6F5] text-[#A33A31]' : 'bg-ink text-surface'
+            // Fehler-Toast: im Dunkelmodus ist die Fehlerfarbe halbtransparent → deckende Fläche darunter, sonst scheint der Inhalt durch
+            t.kind === 'error' ? 'border border-danger/25 bg-surface bg-[linear-gradient(var(--color-danger-bg),var(--color-danger-bg))] text-danger' : 'bg-ink text-surface'
           )}
         >
           <span>{t.text}</span>

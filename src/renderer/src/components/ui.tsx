@@ -82,12 +82,16 @@ export function ProgressRing({ value, color = '#C96A4A', size = 16, spin = false
   const r = 9
   const c = 2 * Math.PI * r
   const v = Math.min(1, Math.max(0.04, value))
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" strokeWidth="2.6" strokeLinecap="round" className={cx('flex-none', spin && 'animate-spin-slow')} aria-hidden>
+  const ring = (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" strokeWidth="2.6" strokeLinecap="round" className="flex-none" aria-hidden>
       <circle cx="12" cy="12" r={r} stroke="var(--c-line)" />
       <circle cx="12" cy="12" r={r} stroke={color} strokeDasharray={`${c * v} ${c}`} transform="rotate(-90 12 12)" />
     </svg>
   )
+  // Drehen über eine HTML-Hülle: eine Animation direkt am <svg> zeichnet Chromium jedes Bild neu (gemessen ~5 % CPU je
+  // laufendem Thread im Renderer), die Hülle läuft auf dem Compositor
+  if (!spin) return ring
+  return <span className="inline-flex flex-none animate-spin-slow will-change-transform" aria-hidden>{ring}</span>
 }
 
 export function StatusIcon({ status }: { status: ThreadStatus }) {

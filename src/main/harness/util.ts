@@ -229,6 +229,8 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
   let sawResult = false
   let child: ChildProcess
   let exited = false
+  /** Leitstand hat den Lauf selbst beendet (Stopp, App-Ende): der Exit-Code ist dann kein Fehler. */
+  let stopRequested = false
   const exitWaiters: Array<() => void> = []
   // Ohne ausdrücklichen Ort lokal – Adapter geben den Ort immer mit (kein globaler Ortsspeicher).
   const loc: WorkLocation = o.location ?? { kind: 'local', cwd: o.cwd }
@@ -273,7 +275,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
         /* egal */
       }
     }
-    if (!sawResult && code !== 0 && code !== null) {
+    if (!sawResult && !stopRequested && code !== 0 && code !== null) {
       const tail = stderrTail.trim().split('\n').slice(-6).join('\n')
       emit([{ type: 'error', message: `${o.label} beendet mit Code ${code}${tail ? `:\n${tail}` : ''}` }])
     }
@@ -352,6 +354,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
     pid: child.pid,
     async stop() {
       if (exited) return
+      stopRequested = true
       if (remote) {
         // Erst die CLI am Ziel beenden, dann die Verbindung
         await remote.signal('INT')

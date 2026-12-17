@@ -458,7 +458,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   // Ergebnis-Text steht meist schon als letzte Nachricht im Thread; sonst ergänzen
   if (res?.text?.trim() && res.text.trim() !== lastText.trim() && !res.isError)
     addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'text', content: res.text, meta: { harness: t.harness, result: true } })
-  if (res?.isError && res.text.trim() && !errors.includes(res.text)) addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: res.text })
+  // Beim Limit steht „Limit erreicht: …“ schon im Thread; das Fehlerergebnis der CLI wäre dieselbe Meldung ein zweites Mal
+  if (res?.isError && !limitHit && res.text.trim() && !errors.includes(res.text)) addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: res.text })
 
   // Erfolgreicher Lauf: ein gemerktes Limit dieser Harness gilt nicht mehr (auch nach Neustart, siehe restoreLimits)
   if (!failed && !limitHit && harnessLimitedUntil(t.harness)) {

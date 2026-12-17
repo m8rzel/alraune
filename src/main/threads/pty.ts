@@ -9,6 +9,7 @@ import { getRepo } from '../context'
 import { workLocationFor } from '../harness/types'
 import { childPathEnv } from '../harness/util'
 import { terminalCommand } from '../locations/remote'
+import { spawnWithoutLeak } from './pty-leak'
 
 const BACKLOG_MAX = 200 * 1024
 
@@ -43,9 +44,12 @@ export async function openPty(threadId: string): Promise<{ ptyId: string; backlo
   const { spawn } = await import('node-pty')
   const env = { ...process.env, PATH: childPathEnv(), TERM: 'xterm-256color', COLORTERM: 'truecolor', LEITSTAND_THREAD_ID: threadId } as Record<string, string>
   const remote = terminalCommand(workLocationFor(project?.location ?? 'local', cwd))
-  const proc = remote
-    ? spawn(remote.cmd, remote.args, { name: 'xterm-256color', cols: 100, rows: 30, cwd: process.env.HOME ?? '/', env })
-    : spawn(process.env.SHELL || '/bin/zsh', ['-l'], { name: 'xterm-256color', cols: 100, rows: 30, cwd, env })
+  // node-pty 1.1.0 lässt unter macOS je Start ein /dev/ptmx offen – spawnWithoutLeak schließt es (siehe pty-leak.ts)
+  const proc = spawnWithoutLeak(() =>
+    remote
+      ? spawn(remote.cmd, remote.args, { name: 'xterm-256color', cols: 100, rows: 30, cwd: process.env.HOME ?? '/', env })
+      : spawn(process.env.SHELL || '/bin/zsh', ['-l'], { name: 'xterm-256color', cols: 100, rows: 30, cwd, env })
+  )
   const s: PtySession = { id: newId('pty'), threadId, proc, backlog: '', exited: false }
   sessions.set(s.id, s)
   byThread.set(threadId, s.id)

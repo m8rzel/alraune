@@ -4,7 +4,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { UiEvent } from '@shared/types'
+import type { HarnessId, HarnessInfo, UiEvent } from '@shared/types'
+import { clearHarnessLimit, setHarnessInfoProvider } from '../src/main/routing/availability'
 import { addUiSink, internal } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
 import { answerDecision, createDecision, waitForDecision } from '../src/main/services/decisions'
@@ -228,6 +229,30 @@ describe('ThreadManager', () => {
     const after = repo.listMessages(p.id, crashed.id)
     expect(after.find((m) => m.id === half.id)).toMatchObject({ content: 'Ich schrei', meta: { streaming: false, interrupted: true } })
     expect(after.find((m) => m.id === empty.id)!.content).toContain('verloren')
+  })
+
+  it('Limit ohne Ausweich: nur eine Limit-Meldung, das Fehlerergebnis der CLI nicht zusätzlich', async () => {
+    const repo = getRepo()
+    // Nur Claude Code verfügbar: kein Ausweich (und nie eine echte CLI aus der Erkennung)
+    const info = (id: HarnessId, status: HarnessInfo['status']): HarnessInfo => ({ id, label: id, installed: status !== 'not_installed', binaryPath: null, version: '1', loggedIn: status === 'connected', plan: null, status, detail: null, models: [] })
+    setHarnessInfoProvider(() => [info('claude-code', 'connected'), info('codex', 'not_installed'), info('gemini', 'not_installed'), info('opencode', 'not_installed')])
+    offs.push(() => {
+      setHarnessInfoProvider(null)
+      clearHarnessLimit()
+    })
+    const p = repo.createProject({ name: 'Demo', path: mkdtempSync(join(tmpdir(), 'leitstand-plain-')) })
+    claude.scripts.push([
+      { type: 'session', sessionId: 'sess-l' },
+      { type: 'limit', message: 'Nutzungslimit von Claude Code erreicht', resetsAt: new Date(Date.now() + 3600_000).toISOString() },
+      { type: 'limit', message: 'Claude AI usage limit reached' },
+      { type: 'result', text: 'Claude AI usage limit reached', isError: true },
+      { type: 'exit', code: 1 }
+    ])
+    const t = await startThread({ projectId: p.id, title: 'L', prompt: 'x', harness: 'claude-code' })
+    await waitForThreadIdle(t.id)
+    const errs = repo.listMessages(p.id, t.id).filter((m) => m.kind === 'error')
+    expect(errs.map((m) => m.content)).toEqual(['Limit erreicht: Nutzungslimit von Claude Code erreicht'])
+    expect(repo.getThread(t.id)!.stepText).toBe('Limit erreicht')
   })
 
   it('kein Netz: Wiederholungen als Schritt-Text, einmal erklärt; Fehler nur einmal', async () => {
