@@ -492,7 +492,7 @@ function skipOptions(name: string, words: ShellWord[]): ShellWord[] {
 const DIFFLIKE = new Set(['diff', 'log', 'show', 'format-patch', 'whatchanged', 'range-diff', 'diff-tree', 'diff-files', 'diff-index', 'shortlog'])
 const GIT_GLOBAL_RISKY = /^(-c.*|-C.*|--config-env(=.*)?|--exec-path(=.*)?|--git-dir(=.*)?|--work-tree(=.*)?|--namespace(=.*)?|--super-prefix(=.*)?|--attr-source(=.*)?)$/
 // Konfigurationsschlüssel, über die git Programme startet
-const GIT_EXEC_KEY = /(^|[=\s])(core\.|alias\.)|\.(sshcommand|pager|editor|hookspath|fsmonitor|textconv|clean|smudge|process|driver|helper|command|cmd)\b/i
+export const GIT_EXEC_KEY = /(^|[=\s])(core\.|alias\.|credential\.|include\.|includeif\.|protocol\.)|\.(sshcommand|pager|editor|hookspath|fsmonitor|textconv|clean|smudge|process|driver|helper|command|cmd|external|uploadpack|receivepack|program|askpass)\b/i
 
 /** Gefährliche git-Optionen (führen Programme aus, schreiben Dateien, löschen Zweige) → immer fragen. */
 export function gitRisk(args: ShellWord[]): string | null {
@@ -620,7 +620,7 @@ const WRITERS = new Set(['tee', 'cp', 'mv', 'ln', 'install', 'rsync', 'dd', 'tou
 
 // ---------- Teilbefehl analysieren ----------
 
-interface PartInfo {
+export interface PartInfo {
   /** Programm (aufgelöst) + Argumente nach Abwickeln von Wrappern und Variablen-Zuweisungen. */
   tokens: string[]
   /** Programmname für „ohne Rückfrage“ eindeutig? */
@@ -635,13 +635,23 @@ interface PartInfo {
   interpreter: boolean
   /** git ohne globale Optionen (git -C x push → git push) für abgelehnt/immer fragen/Netzwerk. */
   alt: string[] | null
+  /** Für die Stufe „Frei im Arbeitsordner“ (levels.ts): sudo/doas/su …, falls vorangestellt. */
+  elevated?: string
+  /** Programmname steht erst zur Laufzeit fest ($CMD …) bzw. eval mit Variablen. */
+  dynProgram?: boolean
+  /** Inhalt nicht prüfbar (Interpreter, Skript, Paket-Runner, verzögerte Runner …) – Ausführung ohne Einblick. */
+  opaque?: boolean
+  /** xargs/parallel/watch/entr davor: Argumente kommen erst zur Laufzeit. */
+  repeater?: string
+  /** Schreibt in eine ausführungsrelevante Datei (.git/, Hooks, .envrc …). */
+  protectedWrite?: boolean
 }
 
 /** Wörter wieder zu einem Muster-Text; Leerzeichen innerhalb eines Worts werden ersetzt, damit Muster nur an Wortgrenzen greifen. */
 const WORD_SPACE = '\u2423'
-const joinWords = (ws: string[]) => ws.map((w) => w.replace(/\s+/g, WORD_SPACE)).join(' ')
+export const joinWords = (ws: string[]) => ws.map((w) => w.replace(/\s+/g, WORD_SPACE)).join(' ')
 
-function analyzePart(part: string): PartInfo {
+export function analyzePart(part: string): PartInfo {
   let words = lexWords(part)
   const info: PartInfo = { tokens: [], autoOk: true, nested: [], shellOnly: false, hard: null, interpreter: false, alt: null }
   const hard = (r: string) => (info.hard = info.hard ?? r)
@@ -660,6 +670,7 @@ function analyzePart(part: string): PartInfo {
         return info
       }
       if (kw === 'for' || kw === 'select' || kw === 'case' || kw === 'function') {
+        info.opaque = true
         hard(`Shell-Konstrukt „${kw}“ – nie ohne Rückfrage`)
         info.tokens = [kw, ...words.map((w) => w.text)]
         info.autoOk = false
@@ -669,7 +680,10 @@ function analyzePart(part: string): PartInfo {
     // Variablen-Zuweisungen vor dem Befehl
     while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0].text)) {
       const name = words[0].text.split('=')[0]
-      if (!SAFE_ENV.test(name)) hard(`Umgebungsvariable ${name} vor dem Befehl kann Code nachladen`)
+      if (!SAFE_ENV.test(name)) {
+        info.opaque = true
+        hard(`Umgebungsvariable ${name} vor dem Befehl kann Code nachladen`)
+      }
       words = words.slice(1)
     }
     if (!words.length) {
@@ -683,6 +697,7 @@ function analyzePart(part: string): PartInfo {
     }
     const w0 = words[0]
     if (w0.dyn) {
+      info.dynProgram = true
       hard('Programmname steht erst zur Laufzeit fest (Variable oder Platzhalter)')
       info.tokens = words.map((w) => w.text)
       info.autoOk = false
@@ -695,7 +710,10 @@ function analyzePart(part: string): PartInfo {
     const rest = words.slice(1)
     const lname = name.toLowerCase()
     if (lname === 'env') {
-      if (rest.some((w) => /^(-S|--split-string|-P)/.test(w.text))) hard('env -S/-P: Befehl nicht prüfbar')
+      if (rest.some((w) => /^(-S|--split-string|-P)/.test(w.text))) {
+        info.opaque = true
+        hard('env -S/-P: Befehl nicht prüfbar')
+      }
       const after = skipOptions('env', rest)
       if (!after.length || after.every((w) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w.text))) {
         hard('env ohne Befehl zeigt die Umgebung (auch Geheimnisse)')
@@ -719,6 +737,7 @@ function analyzePart(part: string): PartInfo {
       continue
     }
     if (ELEVATE.has(lname)) {
+      info.elevated = info.elevated ?? name
       hard(`${name}: Befehl mit erhöhten Rechten`)
       if (lname === 'su') {
         info.tokens = [name, ...rest.map((w) => w.text)]
@@ -735,6 +754,7 @@ function analyzePart(part: string): PartInfo {
       continue
     }
     if (REPEATERS.has(lname)) {
+      info.repeater = info.repeater ?? name
       hard(`${name} führt Befehle mit Argumenten aus, die erst zur Laufzeit feststehen`)
       const after = skipOptions(lname, rest)
       if (!after.length) {
@@ -749,7 +769,10 @@ function analyzePart(part: string): PartInfo {
       info.tokens = [name, ...rest.map((w) => w.text)]
       info.nested.push(rest.map((w) => w.text).join(' '))
       info.shellOnly = true
-      if (rest.some((w) => w.dyn)) hard('eval mit Variablen: Befehl erst zur Laufzeit bekannt')
+      if (rest.some((w) => w.dyn)) {
+        info.dynProgram = true
+        hard('eval mit Variablen: Befehl erst zur Laufzeit bekannt')
+      }
       return info
     }
     info.tokens = [name, ...rest.map((w) => w.text)]
@@ -769,28 +792,36 @@ function analyzePart(part: string): PartInfo {
       if (hasC && rest[i]) {
         info.nested.push(rest[i].text)
         info.shellOnly = true
-      } else hard(`${name} führt ein Skript aus, dessen Inhalt nicht geprüft werden kann`)
+      } else {
+        info.opaque = true
+        hard(`${name} führt ein Skript aus, dessen Inhalt nicht geprüft werden kann`)
+      }
       return info
     }
     if (lname === 'source' || lname === '.') {
+      info.opaque = true
       hard(`${name} führt ein Skript aus, dessen Inhalt nicht geprüft werden kann`)
       return info
     }
     if (INTERPRETER_RE.test(lname)) {
       info.interpreter = true
+      info.opaque = true
       hard(`${name} führt Code aus, den der Leitstand nicht prüfen kann`)
       return info
     }
     if (PACKAGE_RUNNERS.has(lname)) {
+      info.opaque = true
       hard(`${name} lädt und startet beliebige Pakete`)
       return info
     }
     const runner = runnerSubcommand(lname, rest)
     if (runner) {
+      info.opaque = true
       hard(`${runner} startet beliebige Befehle in einer eigenen Umgebung – nicht prüfbar`)
       return info
     }
     if (DEFERRED_RUNNERS.has(lname)) {
+      info.opaque = true
       hard(`${name} startet Befehle später, woanders oder in anderer Umgebung – nicht prüfbar`)
       return info
     }
@@ -820,6 +851,7 @@ function analyzePart(part: string): PartInfo {
         const target = w.text.startsWith('of=') ? w.text.slice(3) : w.text
         const r = protectedPathReason(target)
         if (r && !target.startsWith('-')) {
+          info.protectedWrite = true
           hard(`Schreibt in ausführungsrelevante Datei: ${r}`)
           break
         }
@@ -960,7 +992,7 @@ export function rememberPatternFor(part: string): string {
 }
 
 /** Greift ein „ohne Rückfrage“-Muster für den (abgewickelten) Befehl? Pauschalen für Wrapper/Shells nie, Interpreter nur exakt. */
-function autoAllowMatches(pattern: string, canon: string, interpreter: boolean): boolean {
+export function autoAllowMatches(pattern: string, canon: string, interpreter: boolean): boolean {
   let p = normCmd(pattern)
   const first = resolveProgram(lexWords(p)[0]?.text ?? '').name
   if (!first) return false
@@ -1058,7 +1090,7 @@ const FILE_TOOLS = new Set([
   'patch',
   'apply_patch'
 ])
-const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'write_file', 'replace', 'edit_file', 'patch', 'apply_patch'])
+export const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'notebookedit', 'write_file', 'replace', 'edit_file', 'patch', 'apply_patch'])
 const WEB_TOOLS = new Set(['webfetch', 'websearch', 'web_fetch', 'web_search', 'google_web_search'])
 
 export function toolCategory(toolName: string): 'shell' | 'file' | 'web' | 'other' {
@@ -1069,7 +1101,7 @@ export function toolCategory(toolName: string): 'shell' | 'file' | 'web' | 'othe
   return 'other'
 }
 
-function pathOf(input: Record<string, unknown>): string | null {
+export function pathOf(input: Record<string, unknown>): string | null {
   for (const k of ['file_path', 'filePath', 'path', 'notebook_path', 'absolute_path', 'filepath', 'directory']) {
     const v = input[k]
     if (typeof v === 'string' && v.trim()) return v.trim()

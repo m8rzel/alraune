@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { Check, ShieldQuestion } from 'lucide-react'
+import { SENSITIVE_ITEMS } from '@shared/api/phase2'
 import type { Decision } from '@shared/types'
 import { run } from '../lib/api'
 import { cx } from '../lib/format'
+import { useStore } from '../lib/store'
 
 /** Angefangene Freitexte je Entscheidung: überleben das Aushängen der Karte in virtualisierten Listen. */
 const drafts = new Map<string, string | null>()
@@ -17,6 +19,9 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
     setFreeState(v)
   }
   const open = decision.status === 'open'
+  const s = useStore()
+  // Rechte-Anfrage aus der Heikel-Liste: Hinweis, wo sich der Eintrag abschalten lässt
+  const sensitive = decision.kind === 'permission' ? SENSITIVE_ITEMS.find((x) => x.id === decision.meta?.sensitive) : undefined
   const answer = async (a: string) => {
     setSending(a)
     await run('decisions.answer', decision.id, a)
@@ -63,6 +68,14 @@ export function DecisionCard({ decision, compact, onAnswered }: { decision: Deci
         {!open && <span className="flex-none text-xs font-normal text-muted">{decision.status === 'cancelled' ? 'Abgebrochen' : 'Beantwortet'}</span>}
       </div>
       {decision.recommendation && open && <span className="text-[13px] leading-normal text-muted">{decision.recommendation}</span>}
+      {sensitive && open && (
+        <span className="text-[12.5px] text-muted">
+          Heikel: {sensitive.label} ·{' '}
+          <button className="underline decoration-line3 underline-offset-2 hover:text-ink" onClick={() => s.openSettings('permissions')}>
+            in den Einstellungen abschaltbar
+          </button>
+        </span>
+      )}
       {decision.options.map((o, i) => {
         const isChosen = !open && i === chosenIdx
         return (

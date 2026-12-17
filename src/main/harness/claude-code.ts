@@ -10,6 +10,7 @@ import type { HarnessInfo } from '@shared/types'
 import { getRepo } from '../context'
 import { COORDINATOR_MCP_TOOL_NAMES, MCP_SERVER_NAME, MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { type ClaudePermissionArgs, claudePermissionArgs } from '../permissions/harness-args'
+import { readClaudeUserSettings } from '../permissions/claude-user-settings'
 import { permissionsForRun } from '../permissions/store'
 import { parseClaudeRateLimitEvent } from '../quota/parse'
 import { reportQuota, reportUsage } from '../quota/sink'
@@ -21,8 +22,9 @@ import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, sum
  * Rechte-Anfrage (permission_request): der Leitstand erlaubt im Arbeitsordner ohne Karte, fragt aber bei
  * ausführungsrelevanten Dateien (.git/, Hooks, .envrc …). Ohne MCP gibt es keine Rückfrage → Schreiben vorab erlaubt.
  */
-export function claudeAllowedTools(withMcp: boolean): string[] {
-  const base = ['Read', 'Glob', 'Grep', 'TodoWrite']
+export function claudeAllowedTools(withMcp: boolean, readsViaLeitstand = false): string[] {
+  // readsViaLeitstand: Lesen außerhalb des Arbeitsordners über permission_request (Schlüssel/Anmeldedaten werden gefragt)
+  const base = withMcp && readsViaLeitstand ? ['TodoWrite'] : ['Read', 'Glob', 'Grep', 'TodoWrite']
   if (!withMcp) return [...base, 'Edit', 'MultiEdit', 'Write', 'NotebookEdit']
   const mcp = Object.values(MCP_TOOL_NAMES)
     .filter((n) => n !== MCP_TOOL_NAMES.permissionRequest)
@@ -97,8 +99,12 @@ export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = []
   }
   // Connector-Werkzeuge (mcp__<name>__*) sind nicht vorab erlaubt: sie gehen über die Rechte-Abfrage (Projekt-Rechte/Karte)
   if (withMcp) args.push('--permission-prompt-tool', `mcp__${MCP_SERVER_NAME}__${MCP_TOOL_NAMES.permissionRequest}`)
-  // Rechte-Modus fest auf „default“, damit eine Nutzer-Einstellung (acceptEdits/bypassPermissions) die Rückfrage nicht umgeht
-  if (withMcp && !extraArgs.includes('--permission-mode')) args.push('--permission-mode', 'default')
+  // Rechte-Modus fest auf „default“, damit eine Nutzer-Einstellung (acceptEdits/bypassPermissions) die Rückfrage nicht umgeht.
+  // Stufe „Frei“ ohne Sperren: bypassPermissions (keine Rückfrage, auch nicht über den Leitstand).
+  if (!extraArgs.includes('--permission-mode')) {
+    if (perms?.permissionMode === 'bypassPermissions') args.push('--permission-mode', 'bypassPermissions')
+    else if (withMcp) args.push('--permission-mode', 'default')
+  }
   // Projekt-Rechte (src/main/permissions): abgelehnte Muster, erlaubte Ordner. Variadisch, aber jeweils von einer Option gefolgt.
   if (perms?.disallowedTools.length) args.push('--disallowedTools', perms.disallowedTools.join(','))
   if (perms?.addDirs.length) args.push('--add-dir', ...perms.addDirs)
@@ -106,7 +112,7 @@ export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = []
   // Variadische Option zuletzt; danach kommt kein Positionsargument (Auftrag über stdin).
   // Mit Leitstand-MCP keine Bash-Pauschalen: jeder Befehl geht über permission_request (Wrapper, Pfade und Optionen werden dort geprüft)
   const permAllowed = (perms?.allowedTools ?? []).filter((t) => !(withMcp && t.startsWith('Bash(')))
-  args.push('--allowedTools', [...claudeAllowedTools(withMcp), ...permAllowed].join(','))
+  args.push('--allowedTools', [...claudeAllowedTools(withMcp, !!perms?.readsViaLeitstand), ...permAllowed].join(','))
   return args
 }
 
@@ -403,7 +409,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const bin = this.bin() ?? 'claude'
     const parser = new ClaudeStreamParser()
     const perms = permissionsForRun(input.projectId)
-    let permArgs = perms ? claudePermissionArgs(perms) : undefined
+    // ~/.claude/settings.json nur lesen: verbietet sie bypassPermissions, bleibt es bei der Rückfrage über den Leitstand
+    let permArgs = perms ? claudePermissionArgs(perms, !readClaudeUserSettings()?.bypassDisabled) : undefined
     // Worktree: Skills/Befehle aus dem Projektordner mitladen, ignorierte lokale Einstellungen kopieren
     const projectDir = claudeWorktreeProjectDir(projectPathOf(input.projectId), input)
     if (projectDir) {
@@ -412,7 +419,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       } catch {
         /* Kopie ist eine Hilfe, kein Muss */
       }
-      permArgs = { allowedTools: permArgs?.allowedTools ?? [], disallowedTools: permArgs?.disallowedTools ?? [], addDirs: [...new Set([...(permArgs?.addDirs ?? []), projectDir])] }
+      permArgs = { ...permArgs, allowedTools: permArgs?.allowedTools ?? [], disallowedTools: permArgs?.disallowedTools ?? [], addDirs: [...new Set([...(permArgs?.addDirs ?? []), projectDir])] }
     }
     let cfgDir: string | null = null
     let cfgPath: string | undefined

@@ -1,10 +1,11 @@
-// Einstellungen wie claude.ai: links Bereiche, rechts Inhalt. Darstellung (System/Hell/Dunkel), Konto,
+// Einstellungen wie claude.ai: links Bereiche, rechts Inhalt. Darstellung (System/Hell/Dunkel), Rechte, Konto,
 // Nutzung (Kontingente), Tastaturkürzel, Daten (Datenordner, archivierte Projekte).
 import { useState, type ReactNode } from 'react'
-import { ArchiveRestore, FolderOpen, Gauge, Keyboard, Database, Monitor, Moon, Settings2, Sun, User } from 'lucide-react'
+import { ArchiveRestore, FolderOpen, Gauge, Keyboard, Database, Monitor, Moon, Settings2, ShieldCheck, Sun, User } from 'lucide-react'
 import type { ThemeSource } from '@shared/api/ui'
 import { ShortcutList } from '../components/ShortcutList'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from '../components/HarnessModelEffortFields'
+import { GlobalPermissionsPanel } from '../components/phase2/GlobalPermissions'
 import { QuotaPanel } from '../components/phase2/QuotaPanel'
 import { Button, ProjectIcon } from '../components/ui'
 import { act, invoke, useApi } from '../lib/api'
@@ -15,6 +16,7 @@ import { toast } from '../lib/toast'
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'general', label: 'Allgemein', icon: <Settings2 size={16} /> },
+  { id: 'permissions', label: 'Rechte', icon: <ShieldCheck size={16} /> },
   { id: 'account', label: 'Konto', icon: <User size={16} /> },
   { id: 'usage', label: 'Nutzung', icon: <Gauge size={16} /> },
   { id: 'shortcuts', label: 'Tastaturkürzel', icon: <Keyboard size={16} /> },
@@ -213,6 +215,11 @@ export function SettingsView() {
             </nav>
             <section className="min-w-0 flex-1">
               {sec === 'general' && <General />}
+              {sec === 'permissions' && (
+                <Row label="Rechte" hint="Wie frei die Agenten arbeiten dürfen – für alle Projekte und Chats ohne Projekt.">
+                  <GlobalPermissionsPanel />
+                </Row>
+              )}
               {sec === 'account' && <Account />}
               {sec === 'usage' && <QuotaPanel />}
               {sec === 'shortcuts' && <ShortcutList />}

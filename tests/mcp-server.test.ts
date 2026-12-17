@@ -10,6 +10,7 @@ import { peekCoordinatorNotes } from '../src/main/coordinator/chat'
 import { getMcpEndpoint, MCP_TOOL_NAMES } from '../src/main/mcp/endpoint'
 import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
 import { setMcpEndpointResolver } from '../src/main/mcp/endpoint'
+import { setProjectLevel } from '../src/main/permissions/store'
 import { answerDecision } from '../src/main/services/decisions'
 import type { Decision, UiEvent } from '@shared/types'
 
@@ -131,6 +132,8 @@ describe('Leitstand-MCP-Server', () => {
   })
 
   it('permission_request antwortet im Format von --permission-prompt-tool und merkt sich „Immer“ in den Projekt-Rechten', async () => {
+    // Stufe „Nachfragen“: in der Standardstufe „Frei im Arbeitsordner“ liefe „make deploy“ ohne Karte
+    setProjectLevel(projectId, 'ask')
     const c = await connect()
     const ask = () => c.callTool({ name: 'permission_request', arguments: { tool_name: 'Bash', input: { command: 'make deploy' }, tool_use_id: 'tu_1' } })
     const waitOpen = async () => {
@@ -144,9 +147,9 @@ describe('Leitstand-MCP-Server', () => {
     // Ablehnen
     let p = ask()
     let d = await waitOpen()
-    expect(d.options.map((o) => o.label)).toEqual(['Erlauben', '„make deploy“ in diesem Projekt immer erlauben', 'Ablehnen'])
+    expect(d.options.map((o) => o.label)).toEqual(['Erlauben', '„make deploy“ in diesem Projekt immer erlauben', '„make deploy“ überall immer erlauben', 'Ablehnen'])
     expect(d.question).toContain('make deploy')
-    answerDecision(d.id, d.options[2].id)
+    answerDecision(d.id, d.options[3].id)
     expect(JSON.parse(textOf(await p))).toEqual({ behavior: 'deny', message: 'Vom Nutzer abgelehnt.' })
     // Immer erlauben
     p = ask()
@@ -158,6 +161,7 @@ describe('Leitstand-MCP-Server', () => {
     expect(JSON.parse(textOf(await ask()))).toEqual({ behavior: 'allow', updatedInput: { command: 'make deploy' } })
     expect(getRepo().listThreadDecisions(threadId).length).toBe(before)
     await c.close()
+    setProjectLevel(projectId, null)
   })
 
   it('message_coordinator schreibt in den Projekt-Chat und informiert den Koordinator', async () => {

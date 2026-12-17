@@ -1,13 +1,14 @@
-// Abschnitt „Rechte“ im Kontext-Tab: erlaubte Ordner, Befehle ohne Rückfrage, immer fragen, abgelehnt, Netzwerk.
+// Abschnitt „Rechte“ im Kontext-Tab: Stufe des Projekts, erlaubte Ordner, Befehle ohne Rückfrage, immer fragen, abgelehnt, Netzwerk.
 // Unten je Harness ehrlich, was davon durchgesetzt wird.
 import { useState } from 'react'
 import { ChevronDown, ChevronRight, FolderPlus, Plus, ShieldCheck, X } from 'lucide-react'
-import type { NetworkPolicy, PermissionCheck, ProjectPermissions } from '@shared/api/phase2'
-import { HARNESS_LABELS } from '@shared/types'
+import { PERMISSION_LEVELS, type NetworkPolicy, type PermissionCheck, type PermissionLevel, type ProjectPermissions } from '@shared/api/phase2'
+import { HARNESS_LABELS, type UiEvent } from '@shared/types'
 import { act, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { ConnectorPermissions } from './ConnectorPermissions'
+import { LevelPicker } from './GlobalPermissions'
 import { AppGrants } from '../browser/AppGrants'
 import { HarnessLogo } from '../HarnessLogo'
 
@@ -98,8 +99,10 @@ function ListEditor({ perms, def, onSave }: { perms: ProjectPermissions; def: (t
 }
 
 export function PermissionsSection({ projectId }: { projectId: string }) {
-  const perms = useApi('permissions.get', [projectId], (e) => e.type === 'project.updated' && e.projectId === projectId)
-  const enforcement = useApi('permissions.enforcement', [projectId], (e) => e.type === 'project.updated' && e.projectId === projectId)
+  const changed = (e: UiEvent) => (e.type === 'project.updated' && e.projectId === projectId) || e.type === 'projects.changed'
+  const perms = useApi('permissions.get', [projectId], changed)
+  const enforcement = useApi('permissions.enforcement', [projectId], changed)
+  const global = useApi('permissions.global.get', [], (e) => e.type === 'projects.changed')
   const grants = useApi('browser.grants', [projectId], (e) => e.type === 'decision.updated' && e.projectId === projectId)
   const [open, setOpen] = useState(false)
   const [showHarness, setShowHarness] = useState(false)
@@ -115,6 +118,15 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
       setProbeRes(null)
     }
   }
+  const setLevel = async (level: PermissionLevel | null) => {
+    if (await act('permissions.setLevel', projectId, level)) {
+      perms.reload()
+      enforcement.reload()
+      setProbeRes(null)
+    }
+  }
+  const level = p?.levelOverride ?? global.data?.level ?? null
+  const levelLabel = PERMISSION_LEVELS.find((l) => l.id === level)?.label
   const test = async () => {
     if (!probe.trim()) return setProbeRes(null)
     try {
@@ -131,6 +143,7 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
         <span className="text-[14px] font-medium">Rechte</span>
         {p && (
           <span className="min-w-0 truncate text-xs text-muted">
+            {levelLabel ? `${levelLabel}${p.levelOverride ? '' : ' (global)'} · ` : ''}
             {p.autoAllow.length} ohne Rückfrage · {p.alwaysAsk.length} immer fragen · {p.deny.length} abgelehnt · Netzwerk {NETWORK.find((n) => n.id === p.network)?.label.toLowerCase()}
           </span>
         )}
@@ -139,6 +152,17 @@ export function PermissionsSection({ projectId }: { projectId: string }) {
       {perms.missing && <span className="text-xs text-muted">Rechte sind noch nicht verfügbar.</span>}
       {open && p && (
         <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium">Stufe für dieses Projekt</span>
+            <LevelPicker value={p.levelOverride ?? null} inherit={global.data?.level} onPick={(l) => void setLevel(l)} />
+            {level && level !== 'ask' && (
+              <span className="text-xs text-muted">
+                {level === 'free'
+                  ? 'In „Frei“ gelten nur noch „Abgelehnt“ und Netzwerk „Ablehnen“.'
+                  : 'In „Frei im Arbeitsordner“ fragt nur noch die Heikel-Liste (Einstellungen → Rechte), „Abgelehnt“, eigene „Immer fragen“-Muster und ausführungsrelevante Dateien.'}
+              </span>
+            )}
+          </div>
           {LISTS.map((def) => (
             <ListEditor key={def.key} perms={p} def={def} onSave={(key, list) => void save({ [key]: list })} />
           ))}

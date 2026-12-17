@@ -163,8 +163,9 @@ export function buildCodexArgs(input: HarnessRunInput, perms?: ProjectPermission
   if (input.model) args.push('-m', input.model)
   // Docker: der Container ist die Grenze. Codex' eigene Sandbox (bwrap) braucht Namespaces, die ein Container ohne
   // Zusatzrechte nicht hat (belegt mit codex exec im Container) → dort ohne eigene Sandbox. Lokal und SSH: workspace-write.
-  // Koordinator: nur lesen (Codex-Sandbox read-only); seine Arbeit läuft über die Leitstand-Werkzeuge
-  const sandbox = isCoordinatorRun(input) ? 'read-only' : input.location.kind === 'docker' ? 'danger-full-access' : 'workspace-write'
+  // Koordinator: nur lesen (Codex-Sandbox read-only); seine Arbeit läuft über die Leitstand-Werkzeuge.
+  // Stufe „Frei“: ohne Sandbox (Codex kann ohnehin nicht nachfragen)
+  const sandbox = isCoordinatorRun(input) ? 'read-only' : input.location.kind === 'docker' || perms?.level === 'free' ? 'danger-full-access' : 'workspace-write'
   args.push('-c', `sandbox_mode="${sandbox}"`, '-c', 'approval_policy="never"')
   if (input.effort) args.push('-c', `model_reasoning_effort=${tomlStr(input.effort)}`)
   // Koordinator: MCP-Server des Nutzers aus (die read-only-Sandbox gilt nicht für MCP-Aufrufe) – nur die Leitstand-Werkzeuge

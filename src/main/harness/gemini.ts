@@ -19,7 +19,8 @@ export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissio
   const prompt = promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId)
   // Koordinator: Freigabe-Modus „default“ – im Hintergrundbetrieb lehnt Gemini dann alles ab, was eine Bestätigung
   // bräuchte (Schreiben, Shell); Lesen und die vertrauten Leitstand-Werkzeuge laufen.
-  const approval = isCoordinatorRun(input) ? 'default' : 'auto_edit'
+  // Stufe „Frei“: yolo (alles ohne Rückfrage); sonst auto_edit (Dateiänderungen automatisch, Shell nur Freigegebenes)
+  const approval = isCoordinatorRun(input) ? 'default' : perms?.level === 'free' ? 'yolo' : 'auto_edit'
   const args = [`--prompt=${prompt}`, '--output-format', 'stream-json', '--approval-mode', approval, '--skip-trust']
   if (input.model) args.push('-m', input.model)
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)

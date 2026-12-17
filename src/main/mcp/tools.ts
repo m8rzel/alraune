@@ -11,8 +11,8 @@ import { slugify } from '../db/repo'
 import { createDecision, waitForDecision } from '../services/decisions'
 import { buildProjectContext, saveMemoryDoc } from '../services/memory'
 import type { PermissionCheck } from '@shared/api/phase2'
-import { evaluatePermission } from '../permissions/rules'
-import { getPermissions, permissionContext, rememberPermission } from '../permissions/store'
+import { evaluateWithLevel } from '../permissions/levels'
+import { effectivePermissions, permissionContext, rememberPermission, rememberPermissionGlobal } from '../permissions/store'
 import { addVersionFromText, readArtifactText } from '../hub/library'
 import { INBOX_PROJECT_ID } from '@shared/types'
 
@@ -130,7 +130,8 @@ export async function requestDecisionAndWait(input: DecisionInput, signal?: Abor
 export const PERMISSION_OPTIONS: DecisionOption[] = [
   { id: 'allow', label: 'Erlauben' },
   { id: 'allow_always', label: 'Immer erlauben in diesem Projekt' },
-  { id: 'deny', label: 'Ablehnen' }
+  { id: 'deny', label: 'Ablehnen' },
+  { id: 'allow_always_global', label: 'Immer erlauben – überall' }
 ]
 
 /** Beschriftung der „Immer“-Option: sagt genau, was in die Projekt-Rechte geschrieben wird. */
@@ -147,13 +148,32 @@ export function rememberLabel(remember: NonNullable<PermissionCheck['remember']>
   }
 }
 
+/** Beschriftung der Option „überall“ (alle Projekte und Chats ohne Projekt). */
+export function rememberGlobalLabel(remember: NonNullable<PermissionCheck['remember']>): string {
+  switch (remember.kind) {
+    case 'dir':
+      return `Ordner ${remember.value} überall erlauben`
+    default:
+      return `„${remember.value}“ überall immer erlauben`
+  }
+}
+
 /** Optionen der Rechtekarte: ohne „Immer“, wenn die Regel „immer fragen“ greift oder nichts Eindeutiges zu merken ist. */
 export function permissionCardOptions(check: PermissionCheck): DecisionOption[] {
   const out: DecisionOption[] = [PERMISSION_OPTIONS[0]]
-  if (check.canRemember && check.remember) out.push({ id: 'allow_always', label: rememberLabel(check.remember) })
+  if (check.canRemember && check.remember) {
+    out.push({ id: 'allow_always', label: rememberLabel(check.remember) })
+    if (check.remember.kind !== 'network') out.push({ id: 'allow_always_global', label: rememberGlobalLabel(check.remember) })
+  }
   out.push(PERMISSION_OPTIONS[2])
   return out
 }
+
+/**
+ * Offene Rechte-Anfragen je Thread und Art: kommt dieselbe Frage (gleiches Werkzeug, gleiches „Immer“-Ziel bzw. gleicher
+ * Befehl) erneut, solange die Karte offen ist, wartet sie auf dieselbe Karte statt eine zweite zu öffnen.
+ */
+const pendingCards = new Map<string, Promise<{ chosen: string | null; label: string }>>()
 
 /** @deprecated Früher „immer“ je Thread; gilt nicht mehr (Projekt-Rechte ersetzen das). Nur noch lesend für Altdaten. */
 export function alwaysAllowedTools(threadId: string): string[] {
@@ -183,7 +203,7 @@ export async function requestPermission(
   signal?: AbortSignal
 ): Promise<PermissionAnswer> {
   const repo = getRepo()
-  const check = evaluatePermission(getPermissions(scope.projectId), permissionContext(scope.projectId, scope.threadId), toolName, input)
+  const check = evaluateWithLevel(effectivePermissions(scope.projectId), permissionContext(scope.projectId, scope.threadId), toolName, input)
   const what = summarizeToolInput(toolName, input)
   if (check.verdict === 'allow') {
     repo.addEvent('permission.auto', { toolName, verdict: 'allow', reason: check.reason, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
@@ -193,6 +213,50 @@ export async function requestPermission(
     repo.addEvent('permission.auto', { toolName, verdict: 'deny', reason: check.reason, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
     return { behavior: 'deny', message: `${check.reason}. (Projekt-Rechte im Leitstand)` }
   }
+  // Nur exakt gleiche Anfragen teilen sich eine Karte (gleicher Thread, gleiches Werkzeug, gleicher Input) – sonst gäbe
+  // ein „Erlauben“ einen Befehl frei, den der Nutzer nie gesehen hat (z. B. „git push --force“ hinter „git push“).
+  // Ohne Thread wird nie zusammengeführt.
+  const key = scope.threadId ? `${scope.projectId}|${scope.threadId}|${toolName}|${JSON.stringify(input)}` : null
+  let card = key ? pendingCards.get(key) : undefined
+  const own = !card
+  if (!card) {
+    card = askPermissionCard(scope, toolName, input, what, check, signal)
+    if (key) {
+      pendingCards.set(key, card)
+      void card.finally(() => pendingCards.delete(key)).catch(() => {})
+    }
+  } else {
+    repo.addEvent('permission.joined', { toolName, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
+  }
+  // Wer sich an eine offene Karte hängt, bricht mit seinem eigenen Signal ab, nicht die Karte
+  const { chosen, label } = own ? await card : await raceAbort(card, signal)
+  if (chosen === 'allow' || chosen === 'allow_always' || chosen === 'allow_always_global') return { behavior: 'allow', updatedInput: input }
+  return { behavior: 'deny', message: chosen === 'deny' ? 'Vom Nutzer abgelehnt.' : `Vom Nutzer abgelehnt: ${label}` }
+}
+
+function raceAbort<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p
+  if (signal.aborted) return Promise.reject(new Error('Abgebrochen'))
+  return new Promise<T>((res, rej) => {
+    const onAbort = () => rej(new Error('Abgebrochen'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    p.then(
+      (v) => (signal.removeEventListener('abort', onAbort), res(v)),
+      (e) => (signal.removeEventListener('abort', onAbort), rej(e))
+    )
+  })
+}
+
+/** Öffnet die Rechtekarte, wartet auf die Antwort und merkt „immer erlauben“. Liefert die gewählte Options-ID. */
+async function askPermissionCard(
+  scope: { projectId: string; threadId: string | null },
+  toolName: string,
+  input: Record<string, unknown>,
+  what: string,
+  check: PermissionCheck,
+  signal?: AbortSignal
+): Promise<{ chosen: string | null; label: string }> {
+  const repo = getRepo()
   const thread = scope.threadId ? repo.getThread(scope.threadId) : null
   const who = thread ? `Thread „${thread.title}“` : 'Der Agent'
   const options = permissionCardOptions(check)
@@ -203,7 +267,7 @@ export async function requestPermission(
     question: `${who} möchte „${toolName}“ ausführen: ${what}`,
     options: options.map((o) => o.label),
     recommendation: null,
-    meta: { toolName, input, reason: check.reason, remember: check.remember }
+    meta: { toolName, input, reason: check.reason, remember: check.remember, sensitive: check.sensitive ?? null }
   })
   // openDecision vergibt o1..oN → über die Position auf sprechende IDs abbilden
   const answer = await waitForDecision(d.id, signal)
@@ -211,16 +275,15 @@ export async function requestPermission(
   resumeThreadStatus(fresh)
   const idx = fresh.options.findIndex((o) => o.id === answer)
   const chosen = idx >= 0 ? options[idx]?.id : options.find((o) => o.label === answer || o.id === answer)?.id
-  if (chosen === 'allow_always' && check.remember) {
+  if ((chosen === 'allow_always' || chosen === 'allow_always_global') && check.remember) {
     try {
-      rememberPermission(scope.projectId, check.remember)
+      if (chosen === 'allow_always_global') rememberPermissionGlobal(check.remember)
+      else rememberPermission(scope.projectId, check.remember)
     } catch (err) {
       console.error('[rechte] Konnte „immer erlauben“ nicht speichern:', err)
     }
   }
-  if (chosen === 'allow' || chosen === 'allow_always') return { behavior: 'allow', updatedInput: input }
-  const label = answerLabel(fresh, answer)
-  return { behavior: 'deny', message: chosen === 'deny' ? 'Vom Nutzer abgelehnt.' : `Vom Nutzer abgelehnt: ${label}` }
+  return { chosen: chosen ?? null, label: answerLabel(fresh, answer) }
 }
 
 // ---------- Nachricht an den Koordinator ----------

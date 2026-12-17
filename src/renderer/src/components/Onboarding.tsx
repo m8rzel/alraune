@@ -1,4 +1,4 @@
-// Erster Start: Willkommen → erkannte Harnesses mit Logo und Anmeldestatus → erstes Projekt → fertig.
+// Erster Start: Willkommen → erkannte Harnesses mit Logo und Anmeldestatus → Rechte-Stufe → erstes Projekt → fertig.
 // Erscheint nur bei leerer Projektliste (frische Datenbank) oder auf Wunsch (Palette „Einrichtung erneut zeigen“).
 // Überspringbar; „erledigt“ steht in den lokalen Einstellungen. Leitstand meldet nie selbst an: Login-Befehle nur anzeigen/kopieren.
 import { useEffect, useState } from 'react'
@@ -13,10 +13,11 @@ import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { useBinaryPicker } from './HarnessConnect'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
+import { GlobalPermissionsPanel } from './phase2/GlobalPermissions'
 import { HARNESS_STATE_LABEL, HarnessLogo, HarnessStateDot, harnessName, harnessState } from './HarnessLogo'
 import { Button, inputCls, Spinner } from './ui'
 
-const STEPS = ['Willkommen', 'Harnesses', 'Erstes Projekt', 'Fertig'] as const
+const STEPS = ['Willkommen', 'Harnesses', 'Rechte', 'Erstes Projekt', 'Fertig'] as const
 
 /** Zeigt den Ablauf, solange er nötig ist. Einmal sichtbar, bleibt er bis „Fertig“ oder „Überspringen“. */
 export function OnboardingGate() {
@@ -81,8 +82,9 @@ function Onboarding({ onFinish }: { onFinish: () => void }) {
           </ol>
           {step === 0 && <Welcome onNext={next} />}
           {step === 1 && <Harnesses onNext={next} onBack={back} />}
-          {step === 2 && <FirstProject created={created} onCreated={setCreated} onNext={next} onBack={back} />}
-          {step === 3 && <Finished project={created} onFinish={finish} />}
+          {step === 2 && <Permissions onNext={next} onBack={back} />}
+          {step === 3 && <FirstProject created={created} onCreated={setCreated} onNext={next} onBack={back} />}
+          {step === 4 && <Finished project={created} onFinish={finish} />}
         </div>
       </div>
     </div>
@@ -100,8 +102,9 @@ function Welcome({ onNext }: { onNext: () => void }) {
       </p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[14px] text-text2">
         <li>1. Wir schauen, welche Harnesses installiert und angemeldet sind.</li>
-        <li>2. Optional: Du legst dein erstes Projekt aus einem Ordner an.</li>
-        <li>3. Danach geht es los – im Projekt-Chat oder einfach als Chat ohne Projekt auf der Startseite.</li>
+        <li>2. Du legst fest, wie frei die Agenten arbeiten dürfen.</li>
+        <li>3. Optional: Du legst dein erstes Projekt aus einem Ordner an.</li>
+        <li>4. Danach geht es los – im Projekt-Chat oder einfach als Chat ohne Projekt auf der Startseite.</li>
       </ul>
       <div className="flex gap-2 pt-2">
         <Button variant="primary" onClick={onNext} data-autofocus>
@@ -186,6 +189,26 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
           <RefreshCw size={14} className={cx(busy && 'animate-spin')} /> Neu prüfen
         </Button>
         <Button variant="primary" className="ml-auto" onClick={onNext}>
+          Weiter <ArrowRight size={14} />
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+function Permissions({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
+  return (
+    <section className="flex flex-col gap-4">
+      <h1 className="m-0 font-serif text-[30px] font-normal">Wie frei dürfen die Agenten arbeiten?</h1>
+      <p className="m-0 text-[14px] leading-relaxed text-text2">
+        Einmal festlegen, gilt für alle Projekte und Chats ohne Projekt. Jedes Projekt kann später eine eigene Stufe bekommen, alles lässt sich unter Einstellungen → Rechte ändern.
+      </p>
+      <GlobalPermissionsPanel compact />
+      <div className="flex gap-2 pt-1">
+        <Button variant="ghost" onClick={onBack}>
+          <ArrowLeft size={14} /> Zurück
+        </Button>
+        <Button variant="primary" className="ml-auto" onClick={onNext} data-autofocus>
           Weiter <ArrowRight size={14} />
         </Button>
       </div>

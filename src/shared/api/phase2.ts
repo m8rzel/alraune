@@ -24,6 +24,59 @@ export interface ProjectPermissions {
   denyTools?: string[]
   network: NetworkPolicy
   updatedAt: string | null
+  /**
+   * Rechte-Stufe dieses Projekts, falls sie von der globalen abweicht (null = globale Stufe). Nur lesend: gesetzt wird
+   * sie über 'permissions.setLevel', gespeichert in den Einstellungen (nicht in den Projekt-Rechten, nicht im Handoff).
+   */
+  levelOverride?: PermissionLevel | null
+  /** Wirksame Stufe (Projekt vor global). Nur in den wirksamen Rechten für Prüfung und Harness gesetzt; fehlt = „Nachfragen“. */
+  level?: PermissionLevel
+  /** Wirksame Heikel-Schalter (nur in den wirksamen Rechten gesetzt; fehlt = alle an). */
+  sensitive?: Partial<Record<SensitiveId, boolean>>
+}
+
+/**
+ * Rechte-Stufe:
+ * - 'free': alles ohne Nachfrage (nur ausdrücklich Abgelehntes bleibt abgelehnt).
+ * - 'workspace': lesen überall, schreiben und ausführen im Arbeitsordner ohne Nachfrage; Nachfrage nur bei Heiklem.
+ * - 'ask': wie bisher – alles außer den Mustern „ohne Rückfrage“ wird gefragt.
+ */
+export type PermissionLevel = 'free' | 'workspace' | 'ask'
+
+export const PERMISSION_LEVELS: { id: PermissionLevel; label: string; hint: string }[] = [
+  { id: 'free', label: 'Frei', hint: 'Alles ohne Nachfrage. Nur ausdrücklich Abgelehntes bleibt gesperrt.' },
+  {
+    id: 'workspace',
+    label: 'Frei im Arbeitsordner',
+    hint: 'Lesen überall, schreiben und ausführen im Arbeitsordner ohne Nachfrage. Gefragt wird nur bei Heiklem (Liste unten).'
+  },
+  { id: 'ask', label: 'Nachfragen', hint: 'Jeder Befehl außer den Mustern „ohne Rückfrage“ braucht deine Freigabe.' }
+]
+
+export const DEFAULT_PERMISSION_LEVEL: PermissionLevel = 'workspace'
+
+/** Einträge der Heikel-Liste (Stufe „Frei im Arbeitsordner“). */
+export type SensitiveId = 'outsideWrite' | 'sudo' | 'publish' | 'credentials' | 'system' | 'remote'
+
+export const SENSITIVE_ITEMS: { id: SensitiveId; label: string; hint: string }[] = [
+  { id: 'outsideWrite', label: 'Löschen oder Überschreiben außerhalb des Arbeitsordners', hint: 'rm, mv, cp, tee, sed -i, Umleitungen > … auf Pfade außerhalb von Projekt, Worktree, erlaubten Ordnern und /tmp' },
+  { id: 'sudo', label: 'sudo und erhöhte Rechte', hint: 'sudo, doas, su, pkexec' },
+  { id: 'publish', label: 'git push und Veröffentlichen', hint: 'git push, npm/pnpm/yarn/cargo publish, docker push, gh release/pr merge …' },
+  { id: 'credentials', label: 'Schlüssel und Anmeldedaten', hint: '~/.ssh, ~/.aws, ~/.gnupg, Schlüsselbund (security), ~/.netrc, .env außerhalb des Arbeitsordners …' },
+  { id: 'system', label: 'Systemeinstellungen', hint: 'defaults write, launchctl, systemsetup, networksetup, pmset, crontab …' },
+  { id: 'remote', label: 'Befehle auf anderen Rechnern', hint: 'ssh, scp, sftp, rsync auf einen anderen Rechner' }
+]
+
+/** Rechte, die für alle Projekte und Chats ohne Projekt gelten (Einstellungen → Rechte). */
+export interface GlobalPermissions {
+  level: PermissionLevel
+  /** Heikel-Liste: false = Eintrag abgeschaltet (fragt nicht mehr). */
+  sensitive: Record<SensitiveId, boolean>
+  /** „Immer erlauben – überall“: Befehlsmuster, Ordner und Werkzeuge für alle Projekte. */
+  autoAllow: string[]
+  allowedDirs: string[]
+  allowTools: string[]
+  updatedAt: string | null
 }
 
 export type PermissionVerdict = 'allow' | 'ask' | 'deny'
@@ -36,6 +89,8 @@ export interface PermissionCheck {
   canRemember: boolean
   /** Was „immer erlauben“ in die Projekt-Rechte schreiben würde. */
   remember: { kind: 'command' | 'dir' | 'tool' | 'network'; value: string } | null
+  /** Welcher Eintrag der Heikel-Liste die Rückfrage auslöst (Stufe „Frei im Arbeitsordner“). */
+  sensitive?: SensitiveId
 }
 
 /** Wie weit sich die Projekt-Rechte je Harness durchsetzen lassen (ehrlich für die Oberfläche). */
@@ -122,6 +177,11 @@ export interface Phase2Api {
   'permissions.save': (projectId: string, patch: Partial<Omit<ProjectPermissions, 'projectId' | 'updatedAt'>>) => ProjectPermissions
   'permissions.check': (projectId: string, toolName: string, input: Record<string, unknown>) => PermissionCheck
   'permissions.enforcement': (projectId: string) => HarnessEnforcement[]
+  /** Rechte-Stufe des Projekts setzen (null = globale Stufe). Nur über die Oberfläche. */
+  'permissions.setLevel': (projectId: string, level: PermissionLevel | null) => ProjectPermissions
+  'permissions.global.get': () => GlobalPermissions
+  /** Globale Stufe, Heikel-Liste und „überall erlaubt“-Listen. Nur über die Oberfläche (kein MCP-Werkzeug, kein Koordinator). */
+  'permissions.global.save': (patch: Partial<Omit<GlobalPermissions, 'updatedAt'>>) => GlobalPermissions
 
   'quota.list': () => HarnessQuota[]
   'quota.refresh': () => HarnessQuota[]

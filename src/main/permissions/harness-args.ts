@@ -5,7 +5,36 @@
 import type { HarnessEnforcement, ProjectPermissions } from '@shared/api/phase2'
 import type { HarnessId } from '@shared/types'
 import { serverPolicy, splitMcpToolName, type ServerPolicy } from '@shared/connector-policy'
+import { levelOf } from './levels'
 import { isBlanketProgram, isNetworkCommand, isSimpleCommand, lexWords, normCmd, resolveProgram } from './rules'
+
+/** Stufe „Frei“ ohne jede Sperre (keine abgelehnten Muster/Werkzeuge, Netzwerk nicht „ablehnen“)? Dann darf die CLI alles selbst. */
+export function isUnrestrictedFree(perms: ProjectPermissions): boolean {
+  return levelOf(perms) === 'free' && perms.deny.length === 0 && (perms.denyTools ?? []).length === 0 && perms.network !== 'deny'
+}
+
+/** Netzwerk für CLIs ohne Rückfrage: in „Nachfragen“ nur bei „erlauben“, in den freien Stufen außer bei „ablehnen“. */
+const networkOn = (perms: ProjectPermissions) => (levelOf(perms) === 'ask' ? perms.network === 'allow' : perms.network !== 'deny')
+
+/**
+ * Nur lesende Befehle ohne Optionen, die Programme starten oder Dateien schreiben – für CLIs, die nicht nachfragen
+ * können (Gemini, Grok) in der Stufe „Frei im Arbeitsordner“. Bewusst ohne cat/head/tail/grep: die CLIs vergleichen nur
+ * den Anfang und könnten damit Schlüssel (~/.ssh …) lesen.
+ */
+// echo fehlt bewusst: ein Präfix-Vergleich ließe „echo … >> ~/.zshrc“ durch
+export const CLI_READONLY_PREFIXES = ['ls', 'pwd', 'which', 'file', 'stat', 'wc', 'git status', 'git rev-parse', 'git ls-files']
+
+/** Schlüssel und Anmeldedaten als Pfad-Muster (Grok --deny Read(…)). */
+const CREDENTIAL_GLOBS = ['~/.ssh/**', '~/.aws/**', '~/.gnupg/**', '~/.netrc', '~/.git-credentials', '~/.pypirc', '~/.npmrc', '~/.docker/config.json', '~/.kube/**', '~/.config/gh/**', '~/.config/gcloud/**', '~/Library/Keychains/**']
+
+/** Heikle Befehle als Präfix-Sperren für CLIs ohne Rückfrage (Grok); Wrapper (bash -c …) fängt das nicht ab – ehrlich benannt. */
+const SENSITIVE_PREFIXES: Record<string, string[]> = {
+  sudo: ['sudo', 'doas', 'su', 'pkexec'],
+  publish: ['git push', 'npm publish', 'pnpm publish', 'yarn publish', 'cargo publish', 'docker push', 'gh release', 'gh pr merge'],
+  credentials: ['security'],
+  system: ['defaults write', 'defaults delete', 'launchctl', 'systemsetup', 'networksetup', 'pmset', 'csrutil', 'nvram', 'tccutil', 'crontab'],
+  remote: ['ssh', 'scp', 'sftp']
+}
 
 const SAFE = /^[^,()]+$/
 
@@ -62,13 +91,21 @@ export interface ClaudePermissionArgs {
   allowedTools: string[]
   disallowedTools: string[]
   addDirs: string[]
+  /** Rechte-Modus für Claude Code (fehlt = „default“ mit Rückfrage über den Leitstand). */
+  permissionMode?: 'bypassPermissions' | 'default'
+  /**
+   * Read/Glob/Grep nicht vorab erlauben: Lesen außerhalb des Arbeitsordners geht dann über permission_request, damit der
+   * Leitstand Schlüssel und Anmeldedaten (~/.ssh …) fragen kann („Frei im Arbeitsordner“). Im Arbeitsordner liest
+   * Claude Code ohnehin ohne Rückfrage.
+   */
+  readsViaLeitstand?: boolean
 }
 
 /**
  * Claude Code: --allowedTools Bash(muster:*) (nur sichere Präfixe; mit Leitstand-MCP lässt buildClaudeArgs sie weg,
  * dann geht jeder Befehl über permission_request), --disallowedTools für Abgelehntes, --add-dir für erlaubte Ordner.
  */
-export function claudePermissionArgs(perms: ProjectPermissions): ClaudePermissionArgs {
+export function claudePermissionArgs(perms: ProjectPermissions, bypassAllowed = true): ClaudePermissionArgs {
   // Exakt (ohne „:*“): Claude lässt dann keine Zusatzargumente zu. Mit Leitstand-MCP lässt buildClaudeArgs Bash(…) ganz weg.
   const allowedTools = cliAutoAllowPrefixes(perms).map((p) => `Bash(${p})`)
   for (const t of perms.allowTools) {
@@ -76,7 +113,7 @@ export function claudePermissionArgs(perms: ProjectPermissions): ClaudePermissio
     if (perms.network === 'deny' && /^web/i.test(t)) continue
     allowedTools.push(t)
   }
-  if (perms.network === 'allow') allowedTools.push('WebFetch', 'WebSearch')
+  if (perms.network === 'allow' || (levelOf(perms) !== 'ask' && perms.network !== 'deny')) allowedTools.push('WebFetch', 'WebSearch')
   const disallowedTools = perms.deny
     .map((p) => prefixOf(p))
     .filter((p): p is string => !!p)
@@ -90,7 +127,14 @@ export function claudePermissionArgs(perms: ProjectPermissions): ClaudePermissio
     if (m && !m.tool && perms.allowTools.some((a) => a.startsWith(`mcp__${m.server}__`))) continue
     disallowedTools.push(t)
   }
-  return { allowedTools: [...new Set(allowedTools)], disallowedTools: [...new Set(disallowedTools)], addDirs: [...new Set(perms.allowedDirs)] }
+  const level = levelOf(perms)
+  return {
+    allowedTools: [...new Set(allowedTools)],
+    disallowedTools: [...new Set(disallowedTools)],
+    addDirs: [...new Set(perms.allowedDirs)],
+    ...(level === 'free' && bypassAllowed && isUnrestrictedFree(perms) ? { permissionMode: 'bypassPermissions' as const } : {}),
+    ...(level === 'workspace' && perms.sensitive?.credentials !== false ? { readsViaLeitstand: true } : {})
+  }
 }
 
 const tomlStr = (s: string) => JSON.stringify(s)
@@ -162,7 +206,10 @@ export function opencodeToolToMcp(name: string, servers: string[]): string | nul
 export function codexPermissionArgs(perms: ProjectPermissions): string[] {
   const args: string[] = []
   if (perms.allowedDirs.length) args.push('-c', `sandbox_workspace_write.writable_roots=[${perms.allowedDirs.map(tomlStr).join(',')}]`)
-  args.push('-c', `sandbox_workspace_write.network_access=${perms.network === 'allow'}`)
+  // Codex kann nicht nachfragen: im Arbeitsordner-Modus Netz nur bei ausdrücklichem „erlauben“ (sonst liefen git push,
+  // ssh und das Hochladen von Dateien ohne Karte); in „Frei“ alles außer „ablehnen“
+  const codexNet = levelOf(perms) === 'free' ? perms.network !== 'deny' : perms.network === 'allow'
+  args.push('-c', `sandbox_workspace_write.network_access=${codexNet}`)
   return args
 }
 
@@ -173,7 +220,9 @@ export function geminiPermissionArgs(perms: ProjectPermissions): string[] {
   // Keine Shell-Freigaben: Gemini vergleicht run_shell_command(…) als Präfix und ließe beliebige Zusatzargumente zu
   // (git branch --del …). Ohne Rückfrage-Weg lehnt Gemini Shell-Befehle im Hintergrundbetrieb dann ab.
   const tools: string[] = []
-  if (perms.network === 'allow') tools.push('web_fetch', 'google_web_search')
+  // „Frei im Arbeitsordner“: nur lesende Befehle ohne gefährliche Optionen; der Rest wird ohne Rückfrage-Weg abgelehnt
+  if (levelOf(perms) === 'workspace') tools.push(...CLI_READONLY_PREFIXES.map((p) => `run_shell_command(${p})`))
+  if (networkOn(perms)) tools.push('web_fetch', 'google_web_search')
   if (tools.length) args.push('--allowed-tools', ...tools)
   return args
 }
@@ -213,6 +262,23 @@ const GROK_PROTECTED_GLOBS = [
  * „abgelehnt“ werden zu --deny. Nach Doku (user-guide 14/22), Flags gegen `grok --help` 1.0.100 abgeglichen; Wirkung im echten Lauf noch ungeprüft.
  */
 export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitstandMcp = false): string[] {
+  const level = perms ? levelOf(perms) : 'ask'
+  if (perms && level === 'free') {
+    // „Frei“: Grok darf alles selbst; ausdrücklich Abgelehntes bleibt gesperrt
+    const deny: string[] = []
+    for (const p of perms.deny) {
+      const pre = prefixOf(p)
+      if (pre) deny.push(`Bash(${pre}*)`)
+    }
+    for (const t of perms.denyTools ?? []) {
+      const m = splitMcpToolName(t)
+      if (m && SAFE.test(t)) deny.push(`MCPTool(${m.server}__${m.tool ?? '*'})`)
+    }
+    if (perms.network === 'deny') deny.push('WebFetch', 'WebSearch')
+    const args = ['--permission-mode', 'bypassPermissions']
+    for (const d of [...new Set(deny)]) args.push('--deny', d)
+    return args
+  }
   const allow: string[] = ['Edit(./**)', 'Write(./**)']
   // Leitstand-Werkzeuge (Checkliste, Entscheidungen, Artefakte …) prüfen ihre Rechte selbst
   if (withLeitstandMcp) allow.push('MCPTool(leitstand__*)')
@@ -229,6 +295,15 @@ export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitsta
       const pre = prefixOf(p)
       if (pre) deny.push(`Bash(${pre}*)`)
     }
+    if (level === 'workspace') {
+      // Grok kann nicht nachfragen: Heikles wird zur Sperre, lesende Befehle sind frei
+      for (const pre of CLI_READONLY_PREFIXES) allow.push(`Bash(${pre})`, `Bash(${pre} *)`)
+      for (const [id, pres] of Object.entries(SENSITIVE_PREFIXES)) {
+        if (perms.sensitive?.[id as keyof typeof perms.sensitive] === false) continue
+        for (const pre of pres) deny.push(`Bash(${pre})`, `Bash(${pre} *)`)
+      }
+      if (perms.sensitive?.credentials !== false) for (const g of CREDENTIAL_GLOBS) deny.push(`Read(${g})`)
+    }
     // Connectors bindet der Adapter nicht an; MCP-Server aus der Grok-Konfiguration des Nutzers mit gleichem Namen
     // bekommen die Sperren trotzdem (Grok-Werkzeugnamen: server__werkzeug ohne mcp__).
     for (const t of perms.denyTools ?? []) {
@@ -236,7 +311,7 @@ export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitsta
       if (m && SAFE.test(t)) deny.push(`MCPTool(${m.server}__${m.tool ?? '*'})`)
     }
   }
-  const web = perms?.network === 'allow'
+  const web = perms ? networkOn(perms) : false
   for (const w of ['WebFetch', 'WebSearch']) (web ? allow : deny).push(w)
   const args = ['--permission-mode', 'dontAsk']
   for (const a of [...new Set(allow)]) args.push('--allow', a)
@@ -249,15 +324,18 @@ export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitsta
  * wird dort gegen die Projekt-Rechte geprüft. Abgelehnte Muster zusätzlich direkt in OpenCode sperren.
  */
 export function opencodePermissionConfig(perms: ProjectPermissions, connectorServers: string[] = []): Record<string, unknown> {
-  const bash: Record<string, string> = { '*': 'ask' }
+  const free = levelOf(perms) === 'free'
+  // „Frei“: OpenCode darf alles selbst (abgelehnte Muster bleiben gesperrt); sonst entscheidet der Leitstand je Aufruf
+  const bash: Record<string, string> = { '*': free ? 'allow' : 'ask' }
   for (const p of perms.deny) {
     const pre = prefixOf(p)
     if (pre) bash[`${pre}*`] = 'deny'
   }
-  const web = perms.network === 'deny' ? 'deny' : 'ask'
+  const web = perms.network === 'deny' ? 'deny' : free ? 'allow' : 'ask'
   // Schreibzugriffe ebenfalls über die Rückfrage: der Leitstand erlaubt im Arbeitsordner ohne Karte und fragt bei
   // ausführungsrelevanten Dateien (.git/, Hooks, .envrc …) und bei package.json-Skripten.
-  return { bash, edit: 'ask', read: 'allow', external_directory: 'ask', webfetch: web, websearch: web, ...opencodeConnectorPermissions(perms, connectorServers) }
+  const ask = free ? 'allow' : 'ask'
+  return { bash, edit: ask, read: 'allow', external_directory: ask, webfetch: web, websearch: web, ...opencodeConnectorPermissions(perms, connectorServers) }
 }
 
 /** „Ohne Rückfrage“-Muster, die Projektcode starten (npm test, make …): der Inhalt (package.json, Makefile, Tests) ist frei änderbar. */
@@ -269,6 +347,14 @@ export function projectCodeRunners(perms: ProjectPermissions): string[] {
 /** Was je Harness durchgesetzt wird – für die Oberfläche (Abschnitt „Rechte“). */
 export function enforcementFor(harness: HarnessId, perms: ProjectPermissions): HarnessEnforcement {
   const e = enforcementBase(harness, perms)
+  const level = levelOf(perms)
+  if (level !== 'ask') {
+    const notes = levelNotes(harness, perms)
+    e.enforced.unshift(...notes.enforced)
+    e.notEnforced.unshift(...notes.notEnforced)
+    // In den freien Stufen läuft Projektcode ohnehin ohne Rückfrage – der Hinweis zu „ohne Rückfrage“-Mustern entfällt
+    return e
+  }
   const runners = projectCodeRunners(perms)
   if (runners.length)
     e.notEnforced.push(
@@ -282,6 +368,50 @@ export function enforcementFor(harness: HarnessId, perms: ProjectPermissions): H
       `${anyPath.map((r) => `„${r}“`).join(', ')} ist ohne Rückfrage erlaubt – für jeden Pfad, auch außerhalb des Projekts und der erlaubten Ordner`
     )
   return e
+}
+
+/** Was die Stufe „Frei“ bzw. „Frei im Arbeitsordner“ je Harness bedeutet (für die Rechte-Übersicht). */
+function levelNotes(harness: HarnessId, perms: ProjectPermissions): { enforced: string[]; notEnforced: string[] } {
+  const free = levelOf(perms) === 'free'
+  const opaque = 'Inhalt von python -c, node -e, Skripten u. ä. wird nur grob nach Heikel-Wörtern durchsucht – was ein Skript selbst tut, prüft der Leitstand nicht. Rekursives Lesen über einem Elternordner (grep -r … ~, tar … ~) erfasst auch ~/.ssh ohne Karte'
+  switch (harness) {
+    case 'claude-code':
+      if (free)
+        return isUnrestrictedFree(perms)
+          ? { enforced: ['Stufe „Frei“: Claude Code läuft mit --permission-mode bypassPermissions'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem (sudo, git push, Schlüssel …)'] }
+          : { enforced: ['Stufe „Frei“ mit Sperren: jede Anfrage geht über den Leitstand, der alles außer Abgelehntem ohne Karte erlaubt'], notEnforced: [] }
+      return {
+        enforced: [
+          'Stufe „Frei im Arbeitsordner“: Anfragen gehen über den Leitstand und laufen ohne Karte – eine Karte kommt nur bei Heiklem',
+          ...(perms.sensitive?.credentials !== false ? ['Lesen außerhalb des Arbeitsordners geht über den Leitstand (Schlüssel und Anmeldedaten werden gefragt)'] : [])
+        ],
+        notEnforced: [opaque]
+      }
+    case 'opencode':
+      if (free) return { enforced: ['Stufe „Frei“: OpenCode darf Shell, Schreiben, fremde Ordner und Netzwerk selbst (abgelehnte Muster bleiben gesperrt)'], notEnforced: [] }
+      return { enforced: ['Stufe „Frei im Arbeitsordner“: Anfragen laufen ohne Karte über den Leitstand, Karte nur bei Heiklem'], notEnforced: [opaque] }
+    case 'codex':
+      if (free) return { enforced: ['Stufe „Frei“: ohne Sandbox (danger-full-access)'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem'] }
+      return {
+        enforced: ['Stufe „Frei im Arbeitsordner“: Sandbox „workspace-write“ – Schreiben außerhalb blockiert die Sandbox, sudo scheitert darin', networkOn(perms) ? 'Netzwerk an' : 'Netzwerk aus'],
+        notEnforced: ['Codex kann nicht nachfragen: git push/Veröffentlichen, Fernzugriff und Lesen von Schlüsseln (~/.ssh …) laufen ohne Rückfrage, solange das Netzwerk an ist']
+      }
+    case 'gemini':
+      if (free) return { enforced: ['Stufe „Frei“: --approval-mode yolo'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem'] }
+      return {
+        enforced: [`Stufe „Frei im Arbeitsordner“: lesende Befehle (${CLI_READONLY_PREFIXES.join(', ')}) freigegeben, Dateiänderungen automatisch`],
+        notEnforced: ['Gemini kann nicht nachfragen: andere Shell-Befehle (Build, Tests …) lehnt Gemini ab – zum Ausführen ohne Nachfrage die Stufe „Frei“ wählen']
+      }
+    case 'grok':
+      if (free) return { enforced: ['Stufe „Frei“: --permission-mode bypassPermissions (abgelehnte Muster als --deny)'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem'] }
+      return {
+        enforced: ['Stufe „Frei im Arbeitsordner“: lesende Befehle frei, Heikles (sudo, git push, security, launchctl …) und Schlüssel-Ordner als --deny'],
+        notEnforced: [
+          'Grok kann nicht nachfragen: Heikles wird abgelehnt statt gefragt; die Sperren vergleichen nur den Befehlsanfang (bash -c „sudo …“ fällt nicht darunter)',
+          'Build- und Testbefehle laufen nur mit Muster „ohne Rückfrage“'
+        ]
+      }
+  }
 }
 
 function enforcementBase(harness: HarnessId, perms: ProjectPermissions): HarnessEnforcement {
@@ -336,7 +466,7 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
           'Keine Rückfrage möglich (Codex läuft ohne Freigabe-Dialog): Befehle laufen in der Sandbox ohne Karte',
           ...(hasCmdRules ? ['Befehlsmuster („ohne Rückfrage“, „immer fragen“, „abgelehnt“) prüft Codex nicht'] : []),
           'Schreiben in ausführungsrelevante Dateien (.envrc, .npmrc, Hooks …) wird nicht eigens gefragt',
-          ...(perms.network === 'ask' ? ['„Netzwerk: fragen“ wird zu „aus“'] : [])
+          ...(perms.network === 'ask' && levelOf(perms) === 'ask' ? ['„Netzwerk: fragen“ wird zu „aus“'] : [])
         ]
       }
     case 'gemini':
@@ -372,7 +502,7 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
           'Ein Muster „ohne Rückfrage“ ohne Argumente (z. B. nur „npm test“) greift nur mit Zusatzargumenten – sonst lehnt Grok ab',
           'Lesen geht überall: Grok führt Nur-lese-Werkzeuge und Nur-lese-Shell-Befehle (ls, cat, git log …) in jedem Modus ohne Freigabe aus, auch außerhalb des Projekts',
           'Leitstand-Werkzeuge und Connectors stehen Grok nicht zur Verfügung (keine Laufzeit-Anbindung von MCP-Servern ohne Änderung an ~/.grok); MCP-Server aus der eigenen Grok-Konfiguration bleiben aktiv',
-          ...(perms.network === 'ask' ? ['„Netzwerk: fragen“ wird zu „aus“'] : [])
+          ...(perms.network === 'ask' && levelOf(perms) === 'ask' ? ['„Netzwerk: fragen“ wird zu „aus“'] : [])
         ]
       }
   }

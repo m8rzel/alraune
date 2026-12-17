@@ -9,7 +9,7 @@ import { opencodePermissionToTool } from '../src/main/harness/opencode'
 import { requestPermission } from '../src/main/mcp/tools'
 import { claudePermissionArgs, codexPermissionArgs, enforcementFor, geminiPermissionArgs, opencodePermissionConfig } from '../src/main/permissions/harness-args'
 import { applyRemember, checkCommand, isSimpleCommand, defaultPermissions, evaluatePermission, matchesAnywhere, matchesPrefix, rememberPatternFor, splitCommand } from '../src/main/permissions/rules'
-import { getPermissions, savePermissions } from '../src/main/permissions/store'
+import { getPermissions, savePermissions, setProjectLevel } from '../src/main/permissions/store'
 import { answerDecision } from '../src/main/services/decisions'
 
 const perms = () => defaultPermissions('p1')
@@ -501,6 +501,8 @@ describe('Durchsetzung in requestPermission', () => {
     const projectId = repo.createProject({ name: 'Demo', path: '/tmp/demo-proj' }).id
     const threadId = repo.createThread({ projectId, title: 'T', harness: 'claude-code', status: 'running' }).id
     const scope = { projectId, threadId }
+    // Stufe „Nachfragen“ (bisheriges Verhalten); die Standardstufe „Frei im Arbeitsordner“ prüft tests/permission-levels.test.ts
+    setProjectLevel(projectId, 'ask')
     savePermissions(projectId, { deny: ['rm -rf /'] })
 
     expect(await requestPermission(scope, 'Bash', { command: 'git status' })).toEqual({ behavior: 'allow', updatedInput: { command: 'git status' } })
