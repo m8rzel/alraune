@@ -12,9 +12,6 @@ files:
 asarUnpack:
   - "**/node_modules/better-sqlite3/**"
   - "**/node_modules/node-pty/**"
-  - "**/node_modules/@anthropic-ai/claude-agent-sdk/**"
-  # native Claude-Code-Binary des Agent SDK (plattformspezifisches Paket, siehe src/main/coordinator/sdk-path.ts)
-  - "**/node_modules/@anthropic-ai/claude-agent-sdk-*/**"
 # Diktat-Helfer (Swift, npm run build:native): liegt im Bundle, damit macOS die Mikrofon-/Spracherkennungs-Erlaubnis Leitstand zuordnet.
 extraResources:
   - from: build/native/leitstand-dictation
