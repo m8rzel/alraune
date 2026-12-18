@@ -149,7 +149,10 @@ export function DesignCanvas({
     if (!focus) return
     const b = boards.find((x) => x.id === focus.id)
     const p = b && positions.get(b.id)
-    if (b && p) fitTo([{ x: p.x, y: p.y, w: b.width, h: b.height }])
+    if (b && p) return fitTo([{ x: p.x, y: p.y, w: b.width, h: b.height }])
+    // Notiz bzw. Überschrift aus den Ebenen: mit etwas Umgebung hinzoomen (fitTo geht nie über 100 %)
+    const n = notes.find((x) => x.id === focus.id)
+    if (n) fitTo([{ x: n.x - 160, y: n.y - 120, w: n.width + 320, h: 360 }])
   }, [focus?.n])
 
   const zoomAt = (factor: number, sx = size.w / 2, sy = size.h / 2) =>

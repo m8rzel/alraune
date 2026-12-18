@@ -262,15 +262,16 @@ export function Spinner({ size = 14 }: { size?: number }) {
   return <ProgressRing value={0.3} color="var(--c-faint)" size={size} spin />
 }
 
-export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       role="switch"
       aria-checked={checked}
       aria-label={label}
       title={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cx('relative h-[18px] w-[30px] flex-none rounded-full transition-colors', checked ? 'bg-accent' : 'bg-line3')}
+      className={cx('relative h-[18px] w-[30px] flex-none rounded-full transition-colors disabled:opacity-50', checked ? 'bg-accent' : 'bg-line3')}
     >
       <span className={cx('absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow transition-[left]', checked ? 'left-[14px]' : 'left-[2px]')} />
     </button>

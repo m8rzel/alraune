@@ -14,6 +14,7 @@ import { BoardEditor } from './BoardEditor'
 import { DesignCanvas, type CanvasSel } from './DesignCanvas'
 import { DesignSlides } from './DesignSlides'
 import { DesignPlayer } from './DesignPlayer'
+import { BoardCode, BoardTweaks, LayerSearch, matches, NoteLayers, SideTabs, type SideTab } from './DesignSidePanel'
 import { DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
 
 /** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
@@ -47,6 +48,8 @@ export function DesignViewer({
   const [open, setOpen] = useState<string | null>(null)
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
   const [sidebar, setSidebar] = useState(true)
+  const [sideTab, setSideTab] = useState<SideTab>('layers')
+  const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
   const [dialog, setDialog] = useState<null | { kind: 'add' } | { kind: 'group'; board: DesignBoard }>(null)
   const [busy, setBusy] = useState(false)
@@ -302,11 +305,28 @@ export function DesignViewer({
     )
 
   const activeId = openBoard?.id ?? (slides ? currentBoard?.id : sel?.kind === 'board' ? sel.id : null)
+  const activeBoard = boards.find((b) => b.id === activeId) ?? null
   const srcOf = (b: DesignBoard) => `leitstand-artifact://${artifactId}/${view.current ? '' : `@v${view.version}/`}boards/${b.id}.html?v=${view.version}`
 
+  // Ebenen: Leinwände → Boards → Notizen; die Suche filtert nach Namen, Gruppe und Text der Notizen
+  const pickNote = (n: DesignNote) => {
+    setPage(pageKey(n.group))
+    setSel({ kind: 'note', id: n.id })
+    setFocus((f) => ({ id: n.id, n: (f?.n ?? 0) + 1 }))
+  }
+  // Im geöffneten Board gibt es kein Suchfeld: dort immer die ganze Liste
+  const q = open ? '' : query
+  const visibleGroups = groups
+    .map((g) => ({
+      ...g,
+      boards: g.boards.filter((b) => matches(q, b.name, b.id, g.group)),
+      notes: slides || open ? [] : notes.filter((n) => pageKey(n.group) === pageKey(g.group))
+    }))
+    .filter((g) => g.boards.length || g.notes.some((n) => matches(q, n.text)))
   const boardsList = (
     <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-      {groups.map((g) => (
+      {visibleGroups.length === 0 && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">Keine Ebene passt zu „{q.trim()}“.</p>}
+      {visibleGroups.map((g) => (
         <div key={pageKey(g.group)} className="mb-1.5">
           {g.group && <div className="truncate px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-faint uppercase">{g.group}</div>}
           {g.boards.map((b) => (
@@ -349,9 +369,16 @@ export function DesignViewer({
               </MenuButton>
             </div>
           ))}
+          <NoteLayers notes={g.notes} query={q} onPick={pickNote} />
         </div>
       ))}
     </div>
+  )
+  const layersPanel = (
+    <>
+      <LayerSearch value={query} onChange={setQuery} />
+      {boardsList}
+    </>
   )
 
   const sidebarToggle = (
@@ -412,21 +439,28 @@ export function DesignViewer({
         </div>
       )}
       {sidebar && !openBoard && (
-        <aside className="flex w-[216px] flex-none flex-col border-r border-line-soft" aria-label="Boards">
-          <div className="flex h-9 flex-none items-center justify-between pr-1.5 pl-3">
-            <span className="text-[12px] font-medium text-muted">
-              {slides ? 'Folien' : 'Boards'} · {boards.length}
-              {busy && ' · speichert …'}
-            </span>
-            {view.current ? (
-              <IconButton label="Board hinzufügen" onClick={() => setDialog({ kind: 'add' })}>
-                <Plus size={15} />
-              </IconButton>
-            ) : (
-              <span className="pr-1.5 text-[11.5px] text-faint">v{view.version}, nur ansehen</span>
-            )}
+        <aside className="flex w-[232px] flex-none flex-col border-r border-line-soft" aria-label="Boards">
+          <SideTabs
+            tab={sideTab}
+            onTab={setSideTab}
+            trailing={
+              view.current ? (
+                <IconButton label="Board hinzufügen" onClick={() => setDialog({ kind: 'add' })}>
+                  <Plus size={15} />
+                </IconButton>
+              ) : null
+            }
+          />
+          <div className="flex h-7 flex-none items-center px-3 text-[11.5px] text-faint">
+            {slides ? 'Folien' : 'Boards'} · {boards.length}
+            {busy && ' · speichert …'}
+            {!view.current && ` · v${view.version}, nur ansehen`}
           </div>
-          {boardsList}
+          {sideTab === 'layers' && layersPanel}
+          {sideTab === 'code' && <BoardCode key={`${activeBoard?.id}@${view.version}`} artifactId={artifactId} board={activeBoard} version={view.current ? undefined : view.version} />}
+          {sideTab === 'tweaks' && (
+            <BoardTweaks board={activeBoard} editable={view.current} onChange={(update, note) => activeBoard && void change({ update: [{ id: activeBoard.id, ...update }] }, note)} />
+          )}
         </aside>
       )}
       {openBoard ? (

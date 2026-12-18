@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
 import { PAGE_PIN_BOARD } from '@shared/api/hub'
-import { addBoardsFromVersion, addDesignComment, changeDesign, listVersionsDescribed, designChatTarget, designExportBase, resendDesignComment, sendDesignDrafts, getDesignOrNull, requestBoard } from './design'
+import { addBoardsFromVersion, addDesignComment, changeDesign, listVersionsDescribed, designChatTarget, designExportBase, resendDesignComment, sendDesignDrafts, getDesignOrNull, requestBoard, readBoardHtml } from './design'
 import { exportBoardPng } from './design-pdf'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
@@ -134,6 +134,7 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.resendComment', (id) => resendDesignComment(id))
   handle('hub.design.get', (id, version) => getDesignOrNull(id, version))
   handle('hub.design.change', (id, change, note) => changeDesign(id, change, note, 'Du').view)
+  handle('hub.design.boardHtml', (id, boardId, version) => readBoardHtml(id, boardId, version))
   handle('hub.design.addFromVersion', (id, version) => addBoardsFromVersion(id, version, 'Du'))
   handle('hub.design.requestBoard', (id, input) => requestBoard(id, input))
   handle('hub.design.chatTarget', (id) => designChatTarget(id))

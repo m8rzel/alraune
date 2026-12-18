@@ -1,0 +1,216 @@
+// Seitenleiste der Bearbeitungsfläche wie in Claude: Reiter Ebenen, Code und Anpassungen.
+// Ebenen: Leinwände → Boards → Notizen, mit Suche; Klick zoomt hin. Code: Quelltext des gewählten Boards (nur lesen).
+// Anpassungen: Name, Größe, Leinwand und die Schalter fürs Abspielen des gewählten Boards.
+import { useEffect, useState, type ReactNode } from 'react'
+import { Copy, Search, StickyNote, Type } from 'lucide-react'
+import type { DesignBoard, DesignNote } from '@shared/api/hub'
+import { friendlyError, invoke } from '../../lib/api'
+import { cx } from '../../lib/format'
+import { toast } from '../../lib/toast'
+import { Switch, inputCls } from '../ui'
+
+export type SideTab = 'layers' | 'code' | 'tweaks'
+
+export function SideTabs({ tab, onTab, trailing }: { tab: SideTab; onTab: (t: SideTab) => void; trailing?: ReactNode }) {
+  const tabs: [SideTab, string][] = [
+    ['layers', 'Ebenen'],
+    ['code', 'Code'],
+    ['tweaks', 'Anpassungen']
+  ]
+  return (
+    <div role="tablist" aria-label="Seitenleiste" className="flex h-9 flex-none items-center gap-0.5 border-b border-line-soft pr-1.5 pl-1.5">
+      {tabs.map(([id, label]) => (
+        <button
+          key={id}
+          role="tab"
+          aria-selected={tab === id}
+          onClick={() => onTab(id)}
+          className={cx('h-7 rounded-md px-2 text-[12.5px]', tab === id ? 'bg-active font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink')}
+        >
+          {label}
+        </button>
+      ))}
+      <span className="ml-auto flex items-center">{trailing}</span>
+    </div>
+  )
+}
+
+/** Suchfeld der Ebenen; leere Suche zeigt alles. */
+export function LayerSearch({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="mx-2 mt-2 mb-1 flex h-7 flex-none items-center gap-1.5 rounded-md border border-line2 bg-surface px-2 text-[12.5px] focus-within:border-line3">
+      <Search size={12} className="flex-none text-faint" />
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && value) {
+            e.stopPropagation()
+            onChange('')
+          }
+        }}
+        placeholder="Ebenen durchsuchen"
+        aria-label="Ebenen durchsuchen"
+        className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint"
+      />
+    </label>
+  )
+}
+
+export const matches = (q: string, ...texts: (string | null | undefined)[]) => {
+  const n = q.trim().toLocaleLowerCase('de')
+  return !n || texts.some((t) => t?.toLocaleLowerCase('de').includes(n))
+}
+
+/** Notizen und Überschriften einer Leinwand als Ebenen unter den Boards. */
+export function NoteLayers({ notes, query, onPick }: { notes: DesignNote[]; query: string; onPick: (n: DesignNote) => void }) {
+  const list = notes.filter((n) => matches(query, n.text))
+  if (!list.length) return null
+  return (
+    <>
+      {list.map((n) => (
+        <button key={n.id} type="button" onClick={() => onPick(n)} className="flex h-7 w-full items-center gap-1.5 rounded-md pr-1 pl-4 text-left text-[12.5px] text-muted hover:bg-hover hover:text-ink">
+          {n.kind === 'heading' ? <Type size={12} className="flex-none" /> : <StickyNote size={12} className="flex-none" />}
+          <span className="min-w-0 truncate">{n.text.split('\n')[0] || (n.kind === 'heading' ? 'Überschrift' : 'Notiz')}</span>
+        </button>
+      ))}
+    </>
+  )
+}
+
+export function BoardCode({ artifactId, board, version }: { artifactId: string; board: DesignBoard | null; version?: number }) {
+  const [html, setHtml] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => {
+    setHtml(null)
+    setErr(null)
+    if (!board) return
+    let live = true
+    invoke('hub.design.boardHtml', artifactId, board.id, version).then(
+      (h) => live && setHtml(h.replace(/\sdata-ls-id\s*=\s*(["'])[^"']*\1/g, '')),
+      (e) => live && setErr(friendlyError(e))
+    )
+    return () => {
+      live = false
+    }
+  }, [artifactId, board?.id, version])
+  if (!board) return <p className="m-0 px-3 py-3 text-[12.5px] text-muted">Wähle ein Board, um seinen Code zu sehen.</p>
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-8 flex-none items-center gap-1 px-3 text-[12px] text-muted">
+        <span className="min-w-0 flex-1 truncate font-mono">boards/{board.id}.html</span>
+        <button
+          type="button"
+          aria-label="Code kopieren"
+          title="Code kopieren"
+          disabled={!html}
+          className="flex h-6 w-6 items-center justify-center rounded hover:bg-hover hover:text-ink disabled:opacity-40"
+          onClick={() => html && void navigator.clipboard.writeText(html).then(() => toast.success('Code kopiert'))}
+        >
+          <Copy size={12} />
+        </button>
+      </div>
+      {err ? (
+        <p className="m-0 px-3 text-[12.5px] text-danger">{err}</p>
+      ) : (
+        <pre className="selectable m-0 min-h-0 flex-1 overflow-auto border-t border-line-soft bg-raised px-3 py-2 font-mono text-[11.5px] leading-[1.55] whitespace-pre-wrap break-all text-text2">{html ?? 'Lädt …'}</pre>
+      )}
+      <p className="m-0 flex-none px-3 py-2 text-[11.5px] text-faint">Ändern im Board selbst (Doppelklick) oder über den Chat.</p>
+    </div>
+  )
+}
+
+const SIZES: { label: string; w: number; h: number }[] = [
+  { label: 'Desktop', w: 1440, h: 900 },
+  { label: 'Laptop', w: 1280, h: 800 },
+  { label: 'Tablet', w: 834, h: 1194 },
+  { label: 'Mobil', w: 390, h: 844 },
+  { label: 'Folie 16:9', w: 1920, h: 1080 }
+]
+
+export function BoardTweaks({
+  board,
+  editable,
+  onChange
+}: {
+  board: DesignBoard | null
+  editable: boolean
+  onChange: (update: { name?: string; width?: number; height?: number; fill?: boolean; interactive?: boolean }, note: string) => void
+}) {
+  const [name, setName] = useState(board?.name ?? '')
+  const [w, setW] = useState(String(board?.width ?? ''))
+  const [h, setH] = useState(String(board?.height ?? ''))
+  useEffect(() => {
+    setName(board?.name ?? '')
+    setW(String(board?.width ?? ''))
+    setH(String(board?.height ?? ''))
+  }, [board?.id, board?.name, board?.width, board?.height])
+  if (!board) return <p className="m-0 px-3 py-3 text-[12.5px] text-muted">Wähle ein Board, um es anzupassen.</p>
+  const applySize = () => {
+    const nw = Math.round(Number(w))
+    const nh = Math.round(Number(h))
+    if (!(nw >= 100 && nh >= 100 && nw <= 8000 && nh <= 8000)) {
+      setW(String(board.width))
+      setH(String(board.height))
+      return toast.error('Breite und Höhe zwischen 100 und 8000 Pixeln')
+    }
+    if (nw !== board.width || nh !== board.height) onChange({ width: nw, height: nh }, `„${board.name}“ auf ${nw}×${nh}`)
+  }
+  const row = (label: string, control: ReactNode, hint?: string) => (
+    <div className="flex flex-col gap-1 border-b border-line-soft px-3 py-2.5 last:border-0">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 text-[12.5px] font-medium text-ink2">{label}</span>
+        {control}
+      </div>
+      {hint && <span className="text-[11.5px] leading-snug text-muted">{hint}</span>}
+    </div>
+  )
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="flex flex-col gap-1 border-b border-line-soft px-3 py-2.5">
+        <span className="text-[12.5px] font-medium text-ink2">Name</span>
+        <input
+          className={cx(inputCls, 'h-8 text-[13px]')}
+          value={name}
+          disabled={!editable}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onBlur={() => name.trim() && name.trim() !== board.name && onChange({ name: name.trim() }, `Board „${board.name}“ in „${name.trim()}“ umbenannt`)}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5 border-b border-line-soft px-3 py-2.5">
+        <span className="text-[12.5px] font-medium text-ink2">Größe</span>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && applySize()}>
+          <input aria-label="Breite" inputMode="numeric" disabled={!editable} className={cx(inputCls, 'h-8 text-[13px]')} value={w} onChange={(e) => setW(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+          <span className="text-muted">×</span>
+          <input aria-label="Höhe" inputMode="numeric" disabled={!editable} className={cx(inputCls, 'h-8 text-[13px]')} value={h} onChange={(e) => setH(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {SIZES.map((s) => (
+            <button
+              key={s.label}
+              type="button"
+              disabled={!editable}
+              aria-pressed={board.width === s.w && board.height === s.h}
+              onClick={() => onChange({ width: s.w, height: s.h }, `„${board.name}“ als ${s.label} (${s.w}×${s.h})`)}
+              className={cx('rounded-md border px-1.5 py-0.5 text-[11.5px] disabled:opacity-50', board.width === s.w && board.height === s.h ? 'border-line3 bg-active text-ink' : 'border-line2 text-muted hover:bg-hover hover:text-ink')}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {row(
+        'Prototyp (klickbar)',
+        <Switch label="Prototyp (klickbar)" disabled={!editable} checked={!!board.interactive} onChange={(v) => editable && onChange({ interactive: v }, v ? `„${board.name}“ als Prototyp` : `„${board.name}“ kein Prototyp mehr`)} />,
+        'Beim Abspielen gehen Klicks an die Seite; Links auf andere Boards springen dorthin.'
+      )}
+      {row(
+        'Füllt das Fenster',
+        <Switch label="Füllt das Fenster" disabled={!editable} checked={!!board.fill} onChange={(v) => editable && onChange({ fill: v }, v ? `„${board.name}“ füllt das Fenster` : `„${board.name}“ eingepasst`)} />,
+        'Für responsive Seiten: beim Abspielen in voller Fenstergröße.'
+      )}
+      {!editable && <p className="m-0 px-3 py-2.5 text-[11.5px] text-faint">Ältere Version – nur ansehen.</p>}
+    </div>
+  )
+}

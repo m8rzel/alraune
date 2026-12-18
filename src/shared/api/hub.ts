@@ -749,6 +749,8 @@ export interface HubApi {
   /** null, wenn das Artefakt kein Design ist */
   'hub.design.get': (artifactId: string, version?: number) => DesignView | null
   'hub.design.change': (artifactId: string, change: DesignChange, note: string) => DesignView
+  /** Quelltext eines Boards (Reiter „Code“), auch aus älteren Versionen */
+  'hub.design.boardHtml': (artifactId: string, boardId: string, version?: number) => string
   /** Ein Board als PNG; null = abgebrochen */
   'hub.design.exportBoard': (artifactId: string, boardId: string, version?: number) => string | null
   /** Ziel für „Im Chat besprechen“: Thread des Designs, sonst Projekt-Chat */
