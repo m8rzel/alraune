@@ -39,7 +39,23 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const mode = process.argv[1]
 if (mode === 'denied') { out({ type: 'error', code: 'mic_denied', message: 'verweigert' }); process.exit(2) }
 if (mode === 'abort') { process.kill(process.pid, 'SIGABRT') }
-if (mode === 'deaf') { process.on('SIGTERM', () => {}); out({ type: 'ready' }); process.stdin.resume(); setInterval(() => {}, 1000) }
+if (mode === 'pause') {
+  // wie die macOS-Erkennung: nach der Pause beginnt das Teilergebnis neu, dann endet die Aufgabe und eine neue beginnt
+  let last = { text: '', task: 0 }
+  const seq = [
+    { type: 'partial', text: 'Erst', task: 0 }, { type: 'partial', text: 'Erst der Anfang.', task: 0 },
+    { type: 'partial', text: 'Nach', task: 0 }, { type: 'partial', text: 'Nach der Pause', task: 0 },
+    { type: 'segment', text: 'Nach der Pause geht es weiter.', task: 0 },
+    { type: 'partial', text: 'Und noch', task: 1 }
+  ]
+  out({ type: 'ready' })
+  seq.forEach((o, i) => setTimeout(() => { last = o; out(o) }, 20 + i * 15))
+  const finish = () => { out({ type: 'final', text: 'Und noch mehr', task: 1 }); process.exit(0) }
+  process.stdin.on('end', finish)
+  process.stdin.resume()
+  process.on('SIGTERM', finish)
+}
+else if (mode === 'deaf') { process.on('SIGTERM', () => {}); out({ type: 'ready' }); process.stdin.resume(); setInterval(() => {}, 1000) }
 else {
   let text = ''
   let done = false
@@ -85,6 +101,25 @@ function setup(mode?: string, stopGraceMs?: number, maxDurationMs?: number) {
 }
 
 describe('DictationController', () => {
+  it('Pause und neue Erkennungsaufgabe: der Text wächst nur, nichts verschwindet', async () => {
+    const { c, events, waitFor } = setup('pause')
+    const id = c.start()
+    await waitFor('ready')
+    for (let i = 0; i < 100 && !events.some((x) => x.e.kind === 'partial' && x.e.text.endsWith('Und noch')); i++) await new Promise((r) => setTimeout(r, 20))
+    await c.stop(id)
+    const texts = events.map((x) => x.e).filter((e) => e.kind === 'partial' || e.kind === 'final').map((e) => ('text' in e ? e.text : ''))
+    expect(texts).toEqual([
+      'Erst',
+      'Erst der Anfang.',
+      'Erst der Anfang. Nach',
+      'Erst der Anfang. Nach der Pause',
+      'Erst der Anfang. Nach der Pause geht es weiter.',
+      'Erst der Anfang. Nach der Pause geht es weiter. Und noch',
+      'Erst der Anfang. Nach der Pause geht es weiter. Und noch mehr'
+    ])
+  })
+
+
   it('partial → stop → final → end, mit Sitzungs-ID', async () => {
     const { c, events, waitFor } = setup()
     const id = c.start()

@@ -3,9 +3,13 @@
 //
 // Protokoll: eine JSON-Zeile pro Ereignis auf stdout (NDJSON)
 //   {"type":"ready"}                         Aufnahme läuft
-//   {"type":"partial","text":"…"}            Zwischenstand der ganzen Sitzung
+//   {"type":"partial","text":"…","task":0}   Zwischenstand der laufenden Erkennungsaufgabe
+//   {"type":"segment","text":"…","task":0}   Aufgabe abgeschlossen (z. B. nach Stille); es geht mit task+1 weiter
 //   {"type":"level","value":0.42}           Eingangspegel 0…1 (etwa 25 je Sekunde)
-//   {"type":"final","text":"…"}              Endergebnis der ganzen Sitzung, danach Ende
+//   {"type":"final","text":"…","task":n}     Endergebnis der letzten Aufgabe, danach Ende
+// Eine Aufnahme läuft durch, bis gestoppt wird: Endet eine Erkennungsaufgabe von selbst (Stille, Zeitgrenze, Fehler),
+// startet sofort eine neue am selben Tonstrom – Mikrofon und Pegel laufen ununterbrochen weiter. Den ganzen Text setzt
+// Konrad aus den Aufgaben zusammen (src/main/dictation/transcript.ts).
 //   {"type":"error","code":"…","message":"…"} Fehler, danach Ende
 // Beenden: SIGTERM, SIGINT, Zeile "stop" oder EOF auf stdin. Der Helfer schickt dann noch "final".
 // `--probe` gibt nur den Stand der Berechtigungen aus, ohne Dialog und ohne Aufnahme.
@@ -110,14 +114,27 @@ ensureSpeech()
 guard let recognizer = makeRecognizer() else { fail("unavailable", "Für diese Sprache gibt es keine Spracherkennung.") }
 guard recognizer.isAvailable else { fail("unavailable", "Die Spracherkennung ist gerade nicht verfügbar.") }
 
-let request = SFSpeechAudioBufferRecognitionRequest()
-request.shouldReportPartialResults = true
 // Nur lokal: Ohne Modell auf dem Gerät würde der Ton an Apple gehen – dann lieber abbrechen und erklären
 guard recognizer.supportsOnDeviceRecognition else {
   fail("unavailable", "Für diese Sprache ist keine Erkennung auf dem Gerät installiert. Systemeinstellungen → Tastatur → Diktat: Sprache hinzufügen, dann erneut versuchen.")
 }
-request.requiresOnDeviceRecognition = true
-if #available(macOS 13.0, *) { request.addsPunctuation = true }
+
+func makeRequest() -> SFSpeechAudioBufferRecognitionRequest {
+  let r = SFSpeechAudioBufferRecognitionRequest()
+  r.shouldReportPartialResults = true
+  r.requiresOnDeviceRecognition = true
+  if #available(macOS 13.0, *) { r.addsPunctuation = true }
+  return r
+}
+
+// Die laufende Anfrage; der Ton-Abgriff hängt jeden Puffer an die gerade aktuelle (Wechsel unter Sperre)
+let requestLock = NSLock()
+var request = makeRequest()
+func currentRequest() -> SFSpeechAudioBufferRecognitionRequest {
+  requestLock.lock()
+  defer { requestLock.unlock() }
+  return request
+}
 
 let engine = AVAudioEngine()
 let input = engine.inputNode
@@ -135,7 +152,7 @@ func level(of buffer: AVAudioPCMBuffer) -> Double? {
   return Double(min(1, max(0, (db + 55) / 45)))
 }
 input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-  request.append(buffer)
+  currentRequest().append(buffer)
   let now = DispatchTime.now().uptimeNanoseconds
   if now - lastLevelAt >= 40_000_000, let v = level(of: buffer) {
     lastLevelAt = now
@@ -151,13 +168,19 @@ do {
 
 // ---- Zustand: alles auf der Hauptwarteschlange ----
 var lastText = ""
+var taskNo = 0
 var stopping = false
 var finished = false
+var task: SFSpeechRecognitionTask?
+// Gegen eine Schleife aus sofort scheiternden Aufgaben (z. B. Erkennung weg): nur Aufgaben zählen, die ohne Text
+// schneller als 1,5 s enden. Stille endet langsamer und zählt nie – Pausen beliebiger Länge beenden nichts.
+var emptyRestarts = 0
+var taskStartedAt = DispatchTime.now().uptimeNanoseconds
 
 func finish(_ text: String) {
   if finished { return }
   finished = true
-  emit(["type": "final", "text": text])
+  emit(["type": "final", "text": text, "task": taskNo])
   exit(0)
 }
 
@@ -170,38 +193,67 @@ func requestStop() {
   if stopping || finished { return }
   stopping = true
   stopAudio()
-  request.endAudio()
+  currentRequest().endAudio()
   // Kommt das Endergebnis nicht rechtzeitig, gilt der letzte Zwischenstand
   DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish(lastText) }
 }
 
-let task = recognizer.recognitionTask(with: request) { result, error in
-  DispatchQueue.main.async {
-    if finished { return }
-    if let result = result {
-      lastText = result.bestTranscription.formattedString
-      if result.isFinal {
-        stopAudio()
-        finish(lastText)
-        return
+/** Die laufende Aufgabe ist von selbst zu Ende: Stand festhalten und sofort mit einer neuen weitermachen. */
+func nextTask() {
+  emit(["type": "segment", "text": lastText, "task": taskNo])
+  let quick = DispatchTime.now().uptimeNanoseconds - taskStartedAt < 1_500_000_000
+  emptyRestarts = lastText.isEmpty && quick ? emptyRestarts + 1 : 0
+  if emptyRestarts > 20 {
+    stopAudio()
+    emit(["type": "error", "code": "recognition_failed", "message": "Die Spracherkennung bricht immer wieder ab."])
+    exit(3)
+  }
+  let old = task
+  requestLock.lock()
+  let oldRequest = request
+  request = makeRequest()
+  requestLock.unlock()
+  oldRequest.endAudio()
+  old?.cancel()
+  taskNo += 1
+  lastText = ""
+  startTask()
+}
+
+func startTask() {
+  let mine = taskNo
+  taskStartedAt = DispatchTime.now().uptimeNanoseconds
+  task = recognizer.recognitionTask(with: currentRequest()) { result, error in
+    DispatchQueue.main.async {
+      // Spätes Ergebnis einer abgelösten Aufgabe: zählt nicht mehr
+      if finished || mine != taskNo { return }
+      if let result = result {
+        lastText = result.bestTranscription.formattedString
+        if result.isFinal {
+          if stopping { finish(lastText) } else { nextTask() }
+          return
+        }
+        emit(["type": "partial", "text": lastText, "task": mine])
       }
-      emit(["type": "partial", "text": lastText])
-    }
-    if let error = error {
-      // Nach einem Stopp ist ein Abbruch-Fehler normal: dann zählt, was bisher erkannt wurde
-      if stopping || !lastText.isEmpty {
-        stopAudio()
-        finish(lastText)
-        return
+      if let error = error {
+        // Nach einem Stopp ist ein Abbruch-Fehler normal: dann zählt, was bisher erkannt wurde
+        if stopping {
+          finish(lastText)
+          return
+        }
+        // Stille („nichts erkannt“), Zeitgrenze o. ä.: weiter mit einer neuen Aufgabe, der Text bleibt
+        let ns = error as NSError
+        if taskNo == 0 && lastText.isEmpty && emptyRestarts == 0 && ns.domain != "kAFAssistantErrorDomain" {
+          stopAudio()
+          emit(["type": "error", "code": "recognition_failed", "message": "Spracherkennung fehlgeschlagen: \(ns.localizedDescription) (\(ns.domain) \(ns.code))"])
+          exit(3)
+        }
+        nextTask()
       }
-      stopAudio()
-      let ns = error as NSError
-      emit(["type": "error", "code": "recognition_failed", "message": "Spracherkennung fehlgeschlagen: \(ns.localizedDescription) (\(ns.domain) \(ns.code))"])
-      exit(3)
     }
   }
 }
-_ = task
+startTask()
 
 signal(SIGTERM, SIG_IGN)
 signal(SIGINT, SIG_IGN)

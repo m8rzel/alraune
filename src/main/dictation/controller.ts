@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { DictationEvent } from '@shared/api/dictation'
 import { LineSplitter, dictationErrorText, parseHelperLine } from './protocol'
+import { DictationTranscript } from './transcript'
 
 export interface HelperCommand {
   cmd: string
@@ -17,11 +18,12 @@ export interface DictationControllerOptions {
   onEvent: (sessionId: string, e: DictationEvent) => void
   /** Wartezeit nach stdin-EOF bis SIGTERM bzw. danach bis SIGKILL (ms). */
   stopGraceMs?: number
-  /** Höchstdauer einer Aufnahme, danach wird wie mit „Stopp“ beendet (Standard 10 min). */
+  /** Höchstdauer einer Aufnahme, danach wird wie mit „Stopp“ beendet (Standard 60 min). */
   maxDurationMs?: number
 }
 
-const MAX_SESSION_MS = 10 * 60_000
+// Pausen beenden eine Aufnahme nicht; das ist nur das Netz gegen eine vergessene Aufnahme
+const MAX_SESSION_MS = 60 * 60_000
 
 interface Session {
   id: string
@@ -69,9 +71,15 @@ export class DictationController {
       }
       this.opts.onEvent(id, e)
     }
+    // Ganzer Text der Sitzung: Neubeginn nach Pausen und neue Erkennungsaufgaben hängen an, nichts geht verloren
+    const transcript = new DictationTranscript()
     const handle = (line: string): void => {
       const e = parseHelperLine(line)
-      if (e) emit(e)
+      if (!e) return
+      if (e.kind === 'partial') emit({ kind: 'partial', text: transcript.partial(e.task ?? 0, e.text) })
+      else if (e.kind === 'segment') emit({ kind: 'partial', text: transcript.segment(e.task ?? 0, e.text) })
+      else if (e.kind === 'final') emit({ kind: 'final', text: transcript.partial(e.task ?? 0, e.text) })
+      else emit(e)
     }
     const lines = new LineSplitter()
     let stderr = ''
@@ -98,7 +106,7 @@ export class DictationController {
           code: 'crashed',
           message: dictationErrorText('crashed', `Diktat-Helfer beendet (${signal ?? `Code ${code}`}).${why}${tail ? ` ${tail}` : ''}`)
         })
-      } else if (!session.done) emit({ kind: 'final', text: '' })
+      } else if (!session.done) emit({ kind: 'final', text: transcript.text() }) // hartes Ende: bisher Erkanntes bleibt
       this.opts.onEvent(id, { kind: 'end' })
       if (this.current === session) this.current = null
       resolveExit()
