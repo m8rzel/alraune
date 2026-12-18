@@ -47,6 +47,7 @@ import { mixRecents, togglePinned, type LibraryRef } from '../lib/library'
 import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
 import { TypeIcon } from './library/types'
 import { BrandLockup } from './BrandMark'
+import { useStableOrder } from '../lib/stableOrder'
 import { PRODUCT_NAME } from '@shared/brand'
 
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left text-[14px] text-ink transition-colors hover:bg-hover'
@@ -195,14 +196,17 @@ function Group({ id, label, children, count }: { id: string; label: string; chil
 /** Chats ohne Projekt (eingebautes Projekt „Ohne Projekt“): die letzten zehn, neueste zuerst. */
 function ChatsGroup() {
   const s = useStore()
-  const threads = useApi('threads.list', [INBOX_PROJECT_ID], (e) => (e.type === 'thread.updated' || e.type === 'project.updated' || e.type === 'projects.changed') && (!('projectId' in e) || e.projectId === INBOX_PROJECT_ID))
-  const list = [...(threads.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const threads = useApi('threads.list', [INBOX_PROJECT_ID], (e) => (e.type === 'thread.updated' || e.type === 'message.created' || e.type === 'project.updated' || e.type === 'projects.changed') && (!('projectId' in e) || e.projectId === INBOX_PROJECT_ID))
+  // Reihenfolge = letzte echte Aktivität (Nachricht, Lauf); Öffnen sortiert nicht um, unter der Maus wird nicht umsortiert
+  const list = [...(threads.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10)
+  const { ordered, listProps, itemRef } = useStableOrder(list, (t) => t.id)
   return (
-    <Group id="chats" label="Chats" count={list.length}>
-      {list.slice(0, 10).map((t) => {
+    <Group id="chats" label="Chats" count={threads.data?.length ?? 0}>
+      <div className="flex flex-col gap-px" {...listProps}>
+      {ordered.map((t) => {
         const active = s.view === 'project' && s.projectId === INBOX_PROJECT_ID && s.threadId === t.id
         return (
-          <button key={t.id} className={cx(row, active && rowActive)} onClick={() => s.openThread(INBOX_PROJECT_ID, t.id, t.title)} title={t.title}>
+          <button key={t.id} ref={itemRef(t.id)} className={cx(row, active && rowActive)} onClick={() => s.openThread(INBOX_PROJECT_ID, t.id, t.title)} title={t.title}>
             <HarnessLogo harness={t.harness} size={18} />
             <span className="min-w-0 flex-1 truncate">{t.title}</span>
             {t.status === 'running' && <span className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-accent" aria-label="läuft" />}
@@ -211,6 +215,7 @@ function ChatsGroup() {
           </button>
         )
       })}
+      </div>
     </Group>
   )
 }
@@ -376,7 +381,6 @@ export function Sidebar() {
   const [width, setWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
   const [artPins] = usePins()
   const [artOpened] = useOpened()
-  if (s.sidebarCollapsed) return <Rail />
 
   // Gleiche Reihenfolge wie ⌘1–⌘9 (lib/shortcuts)
   const pinnedIds = pinnedOrder(live)
@@ -388,10 +392,13 @@ export function Sidebar() {
   const pinnedArtKeys = new Set(pinnedArts.map((r) => r.key))
   const recentMixed = mixRecents(
     recent.map((p) => ({ id: p.id, at: p.updatedAt, p })),
-    artOpened.filter((r) => liveIds.has(r.projectId) && !pinnedArtKeys.has(r.key)),
+    // erneutes Öffnen schiebt ein Artefakt nicht wieder nach oben
+    artOpened.filter((r) => liveIds.has(r.projectId) && !pinnedArtKeys.has(r.key)).map((r) => ({ ...r, at: r.firstAt ?? r.at })),
     12
   )
   const libItems = () => templateItems(s)
+  const recentStable = useStableOrder(recentMixed, (m) => (m.kind === 'project' ? 'p:' + m.item.id : 'a:' + m.item.key))
+  if (s.sidebarCollapsed) return <Rail />
 
   return (
     <nav aria-label="Navigation" className="relative flex h-full flex-none flex-col border-r border-line bg-sidebar" style={{ width }}>
@@ -447,9 +454,19 @@ export function Sidebar() {
           ))}
         </Group>
         <Group id="recent" label="Letzte Elemente" count={recentMixed.length}>
-          {recentMixed.map((m) =>
-            m.kind === 'project' ? <ProjectRow key={m.item.id} p={m.item.p} a={activityOf(activity, m.item.id)} /> : <ArtifactRow key={'a:' + m.item.key} r={m.item} pinned={false} />
-          )}
+          <div className="flex flex-col gap-px" {...recentStable.listProps}>
+            {recentStable.ordered.map((m) =>
+              m.kind === 'project' ? (
+                <div key={m.item.id} ref={recentStable.itemRef('p:' + m.item.id)}>
+                  <ProjectRow p={m.item.p} a={activityOf(activity, m.item.id)} />
+                </div>
+              ) : (
+                <div key={'a:' + m.item.key} ref={recentStable.itemRef('a:' + m.item.key)}>
+                  <ArtifactRow r={m.item} pinned={false} />
+                </div>
+              )
+            )}
+          </div>
           {recent.length > 12 && (
             <button className={cx(row, 'text-muted')} onClick={() => s.go('projects')}>
               <span className="w-[18px]" />

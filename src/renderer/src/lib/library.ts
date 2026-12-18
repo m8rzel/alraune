@@ -29,7 +29,8 @@ export const DEFAULT_LIBRARY_FILTERS: LibraryFilters = {
   types: [],
   source: 'all',
   projectId: 'all',
-  sort: 'opened',
+  // „Neueste“ = letzte Bearbeitung; „Zuletzt geöffnet“ nur, wenn man es wählt (Öffnen sortiert sonst nicht um)
+  sort: 'edited',
   layout: 'grid',
   opened: 'any',
   status: 'all',
@@ -151,6 +152,8 @@ export interface LibraryRef {
   type: LibraryType
   /** Angepinnt bzw. geöffnet am. */
   at: string
+  /** Nur „zuletzt geöffnet“: erstes Öffnen. Die Seitenleiste sortiert danach, damit erneutes Öffnen nichts verschiebt. */
+  firstAt?: string
 }
 
 export function folderIndex(folders: LibraryFolder[]): Map<string, string> {
@@ -188,7 +191,8 @@ export function togglePinned(pins: LibraryRef[], ref: Omit<LibraryRef, 'at'>, no
 
 /** Merkt „zuletzt geöffnet“ (neueste zuerst, höchstens max Einträge). */
 export function recordOpened(list: LibraryRef[], ref: Omit<LibraryRef, 'at'>, now: string, max = 60): LibraryRef[] {
-  return [{ ...ref, at: now }, ...list.filter((r) => r.key !== ref.key)].slice(0, max)
+  const prev = list.find((r) => r.key === ref.key)
+  return [{ ...ref, at: now, firstAt: prev?.firstAt ?? prev?.at ?? now }, ...list.filter((r) => r.key !== ref.key)].slice(0, max)
 }
 
 /** Hält Titel in Verweisen aktuell (nach Umbenennen) – gibt dieselbe Liste zurück, wenn sich nichts ändert. */

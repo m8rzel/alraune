@@ -8,6 +8,7 @@ import { Empty, HarnessBadge, StatusIcon } from '../../components/ui'
 import { invoke, useApi } from '../../lib/api'
 import { KIND_TINT } from '../../lib/artifacts'
 import { useStore } from '../../lib/store'
+import { useStableOrder } from '../../lib/stableOrder'
 import { cx, GROUP_LABELS, relTime, STATUS_GROUP, type StatusGroup } from '../../lib/format'
 import { useProjectData } from './ProjectData'
 import { ArtifactThumbnail } from '../../components/hub/ArtifactThumbnail'
@@ -57,6 +58,16 @@ export function ThreadsTab() {
     for (const k of GROUP_ORDER) g[k].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     return g
   }, [threads, q])
+  // Nicht unter der Maus umsortieren (neue Aktivität rückt erst nach, wenn die Maus ruht oder die Liste verlässt)
+  const stable = useStableOrder(
+    GROUP_ORDER.flatMap((k) => groups[k]),
+    (t) => t.id
+  )
+  const shownGroups = useMemo(() => {
+    const g: Record<StatusGroup, Thread[]> = { needs: [], running: [], review: [], reminder: [], done: [] }
+    for (const t of stable.ordered) g[STATUS_GROUP[t.status] ?? 'running'].push(t)
+    return g
+  }, [stable.ordered])
 
   const openDecisions = decisions.filter((d) => d.status === 'open')
 
@@ -103,8 +114,9 @@ export function ThreadsTab() {
         </Empty>
       )}
 
+      <div className="flex flex-col gap-4" {...stable.listProps}>
       {GROUP_ORDER.map((key) => {
-        const list = groups[key]
+        const list = shownGroups[key]
         if (list.length === 0) return null
         const isCollapsed = collapsed[key]
         return (
@@ -121,6 +133,7 @@ export function ThreadsTab() {
                 return (
                   <div
                     key={t.id}
+                    ref={stable.itemRef(t.id)}
                     role="button"
                     tabIndex={0}
                     onClick={() => s.openThread(project.id, t.id, t.title)}
@@ -154,6 +167,7 @@ export function ThreadsTab() {
           </div>
         )
       })}
+      </div>
       {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
     </div>
   )

@@ -94,3 +94,42 @@ describe('Erinnerungen', () => {
     expect(ctx.repo.getThread(b.id)!.status).toBe('reminder')
   })
 })
+
+describe('Reihenfolge „zuletzt“ = letzte echte Aktivität', () => {
+  it('Öffnen, Umbenennen, Anpinnen sortieren nicht um; neue Nachricht und Laufstatus schon', async () => {
+    const repo = freshRepo()
+    const p = repo.createProject({ name: 'Demo', path: '/tmp' })
+    const q = repo.createProject({ name: 'Zweites', path: '/tmp' })
+    const a = repo.createThread({ projectId: p.id, title: 'A', harness: 'claude-code' })
+    await new Promise((r) => setTimeout(r, 5))
+    const b = repo.createThread({ projectId: p.id, title: 'B', harness: 'claude-code' })
+    const order = () => repo.listThreads(p.id).map((t) => t.title)
+    expect(order()).toEqual(['B', 'A'])
+    await new Promise((r) => setTimeout(r, 5))
+    // Chat öffnen (gelesen), umbenennen, Erinnerung, Modell: bleibt
+    repo.updateThread(a.id, { unread: false })
+    repo.updateThread(a.id, { title: 'A2', reminderAt: null, model: 'haiku' })
+    expect(order()).toEqual(['B', 'A2'])
+    // gleicher Status ist keine Aktivität
+    repo.updateThread(a.id, { status: a.status })
+    expect(order()).toEqual(['B', 'A2'])
+    // neue Nachricht: nach oben
+    repo.addMessage({ projectId: p.id, threadId: a.id, role: 'user', content: 'Neu' })
+    expect(order()).toEqual(['A2', 'B'])
+    await new Promise((r) => setTimeout(r, 5))
+    // Laufstatus: nach oben
+    repo.updateThread(b.id, { status: 'running' })
+    expect(order()).toEqual(['B', 'A2'])
+    // Projekte: Anpinnen/Umbenennen ändert nichts, Nachricht schon
+    const projOrder = () => repo.listProjects().map((x) => x.name)
+    await new Promise((r) => setTimeout(r, 5))
+    repo.addMessage({ projectId: q.id, threadId: null, role: 'user', content: 'hallo' })
+    const before = projOrder()
+    repo.updateProject(p.id, { name: 'Demo umbenannt' })
+    expect(projOrder()).toEqual(before.map((n) => (n === 'Demo' ? 'Demo umbenannt' : n)))
+    const updated = repo.getProject(p.id)!.updatedAt
+    repo.updateProject(p.id, { pinned: true })
+    repo.updateProject(p.id, { pinned: false })
+    expect(repo.getProject(p.id)!.updatedAt).toBe(updated)
+  })
+})

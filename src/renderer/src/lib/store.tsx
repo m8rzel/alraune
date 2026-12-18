@@ -101,7 +101,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [focus, setFocus] = useState<FocusTarget | null>(null)
 
-  const projectsApi = useApi('projects.list', [], (e) => e.type === 'projects.changed' || e.type === 'project.updated')
+  // neue Nachricht = Aktivität: Reihenfolge „zuletzt“ in der Seitenleiste nachziehen
+  const projectsApi = useApi('projects.list', [], (e) => e.type === 'projects.changed' || e.type === 'project.updated' || e.type === 'message.created')
   const infoApi = useApi('app.info', [])
   const inboxApi = useApi('projects.get', [INBOX_PROJECT_ID], (e) => e.type === 'projects.changed' || (e.type === 'project.updated' && e.projectId === INBOX_PROJECT_ID))
 

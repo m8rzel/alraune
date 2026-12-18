@@ -207,6 +207,10 @@ Was am Ende stehen soll, in zwei, drei Sätzen.
 - [ ] …
 `
 
+/** Thread-Felder, deren Änderung als Aktivität zählt (sortiert „zuletzt“-Listen). */
+// (stepText nicht: er ändert sich bei jedem Werkzeugschritt eines Laufs und würde die Listen dauernd bewegen)
+const ACTIVITY_KEYS = ['status', 'lockedByDevice'] as const
+
 export class Repo {
   constructor(readonly db: DB) {}
 
@@ -260,8 +264,14 @@ export class Repo {
       sets.push(`${c} = ?`)
       vals.push(typeof v === 'boolean' ? (v ? 1 : 0) : v)
     }
-    sets.push('updated_at = ?')
-    vals.push(nowIso())
+    // updated_at = letzte echte Aktivität (neuer Thread, neue Nachricht, Umzug): Umbenennen, Anpinnen, Einstellungen
+    // sortieren die Liste nicht um. Gerätewechsel (handoff/peer-server checkConflict) vergleicht damit „dort neuer“ –
+    // reine Einstellungsänderungen am Ziel zählen dafür bewusst nicht.
+    if (!sets.length) return this.getProject(id)!
+    if ('lockedByDevice' in patch) {
+      sets.push('updated_at = ?')
+      vals.push(nowIso())
+    }
     this.db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id)
     return this.getProject(id)!
   }
@@ -333,8 +343,15 @@ export class Repo {
       sets.push(`${c} = ?`)
       vals.push(typeof v === 'boolean' ? (v ? 1 : 0) : v)
     }
-    sets.push('updated_at = ?')
-    vals.push(nowIso())
+    // updated_at = letzte echte Aktivität: Laufstatus, Umzug (dazu jede neue Nachricht, siehe addMessage). Öffnen (gelesen), Umbenennen, Erinnerung,
+    // Modellwahl sortieren die Listen nicht um.
+    const prev = this.getThread(id)
+    const active = ACTIVITY_KEYS.some((k) => k in patch && (prev as unknown as Record<string, unknown> | null)?.[k] !== (patch as Record<string, unknown>)[k])
+    if (active) {
+      sets.push('updated_at = ?')
+      vals.push(nowIso())
+    }
+    if (!sets.length) return prev!
     this.db.prepare(`UPDATE threads SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id)
     return this.getThread(id)!
   }
@@ -362,6 +379,10 @@ export class Repo {
         `INSERT INTO messages (id, project_id, thread_id, role, kind, content, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(id, input.projectId, input.threadId ?? null, input.role, input.kind ?? 'text', input.content, JSON.stringify(input.meta ?? {}), nowIso())
+    // Neue Nachricht = Aktivität: Thread und Projekt rücken in „zuletzt“-Listen nach oben
+    const now = nowIso()
+    if (input.threadId) this.db.prepare('UPDATE threads SET updated_at = ? WHERE id = ?').run(now, input.threadId)
+    this.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(now, input.projectId)
     return mapMessage(this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Row)
   }
   /** Letzte Nachrichten, neueste zuerst (Thread oder, mit threadId null, Projekt-Chat). */

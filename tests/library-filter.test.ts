@@ -82,7 +82,9 @@ describe('Bibliothek-Filter', () => {
 
   it('sortiert „Zuletzt geöffnet“ nach Öffnen, sonst nach Bearbeiten', () => {
     const opened = new Map([['b', '2026-12-09T00:00:00Z']])
-    expect(ids(filterItems(items, DEFAULT_LIBRARY_FILTERS, '', { ...ctx, opened }))).toEqual(['b', 'a', 'c'])
+    // Standard ist „bearbeitet“: Öffnen sortiert nicht um; „Zuletzt geöffnet“ nur auf Wahl
+    expect(ids(filterItems(items, DEFAULT_LIBRARY_FILTERS, '', { ...ctx, opened }))).toEqual(['a', 'c', 'b'])
+    expect(ids(filterItems(items, { ...DEFAULT_LIBRARY_FILTERS, sort: 'opened' }, '', { ...ctx, opened }))).toEqual(['b', 'a', 'c'])
     expect(ids(filterItems(items, { ...DEFAULT_LIBRARY_FILTERS, opened: '7d' }, '', { ...ctx, opened }))).toEqual(['b'])
     expect(ids(filterItems(items, { ...DEFAULT_LIBRARY_FILTERS, opened: 'today' }, '', { ...ctx, opened }))).toEqual([])
   })
@@ -126,7 +128,7 @@ describe('Bibliothek-Filter', () => {
   })
 
   it('liest alte gemerkte Filter und setzt Ungültiges zurück', () => {
-    expect(normalizeFilters({ tab: 'imported', kind: 'markdown', sort: 'newest', layout: 'list' })).toMatchObject({ tab: 'artifacts', source: 'imported', types: ['document'], sort: 'opened', layout: 'list' })
+    expect(normalizeFilters({ tab: 'imported', kind: 'markdown', sort: 'newest', layout: 'list' })).toMatchObject({ tab: 'artifacts', source: 'imported', types: ['document'], sort: 'edited', layout: 'list' })
     expect(normalizeFilters(null)).toEqual(DEFAULT_LIBRARY_FILTERS)
     const f = { ...DEFAULT_LIBRARY_FILTERS, tab: 'chats' as const, projectId: 'weg', source: 'v0' }
     expect(effectiveFilters(f, { projectIds: ['p1'], sourceKeys: ['coordinator'] })).toMatchObject({ tab: 'chats', projectId: 'all', source: 'all' })

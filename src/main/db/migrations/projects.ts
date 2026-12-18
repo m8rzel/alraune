@@ -31,5 +31,16 @@ export const migrations: FeatureMigration[] = [
       ALTER TABLE threads ADD COLUMN locked_by_device TEXT;
       ALTER TABLE threads ADD COLUMN locked_at TEXT;
     `
+  },
+  {
+    // updated_at heißt ab jetzt „letzte Aktivität“. Bisher hat auch das Öffnen (gelesen) ihn gesetzt: aus der letzten
+    // Nachricht ableiten (ohne Nachricht bleibt der Wert); Projekte nach ihrer letzten Nachricht (Index project_id zuerst).
+    name: 'projects-4-activity-order',
+    sql: `
+      UPDATE threads SET updated_at = (SELECT MAX(m.created_at) FROM messages m WHERE m.project_id = threads.project_id AND m.thread_id = threads.id)
+        WHERE EXISTS (SELECT 1 FROM messages m WHERE m.project_id = threads.project_id AND m.thread_id = threads.id);
+      UPDATE projects SET updated_at = MAX(created_at, COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.project_id = projects.id), created_at))
+        WHERE EXISTS (SELECT 1 FROM messages m WHERE m.project_id = projects.id);
+    `
   }
 ]
