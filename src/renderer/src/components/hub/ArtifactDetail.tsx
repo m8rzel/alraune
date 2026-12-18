@@ -15,7 +15,7 @@ import { KIND_TINT } from '../../lib/artifacts'
 import { agoShort, cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Button, Modal, Spinner, textareaCls } from '../ui'
-import { Select } from '../controls'
+import { Select, confirmDialog } from '../controls'
 import { PRODUCT_NAME } from '@shared/brand'
 
 type Tab = 'versions' | 'comments' | 'continue'
@@ -80,7 +80,7 @@ function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
   return <iframe key={artifact.version} title={artifact.title} src={`${url}?v=${artifact.version}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
 }
 
-function OldPreview({ artifactId, version }: { artifactId: string; version: number }) {
+export function OldPreview({ artifactId, version }: { artifactId: string; version: number }) {
   const { data, error } = useApi('hub.artifacts.versionPreview', [artifactId, version])
   const p: ArtifactVersionPreview | undefined = data
   if (error) return <div className="m-auto text-[13px] text-muted">{error}</div>
@@ -139,10 +139,16 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
     }
   }
   const restore = async (v: number) => {
+    const ok = await confirmDialog(`Der Inhalt von Version ${v} wird als neue Version ${artifact.version + 1} gespeichert. Die aktuelle Version bleibt im Verlauf erhalten.`, {
+      title: `Version ${v} wiederherstellen?`,
+      confirmLabel: 'Wiederherstellen'
+    })
+    if (!ok) return
+    const before = artifact.version
     const a = await act('hub.artifacts.restoreVersion', artifact.id, v)
     if (a) {
       changed(a)
-      toast.success(`Version ${v} als Version ${a.version} wiederhergestellt`)
+      toast.success(a.version === before ? `Version ${v} entspricht schon dem aktuellen Stand – nichts angelegt` : `Version ${v} als Version ${a.version} wiederhergestellt`)
     }
   }
   const sendComment = async () => {
@@ -254,7 +260,8 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
                         {current && <span className="rounded-md bg-[#E3F1EA] px-1.5 text-[11px] text-[#2E6B4C]">aktuell</span>}
                         <span className="label-mono ml-auto text-xs text-muted">{agoShort(v.createdAt)}</span>
                       </div>
-                      {v.note && <div className="text-xs text-muted">{v.note}</div>}
+                      {(v.summary ?? v.note) && <div className="text-xs text-text2">{v.summary ?? v.note}</div>}
+                      {v.author && <div className="text-xs text-muted">{v.author}</div>}
                       {!current && (
                         <div className="flex flex-wrap gap-x-1 gap-y-0.5 pt-1">
                           <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => (setViewing(v.version), setCompare(false))}>

@@ -11,7 +11,7 @@ import { agoShort, cx } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { keysOf } from '../lib/shortcuts'
-import { Select } from '../components/controls'
+import { confirmDialog, Select } from '../components/controls'
 
 type Side = 'comments' | 'versions'
 type Mode = 'split' | 'edit' | 'preview'
@@ -300,7 +300,12 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                         size="sm"
                         variant="ghost"
                         className="h-6 px-2 text-xs"
-                        onClick={() =>
+                        onClick={async () => {
+                          const ok = await confirmDialog(`Der Inhalt von Version ${v.version} wird als neue Version gespeichert. Die aktuelle bleibt im Verlauf erhalten.`, {
+                            title: `Version ${v.version} wiederherstellen?`,
+                            confirmLabel: 'Wiederherstellen'
+                          })
+                          if (!ok) return
                           void act('hub.docs.restore', doc.id, v.version).then((d) => {
                             if (d) {
                               setViewVersion(null)
@@ -308,7 +313,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                               versions.reload()
                             }
                           })
-                        }
+                        }}
                       >
                         <RotateCcw size={12} /> Wiederherstellen
                       </Button>

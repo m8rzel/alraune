@@ -480,8 +480,8 @@ export function duplicateArtifact(id: string): HubArtifact {
     db().transaction(() => {
       getRepo().addArtifact({ id: copyId, projectId: a.projectId, threadId: a.threadId, title, kind: current?.kind ?? a.kind, path: current?.path ?? a.path, version: a.version })
       writeMeta(copyId, hub.source, hub.originUrl)
-      const ins = db().prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      for (const v of rows) ins.run(newId('arv'), copyId, v.version, v.kind, v.path, v.note, v.createdAt)
+      const ins = db().prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      for (const v of rows) ins.run(newId('arv'), copyId, v.version, v.kind, v.path, v.note, v.author, v.createdAt)
       getRepo().addEvent('artifact.duplicated', { artifactId: copyId, from: a.id, title }, a.projectId, a.threadId)
     })()
   } catch (err) {

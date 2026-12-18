@@ -159,7 +159,9 @@ Kontingent), sonst gegen eine Fake-CLI geprüft (tests/harness-grok.test.ts).
 
 Artefakte gehören dem Projekt in Alraune (`<dataDir>/artifacts/<projekt>/<artefakt>/v<n>/`, Tabellen `artifacts` +
 `hub_artifact_*`), nicht einer Harness oder einem Anbieter-Konto. Versionen sind unveränderlich: neue Inhalte und
-Wiederherstellen legen immer eine neue Version an. Der Gerätewechsel nimmt Dateien und Tabellen mit (handoff/bundle.ts).
+Wiederherstellen legen eine neue Version an – außer der Inhalt gleicht dem aktuellen Stand (dann nichts). Ansehen legt nie
+etwas an. Jede Version trägt ihren Urheber (`author`: „Du“, Harness-Name oder „Koordinator“); ein älteres Ziel ohne diese
+Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne neue Protokollversion). Der Gerätewechsel nimmt Dateien und Tabellen mit (handoff/bundle.ts).
 
 - **Werkzeuge für alle Harnesses** (Leitstand-MCP, auch für den Koordinator): `artifact_publish` (neu), `artifact_list`,
   `artifact_read` (HTML bzw. Markdown-Quelle, 1 MB), `artifact_update` (neue Version). Scope: nur Artefakte des eigenen Projekts.

@@ -1,14 +1,15 @@
 // Designs: Artefakte mit mehreren Seiten (Boards) – wie Startseite, Login, Unterseiten eines App-Designs.
 // Ablage je Version: <dataDir>/artifacts/<projekt>/<artefakt>/v<n>/ mit design.json (Manifest), boards/<id>.html
 // und index.html (Übersicht aller Boards). Jede Änderung ist eine neue Version; Harnesses arbeiten über die design_*-Werkzeuge.
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import { DESIGN_BOARD_ID_RE, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type DesignView } from '@shared/api/hub'
+import { DESIGN_BOARD_ID_RE, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { getCtx, getRepo } from '../context'
 import { renameArtifact } from './library-browse'
 import { buildZip } from './zip'
-import { addComment, addVersionRow, listComments, resendComment, sendDrafts, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
+import { addComment, addVersionRow, listComments, listVersions, resendComment, sendDrafts, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
 
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_BOARDS = 60
@@ -204,7 +205,7 @@ export function writeDesignFiles(dir: string, manifest: DesignManifest, html: Ma
 }
 
 /** Wendet Änderungen auf den aktuellen Stand an und speichert sie als neue Version. */
-export function changeDesign(artifactId: string, change: DesignChange, note?: string): { view: DesignView; added: string[] } {
+export function changeDesign(artifactId: string, change: DesignChange, note?: string, author: string | null = null): { view: DesignView; added: string[] } {
   const { a, dir } = requireDesign(artifactId)
   ensureVersions(a)
   if (change.setHtml?.length && change.baseVersion !== undefined && change.baseVersion !== a.version)
@@ -307,7 +308,7 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   if (moved) rmSync(old, { recursive: true, force: true })
   if (!amend)
     getRepo().db.transaction(() => {
-      addVersionRow(a.id, next, 'html', join(rel, 'index.html'), note?.trim() || null)
+      addVersionRow(a.id, next, 'html', join(rel, 'index.html'), note?.trim() || null, author)
       getRepo().addEvent('artifact.version', { artifactId: a.id, version: next }, a.projectId, a.threadId)
     })()
   if (change.title !== undefined && m.title !== a.title) renameArtifact(a.id, m.title)
@@ -325,6 +326,95 @@ function canAmend(a: Artifact, change: DesignChange, note: string | undefined): 
     | { note: string | null; created_at: string }
     | undefined
   return !!row && row.note === note.trim() && Date.now() - Date.parse(row.created_at) < AMEND_WINDOW_MS
+}
+
+/** Boards je Version: Name und Inhalts-Fingerabdruck (für die Zusammenfassung „was hat sich geändert“). */
+/** Fingerabdrücke älterer Versionen ändern sich nie – einmal gelesen, gemerkt (die aktuelle kann ein Amend noch ändern). */
+const printCache = new Map<string, Map<string, { name: string; hash: string }> | null>()
+function boardPrints(artifactId: string, version: number): Map<string, { name: string; hash: string }> | null {
+  const key = `${artifactId}:${version}`
+  const fixed = version < (getRepo().getArtifact(artifactId)?.version ?? 0)
+  if (fixed && printCache.has(key)) return printCache.get(key)!
+  const out = readBoardPrints(artifactId, version)
+  if (fixed) {
+    if (printCache.size > 2000) printCache.clear()
+    printCache.set(key, out)
+  }
+  return out
+}
+function readBoardPrints(artifactId: string, version: number): Map<string, { name: string; hash: string }> | null {
+  try {
+    const { dir } = requireDesign(artifactId, version)
+    const m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
+    const out = new Map<string, { name: string; hash: string }>()
+    for (const b of m.boards) {
+      const file = join(dir, 'boards', `${b.id}.html`)
+      const html = existsSync(file) ? readFileSync(file) : Buffer.alloc(0)
+      out.set(b.id, { name: b.name, hash: createHash('sha1').update(html).digest('hex') })
+    }
+    return out
+  } catch {
+    return null // Version ohne Design-Ordner (z. B. vor der Umstellung)
+  }
+}
+
+const listNames = (names: string[]): string => (names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} und ${names.length - 3} weitere`)
+
+/** Was sich in einer Design-Version gegenüber der davor geändert hat, z. B. „2 Boards geändert: Login, Profil“. */
+export function designChangeSummary(prev: Map<string, { name: string; hash: string }> | null, cur: Map<string, { name: string; hash: string }> | null): string | null {
+  if (!cur) return null
+  if (!prev) return cur.size === 1 ? 'Erste Fassung, 1 Board' : `Erste Fassung, ${cur.size} Boards`
+  const added = [...cur].filter(([id]) => !prev.has(id)).map(([, b]) => b.name)
+  const removed = [...prev].filter(([id]) => !cur.has(id)).map(([, b]) => b.name)
+  const changed = [...cur].filter(([id, b]) => prev.has(id) && prev.get(id)!.hash !== b.hash).map(([, b]) => b.name)
+  const renamed = [...cur].filter(([id, b]) => prev.has(id) && prev.get(id)!.name !== b.name).map(([, b]) => b.name)
+  const parts: string[] = []
+  if (changed.length) parts.push(`${changed.length === 1 ? 'Board' : `${changed.length} Boards`} geändert: ${listNames(changed)}`)
+  if (added.length) parts.push(`${added.length === 1 ? 'Board' : `${added.length} Boards`} hinzugefügt: ${listNames(added)}`)
+  if (removed.length) parts.push(`entfernt: ${listNames(removed)}`)
+  if (!parts.length && renamed.length) parts.push(`umbenannt: ${listNames(renamed)}`)
+  if (!parts.length) return null
+  const s = parts.join(' · ')
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
+/** Versionsliste mit lesbarer Zusammenfassung (bei Designs aus den Boards ermittelt, sonst die Notiz). */
+export function listVersionsDescribed(artifactId: string): ArtifactVersion[] {
+  const list = listVersions(artifactId)
+  const a = getRepo().getArtifact(artifactId)
+  if (!a || !designDirOf(a.kind, a.path)) return list
+  const asc = [...list].sort((x, y) => x.version - y.version)
+  // Höchstens die letzten 40 auswerten – ältere behalten ihre Notiz
+  const from = Math.max(0, asc.length - 41)
+  let prev = from > 0 ? boardPrints(artifactId, asc[from - 1].version) : null
+  const described = new Map<number, string | null>()
+  for (let i = from; i < asc.length; i++) {
+    const cur = boardPrints(artifactId, asc[i].version)
+    if (!asc[i].restoredFrom) described.set(asc[i].version, designChangeSummary(i === 0 ? null : prev, cur))
+    prev = cur
+  }
+  return list.map((v) => {
+    const s = described.get(v.version)
+    return s ? { ...v, summary: s } : v
+  })
+}
+
+/** Boards einer älteren Version als neue Boards in den aktuellen Stand holen („als neue Seite daneben legen“). */
+export function addBoardsFromVersion(artifactId: string, version: number, author: string | null = null): DesignView {
+  const old = readDesign(artifactId, version)
+  // Nur Boards, die es so im aktuellen Stand nicht gibt – unveränderte nicht doppelt anlegen
+  const oldPrints = boardPrints(artifactId, version)
+  const now = new Set([...(boardPrints(artifactId, getRepo().getArtifact(artifactId)!.version)?.values() ?? [])].map((p) => p.hash))
+  const differs = old.manifest.boards.filter((b) => !now.has(oldPrints?.get(b.id)?.hash ?? ''))
+  if (!differs.length) throw new Error(`Version ${version} hat keine Boards, die im aktuellen Stand fehlen`)
+  const add = differs.map((b) => ({
+    name: `${b.name} (Version ${version})`,
+    group: b.group ?? undefined,
+    width: b.width,
+    height: b.height,
+    html: readBoardHtml(artifactId, b.id, version)
+  }))
+  return changeDesign(artifactId, { add }, `Aus Version ${version} daneben gelegt`, author).view
 }
 
 /** Kurzbeschreibung für Harnesses (design_read ohne Board). */

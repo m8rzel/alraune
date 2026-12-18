@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, FileArchive, FileImage, FileText, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, FileArchive, FileImage, FileText, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
 import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
@@ -211,6 +211,17 @@ export function DesignViewer({
       label: 'Duplizieren',
       icon: <Copy size={14} />,
       onSelect: () => void change({ duplicate: [{ id: b.id }] }, `Board „${b.name}“ dupliziert`, (v) => v.manifest.boards[v.manifest.boards.findIndex((x) => x.id === b.id) + 1]?.id ?? null)
+    },
+    {
+      id: 'variant',
+      label: 'Als Variante duplizieren',
+      description: 'Der Entwurf bleibt, die Kopie liegt daneben zum Weiterentwickeln',
+      icon: <CopyPlus size={14} />,
+      onSelect: () => {
+        const base = b.name.replace(/ – Variante \d+$/, '')
+        const n = (view?.manifest.boards ?? []).filter((x) => x.name === base || x.name.startsWith(`${base} – Variante `)).length + 1
+        void change({ duplicate: [{ id: b.id, name: `${base} – Variante ${n}` }] }, `Variante ${n} von „${base}“ angelegt`, (v) => v.manifest.boards[v.manifest.boards.findIndex((x) => x.id === b.id) + 1]?.id ?? null)
+      }
     },
     { kind: 'separator' },
     { id: 'up', label: 'Nach oben', icon: <ArrowUp size={14} />, disabled: !neighbour(b, -1), onSelect: () => move(b, -1) },

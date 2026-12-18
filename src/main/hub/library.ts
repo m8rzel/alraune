@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import type { ArtifactComment, CommentPin, ArtifactSource, ArtifactVersion, ArtifactVersionPreview, HubArtifact, WorkdirArtifactFile } from '@shared/api/hub'
 import { ARTIFACT_SOURCE_LABELS, PAGE_PIN_BOARD } from '@shared/api/hub'
-import type { Artifact } from '@shared/types'
+import { HARNESS_LABELS, type Artifact } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
@@ -106,15 +106,23 @@ export function ensureVersions(a: Artifact): void {
     .run(newId('arv'), a.id, a.version, a.kind, a.path, null, a.createdAt)
 }
 
-const mapVersion = (r: Row): ArtifactVersion => ({
-  id: r.id,
-  artifactId: r.artifact_id,
-  version: r.version,
-  kind: r.kind,
-  path: r.path,
-  note: r.note ?? null,
-  createdAt: r.created_at
-})
+const RESTORED_RE = /^Wiederhergestellt aus Version (\d+)$/
+
+const mapVersion = (r: Row): ArtifactVersion => {
+  const from = RESTORED_RE.exec(r.note ?? '')
+  return {
+    id: r.id,
+    artifactId: r.artifact_id,
+    version: r.version,
+    kind: r.kind,
+    path: r.path,
+    note: r.note ?? null,
+    createdAt: r.created_at,
+    author: r.author ?? null,
+    summary: from ? `Wiederhergestellt aus Version ${from[1]}` : (r.note ?? null),
+    restoredFrom: from ? Number(from[1]) : null
+  }
+}
 
 export function listVersions(artifactId: string): ArtifactVersion[] {
   ensureVersions(requireArtifact(artifactId))
@@ -152,10 +160,10 @@ function storeFile(projectId: string, artifactId: string, version: number, srcFi
   return { path: join(rel, name), kind }
 }
 
-export function addVersionRow(artifactId: string, version: number, kind: Artifact['kind'], path: string, note: string | null): void {
+export function addVersionRow(artifactId: string, version: number, kind: Artifact['kind'], path: string, note: string | null, author: string | null = null): void {
   db()
-    .prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(newId('arv'), artifactId, version, kind, path, note, nowIso())
+    .prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(newId('arv'), artifactId, version, kind, path, note, author, nowIso())
   db().prepare('UPDATE artifacts SET version = ?, path = ?, kind = ? WHERE id = ?').run(version, path, kind, artifactId)
 }
 
@@ -164,7 +172,7 @@ export function notifyArtifact(a: Artifact): void {
   emitUi({ type: 'project.updated', projectId: a.projectId })
 }
 
-export function uploadVersion(artifactId: string, filePath: string, note?: string): HubArtifact {
+export function uploadVersion(artifactId: string, filePath: string, note?: string, author: string | null = null): HubArtifact {
   const a = requireArtifact(artifactId)
   if (a.kind === 'link') throw new Error('Ein Link hat keine Dateiversionen – lege den neuen Link als eigenes Artefakt an.')
   // Eine einzelne Datei würde Manifest und Boards ersetzen
@@ -172,17 +180,19 @@ export function uploadVersion(artifactId: string, filePath: string, note?: strin
   ensureVersions(a)
   const next = a.version + 1
   const stored = storeFile(a.projectId, a.id, next, filePath, a.title)
-  addVersionRow(a.id, next, stored.kind, stored.path, note?.trim() || null)
+  addVersionRow(a.id, next, stored.kind, stored.path, note?.trim() || null, author)
   getRepo().addEvent('artifact.version', { artifactId: a.id, version: next }, a.projectId, a.threadId)
   notifyArtifact(a)
   return getHubArtifact(a.id)
 }
 
 /** Wiederherstellen = alte Version als neue, oberste Version übernehmen (Verlauf bleibt linear). */
-export function restoreVersion(artifactId: string, version: number): HubArtifact {
+export function restoreVersion(artifactId: string, version: number, author: string | null = null): HubArtifact {
   const a = requireArtifact(artifactId)
   const old = getVersion(artifactId, version)
   if (version === a.version) return getHubArtifact(a.id)
+  // Kein neuer Eintrag, wenn der aktuelle Stand schon genau dieser Inhalt ist (zweimal dieselbe Quelle, inhaltsgleich)
+  if (sameVersionContent(getVersion(artifactId, a.version), old)) return getHubArtifact(a.id)
   const next = a.version + 1
   let path = old.path
   if (old.kind !== 'link') {
@@ -203,10 +213,40 @@ export function restoreVersion(artifactId: string, version: number): HubArtifact
     }
     path = join(rel, basename(src))
   }
-  addVersionRow(a.id, next, old.kind, path, `Wiederhergestellt aus Version ${version}`)
+  addVersionRow(a.id, next, old.kind, path, `Wiederhergestellt aus Version ${version}`, author)
   getRepo().addEvent('artifact.restored', { artifactId: a.id, from: version, version: next }, a.projectId, a.threadId)
   notifyArtifact(a)
   return getHubArtifact(a.id)
+}
+
+/** Fingerabdruck einer Version: alle Dateien ihres Ordners (Design: Manifest und Boards) bzw. die URL. */
+function versionFingerprint(v: ArtifactVersion): string {
+  if (v.kind === 'link') return `link:${v.path}`
+  const main = join(artifactsRoot(), v.path)
+  if (!existsSync(main)) return `fehlt:${v.path}`
+  const h = createHash('sha256')
+  // Nur Versionsordner (…/vN/) ganz vergleichen; ältere Ablagen ohne eigenen Ordner nur über die Hauptdatei
+  if (!/^v\d+$/.test(basename(dirname(main)))) return h.update(readFileSync(main)).digest('hex')
+  const dir = dirname(main)
+  const walk = (d: string, rel: string): void => {
+    for (const f of readdirSync(d).sort()) {
+      const abs = join(d, f)
+      const st = statSync(abs)
+      if (st.isDirectory()) walk(abs, `${rel}${f}/`)
+      else if (st.isFile()) h.update(`${rel}${f}\0`).update(readFileSync(abs)).update('\0')
+    }
+  }
+  walk(dir, '')
+  return h.digest('hex')
+}
+
+function sameVersionContent(a: ArtifactVersion, b: ArtifactVersion): boolean {
+  if (a.kind !== b.kind) return false
+  try {
+    return versionFingerprint(a) === versionFingerprint(b)
+  } catch {
+    return false
+  }
 }
 
 export function versionPreview(artifactId: string, version: number): ArtifactVersionPreview {
@@ -549,13 +589,13 @@ export function readArtifactText(artifactId: string, version?: number): Artifact
 }
 
 /** Neue Version aus Text (HTML oder Markdown), z. B. von einer Harness über artifact_update. */
-export function addVersionFromText(artifactId: string, input: { html?: string; markdown?: string }, note?: string): HubArtifact {
+export function addVersionFromText(artifactId: string, input: { html?: string; markdown?: string }, note?: string, author: string | null = null): HubArtifact {
   if (!input.html && !input.markdown) throw new Error('html oder markdown angeben')
   const tmp = mkdtempSync(join(tmpdir(), 'leitstand-art-'))
   try {
     const file = join(tmp, input.html ? 'index.html' : 'index.md')
     writeFileSync(file, input.html ?? input.markdown!)
-    return uploadVersion(artifactId, file, note)
+    return uploadVersion(artifactId, file, note, author)
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
@@ -648,7 +688,7 @@ export function adoptFromFile(threadId: string, name: string, abs: string): HubA
   const key = originKey(threadId, join(WORKDIR_ARTIFACTS_DIR, name))
   const m = db().prepare('SELECT artifact_id FROM hub_artifact_meta WHERE origin_url = ?').get(key) as Row | undefined
   const existing = m ? getRepo().getArtifact(m.artifact_id) : undefined
-  if (existing) return uploadVersion(existing.id, abs, `Aus ${relPath} übernommen`)
+  if (existing) return uploadVersion(existing.id, abs, `Aus ${relPath} übernommen`, HARNESS_LABELS[t.harness])
   const id = newId('art')
   const title = name.replace(/\.[^.]+$/, '') || 'Artefakt'
   const stored = storeFile(t.projectId, id, 1, abs, title)

@@ -154,6 +154,7 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
   mit Boards: design_create, design_read, design_set_board (ein Board ändern), design_add_board, design_update
   (umbenennen, gruppieren, ordnen). Kommentare zu einem Design mit design_comments lesen, nach dem Umsetzen
   design_resolve_comment mit kurzer Notiz; Rückfragen am Kommentar mit design_reply_comment. Ein Design nie mit artifact_update überschreiben.
+  Verlangt der Nutzer einen anderen Entwurf (eine Alternative, „mach das Design anders“), lass das Bestehende stehen und lege den neuen Entwurf als eigene Boards daneben an (design_add_board, Name bzw. Gruppe z. B. „Variante 2: dunkel, dichter“; oder design_update mit duplicate und danach design_set_board). Kleine Korrekturen am selben Entwurf änderst du an Ort und Stelle.
 - Nach dem Anlegen oder Ändern eines Artefakts verlinkst du es am Anfang deiner Antwort mit dem Verweis aus der Werkzeug-Antwort (Markdown-Link, leitstand://…); Kennungen zeigst du dem Nutzer nicht.
 - Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Reaktionen des Nutzers auf deine Antworten), nicht als neue Aufgabe.
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.

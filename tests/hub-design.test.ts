@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { setDispatcherForTests } from '../src/main/hub/dispatch'
-import { addDesignComment, sendDesignDrafts, boardIdFor, changeDesign, designChatTarget, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
+import { addBoardsFromVersion, addDesignComment, listVersionsDescribed, sendDesignDrafts, boardIdFor, changeDesign, designChatTarget, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
 import { buildZip, crc32 } from '../src/main/hub/zip'
 import { printPageHtml } from '../src/main/hub/design-print'
 import { execFileSync } from 'node:child_process'
@@ -114,6 +114,60 @@ describe('Designs', () => {
     const copy = duplicateArtifact(a.id)
     expect(copy.isDesign).toBe(true)
     expect(readBoardHtml(copy.id, 'registrierung')).toContain('REG')
+  })
+
+  it('Versionen ansehen legt nichts an; Wiederherstellen nur bei echtem Unterschied, genau einmal', () => {
+    const a = make()
+    changeDesign(a.id, { setHtml: [{ id: 'login', html: page('LOGIN 2') }] }, 'Login überarbeitet', 'Claude Code')
+    changeDesign(a.id, { remove: ['registrierung'] }, undefined, 'Du')
+    expect(getHubArtifact(a.id).version).toBe(3)
+    // Zehnmal verschiedene Versionen ansehen: null neue Versionen
+    for (let i = 0; i < 10; i++) {
+      versionPreview(a.id, (i % 3) + 1)
+      readDesign(a.id, (i % 3) + 1)
+    }
+    expect(listVersions(a.id)).toHaveLength(3)
+    // Wiederherstellen legt genau eine an, dieselbe Quelle noch einmal nichts
+    restoreVersion(a.id, 1)
+    expect(getHubArtifact(a.id).version).toBe(4)
+    restoreVersion(a.id, 1)
+    expect(getHubArtifact(a.id).version).toBe(4)
+    // Inhaltsgleich mit dem aktuellen Stand (v1 = v4): auch nichts
+    restoreVersion(a.id, 4)
+    expect(listVersions(a.id)).toHaveLength(4)
+    // Lesbare Einträge: wer und was
+    const list = listVersionsDescribed(a.id)
+    const byV = new Map(list.map((v) => [v.version, v]))
+    expect(byV.get(1)!.summary).toBe('Erste Fassung, 3 Boards')
+    expect(byV.get(2)!.summary).toBe('Board geändert: Login')
+    expect(byV.get(2)!.author).toBe('Claude Code')
+    expect(byV.get(3)!.summary).toBe('Entfernt: Registrierung')
+    expect(byV.get(3)!.author).toBe('Du')
+    expect(byV.get(4)!.restoredFrom).toBe(1)
+    expect(byV.get(4)!.summary).toBe('Wiederhergestellt aus Version 1')
+  })
+
+  it('Ältere Version als neue Boards daneben legen ersetzt nichts', () => {
+    const a = make()
+    changeDesign(a.id, { setHtml: [{ id: 'startseite', html: page('START NEU') }] })
+    const v = addBoardsFromVersion(a.id, 1)
+    expect(v.version).toBe(3)
+    const names = v.manifest.boards.map((b) => b.name)
+    expect(names).toContain('Startseite')
+    expect(names).toContain('Startseite (Version 1)')
+    // Unveränderte Boards kommen nicht doppelt
+    expect(names).not.toContain('Login (Version 1)')
+    expect(() => addBoardsFromVersion(a.id, 3)).toThrow(/keine Boards/)
+    expect(readBoardHtml(a.id, 'startseite')).toContain('START NEU')
+    const old = v.manifest.boards.find((b) => b.name === 'Startseite (Version 1)')!
+    expect(readBoardHtml(a.id, old.id)).toContain('START')
+    expect(readBoardHtml(a.id, old.id)).not.toContain('START NEU')
+  })
+
+  it('Werkzeug-Änderungen tragen die Harness bzw. den Koordinator als Urheber', () => {
+    const a = make()
+    changeDesignForTool({ projectId, threadId: null }, a.id, { setHtml: [{ id: 'login', html: page('L3') }] }, 'Login')
+    expect(listVersions(a.id).find((v) => v.version === 2)!.author).toBe('Koordinator')
   })
 
   it('Ältere Version: Vorschau über @v<n> im Schema, Protokoll löst die Version auf', () => {

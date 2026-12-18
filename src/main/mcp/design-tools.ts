@@ -54,13 +54,13 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
     ),
     def(
       MCP_TOOL_NAMES.designSetBoard,
-      'Ersetzt das HTML eines Boards (vollständiges neues Dokument) und speichert das Design als neue Version. Andere Boards bleiben unverändert.',
+      'Ersetzt das HTML eines Boards (vollständiges neues Dokument) und speichert das Design als neue Version. Andere Boards bleiben unverändert. Für Korrekturen am selben Entwurf – will der Nutzer eine Alternative, lege sie mit design_add_board als Variante daneben an, statt das Board zu überschreiben.',
       { artifact_id: z.string().min(1), board_id: z.string().min(1), html: z.string().min(1), note: z.string().optional().describe('Kurz: was sich geändert hat') },
       (a) => text(changeDesignForTool(scope, a.artifact_id, { setHtml: [{ id: a.board_id, html: a.html }] }, a.note).text)
     ),
     def(
       MCP_TOOL_NAMES.designAddBoard,
-      'Fügt einem Design ein neues Board hinzu (neue Version). after: Board-ID, hinter der es eingefügt wird.',
+      'Fügt einem Design ein neues Board hinzu (neue Version). after: Board-ID, hinter der es eingefügt wird. Auch für Varianten: verlangt der Nutzer einen anderen Entwurf, bleibt das Alte stehen und der neue kommt als eigenes Board daneben (Name z. B. „Startseite – Variante 2: dunkel“, gleiche Gruppe).',
       { artifact_id: z.string().min(1), ...boardIn.shape, after: z.string().optional(), note: z.string().optional() },
       (a) => {
         const { artifact_id, note, ...board } = a

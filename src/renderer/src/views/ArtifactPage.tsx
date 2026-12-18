@@ -2,9 +2,10 @@
 // rechts „Kommentieren“ (Leiste mit Kommentaren) und „Chatten“ – das wechselt ins Projekt in die geteilte Ansicht:
 // Chat links (Thread, in dem das Artefakt entstand, sonst Projekt-Chat, jeweils mit Harness-Auswahl), Artefakt rechts als Tab.
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronLeft, Copy, Download, FolderInput, FolderKanban, FolderOpen, History, MessageSquare, MessagesSquare, Send, Trash2, Undo2, X } from 'lucide-react'
-import { PAGE_PIN_BOARD, type HubArtifact } from '@shared/api/hub'
-import { ArtifactDetail, CurrentPreview } from '../components/hub/ArtifactDetail'
+import { ChevronDown, ChevronLeft, Columns2, Copy, Download, Eye, FolderInput, FolderKanban, FolderOpen, History, LayoutGrid, MessageSquare, MessagesSquare, Redo2, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react'
+import { PAGE_PIN_BOARD, type ArtifactVersion, type HubArtifact } from '@shared/api/hub'
+import { ArtifactDetail, CurrentPreview, OldPreview } from '../components/hub/ArtifactDetail'
+import { ArtifactThumbnail } from '../components/hub/ArtifactThumbnail'
 import { MenuButton, type MenuEntry } from '../components/Menu'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { confirmDialog } from '../components/controls'
@@ -36,45 +37,118 @@ export function ArtifactPage({
   const project = s.projects.find((p) => p.id === artifact.projectId)
   const versions = useApi('hub.artifacts.versions', [artifact.id], (e) => e.type === 'project.updated')
   useEffect(() => versions.reload(), [artifact.version]) // eslint-disable-line react-hooks/exhaustive-deps
-  /** Rückgängig über die Sitzung hinaus: eine ältere Version als neue Version wiederherstellen (nichts geht verloren) */
-  const restore = async (v: number) => {
+  // Ansehen ist nur Ansehen: eine gewählte Version erscheint schreibgeschützt mit Band oben; nichts wird angelegt
+  const [viewing, setViewing] = useState<number | null>(null)
+  const [comparing, setComparing] = useState(false)
+  const [adding, setAdding] = useState(false)
+  // Wiederholen nach Rückgängig (nur in dieser Sitzung): Versionen, die zurückgenommen wurden
+  const [redo, setRedo] = useState<{ stack: number[]; at: number }>({ stack: [], at: 0 })
+  // Ändert jemand anderes (Harness, Koordinator) inzwischen, gilt Wiederholen nicht mehr
+  useEffect(() => {
+    if (redo.stack.length && artifact.version !== redo.at) setRedo({ stack: [], at: 0 })
+  }, [artifact.version, redo])
+  const sorted = [...(versions.data ?? [])].sort((x, y) => y.version - x.version)
+
+  /** Legt nur dann eine neue Version an, wenn sich der Inhalt wirklich ändert. Ergebnis: neue Versionsnummer, 0 = nichts angelegt. */
+  const restore = async (v: number, opts: { quiet?: boolean } = {}): Promise<number> => {
+    const before = artifact.version
     const next = await act('hub.artifacts.restoreVersion', artifact.id, v)
-    if (!next) return
+    if (!next) return 0
     setArtifact(next)
+    setViewing(null)
     onChanged()
-    toast.success(`Version ${v} wiederhergestellt – jetzt v${next.version}`)
+    if (next.version === before) toast.success(`Version ${v} entspricht schon dem aktuellen Stand – nichts angelegt`)
+    else if (!opts.quiet) toast.success(`Version ${v} wiederhergestellt – als neue Version ${next.version} gespeichert`)
+    return next.version !== before ? next.version : 0
   }
-  const versionMenu = (): MenuEntry[] => {
-    const list = [...(versions.data ?? [])].sort((x, y) => y.version - x.version)
-    // Eine wiederhergestellte Version zählt als die, aus der sie stammt – so geht Rückgängig schrittweise weiter zurück
-    const origin = (n: number): number => {
-      const m = /^Wiederhergestellt aus Version (\d+)$/.exec(list.find((v) => v.version === n)?.note ?? '')
-      return m && Number(m[1]) < n ? origin(Number(m[1])) : n
+  const restoreAsked = async (v: number) => {
+    const ok = await confirmDialog(`Der Inhalt von Version ${v} wird als neue Version ${artifact.version + 1} gespeichert. Die aktuelle Version ${artifact.version} bleibt im Verlauf erhalten.`, {
+      title: `Version ${v} wiederherstellen?`,
+      confirmLabel: 'Wiederherstellen'
+    })
+    if (ok) await restore(v)
+  }
+  // Eine wiederhergestellte Version zählt als die, aus der sie stammt – so geht Rückgängig schrittweise weiter zurück
+  const origin = (n: number): number => {
+    const from = sorted.find((v) => v.version === n)?.restoredFrom
+    return from && from < n ? origin(from) : n
+  }
+  const prev = sorted.find((v) => v.version < origin(artifact.version))
+  const undo = async () => {
+    if (!prev) return
+    const was = artifact.version
+    const next = await restore(prev.version, { quiet: true })
+    if (next) {
+      setRedo((r) => ({ stack: [...r.stack, origin(was)], at: next }))
+      toast.success(`Rückgängig: zurück auf den Stand von Version ${prev.version}`)
     }
-    const prev = list.find((v) => v.version < origin(artifact.version))
+  }
+  const redoTarget = redo.stack[redo.stack.length - 1]
+  const redoNow = async () => {
+    if (redoTarget === undefined) return
+    const next = await restore(redoTarget, { quiet: true })
+    if (!next) return // gescheitert oder schon gleich: Eintrag bleibt
+    toast.success(`Wiederholt: Stand von Version ${redoTarget}`)
+    setRedo((r) => ({ stack: r.stack.slice(0, -1), at: next }))
+  }
+
+  const versionEntry = (v: ArtifactVersion, withThumb: boolean): MenuEntry => ({
+    id: `v${v.version}`,
+    label: v.summary ?? (v.version === 1 ? 'Erste Fassung' : 'Neue Fassung'),
+    description: [`Version ${v.version}`, v.author, versionTime(v.createdAt)].filter(Boolean).join(' · '),
+    icon: withThumb ? (
+      <ArtifactThumbnail id={artifact.id} version={v.version} kind={v.kind} design={artifact.isDesign} className="h-7 w-9 flex-none overflow-hidden rounded border border-line" />
+    ) : undefined,
+    checked: v.version === (viewing ?? artifact.version),
+    hint: v.version === artifact.version ? 'aktuell' : undefined,
+    onSelect: () => setViewing(v.version === artifact.version ? null : v.version)
+  })
+  const versionMenu = (): MenuEntry[] => {
+    const groups = groupVersions(sorted)
+    let thumbs = 0
     return [
       {
-        label: prev ? `Letzte Änderung rückgängig` : 'Keine ältere Version',
-        hint: prev ? `→ v${prev.version}` : undefined,
+        label: prev ? 'Letzte Änderung rückgängig' : 'Nichts rückgängig zu machen',
+        hint: prev ? `zurück auf v${prev.version}` : undefined,
         icon: <Undo2 size={14} />,
         disabled: prev ? undefined : 'Es gibt erst eine Version',
-        onSelect: () => prev && void restore(prev.version)
+        onSelect: () => void undo()
       },
+      ...(redoTarget !== undefined ? [{ label: 'Wiederholen', hint: `wieder v${redoTarget}`, icon: <Redo2 size={14} />, onSelect: () => void redoNow() }] : []),
       { kind: 'separator' },
-      { kind: 'label', label: 'Version wiederherstellen' },
-      ...list.slice(0, 30).map(
-        (v): MenuEntry => ({
-          label: `v${v.version}${v.note ? ` · ${v.note}` : ''}`,
-          hint: agoShort(v.createdAt),
-          checked: v.version === artifact.version,
-          disabled: v.version === artifact.version ? 'Aktuelle Version' : undefined,
-          onSelect: () => void restore(v.version)
-        })
-      ),
+      { kind: 'label', label: 'Versionen – klicken zum Ansehen' },
+      ...groups.slice(0, 30).map((g): MenuEntry => {
+        if (g.list.length === 1) return versionEntry(g.list[0], thumbs++ < 6)
+        const first = g.list[0]
+        const last = g.list[g.list.length - 1]
+        return {
+          id: `g${first.version}`,
+          label: g.restores ? `${g.list.length}× wiederhergestellt` : (first.summary ?? 'Mehrere Änderungen'),
+          description: [`Versionen ${last.version}–${first.version}`, first.author, versionTime(first.createdAt)].filter(Boolean).join(' · '),
+          icon: thumbs++ < 6 ? <ArtifactThumbnail id={artifact.id} version={first.version} kind={first.kind} design={artifact.isDesign} className="h-7 w-9 flex-none overflow-hidden rounded border border-line" /> : undefined,
+          submenu: g.list.map((v) => versionEntry(v, false))
+        }
+      }),
       { kind: 'separator' },
-      { label: 'Alle Versionen ansehen …', icon: <History size={14} />, onSelect: () => setDetails(true) }
+      { label: 'Alle Versionen und Details …', icon: <History size={14} />, onSelect: () => setDetails(true) }
     ]
   }
+  // Pfeil hoch/runter blättert in der Vorschau durch die Versionen, Esc kehrt zur aktuellen zurück
+  useEffect(() => {
+    if (viewing === null) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.closest('input, textarea, [contenteditable="true"]') || document.querySelector('[role="dialog"], [role="menu"]'))) return
+      const idx = sorted.findIndex((v) => v.version === viewing)
+      if (e.key === 'Escape') setViewing(null)
+      else if (e.key === 'ArrowDown' && idx >= 0 && idx < sorted.length - 1) setViewing(sorted[idx + 1].version)
+      else if (e.key === 'ArrowUp' && idx > 0) setViewing(sorted[idx - 1].version === artifact.version ? null : sorted[idx - 1].version)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [viewing, sorted, artifact.version])
 
   const menu: MenuEntry[] = [
     { label: 'Versionen und Details', icon: <History size={14} />, onSelect: () => setDetails(true) },
@@ -169,10 +243,10 @@ export function ArtifactPage({
         <MenuButton
           items={versionMenu}
           label={`Versionen von ${artifact.title}`}
-          width={300}
+          width={340}
           className="ml-0.5 hidden h-7 flex-none items-center gap-0.5 rounded-md px-1.5 text-[12px] text-muted hover:bg-hover hover:text-ink md:flex"
         >
-          v{artifact.version} <ChevronDown size={11} />
+          {viewing !== null ? <Eye size={11} /> : null}v{viewing ?? artifact.version} <ChevronDown size={11} />
         </MenuButton>
         <span className="flex-1" />
         <button
@@ -193,8 +267,49 @@ export function ArtifactPage({
       </header>
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {viewing !== null && (
+            <VersionBand
+              version={viewing}
+              current={artifact.version}
+              at={sorted.find((v) => v.version === viewing)?.createdAt}
+              comparing={comparing}
+              canAddAsBoards={!!artifact.isDesign}
+              onBack={() => setViewing(null)}
+              onRestore={() => void restoreAsked(viewing)}
+              onCompare={() => setComparing((c) => !c)}
+              adding={adding}
+              onAddAsBoards={async () => {
+                if (adding) return
+                const v = viewing
+                setAdding(true)
+                const view = await act('hub.design.addFromVersion', artifact.id, v).finally(() => setAdding(false))
+                if (!view) return
+                const next = await act('hub.artifacts.list', artifact.projectId)
+                const a = next?.find((x) => x.id === artifact.id)
+                if (a) setArtifact(a)
+                setViewing(null)
+                onChanged()
+                toast.success(`Boards aus Version ${v} liegen jetzt neben dem aktuellen Stand (Version ${view.version})`)
+              }}
+            />
+          )}
           <ErrorBoundary label="Die Vorschau">
-            <CurrentPreview artifact={artifact} />
+            {viewing === null ? (
+              <CurrentPreview artifact={artifact} />
+            ) : comparing ? (
+              <div className="flex min-h-0 flex-1">
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col border-r border-line">
+                  <div className="border-b border-line-soft px-3 py-1.5 text-[12px] text-muted">Version {viewing}</div>
+                  <OldPreview key={viewing} artifactId={artifact.id} version={viewing} />
+                </div>
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  <div className="border-b border-line-soft px-3 py-1.5 text-[12px] text-muted">Aktuell: Version {artifact.version}</div>
+                  <CurrentPreview artifact={artifact} />
+                </div>
+              </div>
+            ) : (
+              <OldPreview key={viewing} artifactId={artifact.id} version={viewing} />
+            )}
           </ErrorBoundary>
         </div>
         {commentsOpen && <CommentsAside artifact={artifact} threadTitle={threadTitle} onClose={() => setCommentsOpen(false)} onChanged={onChanged} />}
@@ -344,5 +459,83 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
         </div>
       </div>
     </aside>
+  )
+}
+
+/** Genaue Zeit einer Version: heute nur Uhrzeit, sonst Datum und Uhrzeit. */
+function versionTime(iso: string): string {
+  const d = new Date(iso)
+  const today = new Date()
+  const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  if (d.toDateString() === today.toDateString()) return `heute ${time}`
+  const y = new Date(today)
+  y.setDate(today.getDate() - 1)
+  if (d.toDateString() === y.toDateString()) return `gestern ${time}`
+  return `${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })} ${time}`
+}
+
+/**
+ * Bündelt aufeinanderfolgende Versionen für das Menü: Wiederherstellungen hintereinander zu einem Eintrag, und
+ * Kleinst-Änderungen derselben Quelle kurz nacheinander (ein Zug der Harness bzw. eine Bearbeitungssitzung).
+ */
+export function groupVersions(sortedDesc: ArtifactVersion[]): { list: ArtifactVersion[]; restores: boolean }[] {
+  const out: { list: ArtifactVersion[]; restores: boolean }[] = []
+  for (const v of sortedDesc) {
+    const g = out[out.length - 1]
+    const last = g?.list[g.list.length - 1]
+    const restore = v.restoredFrom !== null
+    const near = last && Math.abs(Date.parse(last.createdAt) - Date.parse(v.createdAt)) < 10 * 60_000
+    if (g && last && g.restores === restore && (restore || (near && last.author !== null && last.author === v.author))) g.list.push(v)
+    else out.push({ list: [v], restores: restore })
+  }
+  return out
+}
+
+/** Band über einer angesehenen Version: wo man ist, und was man damit tun kann. Ansehen legt nichts an. */
+function VersionBand({
+  version,
+  current,
+  at,
+  comparing,
+  canAddAsBoards,
+  onBack,
+  onRestore,
+  onCompare,
+  onAddAsBoards,
+  adding
+}: {
+  version: number
+  current: number
+  at?: string
+  comparing: boolean
+  canAddAsBoards: boolean
+  onBack: () => void
+  onRestore: () => void
+  onCompare: () => void
+  onAddAsBoards: () => void
+  adding: boolean
+}) {
+  return (
+    <div role="status" className="flex flex-none flex-wrap items-center gap-2 border-b border-line bg-raised px-3 py-2 text-[13px]">
+      <Eye size={14} className="flex-none text-muted" />
+      <span className="min-w-0 flex-1 text-text2">
+        Du siehst <b className="font-medium text-ink">Version {version}</b>
+        {at ? ` von ${versionTime(at)}` : ''}. Aktuell ist Version {current}. Ansehen ändert nichts.
+      </span>
+      <Button size="sm" variant="ghost" onClick={onBack}>
+        Zurück zur aktuellen
+      </Button>
+      <Button size="sm" variant="ghost" aria-pressed={comparing} onClick={onCompare}>
+        <Columns2 size={13} /> {comparing ? 'Vergleich schließen' : 'Vergleichen'}
+      </Button>
+      {canAddAsBoards && (
+        <Button size="sm" disabled={adding} onClick={onAddAsBoards} title="Holt die Boards dieser Version als neue Boards in den aktuellen Stand – ersetzt nichts">
+          <LayoutGrid size={13} /> Als neue Seite daneben legen
+        </Button>
+      )}
+      <Button size="sm" variant="primary" onClick={onRestore}>
+        <RotateCcw size={13} /> Diese Version wiederherstellen
+      </Button>
+    </div>
   )
 }

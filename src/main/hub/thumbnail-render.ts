@@ -25,9 +25,13 @@ let chain: Promise<unknown> = Promise.resolve()
 const dataUrl = (file: string) => `data:image/png;base64,${readFileSync(file).toString('base64')}`
 
 /** Miniatur als data-URL; null = keine (Link, gelöscht, Rendern gescheitert) → die Oberfläche zeigt das Symbol der Art. */
-export function renderedThumbnail(id: string): Promise<string | null> {
-  const a = getRepo().getArtifact(id)
-  if (!a || a.kind === 'link') return Promise.resolve(null)
+export function renderedThumbnail(id: string, version?: number): Promise<string | null> {
+  const cur = getRepo().getArtifact(id)
+  if (!cur || cur.kind === 'link') return Promise.resolve(null)
+  // Ältere Version: nur, wo sie sich aus dem Versionsordner rendern lässt (HTML, Markdown, Design)
+  const old = version !== undefined && Number.isInteger(version) && version >= 1 && version < cur.version
+  if (old && cur.kind !== 'html' && cur.kind !== 'markdown' && !designDirOf(cur.kind, cur.path)) return Promise.resolve(null)
+  const a = old ? { ...cur, version: version! } : cur
   if (a.kind === 'image') {
     try {
       return Promise.resolve(artifactThumbnail(id))
@@ -61,7 +65,7 @@ export function renderedThumbnail(id: string): Promise<string | null> {
 async function renderTo(id: string, version: number, kind: string, path: string, dest: string): Promise<boolean> {
   mkdirSync(dirname(dest), { recursive: true })
   if (designDirOf(kind as never, path)) {
-    const v = readDesign(id)
+    const v = readDesign(id, version)
     const b = v.manifest.boards[0]
     if (!b) return false
     const w = Math.min(2400, b.width || 1440)

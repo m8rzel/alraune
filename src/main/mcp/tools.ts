@@ -16,7 +16,7 @@ import { effectivePermissions, permissionContext, rememberPermission, rememberPe
 import { addVersionFromText, designDirOf, ensureVersions, listComments, readArtifactText, replyComment, resolveComment } from '../hub/library'
 import { changeDesign, designCommentsText, designFilesFor, designSummaryText, readBoardHtml, readDesign, writeDesignFiles } from '../hub/design'
 import type { DesignBoardInput, DesignChange, DesignMode } from '@shared/api/hub'
-import { INBOX_PROJECT_ID } from '@shared/types'
+import { HARNESS_LABELS, INBOX_PROJECT_ID } from '@shared/types'
 import { artifactLink } from '@shared/artifact-links'
 import { PRODUCT_NAME } from '@shared/brand'
 
@@ -432,6 +432,13 @@ export function readArtifactForTool(projectId: string, artifactId: string, versi
   return `# ${t.title} (${t.id}, Version ${t.version}, ${t.format})${t.truncated ? ' – gekürzt auf 1 MB' : ''}\n\n${t.text}`
 }
 
+/** Wer über ein Werkzeug eine Version anlegt: die Harness des Threads bzw. der Koordinator. */
+function authorOf(scope: { threadId: string | null }): string {
+  if (!scope.threadId) return 'Koordinator'
+  const t = getRepo().getThread(scope.threadId)
+  return t ? HARNESS_LABELS[t.harness] : 'Thread'
+}
+
 /** Neue Version eines bestehenden Artefakts aus HTML oder Markdown. */
 export function updateArtifactForTool(
   scope: { projectId: string; threadId: string | null },
@@ -440,7 +447,7 @@ export function updateArtifactForTool(
 ): Artifact {
   artifactOfProject(scope.projectId, artifactId)
   if (!input.html && !input.markdown) throw new ToolError('html oder markdown angeben.')
-  const a = addVersionFromText(artifactId, input, input.note)
+  const a = addVersionFromText(artifactId, input, input.note, authorOf(scope))
   // Karte wie bei artifact_publish: Rolle und Thread vom Aufrufer, nicht vom Ersteller des Artefakts
   artifactCard(scope, a, `${a.title} · Version ${a.version}`)
   return a
@@ -521,7 +528,7 @@ export async function replyDesignCommentForTool(projectId: string, artifactId: s
 export function changeDesignForTool(scope: { projectId: string; threadId: string | null }, artifactId: string, change: DesignChange, note?: string): { text: string } {
   artifactOfProject(scope.projectId, artifactId)
   return asTool(() => {
-    const { view, added } = changeDesign(artifactId, change, note)
+    const { view, added } = changeDesign(artifactId, change, note, authorOf(scope))
     const a = getRepo().getArtifact(artifactId)!
     artifactCard(scope, a, `${a.title} · Version ${view.version}`)
     return { text: `Gespeichert: ${view.title} (${artifactId}) ist jetzt Version ${view.version}.${added.length ? ` Neue Boards: ${added.join(', ')}.` : ''} ${linkHint(a)}` }

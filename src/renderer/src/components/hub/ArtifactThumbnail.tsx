@@ -24,7 +24,7 @@ export function useArtifactThumbnail(id: string, version: number): [React.RefObj
   useEffect(() => {
     if (!seen) return
     let alive = true
-    invoke('hub.artifacts.thumbnail', id)
+    invoke('hub.artifacts.thumbnail', id, version)
       .then((d) => alive && setSrc(d))
       .catch(() => alive && setSrc(null))
     return () => {

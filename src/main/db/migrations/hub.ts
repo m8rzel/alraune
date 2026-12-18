@@ -213,5 +213,12 @@ export const migrations: FeatureMigration[] = [
   ALTER TABLE hub_artifact_comments ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;
   CREATE INDEX IF NOT EXISTS idx_hub_artifact_comments_parent ON hub_artifact_comments(parent_id);
   `
+  },
+  {
+    // Wer eine Version angelegt hat („Du“, Harness-Name, „Koordinator“); alte Versionen: unbekannt
+    name: 'hub-9-version-author',
+    sql: `
+  ALTER TABLE hub_artifact_versions ADD COLUMN author TEXT;
+  `
   }
 ]

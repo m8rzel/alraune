@@ -181,6 +181,12 @@ export interface ArtifactVersion {
   path: string
   note: string | null
   createdAt: string
+  /** Wer sie angelegt hat: „Du“, Harness-Name oder „Koordinator“; null = unbekannt (ältere Versionen) */
+  author: string | null
+  /** Was sich gegenüber der Version davor geändert hat (bei Designs aus den Boards ermittelt), sonst die Notiz */
+  summary: string | null
+  /** Wiederherstellung: aus welcher Version */
+  restoredFrom: number | null
 }
 
 /** Inhalt einer (älteren) Version für die Vorschau. */
@@ -718,7 +724,10 @@ export interface HubApi {
   'hub.artifacts.setSource': (artifactId: string, source: ArtifactSource) => HubArtifact
   'hub.artifacts.versions': (artifactId: string) => ArtifactVersion[]
   'hub.artifacts.uploadVersion': (artifactId: string, filePath: string, note?: string) => HubArtifact
+  /** Legt genau dann eine neue Version an, wenn sich der Inhalt wirklich ändert (sonst bleibt alles, wie es ist). */
   'hub.artifacts.restoreVersion': (artifactId: string, version: number) => HubArtifact
+  /** Design: Boards einer älteren Version als neue Boards in den aktuellen Stand holen (ersetzt nichts). */
+  'hub.design.addFromVersion': (artifactId: string, version: number) => DesignView
   'hub.artifacts.versionPreview': (artifactId: string, version: number) => ArtifactVersionPreview
   'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
   'hub.artifacts.comment': (artifactId: string, body: string, pin?: CommentPin, opts?: { draft?: boolean }) => ArtifactComment
@@ -754,7 +763,7 @@ export interface HubApi {
   /** Daten für die Artefakt-Karte im Verlauf; null = gelöscht. */
   'hub.artifacts.card': (artifactId: string) => ArtifactCardInfo | null
   /** Miniatur als data-URL (jede Art, beim ersten Anzeigen gerendert); null = keine → Symbol der Art. */
-  'hub.artifacts.thumbnail': (artifactId: string) => string | null
+  'hub.artifacts.thumbnail': (artifactId: string, version?: number) => string | null
   'hub.artifacts.rename': (artifactId: string, title: string) => HubArtifact
   /** Löscht nur den DB-Eintrag und den eigenen Artefakt-Ordner im Datenordner, nie Projektdateien. */
   'hub.artifacts.delete': (artifactId: string) => ArtifactDeleteResult
