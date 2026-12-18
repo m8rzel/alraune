@@ -27,6 +27,7 @@ import { assertProjectUnlocked } from '../services/locks'
 import { postMessage, pushCoordinatorNote, takeCoordinatorNotes } from './chat'
 import { buildCoordinatorSystemContext } from './prompt'
 import { coordinatorToolsSignature } from './tools'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export { COORDINATOR_ROLE } from './prompt'
 
@@ -166,7 +167,7 @@ export function buildCoordinatorHistory(messages: Message[], maxChars = 9000): s
   for (const m of messages) {
     if (!m.content.trim()) continue
     if (m.kind === 'text') {
-      const who = m.role === 'user' ? 'Nutzer' : m.role === 'coordinator' ? 'Koordinator' : m.role === 'thread' ? 'Thread' : 'Konrad'
+      const who = m.role === 'user' ? 'Nutzer' : m.role === 'coordinator' ? 'Koordinator' : m.role === 'thread' ? 'Thread' : PRODUCT_NAME
       lines.push(`${who}: ${clip(m.content.trim(), 900)}`)
     } else if (m.kind === 'thread_card') lines.push(`(Thread gestartet) ${clip(m.content, 200)}${m.meta.threadId ? ` [${String(m.meta.threadId)}]` : ''}`)
     else if (m.kind === 'decision_card') lines.push(`(Entscheidung) ${clip(m.content, 300)}`)
@@ -390,7 +391,7 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   try {
     mcp = getMcpEndpoint({ projectId, role: 'coordinator' })
   } catch {
-    postMessage({ projectId, role: 'system', kind: 'error', content: 'Die Konrad-Werkzeuge (MCP) sind gerade nicht erreichbar – ohne sie kann der Koordinator keine Threads starten. Bitte gleich noch einmal versuchen.' })
+    postMessage({ projectId, role: 'system', kind: 'error', content: `Die ${PRODUCT_NAME}-Werkzeuge (MCP) sind gerade nicht erreichbar – ohne sie kann der Koordinator keine Threads starten. Bitte gleich noch einmal versuchen.` })
     return
   }
 

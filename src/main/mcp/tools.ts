@@ -18,6 +18,7 @@ import { changeDesign, designCommentsText, designFilesFor, designSummaryText, re
 import type { DesignBoardInput, DesignChange, DesignMode } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { artifactLink } from '@shared/artifact-links'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export class ToolError extends Error {}
 
@@ -214,7 +215,7 @@ export async function requestPermission(
   }
   if (check.verdict === 'deny') {
     repo.addEvent('permission.auto', { toolName, verdict: 'deny', reason: check.reason, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
-    return { behavior: 'deny', message: `${check.reason}. (Projekt-Rechte in Konrad)` }
+    return { behavior: 'deny', message: `${check.reason}. (Projekt-Rechte in ${PRODUCT_NAME})` }
   }
   // Nur exakt gleiche Anfragen teilen sich eine Karte (gleicher Thread, gleiches Werkzeug, gleicher Input) – sonst gäbe
   // ein „Erlauben“ einen Befehl frei, den der Nutzer nie gesehen hat (z. B. „git push --force“ hinter „git push“).
@@ -449,7 +450,7 @@ export function updateArtifactForTool(
 
 /** Hinweis an die Harness in der Werkzeug-Antwort: Verweis, den sie am Anfang ihrer Antwort als Link setzt. */
 export function linkHint(a: { id: string; title: string }): string {
-  return `Verlinke das Ergebnis am Anfang deiner Antwort als Markdown-Link, genau so: [${a.title.replace(/[[\]]/g, '')}](${artifactLink(a.id)}) – der Nutzer öffnet es damit in Konrad. Zeig ihm keine Kennungen.`
+  return `Verlinke das Ergebnis am Anfang deiner Antwort als Markdown-Link, genau so: [${a.title.replace(/[[\]]/g, '')}](${artifactLink(a.id)}) – der Nutzer öffnet es damit in ${PRODUCT_NAME}. Zeig ihm keine Kennungen.`
 }
 
 const asTool = <T>(fn: () => T): T => {

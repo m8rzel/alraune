@@ -88,7 +88,7 @@ function Shortcuts() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [s])
-  // „Über Konrad“ aus dem App-Menü
+  // „Über Alraune“ aus dem App-Menü
   useEffect(() => onUiEvent((e) => e.type === 'app.about' && s.setDialog({ kind: 'about' })), [s])
   // ⌘W kommt als Menü-Befehl (greift auch im iframe): Dialog schließen, sonst aktiven Inhalts-Tab, sonst das Fenster
   useEffect(

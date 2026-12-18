@@ -8,6 +8,7 @@ import { getBrowserDriver, type PageState } from './driver'
 import { revokeGrant, sqliteGrantStore } from './grants-repo'
 import { BrowserToolError, parseTarget, SiteAccess, siteChoiceFromAnswer, siteOf, SITE_OPTIONS } from './origins'
 import { buildElementScript, buildSnapshotScript, formatSnapshot, sanitizeRawSnapshot, type ElementInfo } from './snapshot'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export interface BrowserScope {
   projectId: string
@@ -40,7 +41,7 @@ function who(scope: BrowserScope): string {
 function windowTitle(scope: BrowserScope): string {
   const t = scope.threadId ? getRepo().getThread(scope.threadId) : null
   const p = getRepo().getProject(scope.projectId)
-  return `Konrad-Browser – ${t?.title ?? p?.name ?? 'Projekt'}`
+  return `${PRODUCT_NAME}-Browser – ${t?.title ?? p?.name ?? 'Projekt'}`
 }
 
 /**
@@ -234,7 +235,7 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
   const label = info.name ? `„${clip(info.name, 60)}“` : ref
   if (info.sensitive)
     throw new BrowserToolError(
-      `${label} ist ein Passwort- oder Zahlungsfeld. Dort tippt Konrad nie. Bitte den Nutzer, das selbst im Browser-Fenster einzugeben.`
+      `${label} ist ein Passwort- oder Zahlungsfeld. Dort tippt ${PRODUCT_NAME} nie. Bitte den Nutzer, das selbst im Browser-Fenster einzugeben.`
     )
   const d = getBrowserDriver()
   if (info.isSelect) {
@@ -259,7 +260,7 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
   const typed = await d.evaluate<ElementInfo>(key, buildElementScript(ref, 'type', text), TIMEOUTS.script)
   const guard = (r: ElementInfo | null | undefined) => {
     if (!r?.found) throw new BrowserToolError(`Element ${ref} gibt es (nicht mehr). browser_snapshot erneut aufrufen.`)
-    if (r.sensitive) throw new BrowserToolError(`${label} ist (jetzt) ein Passwort- oder Zahlungsfeld. Dort tippt Konrad nie.`)
+    if (r.sensitive) throw new BrowserToolError(`${label} ist (jetzt) ein Passwort- oder Zahlungsfeld. Dort tippt ${PRODUCT_NAME} nie.`)
     if (!r.focused) throw new BrowserToolError(`Der Fokus liegt nicht auf ${label} (die Seite hat ihn umgelenkt). Nichts eingetippt; browser_snapshot erneut aufrufen.`)
   }
   guard(typed)

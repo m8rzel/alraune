@@ -28,6 +28,7 @@ import {
   ToolError,
   writeMemory
 } from './tools'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export interface McpScope {
   projectId: string
@@ -385,7 +386,7 @@ export async function startAppMcpServer(): Promise<RunningMcpServer> {
   if (running) return running
   running = await startMcpServer()
   setMcpEndpointResolver(running.endpoint)
-  console.log(`[mcp] Konrad-MCP-Server läuft auf 127.0.0.1:${running.port}`)
+  console.log(`[mcp] ${PRODUCT_NAME}-MCP-Server läuft auf 127.0.0.1:${running.port}`)
   return running
 }
 

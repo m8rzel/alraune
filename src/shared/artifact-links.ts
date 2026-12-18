@@ -1,4 +1,4 @@
-// Konrad-eigene Verweise auf Artefakte (optional auf ein Board eines Designs). Harnesses bekommen sie in den
+// App-eigene Verweise auf Artefakte (optional auf ein Board eines Designs). Harnesses bekommen sie in den
 // Werkzeug-Antworten und setzen sie als Markdown-Link; die Oberfläche öffnet sie in der App statt im Browser.
 
 // Intern statt mit dem sichtbaren Namen: Die Verweise stehen dauerhaft in Nachrichten und überleben Umbenennungen.

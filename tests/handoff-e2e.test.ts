@@ -374,7 +374,7 @@ describe('Gerätewechsel end-to-end', () => {
   })
   it('Netzfehler werden verständlich gemeldet', async () => {
     const refused = new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) })
-    expect(explainNetworkError(refused, 'Mac mini').message).toMatch(/^Übertragung zu Mac mini unterbrochen: Konrad dort ist nicht \(mehr\) erreichbar\. .*neuer Versuch setzt/)
+    expect(explainNetworkError(refused, 'Mac mini').message).toMatch(/^Übertragung zu Mac mini unterbrochen: Alraune dort ist nicht \(mehr\) erreichbar\. .*neuer Versuch setzt/)
     const reset = new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNRESET' }) })
     expect(explainNetworkError(reset, 'Mac mini').message).toContain('Verbindung abgebrochen (ECONNRESET)')
     const other = new Error('Konflikt: …')
@@ -388,6 +388,6 @@ describe('Gerätewechsel end-to-end', () => {
     await servers.pop()!.close()
     await expect(
       performHandoff({ repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadStub().control }, src.projectId, { baseUrl: url, name: 'Mac mini' })
-    ).rejects.toThrow(/Übertragung zu Mac mini unterbrochen: Konrad dort ist nicht \(mehr\) erreichbar/)
+    ).rejects.toThrow(/Übertragung zu Mac mini unterbrochen: Alraune dort ist nicht \(mehr\) erreichbar/)
   })
 })

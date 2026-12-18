@@ -196,7 +196,7 @@ async function startLoopback(
     if (u.searchParams.get('state') !== expectedState || (!err && !code)) {
       rejected++
       res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(page('Ungültige Rückleitung', 'Diese Antwort gehört nicht zur laufenden Anmeldung. Konrad wartet weiter.'))
+      res.end(page('Ungültige Rückleitung', `Diese Antwort gehört nicht zur laufenden Anmeldung. ${PRODUCT_NAME} wartet weiter.`))
       return
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
@@ -206,7 +206,7 @@ async function startLoopback(
       reject(new Error(`Anmeldung abgelehnt: ${err.slice(0, 80)}`))
       return
     }
-    res.end(page('Anmeldung abgeschlossen', 'Konrad ist jetzt angemeldet. Du kannst dieses Fenster schließen.'))
+    res.end(page('Anmeldung abgeschlossen', `${PRODUCT_NAME} ist jetzt angemeldet. Du kannst dieses Fenster schließen.`))
     resolve({ code: code!, state: u.searchParams.get('state') })
   })
   await new Promise<void>((res, rej) => {

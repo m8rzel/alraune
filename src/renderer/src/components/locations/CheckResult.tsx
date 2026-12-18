@@ -2,6 +2,7 @@ import type { LocationCheck, RemoteHarnessStatus } from '@shared/api/locations'
 import { HARNESS_LABELS } from '@shared/types'
 import { Pill } from '../ui'
 import { agoShort } from '../../lib/format'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const ok = { bg: 'var(--c-ok-bg)', fg: 'var(--c-ok)' }
 const bad = { bg: 'var(--c-danger-bg2)', fg: 'var(--c-danger)' }
@@ -43,7 +44,7 @@ export function CheckResult({ check }: { check: LocationCheck }) {
       <span className="selectable font-mono text-xs text-muted">{check.folderPath}</span>
       {check.detail && <span className="leading-normal text-[#A33A31]">{check.detail}</span>}
       {check.reachable && check.clis.length > 0 && !check.harnesses && (
-        <span className="text-xs leading-normal text-muted">Angemeldet sein müssen die CLIs am Ort selbst – Konrad kopiert keine Logins.</span>
+        <span className="text-xs leading-normal text-muted">Angemeldet sein müssen die CLIs am Ort selbst – {PRODUCT_NAME} kopiert keine Logins.</span>
       )}
     </div>
   )
@@ -66,7 +67,7 @@ export function RemoteHarnessList({ list }: { list: RemoteHarnessStatus[] }) {
           </div>
         )
       })}
-      <span className="text-xs leading-normal text-muted">Anmelden musst du dich am Ziel selbst – Konrad löst dort keinen Login aus.</span>
+      <span className="text-xs leading-normal text-muted">Anmelden musst du dich am Ziel selbst – {PRODUCT_NAME} löst dort keinen Login aus.</span>
     </div>
   )
 }

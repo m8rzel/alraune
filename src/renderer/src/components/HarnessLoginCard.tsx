@@ -7,6 +7,7 @@ import { invoke, useApi } from '../lib/api'
 import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { HarnessTile, Spinner } from './ui'
+import { PRODUCT_NAME } from '@shared/brand'
 
 /** Wie oft geprüft wird, solange eine Login-Karte sichtbar ist. */
 const RECHECK_MS = 5000
@@ -101,7 +102,7 @@ export function HarnessLoginCard({ hint, compact = false, className }: { hint: H
         {hint.optional ? ' Lokale Modelle über Ollama gehen auch ohne.' : ''}
       </span>
       <CommandLine command={hint.command} />
-      {!compact && <span className="text-xs text-muted">Konrad meldet dich nie selbst an. Sobald der Login fertig ist, erkennt die App das von allein.</span>}
+      {!compact && <span className="text-xs text-muted">{PRODUCT_NAME} meldet dich nie selbst an. Sobald der Login fertig ist, erkennt die App das von allein.</span>}
     </div>
   )
 }

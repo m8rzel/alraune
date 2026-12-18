@@ -7,6 +7,7 @@ import { act } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { Button, Field, inputCls, Modal } from '../ui'
 import { Select } from '../controls'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export type ImportMode = 'html' | 'file' | 'link'
 type Mode = ImportMode
@@ -104,7 +105,7 @@ export function ImportDialog({
             <input className={inputCls} placeholder="https://chatgpt.com/canvas/…" value={url} onChange={(e) => setUrl(e.target.value)} />
           </Field>
         ) : (
-          <Field label={mode === 'html' ? 'HTML-Datei' : 'Datei'} hint="Höchstens 50 MB. Wird in Konrad kopiert.">
+          <Field label={mode === 'html' ? 'HTML-Datei' : 'Datei'} hint={`Höchstens 50 MB. Wird in ${PRODUCT_NAME} kopiert.`}>
             <div className="flex items-center gap-2">
               <Button size="sm" onClick={() => void pick()}>
                 <FileUp size={13} /> Wählen …

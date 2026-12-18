@@ -10,6 +10,7 @@ import { git, runCmd } from './git'
 import { commitWorktreeChanges, postChatEvent } from './merge'
 import { isThreadActive } from '../threads/manager'
 import { stripArtifactLinks } from '@shared/artifact-links'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export const GH_LOGIN_COMMAND = 'gh auth login'
 
@@ -90,7 +91,7 @@ export async function prStatus(threadId: string): Promise<GhStatus> {
   }
   // Artefakt-Links funktionieren nur in der App → nur der Titel
   const summary = stripArtifactLinks(lastThreadText(threadId, wd.project.id))
-  base.body = `${summary.slice(0, 4000)}${summary ? '\n\n' : ''}---\nErstellt mit Konrad (Thread ${wd.thread.id}, Branch ${wd.branch}).`
+  base.body = `${summary.slice(0, 4000)}${summary ? '\n\n' : ''}---\nErstellt mit ${PRODUCT_NAME} (Thread ${wd.thread.id}, Branch ${wd.branch}).`
   const bin = ghBinary()
   base.ghInstalled = !!bin
   const remote = await githubRemote(wd.repoTop)

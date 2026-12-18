@@ -23,8 +23,8 @@ describe('Marke', () => {
     })
   })
 
-  it('Name sichtbar „Konrad“, intern „Leitstand“', () => {
-    expect(PRODUCT_NAME).toBe('Konrad')
+  it('Name sichtbar „Alraune“, intern „leitstand“', () => {
+    expect(PRODUCT_NAME).toBe('Alraune')
     expect(INTERNAL_NAME).toBe('leitstand')
   })
 
@@ -42,6 +42,26 @@ describe('Marke', () => {
             .forEach((line, i) => {
               if (/^\s*(\/\/|\*|\/\*)/.test(line) || internal.some((r) => r.test(line))) return
               if (/(?<![A-Za-z_])Leitstand(?![A-Za-z_])/.test(line)) hits.push(`${p.slice(root.length + 1)}:${i + 1}`)
+            })
+      }
+    }
+    walk(join(root, 'src'))
+    expect(hits).toEqual([])
+  })
+
+  it('der sichtbare Name steht nur in brand.ts: kein „Konrad“ oder „Alraune“ als fester Text', () => {
+    // Erlaubt: Kommentare und die Liste der eigenen App-Namen, die die App-Steuerung nie bedient
+    const hits: string[] = []
+    const walk = (dir: string): void => {
+      for (const f of readdirSync(dir)) {
+        const p = join(dir, f)
+        if (statSync(p).isDirectory()) walk(p)
+        else if (/\.tsx?$/.test(f) && !p.endsWith('shared/brand.ts'))
+          readFileSync(p, 'utf8')
+            .split('\n')
+            .forEach((line, i) => {
+              if (/^\s*(\/\/|\*|\/\*)/.test(line) || /^\s*'(alraune|konrad)',$/.test(line)) return
+              if (/(?<![A-Za-z_])(Konrad|Alraune)(?![A-Za-z_])/.test(line.replace(/\/\/.*$/, ''))) hits.push(`${p.slice(root.length + 1)}:${i + 1}`)
             })
       }
     }

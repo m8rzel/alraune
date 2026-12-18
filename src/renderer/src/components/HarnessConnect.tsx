@@ -9,6 +9,7 @@ import { toast } from '../lib/toast'
 import { CommandLine, HarnessLoginCard, useLoginRecheck } from './HarnessLoginCard'
 import { MenuButton, type MenuEntry } from './Menu'
 import { Button, HarnessTile, Modal } from './ui'
+import { PRODUCT_NAME } from '@shared/brand'
 
 /** Eigener CLI-Pfad je Harness: wählen (Dateidialog im Hauptprozess), entfernen, aktueller Wert. Auch im Onboarding. */
 export function useBinaryPicker(onChanged: () => void) {
@@ -116,8 +117,8 @@ function HarnessLoginDialog({ id, info, onClose }: { id: HarnessId; info: Harnes
           hint.data && <HarnessLoginCard hint={{ ...hint.data, optional: false }} />
         )}
         <span className="text-xs leading-normal text-muted">
-          „Terminal öffnen“ startet Terminal.app und legt den Befehl in die Zwischenablage – einfügen, Enter, im Browser bestätigen. Konrad führt den Login nicht selbst aus und speichert keine Zugangsdaten.
-          {opened && !loggedIn ? ' Sobald der Login fertig ist, erkennt Konrad das von allein.' : ''}
+          „Terminal öffnen“ startet Terminal.app und legt den Befehl in die Zwischenablage – einfügen, Enter, im Browser bestätigen. {PRODUCT_NAME} führt den Login nicht selbst aus und speichert keine Zugangsdaten.
+          {opened && !loggedIn ? ` Sobald der Login fertig ist, erkennt ${PRODUCT_NAME} das von allein.` : ''}
         </span>
       </div>
     </Modal>

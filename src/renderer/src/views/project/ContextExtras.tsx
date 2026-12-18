@@ -8,6 +8,7 @@ import { act, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Checkbox } from '../../components/controls'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
@@ -158,7 +159,7 @@ function CleanWorktreesDialog({ projectId, list, onClose, onDone }: { projectId:
     >
       <div className="flex flex-col gap-3 pt-1" data-testid="worktrees-clean-dialog">
         <span className="text-[13px] leading-normal text-muted">
-          Entfernt werden nur Konrad-Worktrees, die git kennt, die kein Thread mehr nutzt und die keine ungesicherten Änderungen haben. Die Branches bleiben im Repo, der Projektordner wird nicht angefasst.
+          Entfernt werden nur {PRODUCT_NAME}-Worktrees, die git kennt, die kein Thread mehr nutzt und die keine ungesicherten Änderungen haben. Die Branches bleiben im Repo, der Projektordner wird nicht angefasst.
         </span>
         <div className="flex flex-col gap-1.5">
           {list.map((w) => (

@@ -1,4 +1,4 @@
-# Marken und Logos in Konrad
+# Marken und Logos in Alraune
 
 ## Harness- und Anbieter-Logos
 
@@ -38,14 +38,14 @@ Neu erzeugen: beide Pakete per `npm pack` in einen Ordner holen, entpacken (als 
 
 CC0 (simple-icons) und MIT (lobe-icons) betreffen nur das Urheberrecht an den SVG-Daten; MIT verlangt bei einer Weitergabe den Lizenzhinweis von lobe-icons. **Markenrechte bleiben bei den Anbietern**
 (Anthropic, Google, OpenAI, xAI, OpenCode, Ollama, OpenRouter, GitHub, Docker, Tailscale); simple-icons weist in seinem `DISCLAIMER.md` ausdrücklich
-darauf hin; lobe-icons ebenso. Konrad ist für den privaten Gebrauch gedacht; solange es dabei bleibt, ist das unkritisch. **Bevor die App
+darauf hin; lobe-icons ebenso. Alraune ist für den privaten Gebrauch gedacht; solange es dabei bleibt, ist das unkritisch. **Bevor die App
 weitergegeben, veröffentlicht oder verkauft wird, sind die Markenrichtlinien der jeweiligen Anbieter zu
 prüfen** – insbesondere, ob die Logos in einem fremden Produkt zur Kennzeichnung der Anbindung genutzt
 werden dürfen und welche Mindestabstände, Farben und Hinweise vorgeschrieben sind.
 
-## App-Identität: Konrad
+## App-Identität: Alraune
 
-Die App heißt **Konrad** (nach Konrad Zuse; Entscheidung vom 17.12.2026, vorher „Leitstand“). Zeichen ist
+Die App heißt **Alraune** (Entscheidung vom 18.12.2026; davor „Konrad“ ab 17.12.2026, ursprünglich „Leitstand“). Zeichen ist
 **K1**, der Knoten aus drei Schlaufen in der Originalfassung (Design-Canvas „Namen und Logos“, Seite
 „Knoten & Blende“, Wahl vom 18.12.2026). Layout und Bedienung orientieren sich weiter an claude.ai; ein
 Claude- oder Anthropic-Logo wird nicht als App-Identität verwendet.
@@ -67,7 +67,7 @@ Claude- oder Anthropic-Logo wird nicht als App-Identität verwendet.
 
 ### Wortmarke
 
-„Konrad“ in **Space Grotesk**, Schnitt 600, Laufweite −2,5 %, lokal eingebettet über
+„Alraune“ in **Space Grotesk**, Schnitt 600, Laufweite −2,5 %, lokal eingebettet über
 `@fontsource-variable/space-grotesk` (kein Laden aus dem Netz; CSS-Variable `--font-brand`). Lockup:
 Zeichen links, etwa 1,15 × Schriftgröße hoch, Abstand ein Drittel der Schriftgröße (`BrandLockup`).
 Seitenleiste, Einrichtung und Über-Dialog nutzen das Lockup; Startseite und Chat das Zeichen allein.
@@ -129,9 +129,18 @@ Ablagen: `build/brand/konrad-icon-dark.{svg,png}`, `konrad-icon-light.{svg,png}`
 ### Name an einer Stelle
 
 `PRODUCT_NAME` in `src/shared/brand.ts` trägt Fenstertitel, App-Menü, Über-Dialog, Seitenleiste,
-Mitteilungen und OAuth-Anmeldung; `productName` in `electron-builder.yml` den Bundle-Namen. Fließtexte
-nennen „Konrad“ ausgeschrieben (der Test `tests/brand.test.ts` hält fest, dass sichtbar nirgends mehr
-„Leitstand“ steht – eine weitere Umbenennung findet so jede Stelle).
+Mitteilungen, OAuth-Anmeldung und alle Fließtexte der App (auch die Texte an Harnesses); `productName` in
+`electron-builder.yml` den Bundle-Namen. `tests/brand.test.ts` hält fest, dass im Code (`src/**/*.ts(x)`) weder
+„Leitstand“ noch „Konrad“/„Alraune“ als fester Text steht.
+
+Bei einer weiteren Umbenennung außer `PRODUCT_NAME` von Hand mitziehen:
+- `electron-builder.yml`: `productName` und die drei `NS*UsageDescription`
+- `native/dictation/Info.plist`: `CFBundleName` und die beiden Rechte-Texte
+- `src/renderer/index.html`: `<title>` (nur bis zum Start sichtbar, danach setzt `main.tsx` ihn aus `PRODUCT_NAME`)
+- `scripts/check-first-start.cjs`: Pfad zur App
+- `BLOCKED_APP_NAMES` in `src/main/accessibility/app-control.ts`: neuen Namen ergänzen, alte behalten
+- Doku (README, docs/)
+Der Dateiname `build/brand/konrad-k1.svg` bleibt (intern).
 
 ### Was intern weiter „leitstand“ heißt (bewusst)
 

@@ -10,6 +10,7 @@ import { nowIso } from '../db/db'
 import { requestDecisionAndWait } from '../mcp/tools'
 import { recordAppAction, recordAppControlActivity } from './activity'
 import { runAx, type AxRequest, type AxResponse } from './ax-backend'
+import { PRODUCT_NAME } from '@shared/brand'
 
 /** Früher für noch nicht gebaute Aktionen; bleibt für ältere Importe bestehen. */
 export class NotBuiltError extends Error {
@@ -26,7 +27,7 @@ export class AppControlBlocked extends AppControlDenied {}
 export class AppControlToolError extends Error {}
 
 export const SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
-export const SETTINGS_PATH = 'Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen → Konrad einschalten'
+export const SETTINGS_PATH = `Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen → ${PRODUCT_NAME} einschalten`
 
 /** Prüft die Bedienungshilfen-Berechtigung. Muss OHNE Nachfrage prüfen (isTrustedAccessibilityClient(false)). */
 export type TrustCheck = () => boolean
@@ -45,7 +46,7 @@ export function describeAppControl(input: { platform: string; trusted: boolean |
   const missing: string[] = []
   if (!supported) missing.push('App-Steuerung gibt es nur auf macOS.')
   else if (input.trusted === null) missing.push('Die Berechtigung lässt sich in dieser Umgebung nicht prüfen.')
-  else if (!input.trusted) missing.push(`Konrad hat keine Bedienungshilfen-Berechtigung. Der Nutzer muss sie selbst erteilen: ${SETTINGS_PATH}.`)
+  else if (!input.trusted) missing.push(`${PRODUCT_NAME} hat keine Bedienungshilfen-Berechtigung. Der Nutzer muss sie selbst erteilen: ${SETTINGS_PATH}.`)
   return { supported, trusted: supported && input.trusted === true, missing, actionsBuilt: true }
 }
 
@@ -102,7 +103,7 @@ export interface AppControlScope {
 // Unabhängig von jeder Freigabe, auch nicht als Rechte-Karte angeboten: sonst ließen sich die Rechte des Projekts
 // umgehen (Shell in einem Terminal, Freigaben in Leitstand selbst klicken, Systemeinstellungen, Passwörter).
 
-export const BLOCKED_MESSAGE = 'Diese App steuert Konrad grundsätzlich nicht.'
+export const BLOCKED_MESSAGE = `Diese App steuert ${PRODUCT_NAME} grundsätzlich nicht.`
 
 /** Bundle-IDs (klein); gesperrt bei Gleichheit oder als Präfix vor einem Punkt (z. B. com.github.electron.helper). */
 export const BLOCKED_BUNDLE_IDS = [
@@ -140,6 +141,7 @@ export const BLOCKED_BUNDLE_IDS = [
 
 /** Namen (klein), falls eine App ohne oder mit unbekannter Bundle-ID läuft. */
 export const BLOCKED_APP_NAMES = [
+  'alraune',
   'konrad',
   'leitstand',
   'electron',
@@ -229,7 +231,7 @@ function assertNotBlocked(scope: AppControlScope | null, app: Pick<AppInfo, 'nam
   const why = blockReason(app, selfInfoProvider(), apps)
   if (!why) return
   if (scope) recordAppAction(scope, { action: 'blocked', app: app.name, detail: BLOCKED_MESSAGE })
-  throw new AppControlBlocked(`${BLOCKED_MESSAGE} (${app.name}${why === 'self' ? ' – das ist Konrad selbst' : ''}) Nicht erneut versuchen und keine anderen Wege suchen.`)
+  throw new AppControlBlocked(`${BLOCKED_MESSAGE} (${app.name}${why === 'self' ? ` – das ist ${PRODUCT_NAME} selbst` : ''}) Nicht erneut versuchen und keine anderen Wege suchen.`)
 }
 
 // ---------- Erlaubnisse ----------
@@ -376,7 +378,7 @@ async function resolveApp(scope: AppControlScope, query: string): Promise<AppInf
   const app = matchApp(apps, query)
   if (!app)
     throw new AppControlToolError(
-      `Die App „${query}“ läuft nicht. Konrad startet keine Apps. Laufende Apps: ${apps
+      `Die App „${query}“ läuft nicht. ${PRODUCT_NAME} startet keine Apps. Laufende Apps: ${apps
         .map((a) => a.name)
         .slice(0, 30)
         .join(', ')}`
@@ -396,7 +398,7 @@ export async function listApps(scope: AppControlScope): Promise<AppInfo[]> {
 
 export function formatApps(apps: AppInfo[]): string {
   if (!apps.length) return 'Keine Apps mit Fenstern gefunden.'
-  return ['Laufende Apps (Name · Bundle-ID · PID):', ...apps.map((a) => `- ${a.name} · ${a.bundleId ?? '–'} · ${a.pid}${a.active ? ' · im Vordergrund' : ''}${a.hidden ? ' · ausgeblendet' : ''}${a.blocked ? ' · gesperrt (steuert Konrad grundsätzlich nicht)' : ''}`)].join('\n')
+  return ['Laufende Apps (Name · Bundle-ID · PID):', ...apps.map((a) => `- ${a.name} · ${a.bundleId ?? '–'} · ${a.pid}${a.active ? ' · im Vordergrund' : ''}${a.hidden ? ' · ausgeblendet' : ''}${a.blocked ? ` · gesperrt (steuert ${PRODUCT_NAME} grundsätzlich nicht)` : ''}`)].join('\n')
 }
 
 export async function focusApp(scope: AppControlScope, query: string, signal?: AbortSignal): Promise<string> {

@@ -6,6 +6,7 @@
 import { basename, dirname, isAbsolute, normalize, resolve, sep } from 'node:path'
 import type { NetworkPolicy, PermissionCheck, PermissionVerdict, ProjectPermissions } from '@shared/api/phase2'
 import { connectorPolicy, splitMcpToolName } from '@shared/connector-policy'
+import { PRODUCT_NAME } from '@shared/brand'
 
 // git diff/log/show/branch sind „ohne Rückfrage“, aber nur ohne gefährliche Optionen (--output, -D, -c … → gitRisk).
 export const DEFAULT_AUTO_ALLOW = [
@@ -946,7 +947,7 @@ export function analyzePart(part: string): PartInfo {
     if (INTERPRETER_RE.test(lname)) {
       info.interpreter = true
       info.opaque = true
-      hard(`${name} führt Code aus, den Konrad nicht prüfen kann`)
+      hard(`${name} führt Code aus, den ${PRODUCT_NAME} nicht prüfen kann`)
       return info
     }
     if (PACKAGE_RUNNERS.has(lname)) {

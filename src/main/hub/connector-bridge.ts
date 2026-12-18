@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import { redact } from './redact'
+import { PRODUCT_NAME } from '@shared/brand'
 
 /** Leerlauf, nach dem eine Sitzung (samt Prozess) endet; die Harness bekommt dann 404 und meldet sich neu an. */
 export const BRIDGE_IDLE_MS = 10 * 60_000
@@ -127,7 +128,7 @@ async function openSession(target: BridgeTarget): Promise<Session> {
       return
     }
     // Anfragen des Servers (Sampling, Rückfragen …) kann die Brücke nicht an die Harness weitergeben
-    if (isRequest(m)) void transport.send(rpcError(m.id, -32601, 'Über Konrad nicht verfügbar') as JSONRPCMessage).catch(() => undefined)
+    if (isRequest(m)) void transport.send(rpcError(m.id, -32601, `Über ${PRODUCT_NAME} nicht verfügbar`) as JSONRPCMessage).catch(() => undefined)
     // Benachrichtigungen des Servers (Fortschritt, geänderte Listen) gehen verloren – Antworten kommen trotzdem an
   }
   transport.onclose = () => {
@@ -241,7 +242,7 @@ export function closeThreadBridgeSessions(connectorId: string, threadId: string)
 
 /** Alle Sitzungen beenden (App-Ende). */
 export function closeAllBridgeSessions(): void {
-  for (const s of [...sessions.values()]) closeSession(s, 'Konrad wird beendet')
+  for (const s of [...sessions.values()]) closeSession(s, `${PRODUCT_NAME} wird beendet`)
 }
 
 /** Laufende Sitzungen (für Tests und die Anzeige). */

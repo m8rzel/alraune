@@ -41,6 +41,7 @@ import { setPendingWorkdirResolver } from '../hub/connector-proxy'
 import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, type Workdir } from './worktree'
 import { threadDiff } from '../review/diff'
 import { stripArtifactLinks } from '@shared/artifact-links'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export interface StartThreadOptions extends StartThreadInput {
   /** Bereits getroffene Routing-Entscheidung (sonst löst der Manager selbst auf). */
@@ -130,7 +131,7 @@ export function recoverCrashedThreads(): number {
       repo.updateMessage(m.id, { content: m.content.trim() ? m.content : '_(Text ging beim Beenden verloren)_', meta: { ...m.meta, streaming: false, interrupted: true } })
     }
     patchThread(t.id, { status: 'stopped', stepText: 'Unterbrochen (App wurde beendet)' })
-    statusLine(t, 'Lauf wurde unterbrochen, weil Konrad beendet wurde. Mit „Fortsetzen“ geht es weiter.')
+    statusLine(t, `Lauf wurde unterbrochen, weil ${PRODUCT_NAME} beendet wurde. Mit „Fortsetzen“ geht es weiter.`)
   }
   return crashed.length
 }
@@ -138,14 +139,14 @@ export function recoverCrashedThreads(): number {
 // ---------------------------------------------------------------------------------------------
 // System-Kontext
 
-const THREAD_RULES = `# Regeln für diesen Thread (Konrad)
-- Du arbeitest als Thread in Konrad. Der Nutzer sieht deinen Fortschritt in einer Übersicht.
+const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
+- Du arbeitest als Thread in ${PRODUCT_NAME}. Der Nutzer sieht deinen Fortschritt in einer Übersicht.
 - Lege zu Beginn eine kurze Checkliste mit dem Werkzeug mcp__leitstand__checklist_set an und halte sie aktuell (todo/doing/done).
 - Wenn du eine Entscheidung oder Information vom Nutzer brauchst, nutze mcp__leitstand__decision_request statt im Text zu fragen.
 - Wichtige, dauerhafte Erkenntnisse über das Projekt kannst du mit mcp__leitstand__memory_write festhalten.
 - Artefakte (Ergebnisse zum Ansehen: HTML-Seite, Bericht, Entwurf) gehören dem Projekt, nicht einer Harness: neu mit
   artifact_publish, bestehende mit artifact_list finden, mit artifact_read lesen und mit artifact_update als neue Version
-  speichern – nicht doppelt anlegen. Die Werkzeuge gehören zum Konrad-MCP-Server (je nach Harness heißen sie z. B.
+  speichern – nicht doppelt anlegen. Die Werkzeuge gehören zum ${PRODUCT_NAME}-MCP-Server (je nach Harness heißen sie z. B.
   mcp__leitstand__artifact_update oder leitstand__artifact_update). Nutze dafür nicht die Artefakt-Funktion eines
   Anbieter-Kontos.
 - Mehrseitige Designs (App-Screens wie Startseite/Login/Unterseiten, Folien, Themen zu einem Oberthema) als Design
@@ -156,9 +157,9 @@ const THREAD_RULES = `# Regeln für diesen Thread (Konrad)
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
 
-const THREAD_RULES_NO_MCP = `# Regeln für diesen Thread (Konrad)
-- Du arbeitest als Thread in Konrad. Der Nutzer sieht deinen Fortschritt in einer Übersicht.
-- Die Konrad-Werkzeuge (mcp__leitstand__*) sind in diesem Lauf nicht verfügbar. Führe deine Checkliste mit deinem eigenen Todo-Werkzeug, falls vorhanden.
+const THREAD_RULES_NO_MCP = `# Regeln für diesen Thread (${PRODUCT_NAME})
+- Du arbeitest als Thread in ${PRODUCT_NAME}. Der Nutzer sieht deinen Fortschritt in einer Übersicht.
+- Die ${PRODUCT_NAME}-Werkzeuge (mcp__leitstand__*) sind in diesem Lauf nicht verfügbar. Führe deine Checkliste mit deinem eigenen Todo-Werkzeug, falls vorhanden.
 {ABLAGE}
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
@@ -484,7 +485,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   try {
     mcp = getMcpEndpoint({ projectId: t.projectId, threadId: t.id })
   } catch {
-    statusLine(t, 'Konrad-Werkzeuge (MCP) sind gerade nicht erreichbar – der Thread läuft ohne Checkliste und Entscheidungen.')
+    statusLine(t, `${PRODUCT_NAME}-Werkzeuge (MCP) sind gerade nicht erreichbar – der Thread läuft ohne Checkliste und Entscheidungen.`)
   }
 
   const location = workLocationFor(project.location, t.worktreePath ?? project.path)
@@ -1098,7 +1099,7 @@ export async function waitForThreadIdle(threadId: string): Promise<void> {
 }
 
 /** Beim Beenden der App: alle Läufe anhalten (Status 'stopped', später fortsetzbar). */
-export async function stopAllThreads(reason = 'Konrad wurde beendet'): Promise<void> {
+export async function stopAllThreads(reason = `${PRODUCT_NAME} wurde beendet`): Promise<void> {
   void discardWarmRuns()
   await Promise.all([...active.keys()].map((id) => stopThread(id, { reason }).catch(() => {})))
 }

@@ -1,7 +1,7 @@
 // Echte Miniaturen für jedes Artefakt – eine Quelle für Bibliothek, Chat-Karte, Threads-Panel und Tabs.
 // HTML und Designs (erstes Board) laufen in einem unsichtbaren Fenster (Sandbox, ohne Preload, ohne Navigation) und
 // darin in einem <iframe sandbox="allow-scripts">: undurchsichtiger Ursprung, keine Dialoge, keine Rechte-Anfragen;
-// Netz sperrt die CSP des Artefakt-Schemas. Markdown und Code setzt Konrad selbst als HTML ohne Skripte. Dateien wie PDF,
+// Netz sperrt die CSP des Artefakt-Schemas. Markdown und Code setzt die App selbst als HTML ohne Skripte. Dateien wie PDF,
 // Tabellen oder Code rendert die Schnellansicht von macOS (qlmanage). Ergebnis: PNG je Artefakt und Version im
 // Ordner thumbs, erzeugt beim ersten Anzeigen, eins nach dem anderen im Hintergrund.
 import { BrowserWindow, nativeImage } from 'electron'
@@ -141,7 +141,7 @@ async function capture(url: string, width: number, height: number, dest: string,
 /** Schnellansicht (qlmanage) für Dateien; läuft lokal, ohne Netz und ohne Dialog. */
 function quickLook(file: string, dest: string): Promise<boolean> {
   if (process.platform !== 'darwin') return Promise.resolve(false)
-  const dir = mkdtempSync(join(tmpdir(), 'konrad-thumb-'))
+  const dir = mkdtempSync(join(tmpdir(), 'leitstand-thumb-'))
   return new Promise<boolean>((resolve) => {
     execFile('/usr/bin/qlmanage', ['-t', '-s', String(WIDTH), '-o', dir, file], { timeout: 8_000 }, () => {
       try {

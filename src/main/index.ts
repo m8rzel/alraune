@@ -31,7 +31,7 @@ import { discardWarmRuns, hasPendingNewChat, runningCount, stopAllThreads, warmR
 import { closeAllPtys } from './threads/pty'
 import { closeAllBridgeSessions } from './hub/connector-bridge'
 
-// Sichtbar heißt die App „Konrad“ (Bundle-Name). Intern bleibt sie „leitstand“: gleicher Datenordner unter
+// Sichtbar heißt die App PRODUCT_NAME (Bundle-Name, zuvor „Konrad“ und „Leitstand“). Intern bleibt sie „leitstand“: gleicher Datenordner unter
 // Application Support und gleicher Schlüsselbund-Eintrag („leitstand Safe Storage“) wie vor der Umbenennung –
 // muss vor allem anderen passieren, sonst legt Electron Ordner und Schlüssel unter dem neuen Namen an.
 if (app.isPackaged) {
@@ -155,7 +155,7 @@ app.whenReady().then(async () => {
   const { startServices } = await import('./services/startup')
   await startServices()
   installAppMenu((w) => mainWindows.has(w), () => {
-    // „Über Konrad“ auch ohne offenes Fenster: erst ein Hauptfenster zeigen (oder anlegen), dann den Dialog öffnen
+    // „Über …“ auch ohne offenes Fenster: erst ein Hauptfenster zeigen (oder anlegen), dann den Dialog öffnen
     const open = [...mainWindows].find((w) => !w.isDestroyed())
     const win = open ?? createWindow()
     if (open) open.show()

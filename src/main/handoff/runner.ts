@@ -9,6 +9,7 @@ import { newTransferId } from './peer-server'
 import { commitTransfer, fetchHello, fetchLock, sendBundle, type CommitResult, type SendResult } from './transfer'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { HANDOFF_PROTOCOL, PROJECT_HANDOFF_MIN_PROTOCOL } from './types'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export interface ThreadControl {
   running(projectId: string): string[]
@@ -70,7 +71,7 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
   const needed = scope ? HANDOFF_PROTOCOL : PROJECT_HANDOFF_MIN_PROTOCOL
   if (!(remoteProtocol >= needed))
     throw new Error(
-      `Konrad auf ${target.name} ist zu alt für diesen Gerätewechsel (Protokoll v${remoteProtocol || '?'}, nötig v${needed}${scope ? ' für Chats ohne Projekt' : ''}). Bitte Konrad dort zuerst aktualisieren – hier bleibt alles unverändert.`
+      `${PRODUCT_NAME} auf ${target.name} ist zu alt für diesen Gerätewechsel (Protokoll v${remoteProtocol || '?'}, nötig v${needed}${scope ? ' für Chats ohne Projekt' : ''}). Bitte ${PRODUCT_NAME} dort zuerst aktualisieren – hier bleibt alles unverändert.`
     )
 
   // Vorab: Hat das Ziel das Projekt aktiv und neuer? (Das Ziel prüft beim Angebot noch einmal; Chats ohne Projekt je Thread.)
@@ -135,6 +136,6 @@ export function explainNetworkError(raw: unknown, targetName: string): Error {
   if (err.name === 'TimeoutError') return new Error(`${targetName} antwortet nicht mehr (Zeitüberschreitung). Hier läuft alles weiter; ein neuer Versuch setzt die Übertragung fort.`)
   if (!(err instanceof TypeError) || err.message !== 'fetch failed') return err
   const code = (err.cause as { code?: string } | undefined)?.code
-  const what = code === 'ECONNREFUSED' ? 'Konrad dort ist nicht (mehr) erreichbar' : code ? `Verbindung abgebrochen (${code})` : 'Verbindung abgebrochen'
+  const what = code === 'ECONNREFUSED' ? `${PRODUCT_NAME} dort ist nicht (mehr) erreichbar` : code ? `Verbindung abgebrochen (${code})` : 'Verbindung abgebrochen'
   return new Error(`Übertragung zu ${targetName} unterbrochen: ${what}. Hier läuft alles weiter; ein neuer Versuch setzt die Übertragung fort.`)
 }

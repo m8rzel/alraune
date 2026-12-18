@@ -55,6 +55,7 @@ import { useProjectData } from './ProjectData'
 import { ArtifactCard } from './ArtifactCard'
 import { THREAD_TAB_EVENT, takeThreadTab, ThreadChanges } from './ThreadChanges'
 import { ThreadDetails } from './ThreadDetails'
+import { PRODUCT_NAME } from '@shared/brand'
 
 type Item = { type: 'msg'; m: Message } | { type: 'tools'; list: Message[] }
 
@@ -179,7 +180,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     if (loc !== 'local') {
       const where = loc.startsWith('ssh:') ? `auf ${loc.slice(4)}` : loc.startsWith('docker:') ? `im Container ${loc.slice(7)}` : loc
       if (!out.opencode && !warn.opencode) warn.opencode = `OpenCode läuft bisher nur lokal – ${where} bricht der Lauf ab`
-      if (!out.grok && !warn.grok) warn.grok = `Grok ${where} ohne Konrad-Werkzeuge (Checkliste, Entscheidungen, Artefakte)`
+      if (!out.grok && !warn.grok) warn.grok = `Grok ${where} ohne ${PRODUCT_NAME}-Werkzeuge (Checkliste, Entscheidungen, Artefakte)`
     }
     return [out, warn]
   }, [remoteCheck.data, sshLoc, project?.location])

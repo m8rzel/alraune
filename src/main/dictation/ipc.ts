@@ -6,6 +6,7 @@ import type { DictationAvailability } from '@shared/api/dictation'
 import { emitUi } from '../bus'
 import { handle } from '../ipc/handle'
 import { DictationController } from './controller'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const HELPER_NAME = 'leitstand-dictation'
 
@@ -19,7 +20,7 @@ export function dictationHelperPath(): string {
 
 function availability(): DictationAvailability {
   if (process.platform !== 'darwin') return { available: false, reason: 'Diktat gibt es nur unter macOS.' }
-  if (!existsSync(dictationHelperPath())) return { available: false, reason: app.isPackaged ? 'Diktat-Helfer fehlt in dieser Installation – bitte Konrad neu installieren.' : 'Diktat-Helfer fehlt (npm run build:native).' }
+  if (!existsSync(dictationHelperPath())) return { available: false, reason: app.isPackaged ? `Diktat-Helfer fehlt in dieser Installation – bitte ${PRODUCT_NAME} neu installieren.` : 'Diktat-Helfer fehlt (npm run build:native).' }
   return { available: true }
 }
 

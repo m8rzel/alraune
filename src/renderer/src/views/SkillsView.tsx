@@ -12,6 +12,7 @@ import { Checkbox, confirmDialog } from '../components/controls'
 import { act, invoke, useApi } from '../lib/api'
 import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
+import { PRODUCT_NAME } from '@shared/brand'
 
 
 function SkillDialog({ name, onClose, onSaved }: { name: string | null; onClose: () => void; onSaved: (s: Skill) => void }) {
@@ -108,7 +109,7 @@ function ImportSkillsDialog({ onClose, onDone }: { onClose: () => void; onDone: 
       }
     >
       <div className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
-        <p className="m-0 mb-1 text-xs text-muted">Gelesen aus den Skill-Ordnern von Claude Code, Codex, Gemini CLI und OpenCode. Konrad kopiert die Ordner in die eigene Bibliothek – die Quellen bleiben unverändert.</p>
+        <p className="m-0 mb-1 text-xs text-muted">Gelesen aus den Skill-Ordnern von Claude Code, Codex, Gemini CLI und OpenCode. {PRODUCT_NAME} kopiert die Ordner in die eigene Bibliothek – die Quellen bleiben unverändert.</p>
         {scan.loading && !scan.data && <Spinner />}
         {scan.data && items.length === 0 && <span className="text-[13px] text-muted">Keine Skills in den Ordnern der CLIs gefunden.</span>}
         {items.map((c) => {
@@ -148,7 +149,7 @@ export function SkillsView() {
     void act('hub.skills.setOffHarnesses', s.name, [...off]).then(list.reload)
   }
   const remove = async (s: Skill) => {
-    if (!(await confirmDialog(`Skill „${s.name}“ entfernen? Der Ordner wandert in „skills-entfernt“ im Konrad-Datenordner und lässt sich von dort zurückholen.`, { title: 'Skill entfernen', confirmLabel: 'Entfernen', danger: true }))) return
+    if (!(await confirmDialog(`Skill „${s.name}“ entfernen? Der Ordner wandert in „skills-entfernt“ im ${PRODUCT_NAME}-Datenordner und lässt sich von dort zurückholen.`, { title: 'Skill entfernen', confirmLabel: 'Entfernen', danger: true }))) return
     await act('hub.skills.delete', s.name)
     list.reload()
   }

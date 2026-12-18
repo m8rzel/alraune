@@ -90,6 +90,7 @@ import { PREF, setPref, usePref } from '../lib/prefs'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { ScheduleList } from './ScheduleView'
+import { PRODUCT_NAME } from '@shared/brand'
 
 /** Threads aller Projekte, für Reiter „Chats“ und „Thread öffnen“. */
 function useThreads(projectIds: string[]): Thread[] {
@@ -1056,7 +1057,7 @@ function DeleteDialog({ item, onClose, onDone }: { item: LibraryEntry; onClose: 
     >
       <p className="m-0 text-[13px] leading-normal text-text2">
         Entfernt den Eintrag aus der Bibliothek samt Versionen und Kommentaren
-        {item.docId || item.kind === 'link' ? '.' : ' und die Kopie im Konrad-Datenordner.'} Dateien in deinem Projektordner bleiben unberührt. Das lässt sich nicht rückgängig machen.
+        {item.docId || item.kind === 'link' ? '.' : ` und die Kopie im ${PRODUCT_NAME}-Datenordner.`} Dateien in deinem Projektordner bleiben unberührt. Das lässt sich nicht rückgängig machen.
       </p>
     </Modal>
   )

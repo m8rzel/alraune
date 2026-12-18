@@ -1,4 +1,5 @@
 // Lesbare Namen für Werkzeugaufrufe im Verlauf („Dateien auflisten“ statt „$ ls -la …“). Details erst beim Aufklappen.
+import { PRODUCT_NAME } from './brand'
 
 const SHELL: [RegExp, string][] = [
   [/^(ls|tree|eza|exa)\b/, 'Dateien auflisten'],
@@ -59,7 +60,7 @@ export function toolLabel(name: string, input?: unknown): string {
     return describeShell(Array.isArray(cmd) ? cmd.join(' ') : String(cmd ?? ''))
   }
   if (NAMED[n]) return NAMED[n]
-  if (n.startsWith('mcp__leitstand__')) return `Konrad: ${n.slice(16).replace(/_/g, ' ')}`
+  if (n.startsWith('mcp__leitstand__')) return `${PRODUCT_NAME}: ${n.slice(16).replace(/_/g, ' ')}`
   if (n.startsWith('mcp__')) {
     const [server, tool] = name.slice(5).split('__')
     return `${server}: ${(tool ?? '').replace(/_/g, ' ')}`

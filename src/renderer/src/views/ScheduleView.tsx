@@ -12,6 +12,7 @@ import { cx, relTime } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { confirmDialog, Select, TimeSelect } from '../components/controls'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const DAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -183,7 +184,7 @@ export function ScheduleList({ projectId = 'all', q = '', createSignal = 0 }: { 
       {list.loading && !list.data && <Spinner />}
       {list.data && all.length === 0 && (
         <Empty title="Noch nichts geplant" icon={<CalendarClock size={18} />}>
-          Wiederkehrende Aufträge, z. B. jeden Morgen einen Statusbericht oder freitags ein Abhängigkeits-Update. Verpasste Läufe holt Konrad beim nächsten Start einmal nach.
+          Wiederkehrende Aufträge, z. B. jeden Morgen einen Statusbericht oder freitags ein Abhängigkeits-Update. Verpasste Läufe holt {PRODUCT_NAME} beim nächsten Start einmal nach.
         </Empty>
       )}
       {list.data && all.length > 0 && tasks.length === 0 && <Empty title="Keine geplanten Aufgaben gefunden">Suche oder Projektfilter ändern.</Empty>}

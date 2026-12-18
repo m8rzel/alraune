@@ -332,7 +332,7 @@ describe('Werkzeug-Zusammenfassung', () => {
   it('kurze deutsche Beschreibungen', () => {
     expect(summarizeToolUse('Read', { file_path: '/a/b/c.ts' })).toBe('Liest c.ts')
     expect(summarizeToolUse('Edit', { file_path: '/a/b/c.ts' })).toBe('Ändert c.ts')
-    expect(summarizeToolUse('mcp__leitstand__decision_request', {})).toBe('Konrad: decision_request')
+    expect(summarizeToolUse('mcp__leitstand__decision_request', {})).toBe('Alraune: decision_request')
     expect(summarizeToolUse('Grep', { pattern: 'foo' })).toBe('Sucht „foo“')
   })
 })

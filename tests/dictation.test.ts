@@ -13,7 +13,7 @@ describe('parseHelperLine', () => {
   it('übersetzt Fehlercodes in deutsche Hinweise', () => {
     const e = parseHelperLine('{"type":"error","code":"mic_denied","message":"x"}')
     expect(e).toMatchObject({ kind: 'error', code: 'mic_denied' })
-    expect(e && e.kind === 'error' && e.message).toContain('Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → Konrad erlauben')
+    expect(e && e.kind === 'error' && e.message).toContain('Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → Alraune erlauben')
     expect(dictationErrorText('speech_denied')).toContain('Spracherkennung')
     expect(dictationErrorText('recognition_failed', 'Fehler X')).toBe('Fehler X')
   })
@@ -160,7 +160,7 @@ describe('DictationController', () => {
     await ended()
     expect(events.map((x) => x.e.kind)).toEqual(['error', 'end'])
     const err = events[0].e
-    expect(err.kind === 'error' && err.message).toMatch(/Mikrofon → Konrad erlauben/)
+    expect(err.kind === 'error' && err.message).toMatch(/Mikrofon → Alraune erlauben/)
   })
 
   it('Absturz ohne Ausgabe wird als Fehler gemeldet', async () => {

@@ -4,8 +4,8 @@
 <dict>
   <!-- In den Helfer eingebettet (__TEXT,__info_plist): macOS verlangt die Begründungen auch vom Prozess selbst. -->
   <key>CFBundleIdentifier</key><string>io.spacelane.leitstand.dictation</string>
-  <key>CFBundleName</key><string>Konrad Diktat</string>
-  <key>NSMicrophoneUsageDescription</key><string>Konrad nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Konrad wandelt dein Diktat mit der Spracherkennung von macOS in Text um.</string>
+  <key>CFBundleName</key><string>Alraune Diktat</string>
+  <key>NSMicrophoneUsageDescription</key><string>Alraune nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Alraune wandelt dein Diktat mit der Spracherkennung von macOS in Text um.</string>
 </dict>
 </plist>

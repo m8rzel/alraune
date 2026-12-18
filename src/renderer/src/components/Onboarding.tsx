@@ -17,6 +17,7 @@ import { GlobalPermissionsPanel } from './phase2/GlobalPermissions'
 import { HarnessLogo, HarnessStateDot, harnessName, harnessState, harnessStateLabel } from './HarnessLogo'
 import { Button, inputCls, Spinner } from './ui'
 import { BrandLockup } from './BrandMark'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const STEPS = ['Willkommen', 'Harnesses', 'Rechte', 'Erstes Projekt', 'Fertig'] as const
 
@@ -100,7 +101,7 @@ function Welcome({ onNext }: { onNext: () => void }) {
       <BrandLockup size={24} className="text-ink" />
       <h1 className="title-40">Willkommen{first ? `, ${first}` : ''}</h1>
       <p className="m-0 text-[15px] leading-relaxed text-text2">
-        Konrad führt deine Projekte mit einem Koordinator und verteilt die Arbeit auf deine KI-Abos: Claude Code, Codex, Gemini CLI, OpenCode und Grok Build – jeweils mit deinem eigenen Login.
+        {PRODUCT_NAME} führt deine Projekte mit einem Koordinator und verteilt die Arbeit auf deine KI-Abos: Claude Code, Codex, Gemini CLI, OpenCode und Grok Build – jeweils mit deinem eigenen Login.
       </p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[14px] text-text2">
         <li>1. Wir schauen, welche Harnesses installiert und angemeldet sind.</li>
@@ -137,7 +138,7 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
     <section className="flex flex-col gap-4">
       <h1 className="title-28">Deine Harnesses</h1>
       <p className="m-0 text-[14px] leading-relaxed text-text2">
-        Konrad nutzt die Kommandozeilen-Werkzeuge, die schon auf diesem Mac liegen. Angemeldet wird immer in deinem eigenen Terminal – Konrad meldet dich nie selbst an.
+        {PRODUCT_NAME} nutzt die Kommandozeilen-Werkzeuge, die schon auf diesem Mac liegen. Angemeldet wird immer in deinem eigenen Terminal – {PRODUCT_NAME} meldet dich nie selbst an.
       </p>
       {list.loading && !list.data && (
         <div className="flex justify-center py-6">

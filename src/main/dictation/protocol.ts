@@ -1,8 +1,9 @@
 // Ausgabe des Diktat-Helfers (NDJSON auf stdout) lesen und Fehlercodes in deutsche Hinweise übersetzen.
 import type { DictationEvent } from '@shared/api/dictation'
+import { PRODUCT_NAME } from '@shared/brand'
 
-const MIC_HINT = 'Mikrofon ist für Konrad gesperrt. Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → Konrad erlauben.'
-const SPEECH_HINT = 'Spracherkennung ist für Konrad gesperrt. Systemeinstellungen → Datenschutz & Sicherheit → Spracherkennung → Konrad erlauben.'
+const MIC_HINT = `Mikrofon ist für ${PRODUCT_NAME} gesperrt. Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → ${PRODUCT_NAME} erlauben.`
+const SPEECH_HINT = `Spracherkennung ist für ${PRODUCT_NAME} gesperrt. Systemeinstellungen → Datenschutz & Sicherheit → Spracherkennung → ${PRODUCT_NAME} erlauben.`
 
 /** Deutscher Text für einen Fehlercode des Helfers; detail = Meldung des Helfers. */
 export function dictationErrorText(code: string, detail?: string): string {

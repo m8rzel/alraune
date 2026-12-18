@@ -1,6 +1,7 @@
 // Zielgerät aus einer freien Angabe finden („mach auf dem Mac mini weiter“). Der Koordinator kennt die
 // genauen Tailscale-Namen („Mac mini von …“) nicht; deshalb erst exakt, dann tolerant, nie raten bei Mehrdeutigkeit.
 import type { Device } from '@shared/types'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export type DeviceMatch = { device: Device } | { error: string }
 
@@ -12,7 +13,7 @@ const norm = (s: string) =>
     .trim()
 
 function describe(d: Device): string {
-  const state = !d.online ? 'offline' : d.leitstandRunning ? 'Konrad läuft' : 'online, Konrad aus'
+  const state = !d.online ? 'offline' : d.leitstandRunning ? `${PRODUCT_NAME} läuft` : `online, ${PRODUCT_NAME} aus`
   return `„${d.name}“ (${state})`
 }
 

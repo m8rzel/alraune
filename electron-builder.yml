@@ -1,10 +1,10 @@
 # Paketierung als macOS-App (lokaler Gebrauch).
 # Signierung, Notarisierung und Auto-Update sind vorbereitet, aber aus:
 # dafür braucht es Marcels Apple-Developer-Konto (siehe docs/PAKETIERUNG.md).
-# Sichtbarer Name „Konrad“; Bundle-Kennung bleibt, damit erteilte macOS-Rechte (Mikrofon, Spracherkennung,
+# Sichtbarer Name „Alraune“ (zuvor Konrad, Leitstand); Bundle-Kennung bleibt, damit erteilte macOS-Rechte (Mikrofon, Spracherkennung,
 # Bedienungshilfen) weiter gelten. Datenordner und Schlüsselbund hält src/main/index.ts beim alten Namen.
 appId: io.spacelane.leitstand
-productName: Konrad
+productName: Alraune
 directories:
   output: dist
   buildResources: build
@@ -38,9 +38,9 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    NSAppleEventsUsageDescription: Konrad steuert auf deinen Wunsch andere Apps (Bedienungshilfen).
-    NSMicrophoneUsageDescription: Konrad nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.
-    NSSpeechRecognitionUsageDescription: Konrad wandelt dein Diktat mit der Spracherkennung von macOS in Text um.
+    NSAppleEventsUsageDescription: Alraune steuert auf deinen Wunsch andere Apps (Bedienungshilfen).
+    NSMicrophoneUsageDescription: Alraune nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.
+    NSSpeechRecognitionUsageDescription: Alraune wandelt dein Diktat mit der Spracherkennung von macOS in Text um.
   notarize: false
 # Auto-Update: Ziel vorbereitet, solange kein Feed existiert, wird nichts veröffentlicht.
 publish: null

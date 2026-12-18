@@ -8,6 +8,7 @@ import { Radio, RadioGroup } from '../controls'
 import { act, friendlyError, invoke } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const shellWord = (w: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`)
 /** Angezeigter Befehl; Docker bekommt -e NAME wie beim Installieren nur für Variablen mit Wert. */
@@ -114,12 +115,12 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
       <div className="flex flex-col gap-1.5 rounded-[10px] border border-line2 bg-raised p-3">
         <span className="flex items-center gap-1.5 text-xs font-medium text-text2">
           {opt.kind === 'remote' ? <Globe size={13} /> : <Package size={13} />}
-          {opt.kind === 'remote' ? 'Konrad verbindet sich mit' : 'Konrad startet beim Prüfen und in Threads'}
+          {opt.kind === 'remote' ? `${PRODUCT_NAME} verbindet sich mit` : `${PRODUCT_NAME} startet beim Prüfen und in Threads`}
         </span>
         <code className="block break-all font-mono text-[12px] text-ink">{commandLine(opt, values)}</code>
         <span className="text-[11px] leading-normal text-muted">
           {opt.kind === 'remote'
-            ? 'Zugangsdaten und Anmeldung bleiben in Konrad; Threads erreichen den Server über Konrad.'
+            ? `Zugangsdaten und Anmeldung bleiben in ${PRODUCT_NAME}; Threads erreichen den Server über ${PRODUCT_NAME}.`
             : `Lädt Code aus ${opt.registryType === 'npm' ? 'npm' : opt.registryType === 'pypi' ? 'PyPI' : opt.registryType === 'oci' ? 'der Container-Registry' : 'der Paketquelle'}${opt.version ? ` in Version ${opt.version}` : ''} – erst beim Prüfen oder wenn ein Thread den Connector nutzt, nicht jetzt.`}
         </span>
       </div>

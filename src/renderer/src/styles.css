@@ -11,7 +11,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Farbrollen (Konrad): neutrale Graustufen, ein Akzent (Signalblau #3E63FF), Statusfarben nur für Zustände.
+ * Farbrollen (Alraune): neutrale Graustufen, ein Akzent (Signalblau #3E63FF), Statusfarben nur für Zustände.
  * Hell = Standard, .dark = Dunkel. Komponenten nutzen nur diese Tokens (bg-surface, text-muted, border-line …),
  * Hover- und Auswahlstufen sind aus den Flächenstufen abgeleitet.
  */
@@ -150,7 +150,7 @@
   --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
   /* Überschriften: Space Grotesk 500, Laufweite −2,5 %, Stufen 64/40/28/20 */
   --font-display: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
-  /* Wortmarke „Konrad“: Space Grotesk 600 */
+  /* Wortmarke „Alraune“: Space Grotesk 600 */
   --font-brand: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
   /* Harness-Namen, kurze Labels, Zeitstempel */
   --font-label: 'Space Mono', ui-monospace, 'SF Mono', Menlo, monospace;

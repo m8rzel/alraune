@@ -12,6 +12,7 @@ import { BrandSvg, HarnessLogo } from './HarnessLogo'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from './HarnessModelEffortFields'
 import { Checkbox, Select } from './controls'
 import { RepoPicker } from './github/RepoPicker'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void; initialPath?: string }) {
   const s = useStore()
@@ -320,7 +321,7 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
         {devices.missing && <div className="rounded-xl border border-dashed border-[#D6D3CC] p-4 text-center text-[13px] text-muted">Der Gerätewechsel ist noch nicht verfügbar.</div>}
         {devices.data && others.length === 0 && (
           <div className="rounded-xl border border-dashed border-[#D6D3CC] p-4 text-center text-[13px] leading-normal text-muted">
-            Keine anderen Geräte gefunden. Konrad und Tailscale müssen auf dem Zielgerät laufen.
+            Keine anderen Geräte gefunden. {PRODUCT_NAME} und Tailscale müssen auf dem Zielgerät laufen.
           </div>
         )}
         <div className="flex flex-col gap-2">
@@ -343,7 +344,7 @@ export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: st
                 </span>
                 <span className="flex items-center gap-1.5 text-xs" style={{ color: ok ? 'var(--c-ok)' : 'var(--c-faint)' }}>
                   <span className="h-[7px] w-[7px] rounded-full" style={{ background: ok ? 'var(--c-ok)' : d.online ? 'var(--c-warn)' : 'var(--c-line3)' }} />
-                  {ok ? 'Konrad läuft' : d.online ? 'Online, Konrad aus' : 'Offline'}
+                  {ok ? `${PRODUCT_NAME} läuft` : d.online ? `Online, ${PRODUCT_NAME} aus` : 'Offline'}
                 </span>
               </button>
             )

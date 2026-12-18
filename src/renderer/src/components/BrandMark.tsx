@@ -1,4 +1,4 @@
-// Zeichen K1 und Wortmarke „Konrad“. Das Zeichen läuft in currentColor; die Lücken am Über-/Unterlauf sind echt
+// Zeichen K1 und Wortmarke (PRODUCT_NAME). Das Zeichen läuft in currentColor; die Lücken am Über-/Unterlauf sind echt
 // durchsichtig (Maske statt weißer Fläche), damit es auf jeder Fläche in Hell und Dunkel stimmt.
 import { useId } from 'react'
 import { MARK_HALO_WIDTH, MARK_INK_WIDTH, MARK_OVER_INK, MARK_PATHS, MARK_VIEWBOX, PRODUCT_NAME } from '@shared/brand'

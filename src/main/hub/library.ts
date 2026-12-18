@@ -11,6 +11,7 @@ import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { getDispatcher } from './dispatch'
+import { PRODUCT_NAME } from '@shared/brand'
 
 type Row = Record<string, any>
 const MAX_FILE_BYTES = 50 * 1024 * 1024
@@ -529,7 +530,7 @@ export interface ArtifactText {
 export function readArtifactText(artifactId: string, version?: number): ArtifactText {
   const a = requireArtifact(artifactId)
   const v = getVersion(artifactId, version ?? a.version)
-  if (v.kind === 'link') throw new Error('Ein Link hat keinen Inhalt in Konrad')
+  if (v.kind === 'link') throw new Error(`Ein Link hat keinen Inhalt in ${PRODUCT_NAME}`)
   if (designDirOf(v.kind, v.path)) throw new Error(`„${a.title}“ ist ein Design mit mehreren Boards – mit design_read lesen`)
   const file = join(artifactsRoot(), v.path)
   if (!file.startsWith(artifactsRoot()) || !existsSync(file)) throw new Error('Die Dateien dieser Version fehlen')

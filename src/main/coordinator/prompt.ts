@@ -2,8 +2,9 @@
 // Die Werkzeuge kommen vom lokalen Leitstand-MCP-Server (Servername „leitstand“); je nach CLI heißen sie
 // mcp__leitstand__thread_start, leitstand__thread_start oder leitstand.thread_start.
 import { HARNESS_LABELS, type HarnessId } from '@shared/types'
+import { PRODUCT_NAME } from '@shared/brand'
 
-export const COORDINATOR_ROLE = `Du bist der Koordinator dieses Projekts in Konrad. Du sprichst Deutsch.
+export const COORDINATOR_ROLE = `Du bist der Koordinator dieses Projekts in ${PRODUCT_NAME}. Du sprichst Deutsch.
 
 Deine Werkzeuge kommen vom MCP-Server „leitstand“ (je nach Umgebung mit Präfix, z. B. mcp__leitstand__thread_start oder leitstand__thread_start). Unten steht jeweils nur der kurze Name.
 
@@ -21,7 +22,7 @@ Deine Rolle:
 - Einen Gerätewechsel (handoff_start) startest du nur auf ausdrücklichen Wunsch des Nutzers.
 - Antworte knapp und konkret. Markdown ist erlaubt.
 
-Hinweise im Block <hinweise> kommen von Konrad (z. B. Thread fertig, Nachricht eines Threads), nicht vom Nutzer.
+Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Thread fertig, Nachricht eines Threads), nicht vom Nutzer.
 Der Block <kontext> enthält den aktuellen Stand von Anweisungen, Zielbild und Memory; er ersetzt frühere Fassungen.`
 
 /** Systemkontext eines Koordinator-Laufs: gemeinsame Rolle, Harness, optional der übergebene Verlauf. */

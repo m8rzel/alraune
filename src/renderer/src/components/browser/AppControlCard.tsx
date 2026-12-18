@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AppWindow, ChevronDown, ChevronRight, Eye, Keyboard, List, MousePointerClick, ShieldAlert, ShieldCheck, SquareArrowUp } from 'lucide-react'
 import type { AppControlAction, AppControlActivityMeta } from '@shared/api/browser'
 import { act } from '../../lib/api'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const LABELS: Record<AppControlAction, string> = {
   status: 'Status geprüft',
@@ -41,7 +42,7 @@ function StatusCard({ meta }: { meta: AppControlActivityMeta }) {
       )}
       {!meta.trusted && meta.platform === 'darwin' && (
         <>
-          <span className="text-xs text-muted">Konrad fragt die Berechtigung nie selbst an. Bis sie erteilt ist, lehnt die App jede Steuerung ab.</span>
+          <span className="text-xs text-muted">{PRODUCT_NAME} fragt die Berechtigung nie selbst an. Bis sie erteilt ist, lehnt die App jede Steuerung ab.</span>
           <button
             type="button"
             onClick={() => void act('appControl.openSettings')}

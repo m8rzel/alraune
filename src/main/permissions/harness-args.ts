@@ -7,6 +7,7 @@ import type { HarnessId } from '@shared/types'
 import { serverPolicy, splitMcpToolName, type ServerPolicy } from '@shared/connector-policy'
 import { levelOf } from './levels'
 import { isBlanketProgram, isNetworkCommand, isSimpleCommand, lexWords, normCmd, resolveProgram } from './rules'
+import { PRODUCT_NAME } from '@shared/brand'
 
 /** Stufe „Frei“ ohne jede Sperre (keine abgelehnten Muster/Werkzeuge, Netzwerk nicht „ablehnen“)? Dann darf die CLI alles selbst. */
 export function isUnrestrictedFree(perms: ProjectPermissions): boolean {
@@ -262,9 +263,9 @@ export function geminiReadonlyPolicy(perms: ProjectPermissions | null): string |
   const rule = (regex: string, decision: string, priority: number, msg?: string) =>
     ['[[rule]]', 'toolName = "run_shell_command"', `commandRegex = ${JSON.stringify(regex)}`, `decision = "${decision}"`, `priority = ${priority}`, ...(msg ? [`denyMessage = ${JSON.stringify(msg)}`] : []), ''].join('\n')
   return [
-    '# Konrad: lesende Befehle ohne Rückfrage (Stufe „Frei im Arbeitsordner“); Inhalte nur im Arbeitsordner',
+    `# ${PRODUCT_NAME}: lesende Befehle ohne Rückfrage (Stufe „Frei im Arbeitsordner“); Inhalte nur im Arbeitsordner`,
     rule(geminiReadonlyAllowRegex(), 'allow', 500),
-    rule(geminiReadonlyDenyRegex(), 'deny', 600, 'Konrad: In dieser Stufe nur Pfade relativ zum Arbeitsordner verwenden (kein /…, ~ oder ..). Absolute Pfade, auch innerhalb des Arbeitsordners, werden abgelehnt.')
+    rule(geminiReadonlyDenyRegex(), 'deny', 600, `${PRODUCT_NAME}: In dieser Stufe nur Pfade relativ zum Arbeitsordner verwenden (kein /…, ~ oder ..). Absolute Pfade, auch innerhalb des Arbeitsordners, werden abgelehnt.`)
   ].join('\n')
 }
 
@@ -419,23 +420,23 @@ export function enforcementFor(harness: HarnessId, perms: ProjectPermissions): H
 /** Was die Stufe „Frei“ bzw. „Frei im Arbeitsordner“ je Harness bedeutet (für die Rechte-Übersicht). */
 function levelNotes(harness: HarnessId, perms: ProjectPermissions): { enforced: string[]; notEnforced: string[] } {
   const free = levelOf(perms) === 'free'
-  const opaque = 'Inhalt von python -c, node -e, Skripten u. ä. wird nur grob nach Heikel-Wörtern durchsucht – was ein Skript selbst tut, prüft Konrad nicht. Rekursives Lesen über einem Elternordner (grep -r … ~, tar … ~) erfasst auch ~/.ssh ohne Karte'
+  const opaque = `Inhalt von python -c, node -e, Skripten u. ä. wird nur grob nach Heikel-Wörtern durchsucht – was ein Skript selbst tut, prüft ${PRODUCT_NAME} nicht. Rekursives Lesen über einem Elternordner (grep -r … ~, tar … ~) erfasst auch ~/.ssh ohne Karte`
   switch (harness) {
     case 'claude-code':
       if (free)
         return isUnrestrictedFree(perms)
           ? { enforced: ['Stufe „Frei“: Claude Code läuft mit --permission-mode bypassPermissions'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem (sudo, git push, Schlüssel …)'] }
-          : { enforced: ['Stufe „Frei“ mit Sperren: jede Anfrage geht über Konrad, das alles außer Abgelehntem ohne Karte erlaubt'], notEnforced: [] }
+          : { enforced: [`Stufe „Frei“ mit Sperren: jede Anfrage geht über ${PRODUCT_NAME}, das alles außer Abgelehntem ohne Karte erlaubt`], notEnforced: [] }
       return {
         enforced: [
-          'Stufe „Frei im Arbeitsordner“: Anfragen gehen über Konrad und laufen ohne Karte – eine Karte kommt nur bei Heiklem',
-          ...(perms.sensitive?.credentials !== false ? ['Lesen außerhalb des Arbeitsordners geht über Konrad (Schlüssel und Anmeldedaten werden gefragt)'] : [])
+          `Stufe „Frei im Arbeitsordner“: Anfragen gehen über ${PRODUCT_NAME} und laufen ohne Karte – eine Karte kommt nur bei Heiklem`,
+          ...(perms.sensitive?.credentials !== false ? [`Lesen außerhalb des Arbeitsordners geht über ${PRODUCT_NAME} (Schlüssel und Anmeldedaten werden gefragt)`] : [])
         ],
         notEnforced: [opaque]
       }
     case 'opencode':
       if (free) return { enforced: ['Stufe „Frei“: OpenCode darf Shell, Schreiben, fremde Ordner und Netzwerk selbst (abgelehnte Muster bleiben gesperrt)'], notEnforced: [] }
-      return { enforced: ['Stufe „Frei im Arbeitsordner“: Anfragen laufen ohne Karte über Konrad, Karte nur bei Heiklem'], notEnforced: [opaque] }
+      return { enforced: [`Stufe „Frei im Arbeitsordner“: Anfragen laufen ohne Karte über ${PRODUCT_NAME}, Karte nur bei Heiklem`], notEnforced: [opaque] }
     case 'codex':
       if (free) return { enforced: ['Stufe „Frei“: ohne Sandbox (danger-full-access)'], notEnforced: ['Keine Rückfrage, auch nicht bei Heiklem'] }
       return {
@@ -474,7 +475,7 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         harness,
         level: 'full',
         enforced: [
-          'Jeder Shell-Befehl und jeder Schreibzugriff geht über die Rückfrage bei Konrad (Muster „ohne Rückfrage“ ohne Karte)',
+          `Jeder Shell-Befehl und jeder Schreibzugriff geht über die Rückfrage bei ${PRODUCT_NAME} (Muster „ohne Rückfrage“ ohne Karte)`,
           'Abgelehnte Muster zusätzlich als --disallowedTools',
           'Erlaubte Ordner als --add-dir, andere Ordner mit Rückfrage',
           'Ausführungsrelevante Dateien (.git/, Hooks, .envrc …) immer mit Rückfrage',
@@ -483,7 +484,7 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         ],
         notEnforced: [
           // Echt geprüft: permissions.allow aus .claude/settings.local.json des Projektordners greift im Worktree-Thread
-          'Freigaben („permissions.allow“) aus ~/.claude/settings.json sowie aus .claude/settings.json und .claude/settings.local.json des Projekts gelten in Claude Code weiter und laufen ohne Karte an Konrad vorbei'
+          `Freigaben („permissions.allow“) aus ~/.claude/settings.json sowie aus .claude/settings.json und .claude/settings.local.json des Projekts gelten in Claude Code weiter und laufen ohne Karte an ${PRODUCT_NAME} vorbei`
         ]
       }
     case 'opencode':
@@ -492,15 +493,15 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
         // nicht „full“: ein erlaubter Shell-Befehl kann das Server-Passwort lesen (siehe notEnforced)
         level: 'partial',
         enforced: [
-          'Rückfrage je Shell-Befehl, Schreibzugriff, Netzwerk und Ordner außerhalb über Konrad (permission.asked)',
+          `Rückfrage je Shell-Befehl, Schreibzugriff, Netzwerk und Ordner außerhalb über ${PRODUCT_NAME} (permission.asked)`,
           'Abgelehnte Muster direkt in der OpenCode-Konfiguration gesperrt',
           'Ausführungsrelevante Dateien (.git/, Hooks, .envrc …) immer mit Rückfrage',
-          'Connector-Werkzeuge über die permission-Konfiguration (<connector>_*: fragen/erlauben/ablehnen), Rückfrage bei Konrad'
+          `Connector-Werkzeuge über die permission-Konfiguration (<connector>_*: fragen/erlauben/ablehnen), Rückfrage bei ${PRODUCT_NAME}`
         ],
         notEnforced: [
           // Live geprüft (OpenCode 1.19.6): `ps -E -ww -p $PPID` aus einem Shell-Befehl zeigt die Start-Umgebung des Servers
-          'Server-Passwort von „opencode serve“: OpenCode nimmt es nur per Umgebungsvariable; Konrad entfernt es zwar aus der Umgebung der Shell-Befehle, ein erlaubter Shell-Befehl kann es aber per „ps -E“ lesen und damit die OpenCode-API steuern (z. B. eigene Rückfragen selbst beantworten)',
-          'Geheimnisse der Connectors und das Konrad-Token liegen während des Laufs in 0600-Dateien, deren Pfade in OPENCODE_CONFIG_CONTENT stehen – ein erlaubter Shell-Befehl kann sie lesen'
+          `Server-Passwort von „opencode serve“: OpenCode nimmt es nur per Umgebungsvariable; ${PRODUCT_NAME} entfernt es zwar aus der Umgebung der Shell-Befehle, ein erlaubter Shell-Befehl kann es aber per „ps -E“ lesen und damit die OpenCode-API steuern (z. B. eigene Rückfragen selbst beantworten)`,
+          `Geheimnisse der Connectors und das ${PRODUCT_NAME}-Token liegen während des Laufs in 0600-Dateien, deren Pfade in OPENCODE_CONFIG_CONTENT stehen – ein erlaubter Shell-Befehl kann sie lesen`
         ]
       }
     case 'codex':
@@ -553,7 +554,7 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
           'Keine Rückfrage möglich (Ausgabe ist nur lesend): „Immer fragen“ wirkt wie „abgelehnt“',
           'Ein Muster „ohne Rückfrage“ ohne Argumente (z. B. nur „npm test“) greift nur mit Zusatzargumenten – sonst lehnt Grok ab',
           'Lesen geht überall: Grok führt Nur-lese-Werkzeuge und Nur-lese-Shell-Befehle (ls, cat, git log …) in jedem Modus ohne Freigabe aus, auch außerhalb des Projekts',
-          'Konrad-Werkzeuge und Connectors stehen Grok nicht zur Verfügung (keine Laufzeit-Anbindung von MCP-Servern ohne Änderung an ~/.grok); MCP-Server aus der eigenen Grok-Konfiguration bleiben aktiv',
+          `${PRODUCT_NAME}-Werkzeuge und Connectors stehen Grok nicht zur Verfügung (keine Laufzeit-Anbindung von MCP-Servern ohne Änderung an ~/.grok); MCP-Server aus der eigenen Grok-Konfiguration bleiben aktiv`,
           ...(perms.network === 'ask' && levelOf(perms) === 'ask' ? ['„Netzwerk: fragen“ wird zu „aus“'] : [])
         ]
       }

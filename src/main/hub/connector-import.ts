@@ -15,6 +15,7 @@ import type { ConnectorImportCandidate, ConnectorImportResult, ConnectorView } f
 import { getRepo } from '../context'
 import { listConnectors, saveConnector } from './connectors'
 import { ConfigSyntaxError, parseJson, parseJsonc, parseTomlLite } from './toml-lite'
+import { PRODUCT_NAME } from '@shared/brand'
 
 type Source = ConnectorImportCandidate['source']
 type Val = { raw: string; value: string | null; refs: string[] }
@@ -244,7 +245,7 @@ function readCodex(ctx: ImportContext): RawServer[] {
       headers.Authorization = { ...v, raw: `Bearer $${def.bearer_token_env_var}`, value: v.value === null ? null : `Bearer ${v.value}` }
     }
     if (def.cwd) warnings.push('Eigener Arbeitsordner (cwd) wird nicht übernommen')
-    if (def.enabled_tools || def.disabled_tools || def.tools) warnings.push('Werkzeug-Auswahl/-Freigaben der Quelle werden nicht übernommen (Rechte je Projekt in Konrad)')
+    if (def.enabled_tools || def.disabled_tools || def.tools) warnings.push(`Werkzeug-Auswahl/-Freigaben der Quelle werden nicht übernommen (Rechte je Projekt in ${PRODUCT_NAME})`)
     out.push({
       source: 'codex',
       origin,
@@ -279,7 +280,7 @@ function readGrok(ctx: ImportContext): RawServer[] {
       }
       if (def.bearer_token_file) warnings.push('bearer_token_file (Token aus Datei) wird nicht übernommen')
       if (def.cwd) warnings.push('Eigener Arbeitsordner (cwd) wird nicht übernommen')
-      if (def.tool_timeouts || def.tools) warnings.push('Werkzeug-Einstellungen der Quelle werden nicht übernommen (Rechte je Projekt in Konrad)')
+      if (def.tool_timeouts || def.tools) warnings.push(`Werkzeug-Einstellungen der Quelle werden nicht übernommen (Rechte je Projekt in ${PRODUCT_NAME})`)
       out.push({
         source: 'grok',
         origin,

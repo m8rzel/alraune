@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { DictationEvent } from '@shared/api/dictation'
 import { LineSplitter, dictationErrorText, parseHelperLine } from './protocol'
 import { DictationTranscript } from './transcript'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export interface HelperCommand {
   cmd: string
@@ -99,7 +100,7 @@ export class DictationController {
         emit({ kind: 'error', code: 'crashed', message: dictationErrorText('crashed', `Diktat-Helfer ließ sich nicht starten: ${spawnError.message}`) })
       else if (!session.done && !session.stopping && (code !== 0 || signal)) {
         // SIGABRT ohne Ausgabe: meist der Datenschutz-Abbruch von macOS (Begründung fehlt in der Info.plist der startenden App)
-        const why = signal === 'SIGABRT' || code === 134 ? ' macOS hat den Zugriff abgebrochen – läuft Konrad als gepackte App?' : ''
+        const why = signal === 'SIGABRT' || code === 134 ? ` macOS hat den Zugriff abgebrochen – läuft ${PRODUCT_NAME} als gepackte App?` : ''
         const tail = stderr.trim().split('\n').pop()
         emit({
           kind: 'error',

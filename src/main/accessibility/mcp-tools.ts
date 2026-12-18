@@ -8,6 +8,7 @@ import { MCP_TOOL_NAMES } from '../mcp/endpoint'
 import { ToolError } from '../mcp/tools'
 import { AppControlDenied, AppControlToolError, axPress, axTree, axType, focusApp, formatApps, listApps } from './app-control'
 import { AxBackendError } from './ax-backend'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export interface AppControlToolScope {
   projectId: string | null
@@ -38,7 +39,7 @@ export function registerAppControlMcpTools(server: McpServer, scope: AppControlT
     MCP_TOOL_NAMES.appList,
     {
       description:
-        'Listet die laufenden Mac-Apps mit Fenstern (Name, Bundle-ID, PID). Braucht die Bedienungshilfen-Berechtigung von Konrad; fehlt sie, kommt eine klare Ablehnung – dann nicht weiter versuchen.',
+        `Listet die laufenden Mac-Apps mit Fenstern (Name, Bundle-ID, PID). Braucht die Bedienungshilfen-Berechtigung von ${PRODUCT_NAME}; fehlt sie, kommt eine klare Ablehnung – dann nicht weiter versuchen.`,
       inputSchema: {}
     },
     async () => run(async () => text(formatApps(await listApps(s))))
@@ -47,7 +48,7 @@ export function registerAppControlMcpTools(server: McpServer, scope: AppControlT
   server.registerTool(
     MCP_TOOL_NAMES.appFocus,
     {
-      description: 'Holt eine laufende App nach vorn. Vor der ersten Nutzung einer App fragt Konrad den Nutzer (der Aufruf wartet). Startet keine Apps.',
+      description: `Holt eine laufende App nach vorn. Vor der ersten Nutzung einer App fragt ${PRODUCT_NAME} den Nutzer (der Aufruf wartet). Startet keine Apps.`,
       inputSchema: { app }
     },
     async ({ app: a }, extra) => run(async () => text(await focusApp(s, a, extra.signal)))

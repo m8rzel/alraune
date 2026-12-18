@@ -8,6 +8,7 @@ import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Button, Field, inputCls, Modal, Spinner, textareaCls } from '../ui'
 import { Radio, RadioGroup, Select } from '../controls'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const STATUS_LETTER: Record<DiffFileSummary['status'], { l: string; cls: string; label: string }> = {
   added: { l: 'A', cls: 'text-ok', label: 'hinzugefügt' },
@@ -327,7 +328,7 @@ export function PrDialog({ thread, onClose }: { thread: Thread; onClose: () => v
               </Button>
             </div>
           )}
-          {st.loginCommand && <span className="text-xs text-muted">Konrad meldet sich nie selbst bei gh an. Führe den Befehl im Terminal aus und öffne den Dialog dann erneut.</span>}
+          {st.loginCommand && <span className="text-xs text-muted">{PRODUCT_NAME} meldet sich nie selbst bei gh an. Führe den Befehl im Terminal aus und öffne den Dialog dann erneut.</span>}
         </div>
       )}
       {st && url === null && st.available && (

@@ -19,6 +19,7 @@ import { INBOX_PROJECT_ID } from '@shared/types'
 import { checkFreeSpace, clearBlobDir, computeMissing, importBundle, planImport, schemaGaps, type ImportResult } from './bundle'
 import { formatBytes, sha256File } from './files'
 import { CHUNK_SIZE, HANDOFF_PROTOCOL, type BundleData, type ImportPlan, type ManifestEntry, type PeerIdentity, type PeerVerifier, type TargetRoots } from './types'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export interface PeerServerOptions {
   /** Eigene Tailscale-IPv4 (Tests: 127.0.0.1). */
@@ -122,7 +123,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       if (gaps.length)
         refuse(new HttpError(
           409,
-          `Konrad auf ${opts.deviceName} ist älter als auf ${data.sourceDevice} und kann nicht alles speichern (${gaps.slice(0, 6).join(', ')}${gaps.length > 6 ? ' …' : ''}). Bitte Konrad hier zuerst aktualisieren.`,
+          `${PRODUCT_NAME} auf ${opts.deviceName} ist älter als auf ${data.sourceDevice} und kann nicht alles speichern (${gaps.slice(0, 6).join(', ')}${gaps.length > 6 ? ' …' : ''}). Bitte ${PRODUCT_NAME} hier zuerst aktualisieren.`,
           { schemaGaps: gaps }
         ))
       // Gleiches Projekt schon angeboten (Abbruch/Wiederaufnahme): Zielpfade beibehalten.

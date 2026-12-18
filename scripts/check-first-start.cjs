@@ -7,14 +7,14 @@
 //   LEITSTAND_CHECK_SEND=1 …  zusätzlich ein Chat ohne Projekt mit Claude haiku (ein kurzer Lauf aufs Abo):
 //                             eigener Ordner, Antwort, Eintrag unter „Chats“, keine Projekt-Karte
 //
-// Playwright: PLAYWRIGHT_MODULE=/pfad/zu/node_modules/playwright (Konrad bringt es nicht selbst mit).
+// Playwright: PLAYWRIGHT_MODULE=/pfad/zu/node_modules/playwright (Alraune bringt es nicht selbst mit).
 const { mkdtempSync, rmSync, existsSync } = require('node:fs')
 const { tmpdir, homedir } = require('node:os')
 const { join, resolve } = require('node:path')
 
 const { _electron } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
-// LEITSTAND_APP=/pfad/Konrad.app prüft einen Bau in einem anderen dist-Ordner
-const APP = process.env.LEITSTAND_APP ? join(resolve(process.env.LEITSTAND_APP), 'Contents/MacOS/Konrad') : resolve(__dirname, '../dist/mac-arm64/Konrad.app/Contents/MacOS/Konrad')
+// LEITSTAND_APP=/pfad/Alraune.app prüft einen Bau in einem anderen dist-Ordner
+const APP = process.env.LEITSTAND_APP ? join(resolve(process.env.LEITSTAND_APP), 'Contents/MacOS/Alraune') : resolve(__dirname, '../dist/mac-arm64/Alraune.app/Contents/MacOS/Alraune')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const problems = []
 const check = (ok, text) => {

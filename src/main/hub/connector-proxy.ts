@@ -14,6 +14,7 @@ import { getRepo } from '../context'
 import { bridgeRequest } from './connector-bridge'
 import { connectorDisabledTools, connectorUpstream, coordinatorConnectorTools, transportFor, type ConnectorUpstream } from './connectors'
 import { needsRefresh, refreshConnectorToken } from './connector-oauth'
+import { PRODUCT_NAME } from '@shared/brand'
 
 /** Kopfzeilen, die zwischen Harness und Server durchgereicht werden (alles andere bleibt hier). */
 const PASS_REQUEST = ['accept', 'content-type', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id']
@@ -54,7 +55,7 @@ function rpcBlocked(m: RpcMessage, server: string) {
   return {
     jsonrpc: '2.0',
     id: m.id ?? null,
-    result: { content: [{ type: 'text', text: `Das Werkzeug „${tool}“ von „${server}“ ist in Konrad für dieses Projekt gesperrt.` }], isError: true }
+    result: { content: [{ type: 'text', text: `Das Werkzeug „${tool}“ von „${server}“ ist in ${PRODUCT_NAME} für dieses Projekt gesperrt.` }], isError: true }
   }
 }
 
@@ -187,7 +188,7 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
   if (r.status === 401) {
     // Die Anmeldung gehört Leitstand – die Harness soll keinen eigenen OAuth-Ablauf gegen den Server starten
     await r.body?.cancel().catch(() => undefined)
-    return send(res, 502, { error: `„${up.name}“ verlangt eine neue Anmeldung – in Konrad unter Connectors „Neu verbinden“.` })
+    return send(res, 502, { error: `„${up.name}“ verlangt eine neue Anmeldung – in ${PRODUCT_NAME} unter Connectors „Neu verbinden“.` })
   }
   const out: Record<string, string> = {}
   for (const h of PASS_RESPONSE) {

@@ -9,7 +9,7 @@
 //   {"type":"final","text":"…","task":n}     Endergebnis der letzten Aufgabe, danach Ende
 // Eine Aufnahme läuft durch, bis gestoppt wird: Endet eine Erkennungsaufgabe von selbst (Stille, Zeitgrenze, Fehler),
 // startet sofort eine neue am selben Tonstrom – Mikrofon und Pegel laufen ununterbrochen weiter. Den ganzen Text setzt
-// Konrad aus den Aufgaben zusammen (src/main/dictation/transcript.ts).
+// Alraune aus den Aufgaben zusammen (src/main/dictation/transcript.ts).
 //   {"type":"error","code":"…","message":"…"} Fehler, danach Ende
 // Beenden: SIGTERM, SIGINT, Zeile "stop" oder EOF auf stdin. Der Helfer schickt dann noch "final".
 // `--probe` gibt nur den Stand der Berechtigungen aus, ohne Dialog und ohne Aufnahme.

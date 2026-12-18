@@ -3,7 +3,7 @@
 // bleibt die alte Kennung INTERNAL_NAME, damit bestehende Daten und erteilte macOS-Rechte weiter gelten.
 
 /** Sichtbarer Produktname (Fenster, Menüs, Texte, Mitteilungen). */
-export const PRODUCT_NAME = 'Konrad'
+export const PRODUCT_NAME = 'Alraune'
 /**
  * Interner Name: Electron-App-Name wie bisher aus package.json (`name`, klein). Daran hängen der Datenordner
  * „leitstand“ und der Schlüsselbund-Eintrag „leitstand Safe Storage“ – groß geschrieben entstünde ein neuer

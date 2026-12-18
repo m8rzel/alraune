@@ -14,6 +14,7 @@ import { useStore } from '../lib/store'
 import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { confirmDialog } from '../components/controls'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const STATE_CHIP: Record<HarnessInfo['status'], { label: string; bg: string; fg: string }> = {
   connected: { label: 'Angemeldet', bg: 'var(--c-ok-bg)', fg: 'var(--c-ok)' },
@@ -44,7 +45,7 @@ function HarnessRow({ h, first }: { h: HarnessInfo; first: boolean }) {
         </span>
         {h.models.length > 0 && <span className="truncate text-xs text-faint">Modelle: {h.models.slice(0, 4).join(', ')}</span>}
         {h.id === 'grok' && (
-          <span className="text-xs text-[#B45309]">Noch nicht im echten Lauf geprüft – wird nur gewählt, wenn du Grok ausdrücklich nimmst. An SSH- und Docker-Orten ohne Konrad-Werkzeuge.</span>
+          <span className="text-xs text-[#B45309]">Noch nicht im echten Lauf geprüft – wird nur gewählt, wenn du Grok ausdrücklich nimmst. An SSH- und Docker-Orten ohne {PRODUCT_NAME}-Werkzeuge.</span>
         )}
       </div>
       <span className="flex-none rounded-full px-[9px] py-[3px] text-xs font-medium" style={{ background: chip.bg, color: chip.fg }}>
@@ -256,8 +257,8 @@ export function HarnessView() {
                 Neu suchen
               </button>
             </div>
-            {devices.missing && <Empty title="Geräte sind noch nicht verfügbar">Konrad findet andere Geräte über Tailscale, sobald der Dienst läuft.</Empty>}
-            {devices.data && devices.data.length === 0 && <Empty title="Keine Geräte gefunden">Ist Tailscale verbunden? Dann tauchen hier alle Geräte mit Konrad auf.</Empty>}
+            {devices.missing && <Empty title="Geräte sind noch nicht verfügbar">{PRODUCT_NAME} findet andere Geräte über Tailscale, sobald der Dienst läuft.</Empty>}
+            {devices.data && devices.data.length === 0 && <Empty title="Keine Geräte gefunden">Ist Tailscale verbunden? Dann tauchen hier alle Geräte mit {PRODUCT_NAME} auf.</Empty>}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2.5">
               {devices.data?.map((d) => {
                 const color = d.isSelf || (d.online && d.leitstandRunning) ? 'var(--c-run)' : d.online ? 'var(--c-wait)' : 'var(--c-line3)'
@@ -266,7 +267,7 @@ export function HarnessView() {
                     <span className="flex items-center gap-2 text-[14px] font-medium">
                       <span className="h-[7px] w-[7px] rounded-full" style={{ background: color }} />
                       {d.name}
-                      <span className="ml-auto text-xs font-normal text-muted">{d.isSelf ? 'dieses Gerät' : d.online ? (d.leitstandRunning ? 'Konrad läuft' : 'online') : 'offline'}</span>
+                      <span className="ml-auto text-xs font-normal text-muted">{d.isSelf ? 'dieses Gerät' : d.online ? (d.leitstandRunning ? `${PRODUCT_NAME} läuft` : 'online') : 'offline'}</span>
                     </span>
                     <span className="flex flex-wrap gap-1.5 text-xs">
                       {[d.hostname, d.tailscaleIp, d.os].filter(Boolean).map((x) => (

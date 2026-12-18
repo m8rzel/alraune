@@ -14,6 +14,7 @@ import { newId, nowIso } from '../db/db'
 import { setConnectorReadOnlyLookup } from '../permissions/levels'
 import { closeBridgeSessions, closeThreadBridgeSessions } from './connector-bridge'
 import { redact } from './redact'
+import { PRODUCT_NAME } from '@shared/brand'
 
 type Row = Record<string, any>
 type SecretKind = 'header' | 'env' | 'oauth'
@@ -52,7 +53,7 @@ const ENV_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 export function validateConnector(input: ConnectorInput): void {
   const name = input.name?.trim() ?? ''
   if (!NAME_RE.test(name)) throw new Error('Name: nur Kleinbuchstaben, Ziffern, - und _ (höchstens 40 Zeichen)')
-  if (RESERVED_NAMES.has(name)) throw new Error(`Der Name „${name}“ ist für Konrad reserviert`)
+  if (RESERVED_NAMES.has(name)) throw new Error(`Der Name „${name}“ ist für ${PRODUCT_NAME} reserviert`)
   // „__“ trennt in mcp__<connector>__<werkzeug> Connector und Werkzeug (Rechte)
   if (name.includes('__')) throw new Error('Name: bitte kein doppeltes „__“')
   if (input.transport === 'http' || input.transport === 'sse') {

@@ -10,6 +10,7 @@ import { getRepo } from '../context'
 import { GH_LOGIN_COMMAND, ghBinary, githubRemote, isGithubUrl } from '../review/gh'
 import { git, runCmd } from '../review/git'
 import { isInbox } from '../threads/inbox'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const GH_ENV = { GH_PROMPT_DISABLED: '1', NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1' }
 const NAME_RE = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*\/[A-Za-z0-9_.][A-Za-z0-9_.-]*$/
@@ -157,7 +158,7 @@ export async function bindProject(projectId: string, nameWithOwner: string): Pro
   if (!before.isRepo) throw new Error('Der Projektordner ist kein Git-Repo – erst „git init“ oder ein Repo klonen.')
   if (before.remote) throw new Error(`Schon verbunden mit ${before.remote.nameWithOwner ?? before.remote.url}.`)
   const name = (await git(path, ['remote', 'get-url', 'origin'])).ok ? 'github' : 'origin'
-  if ((await git(path, ['remote', 'get-url', name])).ok) throw new Error(`Es gibt schon einen Remote „${name}“ – das ändert Konrad nicht.`)
+  if ((await git(path, ['remote', 'get-url', name])).ok) throw new Error(`Es gibt schon einen Remote „${name}“ – das ändert ${PRODUCT_NAME} nicht.`)
   // Wie gh selbst klont: SSH, wenn der Nutzer das in gh eingestellt hat, sonst HTTPS (Anmeldung dann über gh)
   const url = (await gitProtocol()) === 'ssh' ? `git@github.com:${nameWithOwner}.git` : `https://github.com/${nameWithOwner}.git`
   const add = await git(path, ['remote', 'add', name, url])

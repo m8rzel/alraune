@@ -20,6 +20,7 @@ import { permissionsForRun } from '../permissions/store'
 import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
 import { AsyncQueue, childPathEnv, extractVersion, findBinary, runQuiet, summarizeToolUse } from './util'
+import { PRODUCT_NAME } from '@shared/brand'
 
 export interface OpenCodeConfigExtras {
   /** Projekt-Rechte als OpenCode-„permission“-Block (Rückfragen kommen per permission.asked zum Leitstand). */
@@ -42,7 +43,7 @@ export interface OpenCodeConfigExtras {
  * Einen anderen Weg für das Passwort gibt es in 1.19.6 nicht (nur die Umgebungsvariable; kein Konfig-Feld, keine
  * Option für `serve`; BUN_OPTIONS/bunfig-Preload ignoriert das kompilierte Binary). Steht unter „nicht durchgesetzt“.
  */
-export const OPENCODE_ENV_SCRUB_PLUGIN = `// Konrad: Server-Passwort nicht an Shell-Befehle vererben
+export const OPENCODE_ENV_SCRUB_PLUGIN = `// ${PRODUCT_NAME}: Server-Passwort nicht an Shell-Befehle vererben
 export const LeitstandEnvScrub = async () => {
   delete process.env.OPENCODE_SERVER_PASSWORD
   return {}

@@ -14,6 +14,7 @@ import { ProjectConnectors } from '../components/project/ProjectIntegrations'
 import { cx, relTime } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Checkbox, confirmDialog, Radio, RadioGroup, Select } from '../components/controls'
+import { PRODUCT_NAME } from '@shared/brand'
 
 interface EntryDraft {
   key: string
@@ -141,7 +142,7 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
         </div>
         {web ? (
           <>
-            <Field label="URL" hint={transport === 'sse' ? 'Konrad verbindet sich selbst und reicht den Server an jede Harness weiter.' : undefined}>
+            <Field label="URL" hint={transport === 'sse' ? `${PRODUCT_NAME} verbindet sich selbst und reicht den Server an jede Harness weiter.` : undefined}>
               <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={transport === 'sse' ? 'https://mcp.example.com/sse' : 'https://mcp.example.com/mcp'} />
             </Field>
             {transport === 'http' && (

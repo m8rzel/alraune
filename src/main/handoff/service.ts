@@ -13,6 +13,7 @@ import { performHandoff } from './runner'
 import { readStatus, refreshDevices, tailscaleVerifier } from './tailscale'
 import { fetchHello, peerUrl, requestReturn } from './transfer'
 import { DEFAULT_EXCLUDE_DIRS, peerPort } from './types'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const statuses = new Map<string, HandoffStatus>()
 /** So lange darf das andere Gerät nach einer Rückhol-Anfrage brauchen, bis sein Angebot ankommt. */
@@ -57,7 +58,7 @@ export async function startHandoff(projectId: string, deviceId: string, opts: { 
   await fetchHello(baseUrl, { timeoutMs: 4000 }).catch(async () => {
     // Geräteliste sofort auffrischen, sonst zeigt die Auswahl bis zum nächsten Takt noch „Leitstand läuft“
     await refreshDeviceList().catch(() => undefined)
-    throw new Error(`Auf ${device.name} läuft Konrad nicht (oder Port ${peerPort()} ist nicht erreichbar)`)
+    throw new Error(`Auf ${device.name} läuft ${PRODUCT_NAME} nicht (oder Port ${peerPort()} ist nicht erreichbar)`)
   })
   active.add(projectId)
   try {
@@ -110,7 +111,7 @@ export async function reclaimProject(projectId: string): Promise<void> {
   const asked = statuses.get(projectId)
   setTimeout(() => {
     if (statuses.get(projectId) !== asked) return
-    setStatus({ projectId, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: `${device.name} hat die Rückholung nicht begonnen – dort Konrad öffnen und den Wechsel von dort aus prüfen.` }, 'receive')
+    setStatus({ projectId, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: `${device.name} hat die Rückholung nicht begonnen – dort ${PRODUCT_NAME} öffnen und den Wechsel von dort aus prüfen.` }, 'receive')
   }, RETURN_START_TIMEOUT_MS).unref?.()
 }
 
@@ -135,7 +136,7 @@ export async function reclaimThreads(threadIds: string[]): Promise<void> {
     const asked = statuses.get(INBOX_PROJECT_ID)
     setTimeout(() => {
       if (statuses.get(INBOX_PROJECT_ID) !== asked) return
-      setStatus({ projectId: INBOX_PROJECT_ID, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: `${name} hat die Rückholung nicht begonnen – dort Konrad öffnen und den Wechsel von dort aus prüfen.` }, 'receive')
+      setStatus({ projectId: INBOX_PROJECT_ID, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: `${name} hat die Rückholung nicht begonnen – dort ${PRODUCT_NAME} öffnen und den Wechsel von dort aus prüfen.` }, 'receive')
     }, RETURN_START_TIMEOUT_MS).unref?.()
   }
 }

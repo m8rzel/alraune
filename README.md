@@ -1,6 +1,6 @@
-# Konrad
+# Alraune
 
-<img src="build/brand/konrad-icon-dark.png" width="96" alt="Konrad">
+<img src="build/brand/konrad-icon-dark.png" width="96" alt="Alraune">
 
 (früher „Leitstand“; intern, im Repo-Namen und in Datenordnern heißt es weiter so – siehe docs/MARKEN.md)
 
@@ -12,8 +12,8 @@ in Docker oder per SSH auf einem anderen Rechner.
 
 - macOS auf Apple Silicon, ein aktuelles Node mit npm (entwickelt mit Node 26).
 - Mindestens eine der CLIs installiert und angemeldet: `claude`, `codex`, `gemini`, `opencode` oder `grok` (Grok Build von xAI:
-  `curl -fsSL https://x.ai/cli/install.sh | bash`, dann `grok login`; ohne Konrad-Werkzeuge und Connectors, siehe docs/ARCHITEKTUR.md).
-  Konrad meldet nie selbst an; die Anmeldung bleibt bei der jeweiligen CLI („Verbinden“ → „Im Terminal anmelden …“ öffnet nur deren
+  `curl -fsSL https://x.ai/cli/install.sh | bash`, dann `grok login`; ohne Alraune-Werkzeuge und Connectors, siehe docs/ARCHITEKTUR.md).
+  Alraune meldet nie selbst an; die Anmeldung bleibt bei der jeweiligen CLI („Verbinden“ → „Im Terminal anmelden …“ öffnet nur deren
   Login-Befehl im Terminal). Liegt eine CLI nicht im üblichen Pfad, lässt sie sich unter
   auf der Seite Harnesses & Abos über „Verbinden“ → „Pfad zur CLI wählen“ verbinden.
 - Optional: `gh` für Pull Requests, Docker für Container-Orte, Tailscale für den Gerätewechsel.
@@ -33,7 +33,7 @@ Als App bauen (unsigniert, nur für den eigenen Rechner):
 npm run dist:dir
 ```
 
-Die App liegt danach unter `dist/mac-arm64/Konrad.app`. Weil sie nicht signiert ist, beim ersten Start per
+Die App liegt danach unter `dist/mac-arm64/Alraune.app`. Weil sie nicht signiert ist, beim ersten Start per
 Rechtsklick → Öffnen starten. `npm run dist:mac` baut zusätzlich ein DMG.
 
 Daten liegen in `~/Library/Application Support/leitstand/data` (SQLite; der Ordnername bleibt nach der Umbenennung). Eine zweite, getrennte Instanz, etwa zum
