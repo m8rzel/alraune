@@ -41,6 +41,7 @@ import { setPendingWorkdirResolver } from '../hub/connector-proxy'
 import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, type Workdir } from './worktree'
 import { threadDiff } from '../review/diff'
 import { stripArtifactLinks } from '@shared/artifact-links'
+import { withReactionHints } from '../messages/reactions'
 import { PRODUCT_NAME } from '@shared/brand'
 
 export interface StartThreadOptions extends StartThreadInput {
@@ -154,6 +155,7 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
   (umbenennen, gruppieren, ordnen). Kommentare zu einem Design mit design_comments lesen, nach dem Umsetzen
   design_resolve_comment mit kurzer Notiz; Rückfragen am Kommentar mit design_reply_comment. Ein Design nie mit artifact_update überschreiben.
 - Nach dem Anlegen oder Ändern eines Artefakts verlinkst du es am Anfang deiner Antwort mit dem Verweis aus der Werkzeug-Antwort (Markdown-Link, leitstand://…); Kennungen zeigst du dem Nutzer nicht.
+- Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Reaktionen des Nutzers auf deine Antworten), nicht als neue Aufgabe.
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
 
@@ -161,6 +163,7 @@ const THREAD_RULES_NO_MCP = `# Regeln für diesen Thread (${PRODUCT_NAME})
 - Du arbeitest als Thread in ${PRODUCT_NAME}. Der Nutzer sieht deinen Fortschritt in einer Übersicht.
 - Die ${PRODUCT_NAME}-Werkzeuge (mcp__leitstand__*) sind in diesem Lauf nicht verfügbar. Führe deine Checkliste mit deinem eigenen Todo-Werkzeug, falls vorhanden.
 {ABLAGE}
+- Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Reaktionen des Nutzers auf deine Antworten), nicht als neue Aufgabe.
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
 
@@ -517,7 +520,9 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     if (!streamMsg) return
     const text = finalText ?? streamMsg.text
     // streaming: false, damit die Oberfläche den fertigen Text statt des Live-Puffers zeigt (kein Schreib-Cursor mehr)
-    repo.updateMessage(streamMsg.id, { content: text, meta: { harness: t.harness, streaming: false } })
+    // Mit dem bisherigen meta zusammenführen: Reaktionen auf die Nachricht bleiben erhalten
+    const prevMeta = repo.getMessage(streamMsg.id)?.meta ?? {}
+    repo.updateMessage(streamMsg.id, { content: text, meta: { ...prevMeta, harness: t.harness, streaming: false } })
     lastText = text
     streamMsg = null
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
@@ -990,7 +995,7 @@ export async function sendToThread(threadId: string, text: string, opts?: SendTo
     } catch (err) {
       console.error('[threads] Harness-Wechsel nicht gespeichert:', err)
     }
-    const prep = await switchHarness(threadId, to, mode === 'rule' ? 'du hast umgestellt und als Regel gemerkt' : 'du hast umgestellt (nur diesmal)', text)
+    const prep = await switchHarness(threadId, to, mode === 'rule' ? 'du hast umgestellt und als Regel gemerkt' : 'du hast umgestellt (nur diesmal)', withReactionHints(t.projectId, threadId, text))
     t = repo.getThread(threadId)!
     statusLine(
       t,
@@ -1001,15 +1006,17 @@ export async function sendToThread(threadId: string, text: string, opts?: SendTo
     return
   }
 
+  // 👍/👎 des Nutzers auf frühere Antworten geht als Hinweis mit (gespeichert bleibt nur sein Text)
+  const prompt = withReactionHints(t.projectId, threadId, text)
   const ar = active.get(threadId)
   if (ar && !ar.stopping) {
-    ar.queue.push(text)
+    ar.queue.push(prompt)
     patchThread(threadId, { stepText: 'Neue Nachricht wartet auf den laufenden Schritt' })
     return
   }
   if (ar) await ar.done
   t = repo.getThread(threadId)!
-  launch(threadId, t.sessionId ? { prompt: text, resume: true } : { prompt: text, resume: false, history: buildHistorySummary(threadId) })
+  launch(threadId, t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) })
 }
 
 async function stopRun(threadId: string): Promise<boolean> {

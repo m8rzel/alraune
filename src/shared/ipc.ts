@@ -95,6 +95,8 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubAp
   'chat.stop': (projectId: string) => void
   /** Koordinator-Prozess für den nächsten Zug vorab starten (nur, wenn die Harness es kann). */
   'chat.prewarm': (projectId: string) => void
+  /** Eigene Reaktion auf eine Nachricht an- oder ausschalten (Projekt-Chat, Thread, Chat ohne Projekt). */
+  'messages.react': (messageId: string, emoji: string) => Message
 
   /** Koordinator: Harness, Modell, Aufwand. Jede installierte und angemeldete Harness ist wählbar. */
   'coordinator.effective': (projectId: string) => CoordinatorChoice & { inherited: boolean }

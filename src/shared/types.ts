@@ -130,6 +130,16 @@ export type MessageKind =
   | 'error'
   | 'activity'
 
+/** Reaktion unter einer Nachricht (messages.meta.reactions). by: der Nutzer selbst oder eine Harness/der Koordinator (name). */
+export interface MessageReaction {
+  emoji: string
+  by: 'user' | 'agent'
+  /** Bei by 'agent': wer reagiert hat (z. B. „Claude Code“, „Koordinator“). */
+  name?: string
+  /** 👍/👎 des Nutzers wurde schon als Hinweis an den nächsten Zug weitergegeben. */
+  noted?: boolean
+}
+
 export interface Message {
   id: string
   projectId: string

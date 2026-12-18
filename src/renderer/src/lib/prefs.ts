@@ -55,7 +55,6 @@ export const PREF = {
   projectSort: 'projectsSort',
   projectGroupByType: 'projectsGroupByType',
   sidebarGroups: 'sidebarGroups',
-  reactions: 'reactions',
   /** Einrichtung beim ersten Start: true = erledigt/übersprungen, false = erneut zeigen. */
   onboardingDone: 'onboardingDone',
   /** Bibliothek: Reiter, Quelle, Projekt, Typ, Sortierung, Raster/Liste (lib/library.ts LibraryFilters). */
@@ -79,6 +78,3 @@ export const PREF = {
 export const SIDEBAR_WIDTH = { default: 264, min: 208, max: 440, collapseBelow: 160 } as const
 
 export type ProjectSort = 'updated' | 'created' | 'alpha'
-
-/** Reaktionen je Nachricht: { [messageId]: { [emoji]: count } } – nur lokal. */
-export type ReactionMap = Record<string, Record<string, number>>

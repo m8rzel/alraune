@@ -1,135 +1,295 @@
-// Beim Darüberfahren: „Nachrichtenaktionen“ (Kopieren, Bearbeiten, Erneut senden) und bei Nutzernachrichten
-// „Reaktion hinzufügen“ mit Zähler. Reaktionen werden nur lokal gespeichert.
-import { useRef, useState, type ReactNode } from 'react'
-import { Check, Copy, Pencil, RotateCcw, SmilePlus } from 'lucide-react'
-import { cx } from '../lib/format'
-import { PREF, usePref, type ReactionMap } from '../lib/prefs'
+// Nachrichten-Hover wie in claude.ai: Beim Darüberfahren schwebt oben rechts, halb über der oberen Kante, eine kleine
+// Leiste (Zeit, Reaktion, Antworten, Kopieren, Bearbeiten, Mehr). Sie nimmt keinen Platz im Verlauf ein, nichts springt. Reaktionen stehen als Pillen
+// unter der Nachricht, gespeichert an der Nachricht selbst (ziehen beim Gerätewechsel mit); Klick auf die eigene nimmt
+// sie zurück, der Hinweis zeigt, von wem sie ist. Harness und Koordinator reagieren über das Werkzeug message_react.
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { Check, Copy, CornerUpLeft, MessageSquarePlus, MoreHorizontal, Pencil, RotateCcw, Search, SmilePlus } from 'lucide-react'
+import { reactionsOf } from '@shared/reactions'
+import type { Message, MessageReaction } from '@shared/types'
+import { invoke } from '../lib/api'
+import { cx, relTime } from '../lib/format'
 import { toast } from '../lib/toast'
-import { Popover } from './Menu'
+import { MenuButton, Popover, type MenuEntry } from './Menu'
 
-const EMOJIS = ['👍', '❤️', '😂', '🎉', '🤔', '👀', '🙏', '🔥']
+const FREQUENT = ['👍', '👎', '❤️', '😂', '🎉', '🤔', '👀', '🙏']
 
-function ActionBtn({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button aria-label={label} title={label} onClick={onClick} className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink">
-      {children}
-    </button>
-  )
+/** Auswahl mit Stichwörtern (deutsch/englisch) für die Suche – bewusst kurz, keine ganze Emoji-Bibliothek. */
+const EMOJIS: [string, string][] = [
+  ['👍', 'daumen hoch gut ok passt ja like thumbs up'],
+  ['👎', 'daumen runter schlecht nein passt nicht dislike thumbs down'],
+  ['❤️', 'herz liebe love heart'],
+  ['😂', 'lachen lustig tränen laugh lol'],
+  ['🎉', 'party feier glückwunsch tada celebrate'],
+  ['🤔', 'nachdenken hmm frage think'],
+  ['👀', 'augen gesehen schaue look eyes'],
+  ['🙏', 'danke bitte thanks pray'],
+  ['🔥', 'feuer stark super fire'],
+  ['✅', 'erledigt fertig haken done check'],
+  ['❌', 'nein falsch kreuz no wrong'],
+  ['⚠️', 'warnung achtung warning'],
+  ['💡', 'idee glühbirne idea'],
+  ['🚀', 'rakete start schnell launch ship rocket'],
+  ['👏', 'klatschen applaus bravo clap'],
+  ['💪', 'stark kraft muskel strong'],
+  ['😊', 'lächeln freundlich smile'],
+  ['😅', 'puh verlegen schwitzen sweat'],
+  ['😍', 'verliebt toll love eyes'],
+  ['😮', 'staunen wow überrascht surprised'],
+  ['😢', 'traurig weinen sad'],
+  ['😡', 'wütend ärger angry'],
+  ['🙈', 'peinlich affe oops'],
+  ['🤯', 'umgehauen kopf explodiert mind blown'],
+  ['😴', 'müde schlafen sleep'],
+  ['🙌', 'hurra hände hooray'],
+  ['🤝', 'einverstanden deal handschlag agree'],
+  ['👌', 'ok perfekt passt fine'],
+  ['✨', 'glanz neu schön sparkle'],
+  ['⭐', 'stern favorit star'],
+  ['💯', 'hundert perfekt voll 100'],
+  ['📌', 'merken pin wichtig'],
+  ['📝', 'notiz schreiben note'],
+  ['🐛', 'fehler bug käfer'],
+  ['🔧', 'reparieren werkzeug fix tool'],
+  ['⏳', 'warten zeit dauert wait'],
+  ['🎯', 'ziel treffer genau target'],
+  ['🧠', 'gehirn klug denken brain'],
+  ['☕', 'kaffee pause coffee'],
+  ['🍀', 'glück viel glück luck']
+]
+
+/** „In neuem Thread fortsetzen“: neuer Thread mit der Antwort als Ausgangspunkt (der Router wählt die Harness). */
+export async function continueInNewThread(projectId: string, content: string): Promise<{ id: string; title: string } | null> {
+  const first = plainText(content).split('\n').find((l) => l.trim()) ?? 'Fortsetzung'
+  const title = first.length > 60 ? `${first.slice(0, 57).trimEnd()}…` : first
+  try {
+    const t = await invoke('threads.start', { projectId, title, prompt: `Mach hier weiter. Ausgangspunkt ist diese Antwort:\n\n${content}` })
+    return { id: t.id, title: t.title }
+  } catch (err) {
+    toast.error((err as Error).message || 'Thread ließ sich nicht starten')
+    return null
+  }
 }
 
-export function useReactions(messageId: string) {
-  const [map, setMap] = usePref<ReactionMap>(PREF.reactions, {})
-  const mine = map[messageId] ?? {}
-  const add = (emoji: string) => setMap((m) => ({ ...m, [messageId]: { ...(m[messageId] ?? {}), [emoji]: ((m[messageId] ?? {})[emoji] ?? 0) + 1 } }))
-  const remove = (emoji: string) =>
-    setMap((m) => {
-      const cur = { ...(m[messageId] ?? {}) }
-      const n = (cur[emoji] ?? 0) - 1
-      if (n <= 0) delete cur[emoji]
-      else cur[emoji] = n
-      const next = { ...m }
-      if (Object.keys(cur).length) next[messageId] = cur
-      else delete next[messageId]
-      return next
-    })
-  return { reactions: mine, add, remove }
+const react = (messageId: string, emoji: string) =>
+  invoke('messages.react', messageId, emoji).catch((err: Error) => toast.error(err.message || 'Reaktion nicht möglich'))
+
+/** Reiner Text aus Markdown (für „Kopieren“); „Als Markdown kopieren“ nimmt den Rohtext. */
+export function plainText(md: string): string {
+  return md
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(^|[^*\w])[*_]([^*_\n]+)[*_](?=[^*\w]|$)/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim()
 }
 
-function ReactionPicker({ onPick }: { onPick: (e: string) => void }) {
-  const ref = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState(false)
+function EmojiPicker({ anchor, onPick, onClose, ignore }: { anchor: DOMRect; onPick: (e: string) => void; onClose: () => void; ignore: React.RefObject<HTMLElement | null> }) {
+  const [q, setQ] = useState('')
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    // Ohne Suche stehen die häufigen schon oben – im Raster nur die übrigen
+    return s ? EMOJIS.filter(([, k]) => k.includes(s)).map(([e]) => e) : EMOJIS.map(([e]) => e).filter((e) => !FREQUENT.includes(e))
+  }, [q])
   return (
-    <>
-      <button ref={ref} aria-label="Reaktion hinzufügen" title="Reaktion hinzufügen" onClick={() => setOpen((v) => !v)} className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink">
-        <SmilePlus size={14} />
-      </button>
-      {open && ref.current && (
-        <Popover anchor={{ rect: ref.current.getBoundingClientRect() }} onClose={() => setOpen(false)} ignoreRefs={[ref]} placement="top-end" label="Reaktion wählen" className="flex gap-0.5 p-1">
-          {EMOJIS.map((e) => (
-            <button
-              key={e}
-              aria-label={`Reaktion ${e}`}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-[17px] hover:bg-hover"
-              onClick={() => {
-                onPick(e)
-                setOpen(false)
-              }}
-            >
+    <Popover anchor={{ rect: anchor }} onClose={onClose} ignoreRefs={[ignore]} placement="top-end" label="Reaktion wählen" className="w-[272px] p-2">
+      {!q && (
+        <div className="mb-1.5 flex gap-0.5 border-b border-line pb-1.5">
+          {FREQUENT.map((e) => (
+            <button key={e} aria-label={`Reaktion ${e}`} onClick={() => onPick(e)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[17px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none">
               {e}
             </button>
           ))}
-        </Popover>
+        </div>
       )}
-    </>
+      <label className="mb-1.5 flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[13px] text-muted focus-within:border-line3">
+        <Search size={13} />
+        <input
+          autoFocus
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && list[0]) onPick(list[0])
+          }}
+          placeholder="Emoji suchen"
+          aria-label="Emoji suchen"
+          className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint"
+        />
+      </label>
+      <div className="grid max-h-[168px] grid-cols-8 gap-0.5 overflow-y-auto">
+        {list.map((e) => (
+          <button key={e} aria-label={`Reaktion ${e}`} onClick={() => onPick(e)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[17px] hover:bg-hover focus-visible:bg-hover focus-visible:outline-none">
+            {e}
+          </button>
+        ))}
+        {list.length === 0 && <span className="col-span-8 px-1 py-2 text-[12.5px] text-faint">Nichts gefunden</span>}
+      </div>
+    </Popover>
   )
 }
 
-/** Hülle um eine Nachricht mit Aktionen beim Darüberfahren. */
+const ICON_BTN =
+  'flex h-6 w-6 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:text-ink focus-visible:outline-none disabled:opacity-40'
+
+/** Pillen unter der Nachricht: je Emoji eine, mit Zahl der Absender; die eigene ist hervorgehoben. Daneben dauerhaft „+“. */
+function ReactionPills({ m, align, locked, onAdd }: { m: Message; align: 'start' | 'end'; locked: boolean; onAdd: (el: HTMLElement) => void }) {
+  const groups = useMemo(() => {
+    const map = new Map<string, MessageReaction[]>()
+    for (const r of reactionsOf(m)) map.set(r.emoji, [...(map.get(r.emoji) ?? []), r])
+    return [...map.entries()]
+  }, [m])
+  if (!groups.length) return null
+  return (
+    <div className={cx('flex flex-wrap items-center gap-1', align === 'end' && 'justify-end')}>
+      {groups.map(([emoji, list]) => {
+        const mine = list.some((r) => r.by === 'user')
+        const who = list.map((r) => (r.by === 'user' ? 'Du' : (r.name ?? 'Agent'))).join(', ')
+        return (
+          <button
+            key={emoji}
+            aria-pressed={mine}
+            disabled={locked}
+            title={locked ? who : `${who}${mine ? ' – klicken nimmt deine Reaktion zurück' : ' – klicken reagiert ebenfalls'}`}
+            aria-label={`Reaktion ${emoji} von ${who}`}
+            onClick={() => void react(m.id, emoji)}
+            className={cx(
+              'flex h-6 items-center gap-1 rounded-full border px-2 text-[12px] transition-colors disabled:cursor-default',
+              mine ? 'border-accent/40 bg-accent-soft text-ink' : 'border-line2 bg-raised text-text2 enabled:hover:border-line3'
+            )}
+          >
+            <span>{emoji}</span>
+            <span>{list.length}</span>
+          </button>
+        )
+      })}
+      {!locked && (
+        <button aria-label="Reaktion hinzufügen" title="Reaktion hinzufügen" onClick={(e) => onAdd(e.currentTarget)} className="flex h-6 w-6 items-center justify-center rounded-full text-faint hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:outline-none">
+          <SmilePlus size={13} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Hülle um eine Nachricht: schwebende Aktionsleiste beim Darüberfahren und Reaktionen darunter. */
 export function MessageShell({
-  id,
+  m,
   text,
   align,
+  locked = false,
   onEdit,
+  onReply,
   onRetry,
-  reactions,
+  onContinue,
+  markdown,
   children
 }: {
-  id: string
+  m: Message
+  /** Text zum Kopieren (bei Antworten der Markdown-Rohtext). */
   text: string
   align: 'start' | 'end'
+  /** Läuft auf einem anderen Gerät: nur ansehen und kopieren. */
+  locked?: boolean
   onEdit?: () => void
+  /** Antworten: Zitat der Nachricht ins Eingabefeld. */
+  onReply?: () => void
   onRetry?: () => void
-  /** Reaktionen anbieten (Nutzernachrichten). */
-  reactions?: boolean
+  /** „In neuem Thread fortsetzen“ – nur wo es das gibt. */
+  onContinue?: () => void
+  /** Antwort in Markdown: „Kopieren“ nimmt reinen Text, das Mehr-Menü bietet den Rohtext. */
+  markdown?: boolean
   children: ReactNode
 }) {
   const [copied, setCopied] = useState(false)
-  const r = useReactions(id)
-  const entries = Object.entries(r.reactions)
-  const copy = () => {
-    void navigator.clipboard.writeText(text).then(
+  const [picker, setPicker] = useState<{ rect: DOMRect; from: HTMLElement } | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const pickerFrom = useRef<HTMLElement | null>(null)
+  pickerFrom.current = picker?.from ?? null
+  const copy = (value: string, done = true) => {
+    void navigator.clipboard.writeText(value).then(
       () => {
+        if (!done) return toast.success('Als Markdown kopiert')
         setCopied(true)
         setTimeout(() => setCopied(false), 1400)
       },
       () => toast.error('Kopieren nicht möglich')
     )
   }
+  const openPicker = (el: HTMLElement) => setPicker((p) => (p ? null : { rect: el.getBoundingClientRect(), from: el }))
+  const more: MenuEntry[] = [
+    ...(onRetry && !locked ? [{ label: 'Erneut versuchen', icon: <RotateCcw size={14} />, onSelect: onRetry }] : []),
+    ...(markdown ? [{ label: 'Als Markdown kopieren', icon: <Copy size={14} />, onSelect: () => copy(text, false) }] : []),
+    ...(onContinue && !locked ? [{ label: 'In neuem Thread fortsetzen', icon: <MessageSquarePlus size={14} />, onSelect: onContinue }] : [])
+  ]
+  // Leiste bleibt sichtbar, solange die Emoji-Auswahl oder das Menü offen ist
+  const pinned = !!picker || menuOpen
+  const when = relTime(m.createdAt)
   return (
-    <div className={cx('group/msg flex flex-col gap-1', align === 'end' ? 'items-end' : 'items-stretch')}>
+    <div className={cx('msg-shell group/msg relative flex flex-col gap-1.5', align === 'end' ? 'items-end' : 'items-stretch')}>
       {children}
-      {reactions && entries.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {entries.map(([emoji, count]) => (
-            <button
-              key={emoji}
-              title="Klicken entfernt eine Reaktion"
-              aria-label={`Reaktion ${emoji}, ${count}`}
-              onClick={() => r.remove(emoji)}
-              className="flex h-6 items-center gap-1 rounded-full border border-line2 bg-raised px-2 text-[12px] hover:border-line3"
-            >
-              <span>{emoji}</span>
-              <span className="text-text2">{count}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <div role="toolbar" aria-label="Nachrichtenaktionen" className={cx('flex h-7 items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:opacity-100 focus-within:opacity-100', align === 'end' && 'self-end')}>
-        <ActionBtn label={copied ? 'Kopiert' : 'Kopieren'} onClick={copy}>
+      <ReactionPills m={m} align={align} locked={locked} onAdd={openPicker} />
+      <div
+        role="toolbar"
+        aria-label="Nachrichtenaktionen"
+        className={cx(
+          'absolute -top-4 right-1 z-10 flex h-7 items-center gap-px rounded-lg border border-line bg-raised px-0.5 shadow-pop transition-opacity',
+          pinned ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
+        )}
+      >
+        {when && (
+          <span className="px-1.5 text-[11.5px] text-faint" title={new Date(m.createdAt).toLocaleString('de-DE')}>
+            {when}
+          </span>
+        )}
+        {!locked && (
+          <button aria-label="Reaktion hinzufügen" title="Reaktion hinzufügen" aria-expanded={!!picker} onClick={(e) => openPicker(e.currentTarget)} className={ICON_BTN}>
+            <SmilePlus size={14} />
+          </button>
+        )}
+        {onReply && !locked && (
+          <button aria-label="Antworten" title="Antworten" onClick={onReply} className={ICON_BTN}>
+            <CornerUpLeft size={14} />
+          </button>
+        )}
+        <button aria-label={copied ? 'Kopiert' : 'Kopieren'} title={copied ? 'Kopiert' : 'Kopieren'} onClick={() => copy(markdown ? plainText(text) : text)} className={ICON_BTN}>
           {copied ? <Check size={14} /> : <Copy size={14} />}
-        </ActionBtn>
-        {onEdit && (
-          <ActionBtn label="Bearbeiten" onClick={onEdit}>
+        </button>
+        {onEdit && !locked && (
+          <button aria-label="Bearbeiten" title="Bearbeiten" onClick={onEdit} className={ICON_BTN}>
             <Pencil size={14} />
-          </ActionBtn>
+          </button>
         )}
-        {onRetry && (
-          <ActionBtn label="Erneut senden" onClick={onRetry}>
-            <RotateCcw size={14} />
-          </ActionBtn>
+        {more.length > 0 && (
+          <MenuButton items={more} label="Mehr" placement="bottom-end" onOpenChange={setMenuOpen} className={ICON_BTN}>
+            <MoreHorizontal size={14} />
+          </MenuButton>
         )}
-        {reactions && <ReactionPicker onPick={r.add} />}
       </div>
+      {picker && (
+        <EmojiPicker
+          anchor={picker.rect}
+          ignore={pickerFrom}
+          onClose={() => {
+            const from = picker.from
+            setPicker(null)
+            from.focus()
+          }}
+          onPick={(e) => {
+            setPicker(null)
+            void react(m.id, e)
+          }}
+        />
+      )}
     </div>
   )
+}
+
+/** Zitat einer Nachricht für „Antworten“ (Markdown-Zitat, gekürzt). */
+export function quoteFor(text: string): string {
+  const plain = plainText(text).replace(/\s+/g, ' ').trim()
+  const cut = plain.length > 200 ? `${plain.slice(0, 197).trimEnd()}…` : plain
+  return `> ${cut}\n\n`
 }

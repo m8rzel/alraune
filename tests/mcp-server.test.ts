@@ -13,6 +13,7 @@ import { setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { setProjectLevel } from '../src/main/permissions/store'
 import { answerDecision } from '../src/main/services/decisions'
 import type { Decision, UiEvent } from '@shared/types'
+import { takeReactionHints, toggleUserReaction, withReactionHints } from '../src/main/messages/reactions'
 
 let srv: RunningMcpServer
 let projectId: string
@@ -206,6 +207,31 @@ describe('Leitstand-MCP-Server', () => {
     expect(getRepo().listMessages(projectId, threadId).filter((m) => m.kind === 'artifact' && m.meta.artifactId === art.id)).toHaveLength(2)
     expect(getRepo().listMessages(projectId, null).filter((m) => m.kind === 'artifact' && m.meta.artifactId === art.id)).toHaveLength(2)
     await c.close()
+  })
+
+  it('Reaktionen: Nutzer schaltet um, Harness reagiert per Werkzeug, 👍/👎 geht einmal als Hinweis mit', async () => {
+    const repo = getRepo()
+    const ask = repo.addMessage({ projectId, threadId, role: 'user', kind: 'text', content: 'Bitte prüfen', meta: {} })
+    const answer = repo.addMessage({ projectId, threadId, role: 'thread', kind: 'text', content: 'Erledigt: Login geht wieder.', meta: {} })
+    // Harness reagiert ohne message_id → auf die letzte Nutzernachricht; doppelt bleibt einmal
+    const c = await connect()
+    await c.callTool({ name: 'message_react', arguments: { emoji: '👀' } })
+    await c.callTool({ name: 'message_react', arguments: { emoji: '👀' } })
+    expect(repo.getMessage(ask.id)!.meta.reactions).toEqual([{ emoji: '👀', by: 'agent', name: 'Claude Code' }])
+    expect((await c.callTool({ name: 'message_react', arguments: { emoji: 'gut' } })).isError).toBe(true)
+    await c.close()
+    // Nutzer: an, aus, an
+    toggleUserReaction(answer.id, '👎')
+    toggleUserReaction(answer.id, '👎')
+    expect(repo.getMessage(answer.id)!.meta.reactions).toBeUndefined()
+    toggleUserReaction(answer.id, '👎')
+    toggleUserReaction(answer.id, '🎉')
+    // Hinweis beim nächsten Zug genau einmal, nur für 👍/👎
+    const prompt = withReactionHints(projectId, threadId, 'Weiter')
+    expect(prompt).toMatch(/<hinweise>[\s\S]*mit 👎 reagiert \(passt nicht\)[\s\S]*<\/hinweise>\n\nWeiter$/)
+    expect(prompt).not.toContain('🎉')
+    expect(takeReactionHints(projectId, threadId)).toEqual([])
+    expect(() => toggleUserReaction(answer.id, '<b>')).toThrow()
   })
 
   it('ohne Thread-Bezug: Thread-Werkzeuge melden einen Fehler, Memory geht', async () => {

@@ -22,7 +22,7 @@ Deine Rolle:
 - Einen Gerätewechsel (handoff_start) startest du nur auf ausdrücklichen Wunsch des Nutzers.
 - Antworte knapp und konkret. Markdown ist erlaubt.
 
-Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Thread fertig, Nachricht eines Threads), nicht vom Nutzer.
+Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Thread fertig, Nachricht eines Threads, 👍/👎 des Nutzers auf eine deiner Antworten), nicht vom Nutzer; eine Reaktion ist Rückmeldung, kein neuer Auftrag.
 Der Block <kontext> enthält den aktuellen Stand von Anweisungen, Zielbild und Memory; er ersetzt frühere Fassungen.`
 
 /** Systemkontext eines Koordinator-Laufs: gemeinsame Rolle, Harness, optional der übergebene Verlauf. */

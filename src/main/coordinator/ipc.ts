@@ -1,5 +1,6 @@
 // IPC des Koordinator-Moduls: Projekt-Chat (chat.*) und Routing (routing.*).
 import { getRepo } from '../context'
+import { toggleUserReaction } from '../messages/reactions'
 import { handle } from '../ipc/handle'
 import { acceptSuggestion, deleteRule, rejectSuggestion, resolveRouting, saveRule } from '../routing/service'
 import { coordinatorChoiceFor, getCoordinatorDefault, initCoordinator, prewarmChat, sendChat, setCoordinatorDefault, setProjectCoordinator, stopChat } from './coordinator'
@@ -17,6 +18,7 @@ export function registerCoordinatorIpc(): void {
   handle('chat.prewarm', (projectId) => {
     prewarmChat(projectId)
   })
+  handle('messages.react', (messageId, emoji) => toggleUserReaction(messageId, emoji))
 
   handle('coordinator.effective', (projectId) => {
     const p = getRepo().getProject(projectId)

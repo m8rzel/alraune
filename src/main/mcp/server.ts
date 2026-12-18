@@ -10,6 +10,8 @@ import { z } from 'zod'
 import { registerAppControlMcpTools } from '../accessibility/mcp-tools'
 import { registerBrowserMcpTools } from '../browser/mcp-tools'
 import { getRepo } from '../context'
+import { addAgentReaction } from '../messages/reactions'
+import { HARNESS_LABELS } from '@shared/types'
 import { coordinatorToolDefs } from '../coordinator/tools'
 import { designToolDefs } from './design-tools'
 import { proxyConnectorRequest } from '../hub/connector-proxy'
@@ -96,6 +98,21 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
       run(() => {
         const list = setThreadChecklist(needThread(), items)
         return text(`Checkliste gespeichert (${list.length} Punkte).`)
+      })
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.messageReact,
+    {
+      description: 'Reagiert mit einem Emoji auf eine Nachricht im Verlauf (ohne message_id: die letzte Nachricht des Nutzers), z. B. 👀 für „gesehen, arbeite daran“ oder ✅ für „erledigt“. Sparsam einsetzen; ersetzt keine Antwort.',
+      inputSchema: { emoji: z.string().min(1).max(16), message_id: z.string().optional() }
+    },
+    async ({ emoji, message_id }) =>
+      run(() => {
+        const t = getRepo().getThread(needThread())
+        if (!t) throw new ToolError('Thread nicht gefunden')
+        addAgentReaction({ projectId: scope.projectId, threadId: t.id }, emoji, HARNESS_LABELS[t.harness], message_id || undefined)
+        return text(`Reaktion ${emoji} gesetzt.`)
       })
   )
 

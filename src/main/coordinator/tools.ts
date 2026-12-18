@@ -14,6 +14,7 @@ import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule,
 import { ruleLabel } from '../routing/router'
 import { sendToThread, startThread } from '../threads/manager'
 import { postMessage } from './chat'
+import { addAgentReaction } from '../messages/reactions'
 import { designToolDefs } from '../mcp/design-tools'
 
 export const COORDINATOR_MCP_NAME = 'leitstand'
@@ -163,6 +164,16 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
         run(() => {
           const d = writeMemory(projectId, a.slug, a.content, 'coordinator', a.title)
           return text(`Gespeichert: ${d.slug}, Version ${d.version}.`)
+        })
+    ),
+    tool(
+      'message_react',
+      'Reagiert mit einem Emoji auf eine Nachricht im Verlauf (ohne message_id: die letzte Nachricht des Nutzers), z. B. 👀 für „gesehen, arbeite daran“ oder ✅ für „erledigt“. Sparsam einsetzen; ersetzt keine Antwort.',
+      { emoji: z.string().min(1).max(16), message_id: z.string().optional() },
+      async (a) =>
+        run(() => {
+          addAgentReaction({ projectId, threadId: null }, a.emoji, 'Koordinator', a.message_id || undefined)
+          return text(`Reaktion ${a.emoji} gesetzt.`)
         })
     ),
     tool('artifact_list', 'Listet die Artefakte des Projekts (id, Titel, Art, Version) – egal, welche Harness sie erstellt hat.', {}, async () =>

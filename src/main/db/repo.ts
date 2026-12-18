@@ -373,6 +373,10 @@ export class Repo {
           .all(projectId, limit)
     return rows.map((r) => mapMessage(r as Row))
   }
+  getMessage(id: string): Message | null {
+    const row = this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Row | undefined
+    return row ? mapMessage(row) : null
+  }
   updateMessage(id: string, patch: { content?: string; meta?: Record<string, unknown> }): void {
     if (patch.content !== undefined) this.db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(patch.content, id)
     if (patch.meta !== undefined) this.db.prepare('UPDATE messages SET meta = ? WHERE id = ?').run(JSON.stringify(patch.meta), id)

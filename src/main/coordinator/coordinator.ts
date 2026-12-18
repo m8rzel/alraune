@@ -25,6 +25,7 @@ import { markHarnessLimited } from '../routing/availability'
 import { buildProjectContext } from '../services/memory'
 import { assertProjectUnlocked } from '../services/locks'
 import { postMessage, pushCoordinatorNote, takeCoordinatorNotes } from './chat'
+import { takeReactionHints } from '../messages/reactions'
 import { buildCoordinatorSystemContext } from './prompt'
 import { coordinatorToolsSignature } from './tools'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -271,7 +272,7 @@ async function drain(projectId: string): Promise<void> {
 /** Baut den Prompt eines Zugs: Hinweise, Kontext (wenn geändert), Nachrichten des Nutzers. */
 export function buildTurnPrompt(projectId: string, texts: string[], run: Pick<ProjectRun, 'contextHash'>): { prompt: string; contextHash: string | null } {
   const parts: string[] = []
-  const notes = takeCoordinatorNotes(projectId)
+  const notes = [...takeCoordinatorNotes(projectId), ...takeReactionHints(projectId, null)]
   if (notes.length) parts.push(`<hinweise>\n${notes.map((n) => `- ${n}`).join('\n')}\n</hinweise>`)
   const ctx = buildProjectContext(projectId)
   const hash = createHash('sha1').update(ctx).digest('hex')

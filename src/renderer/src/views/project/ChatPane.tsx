@@ -43,6 +43,13 @@ export function ChatPane() {
   const list = useRef<VirtualListHandle>(null)
   // Bearbeiten: Text und Pillen der Nachricht zurück ins Eingabefeld (einmalig, dann wieder frei)
   const [draft, setDraft] = useState<{ text: string; tags: MessageTag[] } | undefined>(undefined)
+  // Antworten: Zitat vor den getippten Text (einmalig, dann wieder frei)
+  const [quote, setQuote] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    if (quote === undefined) return
+    const t = setTimeout(() => setQuote(undefined), 0)
+    return () => clearTimeout(t)
+  }, [quote])
   useEffect(() => {
     if (draft === undefined) return
     const t = setTimeout(() => setDraft(undefined), 0)
@@ -166,7 +173,9 @@ export function ChatPane() {
                     <ChatMessage
                       m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m}
                       streaming={live[m.id] !== undefined}
+                      locked={locked}
                       onEdit={locked ? undefined : (text, tags) => setDraft({ text, tags })}
+                      onReply={locked ? undefined : setQuote}
                       onRetry={
                         locked || m.role !== 'coordinator'
                           ? undefined
@@ -210,6 +219,7 @@ export function ChatPane() {
           disabled={locked}
           autoFocus
           initial={draft?.text}
+          quote={quote}
           initialTags={draft?.tags}
           projectId={pid}
           connectorPick={{ kind: 'coordinator', projectId: pid }}

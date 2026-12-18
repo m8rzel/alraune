@@ -41,7 +41,7 @@ import { UsageRing } from '../../components/composer/UsageRing'
 import { DecisionCard } from '../../components/DecisionCard'
 import { Markdown } from '../../components/Markdown'
 import { MenuButton, type MenuEntry } from '../../components/Menu'
-import { MessageShell } from '../../components/MessageActions'
+import { continueInNewThread, MessageShell, quoteFor } from '../../components/MessageActions'
 import { MoveThreadDialog } from '../../components/MoveThreadDialog'
 import { VirtualList } from '../../components/VirtualList'
 import { TerminalView } from '../../components/TerminalView'
@@ -189,6 +189,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const [live, setLive] = useState<Record<string, string>>({})
   const [pendingSwitch, setPendingSwitch] = useState<{ harness: HarnessId; mode: 'once' | 'rule' } | null>(null)
   const [pendingModel, setPendingModel] = useState<{ model: string | null; effort: string | null } | null>(null)
+  // Antworten: Zitat einmalig ins Eingabefeld (danach wieder frei, wie im Projekt-Chat)
+  const [draft, setDraft] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    if (draft === undefined) return
+    const tm = setTimeout(() => setDraft(undefined), 0)
+    return () => clearTimeout(tm)
+  }, [draft])
   const [preview, setPreviewDialog] = useState<Artifact | null>(null)
   const openContent = useOpenContent()
   // Im Projekt als Tab im Inhalts-Panel, sonst als Dialog
@@ -288,6 +295,15 @@ export function ThreadView({ threadId }: { threadId: string }) {
   // Die laufende Checkliste gehört zum aktuellen Durchgang: direkt unter die neueste Nutzernachricht
   const lastUserIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role === 'user')
   const isRunning = t.status === 'running' || t.status === 'queued'
+  const lastAnswerIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role !== 'user' && i.m.kind === 'text')
+  /** Text der Nutzernachricht vor einer Antwort (für „Erneut versuchen“). */
+  const prevUserText = (idx: number): string | null => {
+    for (let k = idx - 1; k >= 0; k--) {
+      const it = items[k]
+      if (it.type === 'msg' && it.m.role === 'user' && it.m.kind === 'text') return it.m.content
+    }
+    return null
+  }
   // Projekt umgezogen oder (ohne Projekt) nur dieser Chat
   const lockedBy = project.lockedByDevice ?? t.lockedByDevice
   const canResume = !lockedBy && (t.status === 'stopped' || t.status === 'failed')
@@ -397,7 +413,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       const tagged = splitTags(withTags.text)
       const parts = { text: tagged.text, attachments: withTags.attachments }
       return (
-        <MessageShell key={m.id} id={m.id} text={parts.text} align="end" reactions>
+        <MessageShell key={m.id} m={m} text={parts.text} align="end" locked={!!lockedBy} onReply={() => setDraft(quoteFor(parts.text))}>
           <MessageTags list={tagged.tags} />
           <MessageAttachments list={parts.attachments} />
           {parts.text.trim() && <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap">{parts.text}</div>}
@@ -424,7 +440,27 @@ export function ThreadView({ threadId }: { threadId: string }) {
       )
     if (streaming || !content) return <Markdown key={m.id} text={content} className={streaming ? 'caret' : undefined} />
     return (
-      <MessageShell key={m.id} id={m.id} text={content} align="start">
+      <MessageShell
+        key={m.id}
+        m={m}
+        text={content}
+        align="start"
+        markdown
+        locked={!!lockedBy}
+        onReply={() => setDraft(quoteFor(content))}
+        // Erneut versuchen: nur an der letzten Antwort und nicht während eines Laufs – schickt die vorige Nachricht noch einmal
+        onRetry={
+          idx === lastAnswerIdx && !isRunning && !lockedBy && prevUserText(idx) !== null ? () => void send(prevUserText(idx)!) : undefined
+        }
+        onContinue={
+          inbox
+            ? undefined
+            : async () => {
+                const nt = await continueInNewThread(project.id, content)
+                if (nt) s.openThread(project.id, nt.id, nt.title)
+              }
+        }
+      >
         <Markdown text={content} linkTitles />
       </MessageShell>
     )
@@ -604,6 +640,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           size="sm"
           placeholder={lockedBy ? `Läuft gerade auf ${lockedBy}` : 'Im Thread antworten'}
           disabled={!!lockedBy}
+          quote={draft}
           onSend={send}
           onFocus={() => void invoke('threads.prewarm', threadId).catch(() => {})}
           busy={t.status === 'running'}

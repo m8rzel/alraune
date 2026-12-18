@@ -204,8 +204,8 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
             }
           }}
         >
-          <input aria-label="Anderes Modell" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Anderes Modell eintragen" className="h-[28px] min-w-0 flex-1 rounded-lg border border-line2 bg-surface px-2 font-mono text-xs outline-none focus:border-line3" />
-          <button type="submit" className="h-[28px] rounded-lg border border-line3 px-2 text-xs hover:bg-hover">
+          <input aria-label="Anderes Modell" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Anderes Modell eintragen" className="h-[28px] min-w-0 flex-1 rounded-lg border border-line2 bg-surface px-2 text-[12.5px] outline-none placeholder:text-faint focus:border-line3" />
+          <button type="submit" className="h-[28px] flex-none rounded-lg border border-line3 px-2.5 text-[12.5px] hover:bg-hover">
             Setzen
           </button>
         </form>
@@ -213,13 +213,14 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
       <div className="mx-1.5 my-1 h-px bg-line" />
       <div className="px-2.5 pt-1 pb-1 text-xs text-muted">Aufwand</div>
       {p.onEffort && efforts.length ? (
-        <div className="mx-1.5 mb-1 flex rounded-lg bg-hover p-0.5">
+        // Bis vier Stufen in einer Reihe, sonst umbrechend zu je drei (die letzte Reihe füllt die Breite) – nie Umbruch im Wort
+        <div className={cx('mx-1.5 mb-1 flex gap-0.5 rounded-lg bg-hover p-0.5', efforts.length + 1 > 4 && 'flex-wrap')}>
           {[null, ...efforts].map((e) => (
             <button
               key={e ?? 'default'}
               aria-pressed={p.effort === e}
               onClick={() => p.onEffort?.(e)}
-              className={cx('h-[26px] flex-1 rounded-md text-xs', p.effort === e ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-muted hover:text-ink')}
+              className={cx('h-[26px] flex-1 rounded-md px-2 text-xs whitespace-nowrap', efforts.length + 1 > 4 && 'basis-[calc(33.333%-2px)]', p.effort === e ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]' : 'text-muted hover:text-ink')}
             >
               {e ? (EFFORT_LABELS[e] ?? e) : 'Standard'}
             </button>

@@ -32,6 +32,8 @@ interface Props {
   footer?: ReactNode
   autoFocus?: boolean
   initial?: string
+  /** Zitat für „Antworten“: wird vor den schon getippten Text gesetzt, statt ihn zu ersetzen. */
+  quote?: string
   /** Pillen beim Öffnen (z. B. „Design“ aus „Etwas Neues erstellen“). */
   initialTags?: MessageTag[]
   /** Projekt für „Kontext“ im Plus-Menü. */
@@ -277,7 +279,7 @@ function useDictation(host: DictationHost) {
   return { active, state, levels: levelSource, listening: active || webListening, broken, hint, start, stop, discard, takeNow }
 }
 
-export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, initialTags, projectId, onFocus, connectorPick }: Props) {
+export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, quote, initialTags, projectId, onFocus, connectorPick }: Props) {
   const store = useStore()
   const [pickConnectors, setPickConnectors] = useState<ThreadConnector[] | null>(null)
   const [pickSkills, setPickSkills] = useState<SkillPickItem[] | null>(null)
@@ -368,6 +370,11 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   useEffect(() => {
     if (initialTags) setTags(initialTags)
   }, [initialTags])
+  useEffect(() => {
+    if (quote === undefined) return
+    setText((t) => quote + t)
+    ref.current?.focus()
+  }, [quote])
   // Kontext aus einem Artefakt (z. B. Auswahl im Board-Editor) als Anhang übernehmen
   const ctxKey = chatKey(connectorPick)
   useEffect(() => {

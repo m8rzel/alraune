@@ -8,7 +8,7 @@ import { AlertTriangle, Info, Wrench } from 'lucide-react'
 import type { Message, RoutingRule, RoutingSuggestion } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { DecisionCard } from '../../components/DecisionCard'
-import { MessageShell } from '../../components/MessageActions'
+import { continueInNewThread, MessageShell, quoteFor } from '../../components/MessageActions'
 import { Markdown } from '../../components/Markdown'
 import { RuleDialog } from '../../components/RuleDialog'
 import { HarnessBadge, HarnessTile, Pill, ProgressRing, StatusIcon } from '../../components/ui'
@@ -45,7 +45,22 @@ function ThreadLabel({ title, done, onOpen }: { title: string; done?: boolean; o
   )
 }
 
-export function ChatMessage({ m, streaming, onEdit, onRetry }: { m: Message; streaming?: boolean; onEdit?: (text: string, tags: MessageTag[]) => void; onRetry?: () => void }) {
+export function ChatMessage({
+  m,
+  streaming,
+  locked = false,
+  onEdit,
+  onRetry,
+  onReply
+}: {
+  m: Message
+  streaming?: boolean
+  locked?: boolean
+  onEdit?: (text: string, tags: MessageTag[]) => void
+  onRetry?: () => void
+  /** Antworten: Zitat ins Eingabefeld. */
+  onReply?: (quote: string) => void
+}) {
   const { threads, decisions, project } = useProjectData()
   const store = useStore()
   const decisionThreadId = m.kind === 'decision_card' ? decisions.find((d) => d.id === str(m.meta.decisionId))?.threadId : undefined
@@ -58,7 +73,14 @@ export function ChatMessage({ m, streaming, onEdit, onRetry }: { m: Message; str
     const tagged = splitTags(withTags.text)
     const parts = { text: tagged.text, attachments: withTags.attachments }
     return (
-      <MessageShell id={m.id} text={parts.text} align="end" reactions onEdit={onEdit ? () => onEdit(parts.text, tagged.tags) : undefined}>
+      <MessageShell
+        m={m}
+        text={parts.text}
+        align="end"
+        locked={locked}
+        onEdit={onEdit ? () => onEdit(parts.text, tagged.tags) : undefined}
+        onReply={onReply ? () => onReply(quoteFor(parts.text)) : undefined}
+      >
         <MessageTags list={tagged.tags} />
         <MessageAttachments list={parts.attachments} />
         {parts.text.trim() && <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap animate-pop-in">{parts.text}</div>}
@@ -127,7 +149,19 @@ export function ChatMessage({ m, streaming, onEdit, onRetry }: { m: Message; str
   )
   if (m.kind === 'text' && !streaming && m.content)
     return (
-      <MessageShell id={m.id} text={m.content} align="start" onRetry={onRetry}>
+      <MessageShell
+        m={m}
+        text={m.content}
+        align="start"
+        markdown
+        locked={locked}
+        onRetry={onRetry}
+        onReply={onReply ? () => onReply(quoteFor(m.content)) : undefined}
+        onContinue={async () => {
+          const t = await continueInNewThread(project.id, m.content)
+          if (t) store.openThread(project.id, t.id, t.title)
+        }}
+      >
         {inner}
       </MessageShell>
     )

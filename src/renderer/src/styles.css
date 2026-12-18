@@ -302,3 +302,11 @@ input:focus-visible, textarea:focus-visible { outline: none; }
   border-radius: 12px;
   box-shadow: var(--c-shadow-pop);
 }
+
+/* Nachrichten-Hover: Die schwebende Leiste ragt über die Nachricht hinaus – der Eintrag der virtuellen Liste, in dem
+   gerade die Maus oder der Fokus steht, liegt dafür über seinen Nachbarn. */
+[data-index]:has(.msg-shell:hover),
+[data-index]:has(.msg-shell:focus-within) {
+  position: relative;
+  z-index: 5;
+}
