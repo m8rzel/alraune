@@ -11,7 +11,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { connectorPolicy } from '@shared/connector-policy'
 import { effectivePermissions } from '../permissions/store'
 import { getRepo } from '../context'
-import { bridgeRequest } from './connector-bridge'
+import { bridgeListen, bridgeRequest } from './connector-bridge'
 import { connectorDisabledTools, connectorUpstream, coordinatorConnectorTools, transportFor, type ConnectorUpstream } from './connectors'
 import { needsRefresh, refreshConnectorToken } from './connector-oauth'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -273,6 +273,39 @@ async function bridged(
   filtering: boolean
 ): Promise<void> {
   const sid = req.headers['mcp-session-id']
+  const scope = `${projectId}|${threadId ?? ''}|${coordinator ? 'coordinator' : ''}`
+  const acceptsSse = String(req.headers.accept ?? '').includes('text/event-stream')
+  const event = (m: unknown) => {
+    let text = JSON.stringify(m)
+    // Abgeschaltete Werkzeuge auch in Antworten im Strom nicht zeigen
+    if (listsTools && filtering) text = filterToolList(text, 'application/json', allowed)
+    res.write(`event: message\ndata: ${text}\n\n`)
+  }
+
+  // Rückkanal: Benachrichtigungen des Servers außerhalb einer Antwort
+  if (method === 'GET') {
+    if (!acceptsSse) return send(res, 406, { error: 'Rückkanal nur als text/event-stream' })
+    const listen = bridgeListen({ connectorId: up.id, scope }, typeof sid === 'string' ? sid : undefined)
+    if (listen.status !== 200) return send(res, 404, { error: 'Sitzung abgelaufen – bitte neu verbinden' })
+    // Erst der Kopf, dann der Rückstand (sonst schickt das erste write einen Kopf ohne text/event-stream)
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+    res.write(': verbunden\n\n')
+    const beat = setInterval(() => res.write(': \n\n'), 25_000)
+    beat.unref?.()
+    const detach = listen.attach({
+      notify: (m) => event(m),
+      end: () => {
+        clearInterval(beat)
+        res.end()
+      }
+    })
+    res.on('close', () => {
+      clearInterval(beat)
+      detach()
+    })
+    return
+  }
+
   const cwd = up.transport === 'stdio' ? bridgeCwd(projectId, threadId) : undefined
   const spec =
     up.transport === 'stdio'
@@ -283,14 +316,26 @@ async function bridged(
       connectorId: up.id,
       name: up.name,
       // Sitzung gehört genau diesem Bezug (das Token ist an Projekt, Thread und Rolle gebunden)
-      scope: `${projectId}|${threadId ?? ''}|${coordinator ? 'coordinator' : ''}`,
+      scope,
       open: (stderr) => transportFor(spec, stderr, cwd),
       secrets: [...Object.values(up.env), ...Object.values(up.headers)]
     },
     method,
     typeof sid === 'string' ? sid : undefined,
-    body?.length ? JSON.parse(body.toString('utf8')) : undefined
+    body?.length ? JSON.parse(body.toString('utf8')) : undefined,
+    // Harness nimmt SSE an: Antwort als Strom, Fortschritt davor
+    acceptsSse && method === 'POST'
+      ? {
+          begin: () => res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }),
+          notify: (m) => event(m)
+        }
+      : undefined
   )
+  if (reply.streamed) {
+    const all = Array.isArray(reply.body) ? reply.body : [reply.body]
+    for (const m of all) event(m)
+    return void res.end()
+  }
   const headers: Record<string, string> = { ...(reply.headers ?? {}) }
   if (reply.body === undefined) return void res.writeHead(reply.status, headers).end()
   let text = JSON.stringify(reply.body)
