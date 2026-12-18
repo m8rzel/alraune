@@ -33,14 +33,18 @@ src/main/quota/            Kontingente aus Stream-Events und CLI-Dateien (nur le
 src/main/browser/          eingebautes Browser-Fenster, MCP-Werkzeuge browser_*, Website-Rechte, Aktivitätskarten
 src/main/accessibility/    App-Steuerung per Bedienungshilfen (MCP app_*, Rechte-Karte je App, Swift-Helfer mit JXA-Rückfall;
                            fordert die Berechtigung nie selbst an; Alraune selbst, Terminals und Sicherheits-Apps gesperrt)
-src/main/locations/        Arbeitsorte Docker und SSH (Erkennung, Ordner, Container, entfernter Start mit MCP-Tunnel)
+src/main/locations/        Arbeitsorte Docker und SSH (Erkennung, Ordner, Container, entfernter Start mit MCP-Tunnel);
+                           das Prüfskript räumt alte Laufordner (STALE_RUN_SWEEP), verwaiste Container nur nach Rückfrage
+src/main/net/online.ts     Netzstatus nur vom Betriebssystem (net.isOnline) für Meldungen; blockiert nie etwas
 src/main/dictation/        Diktat über nativen Swift-Helfer (native/dictation, Spracherkennung nur auf dem Gerät),
                            ein Prozess zugleich, endet bei Stopp, Fenster zu/Neuladen, App-Ende oder nach 10 min
 src/main/github/           GitHub über die gh-CLI des Nutzers: Status, Repos (nur lesend), Klonen als Projekt, Repo als Remote
                            eintragen (origin bzw. „github“ neben fremdem origin, mit Prüfung der gemeinsamen Geschichte); nie anmelden, nie pushen
 src/main/hub/              Bibliothek (Artefakt-Versionen, Kommentare), Docs, geplante Aufgaben, Connectors
                            (Import aus CLI-Konfigs nur lesend, OAuth mit PKCE/Loopback, Werkzeug-Rechte je Connector,
-                           Bereich je Connector: alle Projekte mit Abschalten je Projekt oder nur ausgewählte, inkl. „Ohne Projekt“)
+                           Bereich je Connector: alle Projekte mit Abschalten je Projekt oder nur ausgewählte, inkl. „Ohne Projekt“),
+                           connector-bridge.ts/-proxy.ts (stdio/SSE hinter einem HTTP-Endpunkt, Benachrichtigungen per SSE
+                           und GET-Rückkanal), download.ts (Export je Artefakt und Projekt-ZIP), design-pdf.ts (PDF, capturePng)
 src/renderer/              Oberfläche
 tests/                     vitest (läuft unter Electron-Node: `npm test`)
 ```
@@ -202,6 +206,14 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
   Bearer-Token. Rechte-Abfrage: `--permission-prompt-tool mcp__leitstand__permission_request`; Antwort ist Text-JSON
   `{"behavior":"allow","updatedInput":…}` bzw. `{"behavior":"deny","message":…}`. Lange Werkzeugaufrufe (Entscheidungen)
   blockieren, bis du antwortest – für Claude Code ggf. `MCP_TOOL_TIMEOUT` hoch setzen.
+
+## Kommentar-Pins auf Markdown und PDF (src/renderer/src/components/hub/DocPins.tsx)
+
+- Markdown-Pins hängen an einem Block (`block:N`, Index über h1–h6, p, li, pre, blockquote, td, th, img), PDF-Pins an einer
+  Seite (`page:N`, Lage in pt von oben links). `library.ts` prüft beide Anker; ältere Versionen zeigen weiter die alte Vorschau.
+- PDFs rendert `pdfjs-dist` (devDependency, wird gebündelt). Seiten zeichnen erst in Sichtnähe und geben die Leinwand fern
+  wieder frei. CMaps, Standardschriften, wasm und ICC-Profile kopiert das Vite-Plugin `pdfjsAssets()` in
+  `electron.vite.config.ts` nach `out/renderer/pdfjs/`; die Daten kommen über `hub.artifacts.pdfData` (nur .pdf, ≤ 64 MB).
 
 ## Offene Aufräumpunkte
 

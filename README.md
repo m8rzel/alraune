@@ -55,10 +55,17 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=Testgerät npm run dev
   erkannt), verwerfen oder als Pull Request öffnen. Läuft ein Thread noch, sind diese Aktionen gesperrt.
 - **Projekt-Werkzeuge:** Threads in ein anderes Projekt verschieben, Dateien als Kontext anheften, Speicherplatz der
   Worktrees ansehen und aufräumen.
-- **Bibliothek:** Artefakte der Threads mit Vorschau, Suche, Filtern, Umbenennen, Export und Import.
+- **Bibliothek:** Artefakte der Threads mit Vorschau, Suche, Filtern, Umbenennen, Versionen und Import. Kommentar-Pins auf
+  Designs, HTML-Seiten, Markdown und PDF gehen gesammelt an den Chat. Herunterladen als HTML, ZIP, PDF, PNG (1× oder 2×),
+  ein ganzes Projekt als ZIP über das Projektmenü.
+- **Docs:** Markdown-Dokumente je Projekt mit Vorschau, Kommentaren und Versionen; ←/→ blättert zwischen den Docs.
 - **Connectors und Rechte:** MCP-Server werden aus den CLI-Konfigurationen nur gelesen und je Projekt freigegeben;
-  Werkzeug-, Website- und App-Rechte werden über Karten erteilt.
-- **Arbeitsorte:** Projekte können lokal, in einem Docker-Container oder per SSH auf einem anderen Rechner laufen.
+  Werkzeug-, Website- und App-Rechte werden über Karten erteilt. Unter „Quellen“ kommen Plugins, Skills und Connectors aus
+  Marktplätzen (auch privaten) dazu, mit Vorschau vor dem Hinzufügen; Connectors laufen über die Brücke der App, Geheimnisse
+  stehen nie in Harness-Konfigurationen.
+- **Arbeitsorte:** Projekte können lokal, in einem Docker-Container oder per SSH auf einem anderen Rechner laufen. Reste
+  abgebrochener Läufe räumt das Prüfen eines Orts weg; Container gelöschter Projekte lassen sich nach Rückfrage entfernen.
+- **Ohne Netz:** Die Seitenleiste sagt es und was weiter geht; Fehler von Läufen nennen die fehlende Verbindung zuerst.
 - **Kürzel:** ⌘K Suchen und Befehle, ⌘N neuer Thread (im Projekt), ⇧⌘N neues Projekt, ⌘1–⌘9 angepinnte Projekte,
   ⌘\ Seitenleiste, ⌘. rechtes Panel, ⌘, Einstellungen, ⌘/ alle Kürzel.
 
@@ -75,16 +82,16 @@ npm run build
 - **Unsigniert:** keine Signatur, keine Notarisierung, kein Auto-Update (vorbereitet in `docs/PAKETIERUNG.md`,
   braucht ein Apple-Developer-Konto).
 - **Nur macOS, nur Apple Silicon** gebaut und geprüft.
-- **SSH-Orte:** Diff und Übernehmen gibt es dort noch nicht; ob eine Harness am Ziel verfügbar ist, wird nur lokal
-  erkannt. MCP-Tunnel und Live-Ausgabe über SSH sind nicht mit einer echten Harness geprüft.
-- **Lange Threads:** Nachrichtenlisten sind nicht virtualisiert; bei sehr vielen Nachrichten wächst der Speicher der
-  Oberfläche (gemessen bis etwa 450 MB nach einer Stunde Dauerlast, nach einem Projektwechsel wieder deutlich weniger).
-- **Nach einem Neustart** stehen laufende Threads auf „Gestoppt“ und lassen sich fortsetzen; einen eigenen Hinweis
-  darauf gibt es noch nicht.
+- **SSH-Orte:** MCP-Tunnel und Live-Ausgabe über SSH sind nicht mit einer echten Harness geprüft; Pull Requests über SSH
+  sind bewusst aus.
+- **Nach einem Neustart** stehen laufende Threads auf „Gestoppt“ und lassen sich fortsetzen; der Hinweis darauf fehlt
+  bei eingeklappter Seitenleiste.
 - **Verschobene Threads:** Die Karte im Quell-Chat zeigt danach noch „wird vorbereitet“.
 - **„Im Terminal anmelden …“** nutzt immer die CLI aus dem Standardpfad, nicht einen selbst gewählten CLI-Pfad.
 - **Hilfs-Commits** beim Übernehmen werden nicht GPG-signiert.
 - **Gelöschte Projekte** lassen ihre Worktrees liegen.
 - Cloud-Sitzungen, eine Handy-Ansicht und ein Sync-Dienst sind nicht gebaut.
+
+Was echt, nur per Test oder gar nicht geprüft ist: `docs/GEPRUEFT.md`.
 
 Architektur und Regeln: `docs/ARCHITEKTUR.md`. Plan: `docs/plan.txt`. Design-Entwurf: `docs/design/`.
