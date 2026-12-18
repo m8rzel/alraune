@@ -472,7 +472,7 @@ function validateScopedRows(data: BundleData, scope: Set<string>): void {
         continue
       }
       if (!scope.has(String(r.thread_id))) throw bad(t)
-      if ((t === 'messages' || t === 'decisions' || t === 'artifacts') && r.project_id !== INBOX_PROJECT_ID) throw bad(t)
+      if ((t === 'messages' || t === 'decisions' || t === 'artifacts' || t === 'events' || t === 'routing_decisions') && r.project_id !== INBOX_PROJECT_ID) throw bad(t)
       if (t === 'artifacts') artifactIds.add(String(r.id))
     }
   }
@@ -878,7 +878,11 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
         const del = db.prepare(`DELETE FROM ${t} WHERE rowid = ?`)
         for (const e of existing) if (!keep.has(rowKey(t, e))) del.run(e._rid)
       }
+      // Ohne Projekt: eine Zeile, deren Schlüssel hier schon außerhalb der gewählten Chats steht, nie überschreiben
+      const outside = scope && where ? db.prepare(`SELECT 1 FROM ${t} WHERE ${keyColumnsOf(t).map((k) => `${k} = @k_${k}`).join(' AND ')} AND NOT (${where})`) : null
       for (const raw of rows) {
+        if (outside && outside.get({ ids: JSON.stringify(scope), inbox: INBOX_PROJECT_ID, ...Object.fromEntries(keyColumnsOf(t).map((k) => [`k_${k}`, raw[k] ?? null])) }))
+          throw new Error(`Arbeitsstand überschreibt fremde Daten (${t}) – Wechsel abgebrochen`)
         const row = transformRow(t, raw, plan)
         if (t === 'memory_docs' && !mergeDocSlug(row)) continue
         if (t === 'memory_versions' && !db.prepare('SELECT 1 FROM memory_docs WHERE id = ?').get(row.doc_id)) continue

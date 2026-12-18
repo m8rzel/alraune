@@ -1,10 +1,10 @@
 // Chats ohne Projekt beim Gerätewechsel: einzelne Chats ziehen samt Ordner und Transkript um, werden auf der Quelle
 // einzeln gesperrt und lassen andere Chats ohne Projekt auf beiden Geräten unberührt – hin und zurück.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { INBOX_PROJECT_ID } from '@shared/types'
-import { exportBundle, planImport } from '../src/main/handoff/bundle'
+import { computeMissing, exportBundle, importBundle, planImport } from '../src/main/handoff/bundle'
 import { checkConflict, startPeerServer, type PeerServer } from '../src/main/handoff/peer-server'
 import { claudeProjectDirName } from '../src/main/handoff/paths'
 import { performHandoff } from '../src/main/handoff/runner'
@@ -137,6 +137,27 @@ describe('Chats ohne Projekt beim Gerätewechsel', () => {
     root.threadId = pt.id
     expect(() => planImport(d, target, B.repo)).toThrow(/Unerwarteter Ordner/)
     expect(B.repo.getThread(pt.id)!.projectId).toBe(p.id)
+  })
+
+  it('Chat-Bündel mit der ID einer Projekt-Nachricht am Ziel: Import bricht ab, nichts wird überschrieben', async () => {
+    const A = makeDevice(tempRoot(), 'MacBook')
+    const B = makeDevice(tempRoot(), 'Mac-mini')
+    const x = chat(A, 'Rezept')
+    const bundle = await exportBundle({ repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, projectId: INBOX_PROJECT_ID, threadIds: [x] })
+    const p = B.repo.createProject({ name: 'Projekt B', path: B.home })
+    const pt = B.repo.createThread({ projectId: p.id, title: 'Projekt-Chat', harness: 'claude-code' })
+    const m = B.repo.addMessage({ projectId: p.id, threadId: pt.id, role: 'user', content: 'Bleibt im Projekt' })
+    const data = bundle.data
+    data.tables.messages = [{ ...data.tables.messages[0], id: m.id }]
+    const target = { home: B.home, dataDir: B.dataDir }
+    const plan = planImport(data, target, B.repo)
+    const blobDir = join(B.dataDir, 'handoff', 'blobs')
+    mkdirSync(blobDir, { recursive: true })
+    for (const e of await computeMissing(bundle.manifest, plan, blobDir))
+      copyFileSync(bundle.sourcePathOf(bundle.manifest.find((y) => y.sha256 === e.sha256)!.path), join(blobDir, e.sha256))
+    await expect(importBundle({ data, manifest: bundle.manifest, blobDir, plan }, target, B.repo)).rejects.toThrow(/überschreibt fremde Daten \(messages\)/)
+    expect(B.repo.listMessages(p.id, pt.id).map((y) => y.content)).toEqual(['Bleibt im Projekt'])
+    expect(B.repo.getThread(x)).toBeNull()
   })
 
   it('Konflikt je Chat: hier aktiv und neuer gewinnt, gesperrt wird überschrieben', () => {
