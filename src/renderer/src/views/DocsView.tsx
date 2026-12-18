@@ -180,8 +180,8 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   return (
     <div className="flex min-h-0 min-w-0 flex-1 gap-4">
       <section className="flex min-w-0 flex-1 flex-col gap-3">
-        <div className="flex items-center gap-2">
-          <input aria-label="Titel" className={cx(inputCls, 'h-10 border-transparent font-display text-[20px] font-medium tracking-[-0.02em] hover:border-[#E3E1DB]')} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <div className="flex flex-wrap items-center gap-2">
+          <input aria-label="Titel" className={cx(inputCls, 'h-10 min-w-[200px] flex-1 basis-[240px] border-transparent font-display text-[20px] font-medium tracking-[-0.02em] hover:border-[#E3E1DB]')} value={title} onChange={(e) => setTitle(e.target.value)} />
           <div role="group" aria-label="Ansicht" className="flex flex-none gap-1">
             {(['edit', 'split', 'preview'] as Mode[]).map((m) => (
               <button
