@@ -116,7 +116,8 @@ export function extractWhiteboard(html: string): WhiteboardExtract {
  * Wandelt ein Design (bzw. einen alten HTML-Entwurf) in ein Whiteboard um – als neue Version; die Seiten bleiben in den
  * früheren Versionen erhalten. Findet sich nichts Sinnvolles, bleibt alles, wie es ist (Rückgabe null mit Grund).
  */
-export async function convertToWhiteboard(view: DesignView): Promise<{ view: DesignView | null; reason?: string }> {
+export async function convertToWhiteboard(view: DesignView): Promise<{ view: DesignView | null; reason?: string; failed?: boolean; current?: DesignView }> {
+  let converted = false
   try {
     // Erst lesen, dann ändern: findet sich nichts, bleibt das Artefakt unberührt (auch ein alter Entwurf bleibt Entwurf)
     const boards = view.draft ? [{ id: DRAFT_BOARD_ID }] : view.manifest.boards
@@ -132,12 +133,15 @@ export async function convertToWhiteboard(view: DesignView): Promise<{ view: Des
     let ids = boards.map((b) => b.id)
     if (view.draft) {
       await invoke('hub.design.convert', view.artifactId)
+      converted = true
       ids = (await invoke('hub.design.get', view.artifactId))?.manifest.boards.map((b) => b.id) ?? []
     }
     const next = await invoke('hub.design.change', view.artifactId, { notes, mode: 'whiteboard', remove: ids }, 'In Whiteboard umgewandelt')
     return { view: next }
   } catch (e) {
-    return { view: null, reason: `Umwandeln fehlgeschlagen: ${(e as Error).message}` }
+    // Halb fertig (Entwurf schon zum Design gemacht): den neuen Stand zeigen statt des alten Entwurfs
+    const now = converted ? await invoke('hub.design.get', view.artifactId).catch(() => null) : null
+    return { view: null, failed: true, current: now ?? undefined, reason: `Umwandeln fehlgeschlagen: ${(e as Error).message}` }
   }
 }
 

@@ -593,7 +593,8 @@ export function DesignViewer({
                 disabled: !view.current,
                 onSelect: () =>
                   void convertToWhiteboard(view).then((r) => {
-                    if (!r.view) return toast.info(r.reason ?? 'Nicht umgewandelt')
+                    if (r.current) setView(r.current)
+                    if (!r.view) return r.failed ? toast.error(r.reason ?? 'Umwandeln fehlgeschlagen') : toast.info(r.reason ?? 'Nicht umgewandelt')
                     setView(r.view)
                     toast.success('In ein Whiteboard umgewandelt')
                   })
