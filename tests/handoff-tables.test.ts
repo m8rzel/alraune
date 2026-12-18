@@ -142,7 +142,9 @@ describe('Funktionstabellen im Roundtrip', () => {
     expect(B.repo.getSetting('library.folder.doc:hd1', null)).toBe('Kunden')
     expect(B.repo.getSetting('library.pin.art_fremd', null)).toBeNull()
     // Ausgeschlossen
-    for (const t of ['location_checks', 'hub_connectors', 'hub_connector_secrets']) expect(rows(bdb, `SELECT * FROM ${t}`), t).toEqual([])
+    for (const t of ['location_checks', 'hub_connector_secrets']) expect(rows(bdb, `SELECT * FROM ${t}`), t).toEqual([])
+    // Connector-Definition kommt seit v3 als Bibliothek mit (ausgeschaltet, eigene ID, ohne Geheimnisse)
+    expect(rows(bdb, 'SELECT name, enabled FROM hub_connectors')).toEqual([{ name: 'Jira', enabled: 0 }])
 
     // Zweiter Wechsel mit gelöschten Zeilen: veraltete Zeilen am Ziel verschwinden, Composite-Schlüssel inklusive
     db.prepare("DELETE FROM browser_origin_grants WHERE site = 'https://example.org'").run()

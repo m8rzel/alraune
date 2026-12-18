@@ -1,4 +1,5 @@
 // Gemeinsame Typen des Gerätewechsels (ohne Electron, testbar).
+import type { BundleLibrary } from './library'
 
 /** Fester Port des Peer-Servers, per LEITSTAND_PEER_PORT überschreibbar. */
 export const DEFAULT_PEER_PORT = 47821
@@ -11,8 +12,10 @@ export function peerPort(): number {
  * Version des Gerätewechsel-Protokolls. Erhöhen, wenn ein älteres Ziel einen neuen Arbeitsstand nicht
  * vollständig einspielen könnte (neue Tabellen/Felder, geänderte Endpunkte). v1: bis ecfd788 (12 Tabellen),
  * v2: Projekt-Rechte, Pins, Hub-Artefakte/Docs/Zeitpläne, Schema-Prüfung und Platzprüfung am Ziel.
+ * v3: Bibliothek (genutzte Skills, Plugins, Connector-Definitionen ohne Geheimnisse), Auswahl je Projekt/Thread,
+ *     Rechte-Stufe des Projekts und „Immer erlauben“ je Thread.
  */
-export const HANDOFF_PROTOCOL = 2
+export const HANDOFF_PROTOCOL = 3
 
 /** Reserve, die am Ziel nach dem Einspielen frei bleiben muss. */
 export const FREE_SPACE_RESERVE = 256 * 1024 * 1024
@@ -42,9 +45,10 @@ export const DEFAULT_EXCLUDE_FILES = ['.DS_Store']
 /**
  * project/worktree/artifacts: vollständige Bäume. claude: ausgewählte Transkripte.
  * artifact-file: Datei(en) einer Artefakt-Version, die außerhalb des Artefaktordners des Projekts liegen.
+ * skill/plugin: Ordner eines genutzten Skills bzw. Plugins (v3); am Ziel nur geschrieben, wenn es den Eintrag dort nicht gibt.
  */
-export type BundleRootKind = 'project' | 'worktree' | 'artifacts' | 'claude' | 'artifact-file'
-export const BUNDLE_ROOT_KINDS: BundleRootKind[] = ['project', 'worktree', 'artifacts', 'claude', 'artifact-file']
+export type BundleRootKind = 'project' | 'worktree' | 'artifacts' | 'claude' | 'artifact-file' | 'skill' | 'plugin'
+export const BUNDLE_ROOT_KINDS: BundleRootKind[] = ['project', 'worktree', 'artifacts', 'claude', 'artifact-file', 'skill', 'plugin']
 
 /** Wurzel eines Teilbaums im Arbeitsstand. Manifest-Pfade lauten `<key>/<relativer Pfad>`. */
 export interface BundleRoot {
@@ -142,6 +146,8 @@ export interface BundleData {
   excludeDirs: string[]
   /** Hinweise für den Bericht (z. B. .env-Dateien im Projektordner). */
   notes: { sensitiveFiles: string[]; missingTranscripts: string[] }
+  /** Genutzte Bibliothek und Connector-Auswahl (ab v3; fehlt = Ziel bleibt unverändert). */
+  library?: BundleLibrary
 }
 
 /** Ziel-Wurzeln beim Einspielen. Heute lokal; ein entfernter Ort käme als weiteres Feld dazu. */
@@ -160,6 +166,8 @@ export interface ImportPlan {
   rootTargets: Record<string, string>
   /** Präfix-Regeln für Pfade in DB-Zeilen und Dateien, längste zuerst. */
   rules: { from: string; to: string }[]
+  /** Wurzeln, die das Ziel nicht braucht (Skill/Plugin dort schon vorhanden): weder angefordert noch geschrieben. */
+  skipRoots?: string[]
 }
 
 /** Von Tailscale bestätigte Identität der Gegenstelle. */

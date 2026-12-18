@@ -322,7 +322,35 @@ export function ConnectorsView() {
   const s = useStore()
   const projectNames = new Map(s.projects.map((p) => [p.id, p.name]))
 
+  // Vom anderen Gerät übernommen: Befehl bzw. Adresse lief hier noch nie – erst zeigen und bestätigen lassen
+  const releaseHandoff = async (c: Connector): Promise<boolean> => {
+    if (!c.handoffFrom) return true
+    const target = c.transport === 'stdio' ? `${c.command} ${joinArgs(c.args)}` : (c.url ?? '')
+    const text = (
+      <div className="flex flex-col gap-2">
+        <span>
+          „{c.name}“ wurde von {c.handoffFrom} übernommen und lief hier noch nie. {c.transport === 'stdio' ? 'Dieser Befehl wird gestartet:' : 'Diese Adresse wird aufgerufen:'}
+        </span>
+        <code className="break-all rounded-md bg-raised2 px-2 py-1.5 font-mono text-xs">{target}</code>
+        <span>
+          Zugangsdaten sind nicht mitgekommen
+          {c.handoffMasked?.length ? ` (auch geleert: ${c.handoffMasked.join(', ')})` : ''} – fehlende Werte über „Bearbeiten“ eintragen.
+        </span>
+      </div>
+    )
+    const ok = await confirmDialog(text, {
+      title: 'Übernommenen Connector freigeben',
+      confirmLabel: 'Freigeben'
+    })
+    return ok && !!(await act('hub.connectors.confirmHandoff', c.id))
+  }
+  const toggle = async (c: Connector, on: boolean) => {
+    if (on && !(await releaseHandoff(c))) return
+    await act('hub.connectors.setEnabled', c.id, on)
+    list.reload()
+  }
   const check = async (c: Connector) => {
+    if (!(await releaseHandoff(c))) return list.reload()
     setChecking(c.id)
     const r = await act('hub.connectors.check', c.id)
     setChecking(null)
@@ -331,6 +359,7 @@ export function ConnectorsView() {
     else if (r) toast.error(`„${c.name}“: ${r.statusDetail ?? 'nicht erreichbar'}`)
   }
   const signIn = async (c: Connector) => {
+    if (!(await releaseHandoff(c))) return list.reload()
     setChecking(c.id)
     toast.success(`Anmeldung für „${c.name}“ im Browser geöffnet …`)
     const r = await act('hub.connectors.oauthSignIn', c.id)
@@ -379,7 +408,7 @@ export function ConnectorsView() {
             {items.map((c) => (
               <div key={c.id} className="flex items-start gap-3 border-b border-[#F0EEEA] py-3.5">
                 <div className="pt-0.5">
-                  <Switch checked={c.enabled} label={c.enabled ? 'Ausschalten' : 'Einschalten'} onChange={(on) => void act('hub.connectors.setEnabled', c.id, on).then(list.reload)} />
+                  <Switch checked={c.enabled} label={c.enabled ? 'Ausschalten' : 'Einschalten'} onChange={(on) => void toggle(c, on)} />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <div className="flex items-center gap-2">
@@ -403,6 +432,9 @@ export function ConnectorsView() {
                     {c.status === 'unknown' ? 'Noch nicht geprüft' : c.statusDetail}
                     {c.checkedAt && <span className="text-muted"> · geprüft {relTime(c.checkedAt)}</span>}
                   </div>
+                  {c.handoffFrom && (
+                    <div className="text-xs text-ink2">Übernommen von {c.handoffFrom} – ohne Zugangsdaten. Vor dem Einschalten ansehen und freigeben.</div>
+                  )}
                   <ConnectorTools c={c} onChanged={list.reload} />
                   {c.auth === 'oauth' && c.oauth && (
                     <div className={cx('flex items-center gap-1.5 text-xs', c.oauth.error ? 'text-[#A33A31]' : 'text-muted')}>

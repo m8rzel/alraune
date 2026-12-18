@@ -26,7 +26,7 @@ export interface ProjectPermissions {
   updatedAt: string | null
   /**
    * Rechte-Stufe dieses Projekts, falls sie von der globalen abweicht (null = globale Stufe). Nur lesend: gesetzt wird
-   * sie über 'permissions.setLevel', gespeichert in den Einstellungen (nicht in den Projekt-Rechten, nicht im Handoff).
+   * sie über 'permissions.setLevel', gespeichert in den Einstellungen (nicht in den Projekt-Rechten; wandert ab Protokoll v3 mit).
    */
   levelOverride?: PermissionLevel | null
   /** Wirksame Stufe (Projekt vor global). Nur in den wirksamen Rechten für Prüfung und Harness gesetzt; fehlt = „Nachfragen“. */

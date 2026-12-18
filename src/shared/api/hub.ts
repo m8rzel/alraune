@@ -376,6 +376,22 @@ export interface ConnectorView {
   scope: ConnectorScope
   onlyIn: string[]
   offIn: string[]
+  /** Beim Gerätewechsel ohne Zugangsdaten übernommen: von welchem Gerät. Einschalten/Prüfen erst nach Bestätigung. */
+  handoffFrom?: string | null
+  /** Dabei in Adresse/Argumenten geleerte Werte (neu eintragen). */
+  handoffMasked?: string[]
+}
+
+/** Einstellungs-Schlüssel des Übernahme-Hinweises (Gerätewechsel, handoff/library.ts). */
+export const connectorHandoffNoteKey = (connectorId: string): string => `connectors.handoffNote.${connectorId}`
+export interface ConnectorHandoffNote {
+  from: string
+  at: string
+  /** Namen der Kopfzeilen/Umgebungsvariablen der Quelle – Werte wandern nie. */
+  headers: string[]
+  env: string[]
+  /** In Adresse/Argumenten geleerte Werte, die wie Zugangsdaten aussahen (z. B. „?api_key“, „--token“). */
+  masked?: string[]
 }
 
 export type ConnectorScope = 'all' | 'only'
@@ -770,6 +786,8 @@ export interface HubApi {
   'hub.connectors.setEnabled': (id: string, enabled: boolean) => ConnectorView
   /** Status prüfen bzw. „Neu verbinden“: initialize + tools/list. */
   'hub.connectors.check': (id: string) => ConnectorView
+  /** Übernommenen Connector (Gerätewechsel) freigeben: Hinweis weg, danach Einschalten/Prüfen wie üblich. */
+  'hub.connectors.confirmHandoff': (id: string) => ConnectorView
   'hub.connectors.delete': (id: string) => void
   /** Bereich: alle Projekte oder nur die genannten (gilt ab dem nächsten Lauf). */
   'hub.connectors.setScope': (id: string, scope: ConnectorScope, projectIds?: string[]) => ConnectorView

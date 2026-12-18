@@ -43,7 +43,8 @@ export const CREATE_TILES: CreateTile[] = [
 
 /** Kleines Typ-Symbol in Typfarbe (Listen, Seitenleiste, Menüs). */
 export function TypeIcon({ type, size = 15, className }: { type: LibraryType; size?: number; className?: string }) {
-  const t = TYPE_STYLE[type]
+  // Unbekannter Typ (z. B. Pin aus einer neueren Version, per Gerätewechsel gekommen): neutral statt Absturz
+  const t = TYPE_STYLE[type] ?? TYPE_STYLE.other
   const Icon = t.icon
   return <Icon size={size} strokeWidth={1.9} className={cx('flex-none', className)} style={{ color: t.color }} aria-hidden />
 }

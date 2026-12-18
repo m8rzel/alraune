@@ -236,6 +236,31 @@ describe('Gerätewechsel end-to-end', () => {
     expect(res2.status).toBe(403)
     await expect(startPeerServer({ host: '0.0.0.0', port: 0, repo: B.repo, dataDir: B.dataDir, home: B.home, deviceName: 'x', verifier: testVerifier })).rejects.toThrow()
   })
+  it('Ziel mit Protokoll v2: Quelle (v3) bricht vor dem Anhalten ab', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'MacBook')
+    const src = setupSource(A)
+    const old = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ app: 'leitstand', version: 2, protocol: 2, deviceName: 'Alt' }))
+    })
+    await new Promise<void>((r) => old.listen(0, '127.0.0.1', () => r()))
+    const port = (old.address() as { port: number }).port
+    const threadsA = threadStub()
+    threadsA.setRunning([src.threadId])
+    try {
+      await expect(
+        performHandoff({ repo: A.repo, dataDir: A.dataDir, home: A.home, deviceName: A.name, threads: threadsA.control }, src.projectId, {
+          baseUrl: peerUrl('127.0.0.1', port),
+          name: 'Mac mini'
+        })
+      ).rejects.toThrow(/zu alt.*v2.*v3/)
+    } finally {
+      await new Promise<void>((r) => old.close(() => r()))
+    }
+    expect(threadsA.calls.stopped).toEqual([])
+    expect(A.repo.getProject(src.projectId)!.lockedByDevice).toBeFalsy()
+  })
   it('altes Ziel (Protokoll v1): Quelle bricht vor dem Anhalten ab, nichts gesperrt', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'MacBook')
@@ -255,7 +280,7 @@ describe('Gerätewechsel end-to-end', () => {
           baseUrl: peerUrl('127.0.0.1', port),
           name: 'Mac mini'
         })
-      ).rejects.toThrow(/zu alt.*v1.*v2/)
+      ).rejects.toThrow(/zu alt.*v1.*v3/)
     } finally {
       await new Promise<void>((r) => old.close(() => r()))
     }

@@ -18,6 +18,8 @@ import {
   saveConnector,
   setConnectorDisabledTools,
   setConnectorEnabled,
+  confirmConnectorHandoff,
+  assertNoHandoffNote,
   setConnectorInProject,
   setConnectorInPick,
   setConnectorOffHarnesses,
@@ -232,9 +234,14 @@ export function registerHubIpc(): void {
     if (needsRefresh(id)) await refreshConnectorToken(id).catch(() => undefined)
     return checkConnector(id)
   })
+  handle('hub.connectors.confirmHandoff', (id) => confirmConnectorHandoff(id))
   handle('hub.connectors.importScan', () => scanImportCandidates())
   handle('hub.connectors.importApply', (ids) => applyImport(ids))
-  handle('hub.connectors.oauthSignIn', (id) => signInConnector(id))
+  handle('hub.connectors.oauthSignIn', (id) => {
+    // Übernommene Adresse erst nach Freigabe aufrufen (wie Einschalten/Prüfen)
+    assertNoHandoffNote(id)
+    return signInConnector(id)
+  })
   handle('hub.catalog.search', (query, cursor) => searchCatalog(query, cursor))
   handle('hub.catalog.install', (input) => installFromCatalog(input))
   handle('hub.connectors.oauthSignOut', (id) => signOutConnector(id))

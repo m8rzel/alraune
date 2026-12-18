@@ -7,6 +7,7 @@ import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotoc
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
+import { connectorHandoffNoteKey, type ConnectorHandoffNote } from '@shared/api/hub'
 import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorPick, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
@@ -194,8 +195,24 @@ function toolInfoOf(r: Row): ConnectorTool[] {
   )
 }
 
+function handoffNote(id: string): ConnectorHandoffNote | null {
+  return getRepo().getSetting<ConnectorHandoffNote | null>(connectorHandoffNoteKey(id), null)
+}
+
+/** Übernommen und noch nicht bestätigt: Befehl/Adresse kommt von einem anderen Gerät und lief hier noch nie. */
+export function assertNoHandoffNote(id: string): void {
+  const n = handoffNote(id)
+  if (n) throw new Error(`Connector wurde von ${n.from} übernommen – erst ansehen und freigeben`)
+}
+
 function toView(r: Row): ConnectorView {
-  const masked = (kind: SecretKind) => secretsOf(r.id, kind).map((s) => ({ key: s.key, hasValue: !!s.value_enc }))
+  const note = handoffNote(r.id)
+  // Übernommene Namen ohne Wert als „leer“ zeigen, damit das Bearbeiten die Felder schon anbietet
+  const masked = (kind: SecretKind) => {
+    const have = secretsOf(r.id, kind).map((s) => ({ key: s.key, hasValue: !!s.value_enc }))
+    const named = (note ? (kind === 'header' ? note.headers : kind === 'env' ? note.env : []) : []).filter((k) => !have.some((h) => h.key === k))
+    return [...have, ...named.map((key) => ({ key, hasValue: false }))]
+  }
   const auth: ConnectorAuth = r.auth === 'oauth' ? 'oauth' : 'none'
   const scopes = db().prepare('SELECT project_id, mode FROM hub_connector_scopes WHERE connector_id = ?').all(r.id) as { project_id: string; mode: string }[]
   const scope: ConnectorScope = r.scope === 'only' ? 'only' : 'all'
@@ -205,6 +222,8 @@ function toView(r: Row): ConnectorView {
     scope,
     onlyIn: scopes.filter((x) => x.mode === 'only').map((x) => x.project_id),
     offIn: scopes.filter((x) => x.mode === 'off').map((x) => x.project_id),
+    handoffFrom: note?.from ?? null,
+    handoffMasked: note?.masked ?? [],
     id: r.id,
     name: r.name,
     transport: r.transport,
@@ -296,6 +315,8 @@ export function saveConnector(input: ConnectorInput): ConnectorView {
     }
     writeSecrets(id!, 'header', headers)
     writeSecrets(id!, 'env', env)
+    // Wer den Connector hier speichert, hat Befehl und Werte gesehen: Übernahme-Hinweis erledigt
+    getRepo().deleteSetting(connectorHandoffNoteKey(id!))
     const prevMeta: OAuthMeta = prev ? JSON.parse(prev.auth_meta || '{}') : {}
     // Andere URL, andere Client-ID oder OAuth aus: alte Token/Client-Daten passen nicht mehr
     const urlChanged = !!prev && prev.url !== url
@@ -313,12 +334,21 @@ export function saveConnector(input: ConnectorInput): ConnectorView {
 
 export function setConnectorEnabled(id: string, enabled: boolean): ConnectorView {
   row(id)
+  if (enabled) assertNoHandoffNote(id)
   db().prepare('UPDATE hub_connectors SET enabled = ?, updated_at = ? WHERE id = ?').run(enabled ? 1 : 0, nowIso(), id)
   if (!enabled) closeBridgeSessions(id)
   return getConnector(id)
 }
 
+/** Übernommenen Connector freigeben (nach Bestätigung mit vollem Befehl in der Oberfläche). */
+export function confirmConnectorHandoff(id: string): ConnectorView {
+  row(id)
+  getRepo().deleteSetting(connectorHandoffNoteKey(id))
+  return getConnector(id)
+}
+
 export function deleteConnector(id: string): void {
+  getRepo().deleteSetting(connectorHandoffNoteKey(id))
   db().prepare('DELETE FROM hub_connectors WHERE id = ?').run(id)
   closeBridgeSessions(id)
 }
@@ -738,6 +768,7 @@ export async function probeMcpTools(spec: McpServerSpec, timeoutMs = CHECK_TIMEO
 /** Prüft einen Connector und speichert das Ergebnis. „Neu verbinden“ ist derselbe Aufruf. */
 export async function checkConnector(id: string): Promise<ConnectorView> {
   const r = row(id)
+  assertNoHandoffNote(id)
   let status: 'ok' | 'error' = 'ok'
   let detail: string | null = null
   let tools: ConnectorTool[] = []

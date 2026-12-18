@@ -20,9 +20,11 @@ import {
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { splitAttachments } from '@shared/attachments'
+import { INBOX_PROJECT_ID } from '@shared/types'
 import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import { fileMatches, toManifestEntry, volumeSpace, walkTree } from './files'
+import { exportLibrary, importLibrary, libraryRootsToSkip, validateLibrary } from './library'
 import {
   claudeProjectDirName,
   isInside,
@@ -76,6 +78,8 @@ const SENSITIVE_RE = /(^|\/)(\.env(\..*)?|.*\.pem|.*\.key|id_rsa|id_ed25519|\.np
 
 export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle> {
   const db = opts.repo.db
+  // „Ohne Projekt“ teilt sich den Scratch-Ordner mit allen Chats: wandert nicht (einzelne Chats vorher in ein Projekt verschieben)
+  if (opts.projectId === INBOX_PROJECT_ID) throw new Error('„Ohne Projekt“ kann nicht auf ein anderes Gerät – den Chat vorher in ein Projekt verschieben')
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(opts.projectId) as Row | undefined
   if (!project) throw new Error('Projekt nicht gefunden')
   const location = String(project.location ?? 'local')
@@ -98,6 +102,9 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
   if (existsSync(artifactsDir)) roots.push({ key: 'artifacts', kind: 'artifacts', sourcePath: artifactsDir, partial: false })
   const artifactFileRoots = [...collectArtifactFileRoots(tables, opts.dataDir, roots)]
   artifactFileRoots.push(...collectAttachmentRoots(tables, opts.dataDir, [...roots, ...artifactFileRoots]))
+  // Genutzte Bibliothek (v3): Skills und Plugins als eigene Wurzeln (nie löschend), Connectors nur als Beschreibung
+  const lib = exportLibrary(opts.repo, opts.projectId, tables.threads.map((t) => String(t.id)), opts.dataDir)
+  const libraryRoots: BundleRoot[] = lib.roots.map((r) => ({ key: r.key, kind: r.kind, sourcePath: r.sourcePath, partial: true }))
 
   // Claude-Code-Transkripte für --resume (Koordinator + jede Thread-Sitzung)
   const sessions: { sid: string; cwd: string }[] = []
@@ -146,11 +153,13 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
       if (w.type === 'file' && SENSITIVE_RE.test(w.rel) && !w.rel.startsWith('.git/')) sensitiveFiles.push(`${root.key}/${w.rel}`)
     }
   }
-  for (const root of [...artifactFileRoots, ...claudeRoots.values()]) {
+  for (const root of [...artifactFileRoots, ...claudeRoots.values(), ...libraryRoots] as (BundleRoot & { only?: string[] })[]) {
     const { only, ...plain } = root
     roots.push(plain)
     manifest.push({ path: root.key, type: 'dir', size: 0, sha256: '', mode: 0o755 })
-    for (const w of walkTree(root.sourcePath, { excludeDirs: root.kind === 'claude' ? [] : excludeDirs, only })) {
+    // Transkripte und Bibliothek vollständig (ein Plugin braucht z. B. seine node_modules)
+    const ownDirs = root.kind === 'claude' || root.kind === 'skill' || root.kind === 'plugin'
+    for (const w of walkTree(root.sourcePath, { excludeDirs: ownDirs ? [] : excludeDirs, only })) {
       const e = await toManifestEntry(root.key, w)
       manifest.push(e)
       sourceByPath.set(e.path, w.abs)
@@ -169,7 +178,8 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
     tables,
     resumeThreadIds: opts.resumeThreadIds ?? [],
     excludeDirs,
-    notes: { sensitiveFiles, missingTranscripts }
+    notes: { sensitiveFiles, missingTranscripts },
+    library: lib.library
   }
   return {
     data,
@@ -224,10 +234,9 @@ export function readTables(repo: Repo, projectId: string): Record<TableName, Row
     hub_doc_comments: all('SELECT * FROM hub_doc_comments WHERE doc_id IN (SELECT value FROM json_each(?))', hubDocIds),
     hub_schedules: all('SELECT * FROM hub_schedules WHERE project_id = ?', projectId),
     settings: all(
-      `SELECT * FROM settings WHERE key IN (SELECT 'threads.fallback.' || value FROM json_each(@ids) UNION SELECT 'threads.nextModel.' || value FROM json_each(@ids)
-         UNION SELECT 'library.pin.' || value FROM json_each(@libKeys) UNION SELECT 'library.folder.' || value FROM json_each(@libKeys))`,
+      `SELECT * FROM settings WHERE ${SETTINGS_SCOPE_V3.replace(/json_each\(@pidThreads\)/g, 'json_each(@ids)')}`,
       // Bibliothek: Pin und Ordner je Artefakt bzw. Doc („doc:<id>“), siehe hub/library-prefs.ts
-      { ids: threadIds, libKeys: JSON.stringify([...artifacts.map((a) => a.id), ...hubDocs.map((d) => `doc:${d.id}`)]) }
+      { ids: threadIds, pid: projectId, libKeys: JSON.stringify([...artifacts.map((a) => a.id), ...hubDocs.map((d) => `doc:${d.id}`)]) }
     )
   }
 }
@@ -339,6 +348,7 @@ export function planImport(data: BundleData, target: TargetRoots, repo: Repo): I
       rootTargets[r.key] = isInside(r.sourcePath, src.dataDir)
         ? join(dataDir, relative(src.dataDir, r.sourcePath))
         : homeRelative(r.sourcePath, join(dataDir, 'artifacts', data.projectId, '_extern', r.key))
+    else if (r.kind === 'skill' || r.kind === 'plugin') rootTargets[r.key] = libraryRootTarget(data, r, dataDir)
     else if (r.kind === 'worktree') {
       const known = r.threadId ? repo.getThread(r.threadId)?.worktreePath : null
       const t = known && existing
@@ -348,7 +358,7 @@ export function planImport(data: BundleData, target: TargetRoots, repo: Repo): I
           : homeRelative(r.sourcePath, join(dataDir, 'worktrees', data.projectId, keySafe(r.threadId ?? r.key)))
       rootTargets[r.key] = t
     }
-    if (r.kind !== 'claude') rules.push({ from: r.sourcePath, to: rootTargets[r.key] })
+    if (r.kind !== 'claude' && r.kind !== 'skill' && r.kind !== 'plugin') rules.push({ from: r.sourcePath, to: rootTargets[r.key] })
   }
   rules.push({ from: src.dataDir, to: dataDir }, { from: src.home, to: home })
   const sorted = sortRules(rules)
@@ -357,8 +367,22 @@ export function planImport(data: BundleData, target: TargetRoots, repo: Repo): I
     const cwd = rewritePath(r.cwd ?? src.projectPath, sorted)
     rootTargets[r.key] = join(home, '.claude', 'projects', claudeProjectDirName(cwd))
   }
-  return { projectId: data.projectId, projectPath, rootTargets, rules: sorted }
+  return { projectId: data.projectId, projectPath, rootTargets, rules: sorted, skipRoots: [...libraryRootsToSkip(repo, data.library, dataDir)] }
 }
+
+/** Zielordner eines Skills/Plugins (Bibliothek des Ziels); die Namen hat validateLibrary schon geprüft. */
+function libraryRootTarget(data: BundleData, r: BundleRoot, dataDir: string): string {
+  if (r.kind === 'skill') {
+    const s = data.library?.skills.find((x) => x.rootKey === r.key)
+    if (s) return join(dataDir, 'skills', s.name)
+  } else {
+    const p = data.library?.plugins.find((x) => x.rootKey === r.key)
+    if (p) return join(dataDir, 'plugins', p.marketplace, p.name)
+  }
+  throw new Error(`Ungültige Bibliotheks-Wurzel: ${r.key}`)
+}
+
+const isSkipped = (plan: ImportPlan, path: string): boolean => !!plan.skipRoots?.length && plan.skipRoots.includes(splitManifestPath(path).key)
 
 /** Belegter, nicht leerer Ordner → "-2", "-3" … anhängen, damit nichts Fremdes überschrieben wird. */
 function freeDir(p: string): string {
@@ -371,6 +395,8 @@ function freeDir(p: string): string {
 function validateData(data: BundleData): void {
   if (data?.format !== 1) throw new Error('Unbekanntes Format des Arbeitsstands')
   if (!data.projectId || !Array.isArray(data.roots) || !data.tables) throw new Error('Arbeitsstand unvollständig')
+  if (data.projectId === INBOX_PROJECT_ID) throw new Error('„Ohne Projekt“ wandert nicht zwischen Geräten')
+  validateLibrary(data.library)
   const keys = new Set<string>()
   for (const r of data.roots) {
     if (!/^[A-Za-z0-9_-]{1,120}$/.test(r.key) || keys.has(r.key)) throw new Error(`Ungültige Wurzel: ${r.key}`)
@@ -399,7 +425,7 @@ export interface MissingBlob {
 export async function computeMissing(manifest: ManifestEntry[], plan: ImportPlan, blobDir: string): Promise<MissingBlob[]> {
   const bySha = new Map<string, ManifestEntry[]>()
   for (const e of manifest) {
-    if (e.type !== 'file') continue
+    if (e.type !== 'file' || isSkipped(plan, e.path)) continue
     if (!/^[0-9a-f]{64}$/.test(e.sha256)) throw new Error(`Ungültige Prüfsumme: ${e.path}`)
     const list = bySha.get(e.sha256) ?? []
     list.push(e)
@@ -532,6 +558,7 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
   let kept = 0
   const dirModes: [string, number][] = []
   for (const e of manifest) {
+    if (isSkipped(plan, e.path)) continue
     const dest = targetPathOf(plan, e.path)
     if (e.type === 'dir') {
       if (existsSync(dest) && !lstatSync(dest).isDirectory()) rmSync(dest, { force: true })
@@ -609,8 +636,24 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
     }
   }
 
-  // 4. Datenbank
-  importTables(repo, data, plan)
+  // 4. Datenbank: Tabellen und Bibliothek in einer Transaktion (innere Transaktionen werden zu Savepoints)
+  const lib = repo.db.transaction(() => {
+    importTables(repo, data, plan)
+    if (!data.library || (data.protocol ?? 0) < 3) return null
+    return importLibrary(repo, data.library, {
+      projectId: data.projectId,
+      threadIds: (data.tables.threads ?? []).map((t) => String(t.id)),
+      dataDir: normalizeDir(target.dataDir),
+      sourceDevice: data.sourceDevice,
+      rewrite: (p) => rewritePath(p, plan.rules),
+      skipRoots: plan.skipRoots
+    })
+  })()
+  if (lib) {
+    warnings.push(...lib.warnings)
+    if (lib.addedConnectors.length)
+      warnings.push(`Connectors übernommen, hier noch ausgeschaltet – Zugangsdaten neu eintragen bzw. neu verbinden: ${lib.addedConnectors.join(', ')}`)
+  }
   if (data.notes?.sensitiveFiles?.length)
     warnings.push(`Im Projektordner mitübertragen (Projektinhalt, keine Logins): ${data.notes.sensitiveFiles.join(', ')}`)
   if (data.notes?.missingTranscripts?.length) warnings.push(`Claude-Transkripte nicht gefunden: ${data.notes.missingTranscripts.join(', ')}`)
@@ -670,6 +713,26 @@ const PROJECT_SCOPED: Partial<Record<TableName, string>> = {
   settings: `key IN (SELECT 'threads.fallback.' || id FROM threads WHERE project_id = @pid UNION SELECT 'threads.nextModel.' || id FROM threads WHERE project_id = @pid
     UNION SELECT 'library.pin.' || k FROM (${LIBRARY_KEYS}) UNION SELECT 'library.folder.' || k FROM (${LIBRARY_KEYS}))`
 }
+/**
+ * Ab v3 wandern zusätzlich die gerätefreien Einstellungen des Projekts und seiner Threads (Rechte-Stufe, „Immer
+ * erlauben“, Skill-/Plugin-Auswahl per Name, Modellwahl je Harness). Die Connector-Auswahl (geräteeigene IDs)
+ * bildet handoff/library.ts per Name ab. @pidThreads = Thread-IDs als JSON (beim Lesen) bzw. Unterabfrage (Ziel).
+ */
+const SETTINGS_SCOPE_V3 = `(settings.key IN (SELECT 'threads.fallback.' || value FROM json_each(@pidThreads) UNION SELECT 'threads.nextModel.' || value FROM json_each(@pidThreads)
+    UNION SELECT 'threads.skillsOff.' || value FROM json_each(@pidThreads) UNION SELECT 'threads.pluginsOff.' || value FROM json_each(@pidThreads)
+    UNION SELECT 'mcp.alwaysAllow.' || value FROM json_each(@pidThreads)
+    UNION SELECT 'library.pin.' || value FROM json_each(@libKeys) UNION SELECT 'library.folder.' || value FROM json_each(@libKeys)
+    UNION SELECT 'permissions.level.' || @pid UNION SELECT 'drafts.skillsOff.' || @pid UNION SELECT 'drafts.pluginsOff.' || @pid
+    UNION SELECT 'projects.coordinatorSkillsOff.' || @pid)
+  OR EXISTS (SELECT 1 FROM json_each(@pidThreads) t WHERE substr(settings.key, 1, length('threads.harnessModel.' || t.value || '.')) = 'threads.harnessModel.' || t.value || '.'))`
+/** Löschbereich der Einstellungen am Ziel, je nach Protokoll der Quelle (ältere Quelle → nur ihr Bereich). */
+function settingsScopeFor(protocol: number): string {
+  if (protocol < 3) return PROJECT_SCOPED.settings!
+  return SETTINGS_SCOPE_V3.replace(/json_each\(@pidThreads\)/g, `json_each((SELECT json_group_array(id) FROM threads WHERE project_id = @pid))`).replace(
+    /json_each\(@libKeys\)/g,
+    `json_each((SELECT json_group_array(k) FROM (${LIBRARY_KEYS})))`
+  )
+}
 /** Primärschlüssel, falls nicht `id`. */
 const KEY_COLUMNS: Partial<Record<TableName, string[]>> = {
   project_permissions: ['project_id'],
@@ -698,7 +761,7 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
       if (!columnsOf(t).size) continue // Tabelle gibt es auf diesem Gerät (noch) nicht
       if (!Array.isArray(data.tables[t])) continue // älteres Quellgerät kennt die Tabelle nicht → Ziel bleibt
       const rows = data.tables[t]
-      const where = PROJECT_SCOPED[t]
+      const where = t === 'settings' ? settingsScopeFor(data.protocol ?? 1) : PROJECT_SCOPED[t]
       if (where) {
         const keep = new Set(rows.map((r) => rowKey(t, r)))
         const existing = db.prepare(`SELECT rowid AS _rid, ${keyColumnsOf(t).join(', ')} FROM ${t} WHERE ${where}`).all({ pid }) as Row[]
