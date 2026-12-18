@@ -14,7 +14,7 @@ import { BoardEditor } from './BoardEditor'
 import { DesignCanvas, type CanvasSel } from './DesignCanvas'
 import { DesignSlides } from './DesignSlides'
 import { DesignPlayer } from './DesignPlayer'
-import { BoardCode, BoardTweaks, LayerSearch, matches, NoteLayers, SideTabs, type SideTab } from './DesignSidePanel'
+import { BoardCode, BoardTweaks, LayerSearch, layerName, matches, NoteLayers, SideTabs, type SideTab } from './DesignSidePanel'
 import { DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
 
 /** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
@@ -322,7 +322,7 @@ export function DesignViewer({
       boards: g.boards.filter((b) => matches(q, b.name, b.id, g.group)),
       notes: slides || open ? [] : notes.filter((n) => pageKey(n.group) === pageKey(g.group))
     }))
-    .filter((g) => g.boards.length || g.notes.some((n) => matches(q, n.text)))
+    .filter((g) => g.boards.length || g.notes.some((n) => matches(q, n.text, layerName(n))))
   const boardsList = (
     <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
       {visibleGroups.length === 0 && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">Keine Ebene passt zu „{q.trim()}“.</p>}
@@ -503,6 +503,7 @@ export function DesignViewer({
           notes={pageNotes}
           selected={sel}
           focus={focus}
+          onAddBoard={view.current ? () => setDialog({ kind: 'add' }) : undefined}
           leading={<>{sidebarToggle}{pagePicker}</>}
           trailing={trailing}
           onSelect={(s) => {

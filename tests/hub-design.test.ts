@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { setDispatcherForTests } from '../src/main/hub/dispatch'
-import { addBoardsFromVersion, addDesignComment, listVersionsDescribed, sendDesignDrafts, boardIdFor, changeDesign, designChatTarget, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
+import { addBoardsFromVersion, addDesignComment, listVersionsDescribed, sendDesignDrafts, boardIdFor, changeDesign, designChatTarget, designSummaryText, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
 import { buildZip, crc32 } from '../src/main/hub/zip'
 import { printPageHtml } from '../src/main/hub/design-print'
 import { isBoardPath, withPlayLinks } from '../src/main/hub/design-play'
@@ -85,6 +85,26 @@ describe('Designs', () => {
     expect(isBoardPath('/@v3/boards/kasse.html')).toBe(true)
     expect(isBoardPath('/index.html')).toBe(false)
     expect(isBoardPath('/boards/../x.html')).toBe(false)
+  })
+
+  it('Leinwand: Formen und Stiftzeichnungen werden geprüft gespeichert und gehen in die Kurzbeschreibung', () => {
+    const a = make()
+    changeDesign(a.id, {
+      notes: [
+        { id: 'r1', group: null, kind: 'shape', shape: 'ellipse', text: '', x: 10.4, y: 20, width: 100, height: 50 },
+        { id: 'p1', group: null, kind: 'shape', shape: 'arrow', text: '', x: 0, y: 0, width: 80, height: 40, points: [80, 0, 0, 40] },
+        { id: 'd1', group: null, kind: 'drawing', text: '', x: 5, y: 5, width: 30, height: 30, points: [0, 0, 10.6, 10, 30, 30] }
+      ]
+    })
+    const n = readDesign(a.id).manifest.notes!
+    expect(n.map((x) => `${x.id}:${x.kind}:${x.shape ?? ''}:${x.height}`)).toEqual(['r1:shape:ellipse:50', 'p1:shape:arrow:40', 'd1:drawing::30'])
+    expect(n[0].x).toBe(10)
+    expect(n[2].points).toEqual([0, 0, 11, 10, 30, 30])
+    expect(() => changeDesign(a.id, { notes: [{ id: 'd2', group: null, kind: 'drawing', text: '', x: 0, y: 0, points: [1, 2, 3] }] })).toThrow(/Zeichnung ungültig/)
+    expect(() => changeDesign(a.id, { notes: [{ id: 'p2', group: null, kind: 'shape', shape: 'arrow', text: '', x: 0, y: 0, points: [0, 0, 1, 1, 2, 2] }] })).toThrow(/Pfeil ungültig/)
+    const text = designSummaryText(readDesign(a.id))
+    expect(text).toContain('- Form (ellipse)')
+    expect(text).toContain('"points":[0,0,11,10,30,30]')
   })
 
   it('Ändern: Board ersetzen, hinzufügen, umbenennen, verschieben – je eine Version, IDs bleiben', () => {

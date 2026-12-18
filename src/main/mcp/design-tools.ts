@@ -92,15 +92,18 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
             z.object({
               id: z.string().min(1).describe('kurz, a-z0-9-'),
               group: z.string().nullable().describe('Leinwand = Gruppe, null = ohne Gruppe'),
-              kind: z.enum(['note', 'heading']),
-              text: z.string(),
+              kind: z.enum(['note', 'heading', 'shape', 'drawing']),
+              text: z.string().describe('bei Formen und Zeichnungen ""'),
               x: z.number(),
               y: z.number(),
-              width: z.number().optional()
+              width: z.number().optional(),
+              height: z.number().optional().describe('Formen und Zeichnungen'),
+              shape: z.enum(['rect', 'ellipse', 'arrow']).optional(),
+              points: z.array(z.number()).optional().describe('Zeichnung: x0,y0,x1,y1,… relativ zu x/y; Pfeil: Anfang und Spitze')
             })
           )
           .optional()
-          .describe('Ersetzt ALLE Notizzettel und Überschriften der Leinwände (vorher mit design_read ansehen)'),
+          .describe('Ersetzt ALLE Notizen, Texte, Formen und Zeichnungen der Leinwände (vorher mit design_read das JSON holen)'),
         mode: z.enum(['canvas', 'slides']).optional(),
         order: z.array(z.string()).optional().describe('Board-IDs in neuer Reihenfolge (fehlende folgen dahinter)'),
         duplicate: z.array(z.object({ id: z.string().min(1), name: z.string().optional() })).optional(),

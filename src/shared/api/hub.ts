@@ -80,15 +80,23 @@ export interface DesignBoard {
   interactive?: boolean
 }
 
-/** Notizzettel oder Überschrift auf einer Leinwand (Gruppe) */
+export type DesignShape = 'rect' | 'ellipse' | 'arrow'
+
+/** Freies Element auf der Leinwand: Notizzettel, Text, Form oder Stiftzeichnung */
 export interface DesignNote {
   id: string
   group: string | null
-  kind: 'note' | 'heading'
+  kind: 'note' | 'heading' | 'shape' | 'drawing'
   text: string
   x: number
   y: number
   width: number
+  /** Formen und Zeichnungen: Höhe des Rahmens */
+  height?: number
+  /** Formen: Rechteck, Ellipse oder Pfeil */
+  shape?: DesignShape
+  /** Zeichnungen: Punkte x0,y0,x1,y1,… relativ zu x/y; Pfeil: genau Anfang und Spitze */
+  points?: number[]
 }
 
 /** canvas: Boards nebeneinander auf Leinwänden (App-Designs); slides: eins nach dem anderen (Folien) */

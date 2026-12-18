@@ -46,6 +46,10 @@ const cleanCoord = (n: number | undefined): number | undefined => {
 }
 const cleanMode = (m: unknown): DesignMode | undefined => (m === 'slides' || m === 'canvas' ? m : undefined)
 
+const MAX_DRAWING_POINTS = 2000
+/** Bis zu dieser Länge geht die Elementliste als JSON an die Harness */
+const MAX_NOTES_JSON = 30_000
+
 function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
   if (!Array.isArray(raw)) {
     if (strict && raw !== undefined) throw new Error('notes muss eine Liste sein')
@@ -61,15 +65,30 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
       continue
     }
     seen.add(n.id)
-    out.push({
+    const kind: DesignNote['kind'] = n.kind === 'heading' || n.kind === 'shape' || n.kind === 'drawing' ? n.kind : 'note'
+    const free = kind === 'shape' || kind === 'drawing'
+    const note: DesignNote = {
       id: n.id,
       group: typeof n.group === 'string' && n.group.trim() ? n.group.trim() : null,
-      kind: n.kind === 'heading' ? 'heading' : 'note',
+      kind,
       text: n.text.slice(0, MAX_NOTE_TEXT),
       x: cleanCoord(n.x)!,
       y: cleanCoord(n.y)!,
-      width: finite(n.width) ? Math.min(2000, Math.max(80, Math.round(n.width))) : n.kind === 'heading' ? 600 : 240
-    })
+      width: finite(n.width) ? Math.min(free ? 8000 : 2000, Math.max(free ? 1 : 80, Math.round(n.width))) : kind === 'heading' ? 600 : 240
+    }
+    if (free) note.height = finite(n.height) ? Math.min(8000, Math.max(1, Math.round(n.height))) : note.width
+    if (kind === 'shape') note.shape = n.shape === 'ellipse' || n.shape === 'arrow' ? n.shape : 'rect'
+    if (kind === 'drawing' || note.shape === 'arrow') {
+      const pts = Array.isArray(n.points) ? n.points : []
+      const max = kind === 'drawing' ? MAX_DRAWING_POINTS * 2 : 4
+      if (pts.length > max || pts.length % 2 || pts.length < 4 || !pts.every((v: unknown) => finite(v) && Math.abs(v) <= 8000)) {
+        if (strict) throw new Error(kind === 'drawing' ? `Zeichnung ungültig (points: 2 bis ${MAX_DRAWING_POINTS} Punkte als x,y-Paare)` : 'Pfeil ungültig (points: Anfang und Spitze, x0,y0,x1,y1)')
+        seen.delete(n.id)
+        continue
+      }
+      note.points = pts.map((v: number) => Math.round(v))
+    }
+    out.push(note)
   }
   return out
 }
@@ -432,8 +451,13 @@ export function designSummaryText(v: DesignView): string {
   if (v.manifest.mode === 'slides') lines.splice(1, 0, 'Darstellung: Folien (ein Board nach dem anderen)')
   for (const b of v.manifest.boards) lines.push(`- ${b.id} · ${b.name} · ${b.group ?? '–'} · ${b.width}×${b.height}${b.x !== undefined ? ` · bei ${b.x},${b.y}` : ''}${b.interactive ? ' · Prototyp' : ''}${b.fill ? ' · füllt das Fenster' : ''}`)
   if (v.manifest.notes?.length) {
-    lines.push('', 'Notizen/Überschriften auf den Leinwänden:')
-    for (const n of v.manifest.notes) lines.push(`- ${n.kind === 'heading' ? 'Überschrift' : 'Notiz'} (${n.group ?? 'ohne Gruppe'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
+    const label = { note: 'Notiz', heading: 'Überschrift', shape: 'Form', drawing: 'Zeichnung' } as const
+    lines.push('', 'Notizen, Texte, Formen und Zeichnungen auf den Leinwänden:')
+    for (const n of v.manifest.notes) lines.push(`- ${label[n.kind]}${n.shape ? ` (${n.shape})` : ''} (${n.group ?? 'ohne Gruppe'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
+    // design_update ersetzt alle Elemente: die vollständige Liste, damit nichts verloren geht
+    const json = JSON.stringify(v.manifest.notes)
+    if (json.length <= MAX_NOTES_JSON) lines.push('', 'Als JSON (bei design_update notes unverändert mitgeben, was bleiben soll):', json)
+    else lines.push('', 'Die Elemente sind zu umfangreich für diese Ausgabe: bei design_update notes weglassen, dann bleiben sie unverändert.')
   }
   const open = v.current ? openCommentLines(v) : []
   if (open.length) lines.push('', `Offene Kommentare (${open.length}) – umsetzen, dann design_resolve_comment:`, ...open)

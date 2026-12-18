@@ -1,13 +1,17 @@
 import { keyBelongsElsewhere } from '../../lib/keys'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Hand, Heading, Maximize2, MessageSquarePlus, MousePointer2, StickyNote, ChevronDown } from 'lucide-react'
-import type { ArtifactComment, DesignBoard, DesignNote } from '@shared/api/hub'
+import { ArrowUpRight, Circle, Frame, Hand, Heading, Maximize2, MessageSquarePlus, MousePointer2, Pencil, Square, StickyNote, ChevronDown } from 'lucide-react'
+import type { ArtifactComment, DesignBoard, DesignNote, DesignShape } from '@shared/api/hub'
 import { CommentCard, CommentComposer, PinDot } from './DesignComments'
 import { MenuButton, useContextMenu, type MenuEntry } from '../Menu'
 
 export type CanvasSel = { kind: 'board' | 'note'; id: string } | null
 type Cam = { x: number; y: number; z: number }
-type Tool = 'select' | 'hand' | 'note' | 'heading' | 'comment'
+type Tool = 'select' | 'hand' | 'note' | 'heading' | 'comment' | 'shape' | 'pen'
+/** Gerade gezogene Form bzw. Stiftlinie (Weltkoordinaten), noch nicht gespeichert */
+type Sketch = { kind: 'shape' | 'pen'; shape: DesignShape; pts: number[] }
+const SHAPE_ICON: Record<DesignShape, ReactNode> = { rect: <Square size={14} />, ellipse: <Circle size={14} />, arrow: <ArrowUpRight size={14} /> }
+export const SHAPE_LABEL: Record<DesignShape, string> = { rect: 'Rechteck', ellipse: 'Ellipse', arrow: 'Pfeil' }
 type Box = { x: number; y: number; w: number; h: number }
 
 const MIN_Z = 0.04
@@ -31,6 +35,7 @@ export function DesignCanvas({
   trailing,
   onSelect,
   onOpen,
+  onAddBoard,
   boardMenu,
   onMove,
   onNotes,
@@ -54,6 +59,8 @@ export function DesignCanvas({
   trailing: ReactNode
   onSelect: (s: CanvasSel) => void
   onOpen: (boardId: string) => void
+  /** Werkzeug „Zeichenfläche“: neues Board anlegen (fehlt in älteren Versionen) */
+  onAddBoard?: () => void
   /** Rechtsklick auf ein Board; „Kommentieren“ ergänzt die Leinwand selbst */
   boardMenu: (b: DesignBoard) => MenuEntry[]
   onMove: (moves: { id: string; x: number; y: number }[]) => void
@@ -74,6 +81,8 @@ export function DesignCanvas({
   const [space, setSpace] = useState(false)
   const [drag, setDrag] = useState<{ kind: 'board' | 'note'; id: string; dx: number; dy: number } | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  const [shape, setShape] = useState<DesignShape>('rect')
+  const [sketch, setSketch] = useState<Sketch | null>(null)
   const [composer, setComposer] = useState<{ board: string; x: number; y: number; sx: number; sy: number } | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
   const readOnly = !current
@@ -117,7 +126,7 @@ export function DesignCanvas({
       const p = positions.get(b.id) ?? { x: 0, y: 0 }
       return { x: p.x, y: p.y, w: b.width, h: b.height }
     })
-    for (const n of notes) out.push({ x: n.x, y: n.y, w: n.width, h: n.kind === 'heading' ? 60 : 140 })
+    for (const n of notes) out.push({ x: n.x, y: n.y, w: n.width, h: n.height ?? (n.kind === 'heading' ? 60 : 140) })
     return out
   }, [boards, positions, notes])
 
@@ -200,6 +209,7 @@ export function DesignCanvas({
     host.current?.focus()
     if (e.button === 1 || panning) return startPan(e)
     if (e.button !== 0) return
+    if ((tool === 'shape' || tool === 'pen') && !readOnly) return startSketch(e)
     if ((tool === 'note' || tool === 'heading') && !readOnly) {
       e.preventDefault() // kein mousedown hinterher, das den Fokus vom neuen Textfeld zurück auf die Leinwand holt
       const p = toWorld(e.clientX, e.clientY)
@@ -212,6 +222,36 @@ export function DesignCanvas({
       return
     }
     onSelect(null)
+  }
+
+  /** Form aufziehen bzw. mit dem Stift zeichnen; beim Loslassen wird daraus ein Element der Leinwand. */
+  const startSketch = (e: React.PointerEvent) => {
+    e.preventDefault()
+    const el = host.current!
+    el.setPointerCapture(e.pointerId)
+    const a = toWorld(e.clientX, e.clientY)
+    let cur: Sketch = { kind: tool === 'pen' ? 'pen' : 'shape', shape, pts: [a.x, a.y, a.x, a.y] }
+    setSketch(cur)
+    const move = (ev: PointerEvent) => {
+      const b = toWorld(ev.clientX, ev.clientY)
+      cur = cur.kind === 'pen' ? { ...cur, pts: [...cur.pts, b.x, b.y] } : { ...cur, pts: [a.x, a.y, b.x, b.y] }
+      setSketch(cur)
+    }
+    const up = (ev: PointerEvent) => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', up)
+      setSketch(null)
+      if (ev.type === 'pointercancel') return
+      const n = sketchToNote(cur, `n${Date.now().toString(36)}`, boards[0]?.group ?? null)
+      if (!n) return
+      onNotes([...notes, n])
+      onSelect({ kind: 'note', id: n.id })
+      if (cur.kind === 'shape') setTool('select') // der Stift bleibt für weitere Striche
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
   }
 
   /** Ziehen eines Boards oder einer Notiz; ohne Bewegung ist es ein Klick (Auswahl). */
@@ -227,8 +267,8 @@ export function DesignCanvas({
       setComposer({ board: b.id, x: Math.round(Math.min(b.width, Math.max(0, w.x - p.x))), y: Math.round(Math.max(0, w.y - p.y)), sx: e.clientX, sy: e.clientY })
       return
     }
-    if (tool === 'note' || tool === 'heading') {
-      e.stopPropagation() // Notizen lassen sich überall ablegen, auch über einem Board
+    if (tool === 'note' || tool === 'heading' || tool === 'shape' || tool === 'pen') {
+      e.stopPropagation() // Notizen, Formen und Striche gehen überall, auch über einem Board
       return onBackground(e)
     }
     if (e.button === 1 || panning) return startPan(e)
@@ -316,11 +356,16 @@ export function DesignCanvas({
     else if (k === 'n' && !readOnly) setTool('note')
     else if (k === 't' && !readOnly) setTool('heading')
     else if (k === 'c' && !readOnly) setTool('comment')
+    else if (k === 'p' && !readOnly) setTool('pen')
+    else if ((k === 'r' || k === 'o' || k === 'l') && !readOnly) {
+      setShape(k === 'r' ? 'rect' : k === 'o' ? 'ellipse' : 'arrow')
+      setTool('shape')
+    } else if (k === 'a' && onAddBoard) onAddBoard()
     else if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key) && boards.length) {
       e.preventDefault()
       stepBoard(e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)
     } else if (e.key === 'Enter' && selected?.kind === 'board') onOpen(selected.id)
-    else if (e.key === 'Enter' && selected?.kind === 'note' && !readOnly) setEditing(selected.id)
+    else if (e.key === 'Enter' && selected?.kind === 'note' && !readOnly && isTextNote(notes.find((n) => n.id === selected.id))) setEditing(selected.id)
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selected?.kind === 'note' && !readOnly) {
       onNotes(notes.filter((n) => n.id !== selected.id))
       onSelect(null)
@@ -343,7 +388,7 @@ export function DesignCanvas({
       aria-label={label}
       aria-pressed={tool === t}
       data-tip={`${label} (${key})`}
-      disabled={readOnly && (t === 'note' || t === 'heading' || t === 'comment')}
+      disabled={readOnly && t !== 'select' && t !== 'hand'}
       onClick={() => setTool(t)}
       className={`flex h-7 w-7 items-center justify-center rounded-md disabled:opacity-40 ${tool === t ? 'bg-hover text-ink' : 'text-muted hover:bg-hover hover:text-ink'}`}
     >
@@ -351,7 +396,7 @@ export function DesignCanvas({
     </button>
   )
   const zoomBtn = 'flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted tabular-nums hover:bg-hover hover:text-ink'
-  const cursor = panning ? 'cursor-grab active:cursor-grabbing' : tool === 'note' || tool === 'heading' || tool === 'comment' ? 'cursor-crosshair' : 'cursor-default'
+  const cursor = panning ? 'cursor-grab active:cursor-grabbing' : tool !== 'select' ? 'cursor-crosshair' : 'cursor-default'
   const nextNumber = numbers.size + 1
 
   return (
@@ -361,8 +406,41 @@ export function DesignCanvas({
         <div className="mx-1 h-4 w-px bg-line-soft" />
         {toolBtn('select', 'Auswählen', <MousePointer2 size={14} />, 'V')}
         {toolBtn('hand', 'Verschieben', <Hand size={14} />, 'H')}
+        <div className="mx-1 h-4 w-px bg-line-soft" />
+        {toolBtn('heading', 'Text', <Heading size={14} />, 'T')}
+        <button
+          type="button"
+          aria-label="Zeichenfläche"
+          data-tip="Zeichenfläche: neues Board (A)"
+          disabled={!onAddBoard}
+          onClick={onAddBoard}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink disabled:opacity-40"
+        >
+          <Frame size={14} />
+        </button>
         {toolBtn('note', 'Notiz', <StickyNote size={14} />, 'N')}
-        {toolBtn('heading', 'Überschrift', <Heading size={14} />, 'T')}
+        {toolBtn('pen', 'Stift', <Pencil size={14} />, 'P')}
+        <MenuButton
+          label="Formen"
+          placement="bottom-start"
+          width={190}
+          className={`flex h-7 items-center gap-0.5 rounded-md px-1.5 ${readOnly ? 'pointer-events-none opacity-40' : ''} ${tool === 'shape' ? 'bg-hover text-ink' : 'text-muted hover:bg-hover hover:text-ink'}`}
+          items={(['rect', 'ellipse', 'arrow'] as const).map((k) => ({
+            id: k,
+            label: SHAPE_LABEL[k],
+            icon: SHAPE_ICON[k],
+            shortcut: k === 'rect' ? 'R' : k === 'ellipse' ? 'O' : 'L',
+            checked: tool === 'shape' && shape === k,
+            onSelect: () => {
+              setShape(k)
+              setTool('shape')
+              requestAnimationFrame(() => host.current?.focus())
+            }
+          }))}
+        >
+          {SHAPE_ICON[shape]} <ChevronDown size={11} />
+        </MenuButton>
+        <div className="mx-1 h-4 w-px bg-line-soft" />
         {toolBtn('comment', 'Kommentar', <MessageSquarePlus size={14} />, 'C')}
         <span className="ml-auto" />
         <MenuButton
@@ -474,6 +552,18 @@ export function DesignCanvas({
           {notes.map((n) => {
             const d = drag?.kind === 'note' && drag.id === n.id ? drag : null
             const sel = selected?.kind === 'note' && selected.id === n.id
+            if (!isTextNote(n))
+              return (
+                <div
+                  key={n.id}
+                  data-note={n.id}
+                  className={`absolute ${sel ? 'outline-2 outline-info' : 'hover:outline-1 hover:outline-info/60'}`}
+                  style={{ left: n.x + (d?.dx ?? 0), top: n.y + (d?.dy ?? 0), width: n.width, height: n.height ?? n.width, outlineWidth: sel ? 2 / cam.z : 1 / cam.z, outlineOffset: 4 / cam.z }}
+                  onPointerDown={(e) => startDrag(e, 'note', n.id)}
+                >
+                  <FreeShape n={n} z={cam.z} />
+                </div>
+              )
             return (
               <div
                 key={n.id}
@@ -499,6 +589,7 @@ export function DesignCanvas({
               </div>
             )
           })}
+          {sketch && <SketchPreview s={sketch} z={cam.z} />}
         </div>
         {!boards.length && <div className="absolute inset-0 m-auto flex items-center justify-center text-[13px] text-muted">Diese Leinwand ist leer.</div>}
         {ctx.element}
@@ -524,6 +615,74 @@ export function DesignCanvas({
           />
         )}
       </div>
+    </div>
+  )
+}
+
+export const isTextNote = (n: DesignNote | undefined) => !!n && (n.kind === 'note' || n.kind === 'heading')
+
+/** Strichstärke in Bildschirmpixeln, unabhängig vom Zoom */
+const STROKE = 2
+const MAX_SIZE = 8000
+
+/** Gezogene Form bzw. Stiftlinie als Element: Rahmen = umschließendes Rechteck, Punkte relativ dazu */
+function sketchToNote(s: Sketch, id: string, group: string | null): DesignNote | null {
+  const xs = s.pts.filter((_, i) => i % 2 === 0)
+  const ys = s.pts.filter((_, i) => i % 2 === 1)
+  const x = Math.min(...xs)
+  const y = Math.min(...ys)
+  const w = Math.max(...xs) - x
+  const h = Math.max(...ys) - y
+  if (Math.hypot(w, h) < 6) return null // nur geklickt
+  // Höchstens 8000 × 8000 wie beim Speichern; sehr weit herausgezoomt wird der Rest abgeschnitten
+  const rel = s.pts.map((v, i) => Math.min(MAX_SIZE, Math.round(v - (i % 2 ? y : x))))
+  const base = { id, group, text: '', x: Math.round(x), y: Math.round(y), width: Math.min(MAX_SIZE, Math.max(1, Math.round(w))), height: Math.min(MAX_SIZE, Math.max(1, Math.round(h))) }
+  if (s.kind === 'pen') return { ...base, kind: 'drawing', points: thin(rel) }
+  return s.shape === 'arrow' ? { ...base, kind: 'shape', shape: 'arrow', points: rel.slice(0, 4) } : { ...base, kind: 'shape', shape: s.shape }
+}
+
+/** Stiftlinie ausdünnen: Punkte näher als 2 px am Vorgänger fallen weg, höchstens 2000 */
+function thin(pts: number[]): number[] {
+  const out = [pts[0], pts[1]]
+  for (let i = 2; i < pts.length; i += 2) if (Math.hypot(pts[i] - out[out.length - 2], pts[i + 1] - out[out.length - 1]) >= 2) out.push(pts[i], pts[i + 1])
+  if (out.length < 4) out.push(pts[pts.length - 2], pts[pts.length - 1])
+  return out.length > 4000 ? out.filter((_, i) => Math.floor(i / 2) % Math.ceil(out.length / 4000) === 0) : out
+}
+
+const pathOf = (pts: number[]) => pts.reduce((d, v, i) => d + (i % 2 ? `,${v}` : `${i ? ' L' : 'M'}${v}`), '')
+
+function Arrow({ pts, z }: { pts: number[]; z: number }) {
+  const [x0, y0, x1, y1] = pts
+  const a = Math.atan2(y1 - y0, x1 - x0)
+  const len = Math.min(Math.hypot(x1 - x0, y1 - y0) * 0.4, 12 / z)
+  const head = [a - 0.45, a + 0.45].map((t) => `${x1 - len * Math.cos(t)},${y1 - len * Math.sin(t)}`)
+  return (
+    <>
+      <line x1={x0} y1={y0} x2={x1} y2={y1} />
+      <polyline points={`${head[0]} ${x1},${y1} ${head[1]}`} />
+    </>
+  )
+}
+
+function FreeShape({ n, z }: { n: DesignNote; z: number }) {
+  const w = n.width
+  const h = n.height ?? n.width
+  return (
+    <svg width={w} height={h} overflow="visible" className="block text-ink" fill="none" stroke="currentColor" strokeWidth={STROKE / z} strokeLinecap="round" strokeLinejoin="round" aria-label={n.kind === 'drawing' ? 'Zeichnung' : SHAPE_LABEL[n.shape ?? 'rect']}>
+      {n.kind === 'drawing' && n.points && <path d={pathOf(n.points)} />}
+      {n.shape === 'rect' && <rect x={0} y={0} width={w} height={h} rx={6} />}
+      {n.shape === 'ellipse' && <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} />}
+      {n.shape === 'arrow' && n.points && <Arrow pts={n.points} z={z} />}
+    </svg>
+  )
+}
+
+function SketchPreview({ s, z }: { s: Sketch; z: number }) {
+  const n = sketchToNote(s, 'preview', null)
+  if (!n) return null
+  return (
+    <div className="pointer-events-none absolute opacity-70" style={{ left: n.x, top: n.y, width: n.width, height: n.height }}>
+      <FreeShape n={n} z={z} />
     </div>
   )
 }

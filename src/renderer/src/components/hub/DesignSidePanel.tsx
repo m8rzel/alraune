@@ -2,9 +2,10 @@
 // Ebenen: Leinwände → Boards → Notizen, mit Suche; Klick zoomt hin. Code: Quelltext des gewählten Boards (nur lesen).
 // Anpassungen: Name, Größe, Leinwand und die Schalter fürs Abspielen des gewählten Boards.
 import { useEffect, useState, type ReactNode } from 'react'
-import { Copy, Search, StickyNote, Type } from 'lucide-react'
+import { ArrowUpRight, Circle, Copy, Pencil, Search, Square, StickyNote, Type } from 'lucide-react'
 import type { DesignBoard, DesignNote } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
+import { SHAPE_LABEL } from './DesignCanvas'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Switch, inputCls } from '../ui'
@@ -62,16 +63,27 @@ export const matches = (q: string, ...texts: (string | null | undefined)[]) => {
   return !n || texts.some((t) => t?.toLocaleLowerCase('de').includes(n))
 }
 
-/** Notizen und Überschriften einer Leinwand als Ebenen unter den Boards. */
+const LAYER_ICON: Record<string, ReactNode> = {
+  note: <StickyNote size={12} className="flex-none" />,
+  heading: <Type size={12} className="flex-none" />,
+  drawing: <Pencil size={12} className="flex-none" />,
+  rect: <Square size={12} className="flex-none" />,
+  ellipse: <Circle size={12} className="flex-none" />,
+  arrow: <ArrowUpRight size={12} className="flex-none" />
+}
+export const layerName = (n: DesignNote) =>
+  n.kind === 'heading' ? 'Text' : n.kind === 'drawing' ? 'Zeichnung' : n.kind === 'shape' ? SHAPE_LABEL[n.shape ?? 'rect'] : 'Notiz'
+
+/** Notizen, Texte, Formen und Zeichnungen einer Leinwand als Ebenen unter den Boards. */
 export function NoteLayers({ notes, query, onPick }: { notes: DesignNote[]; query: string; onPick: (n: DesignNote) => void }) {
-  const list = notes.filter((n) => matches(query, n.text))
+  const list = notes.filter((n) => matches(query, n.text, layerName(n)))
   if (!list.length) return null
   return (
     <>
       {list.map((n) => (
         <button key={n.id} type="button" onClick={() => onPick(n)} className="flex h-7 w-full items-center gap-1.5 rounded-md pr-1 pl-4 text-left text-[12.5px] text-muted hover:bg-hover hover:text-ink">
-          {n.kind === 'heading' ? <Type size={12} className="flex-none" /> : <StickyNote size={12} className="flex-none" />}
-          <span className="min-w-0 truncate">{n.text.split('\n')[0] || (n.kind === 'heading' ? 'Überschrift' : 'Notiz')}</span>
+          {LAYER_ICON[n.kind === 'shape' ? (n.shape ?? 'rect') : n.kind]}
+          <span className="min-w-0 truncate">{n.text.split('\n')[0] || layerName(n)}</span>
         </button>
       ))}
     </>
