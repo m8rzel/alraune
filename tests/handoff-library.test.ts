@@ -251,7 +251,11 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
         '--header',
         'X-Region: eu',
         '-e',
-        'GITHUB_TOKEN=GEHEIM-E'
+        'GITHUB_TOKEN=GEHEIM-E',
+        '--url=https://u:GEHEIM-F@h.example/x?token=GEHEIM-G',
+        '--header=Authorization:${AUTH}',
+        '--header=X-Api-Key: GEHEIM-H',
+        '--token=https://h.example/s/GEHEIM-I/'
       ]
     })
     const { bundle } = await transfer(A, B, src.projectId)
@@ -266,9 +270,15 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
       '--header',
       'X-Region: eu',
       '-e',
-      'GITHUB_TOKEN='
+      'GITHUB_TOKEN=',
+      '--url=https://h.example/x?token=',
+      '--header=Authorization:${AUTH}',
+      '--header=X-Api-Key:',
+      '--token='
     ])
-    expect(setting(B, `connectors.handoffNote.${rows[1].id}`)).toMatchObject({ masked: ['?api_key', 'Authorization', 'GITHUB_TOKEN'] })
+    expect(setting(B, `connectors.handoffNote.${rows[1].id}`)).toMatchObject({
+      masked: ['?api_key', 'Authorization', 'GITHUB_TOKEN', '?token', 'Zugang in der Adresse', 'X-Api-Key', '--token']
+    })
     rows.splice(1, 1)
     expect(rows[1].url).toBe('https://mcp.example.com/mcp?api_key=&region=eu')
     expect(setting(B, `connectors.handoffNote.${rows[0].id}`)).toMatchObject({ masked: ['--token', '--api-key'] })
@@ -287,6 +297,40 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(() =>
       planImport(evil({ plugins: [{ id: 'a@..', name: 'a', marketplace: '..', version: null, description: '', rootKey: 'p' }] }) as never, target, B.repo)
     ).toThrow(/Plugin/)
+    const con = {
+      name: 'x',
+      transport: 'http',
+      url: null,
+      command: null,
+      args: [],
+      auth: 'none',
+      clientId: null,
+      scope: 'all',
+      disabledTools: [],
+      offHarnesses: [],
+      headerKeys: [],
+      envKeys: [],
+      activeInProject: true
+    }
+    expect(() => planImport(evil({ connectors: [{ ...con, transport: 'ftp' }] }) as never, target, B.repo)).toThrow(/Connector/)
+    expect(() => planImport(evil({ connectors: [{ ...con, args: [1] }] }) as never, target, B.repo)).toThrow(/Connector/)
+    expect(() => planImport(evil({ connectors: [{ ...con, scope: 'x' }] }) as never, target, B.repo)).toThrow(/Connector/)
+    expect(() => planImport(evil({ connectors: [{ ...con, auth: 'x' }] }) as never, target, B.repo)).toThrow(/Connector/)
+    expect(() => planImport(evil({ connectorPicks: { k: [1] } }) as never, target, B.repo)).toThrow(/Auswahl/)
+  })
+
+  it('verwaister Ordner am Ziel: dessen Inhalt gilt, Eintrag wird angelegt', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'A')
+    const B = makeDevice(root, 'B')
+    const src = setupSource(A)
+    addSkill(A, 'waise', 'Version A')
+    mkdirSync(join(B.dataDir, 'skills', 'waise'), { recursive: true })
+    writeFileSync(join(B.dataDir, 'skills', 'waise', 'SKILL.md'), 'Version B\n')
+    const { result } = await transfer(A, B, src.projectId)
+    expect(readFileSync(join(B.dataDir, 'skills', 'waise', 'SKILL.md'), 'utf8')).toBe('Version B\n')
+    expect(B.repo.db.prepare("SELECT name FROM hub_skills WHERE name = 'waise'").get()).toBeTruthy()
+    expect(result.warnings.some((w) => w.includes('waise') && w.includes('gab es hier schon'))).toBe(true)
   })
 
   it('„Ohne Projekt“ wandert nicht', async () => {

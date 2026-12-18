@@ -85,7 +85,9 @@ export function validateLibrary(lib: BundleLibrary | undefined): void {
       typeof c.name !== 'string' ||
       !c.name.trim() ||
       ![c.args, c.headerKeys, c.envKeys, c.disabledTools, c.offHarnesses, c.masked ?? []].every(strings) ||
-      !['http', 'sse', 'stdio'].includes(c.transport)
+      !['http', 'sse', 'stdio'].includes(c.transport) ||
+      !['all', 'only'].includes(c.scope) ||
+      !['none', 'oauth'].includes(c.auth)
     )
       throw new Error(`Ungültiger Connector im Arbeitsstand: ${String(c.name)}`)
   for (const s of lib.skills) if (!SKILL_NAME_RE.test(String(s.name))) throw new Error(`Ungültiger Skill-Name: ${s.name}`)
@@ -124,7 +126,8 @@ function maskUrl(url: string | null, masked: string[]): string | null {
 /** Kopfzeile „Name: Wert“ (mcp-remote --header, curl -H): Wert leeren, wenn Name oder Wert nach Zugangsdaten aussieht. */
 function maskHeader(v: string, masked: string[]): string {
   const m = /^([^:]+):\s*(.*)$/.exec(v)
-  if (!m || !m[2]) return v
+  // ${VAR} ist ein Verweis auf eine Umgebungsvariable, kein Geheimnis
+  if (!m || !m[2] || /^\$\{\w+\}$/.test(m[2].trim())) return v
   if (!SECRET_NAME_RE.test(m[1]) && !/^(bearer|basic|token)\s/i.test(m[2])) return v
   masked.push(m[1].trim())
   return `${m[1]}:`
@@ -138,15 +141,16 @@ function maskArgs(args: string[], masked: string[]): string[] {
     const plainEq = /^([A-Za-z_][A-Za-z0-9_]*)=(.+)$/.exec(a)
     const isFlag = /^--?[A-Za-z0-9_.-]+$/.test(a)
     const next = args[i + 1]
+    const kv = flagEq ?? plainEq
     if (/^https?:\/\//i.test(a)) out.push(maskUrl(a, masked) ?? a)
     else if (flagEq && /^(--header|-H)$/i.test(flagEq[1])) out.push(`${flagEq[1]}=${maskHeader(flagEq[2], masked)}`)
-    else if (flagEq && SECRET_NAME_RE.test(flagEq[1])) {
-      out.push(`${flagEq[1]}=`)
-      masked.push(flagEq[1])
-    } else if (plainEq && SECRET_NAME_RE.test(plainEq[1])) {
-      // Docker-Muster: -e GITHUB_TOKEN=…
-      out.push(`${plainEq[1]}=`)
-      masked.push(plainEq[1])
+    else if (kv && SECRET_NAME_RE.test(kv[1])) {
+      // --token=… und Docker-Muster -e GITHUB_TOKEN=…: ganzer Wert weg, auch wenn er eine Adresse ist
+      out.push(`${kv[1]}=`)
+      masked.push(kv[1])
+    } else if (kv && /^https?:\/\//i.test(kv[2])) {
+      // Adresse als Wert eines harmlosen Namens (--url=…): Query-Werte und Zugang leeren
+      out.push(`${kv[1]}=${maskUrl(kv[2], masked)}`)
     } else if (isFlag && /^(--header|-H)$/i.test(a) && next !== undefined) {
       out.push(a, maskHeader(next, masked))
       i++
