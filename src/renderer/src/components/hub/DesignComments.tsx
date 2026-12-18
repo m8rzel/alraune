@@ -51,7 +51,7 @@ export function PinDot({ n, resolved, active, onClick, label, draft = false }: {
 /** Schwebendes Feld an einer Bildschirmstelle – das Popover der App (Portal, Klick daneben und Esc schließen) */
 function Floating({ x, y, children, onClose, label }: { x: number; y: number; children: React.ReactNode; onClose: () => void; label: string }) {
   return (
-    <Popover anchor={{ point: { x: x + 12, y: y - 10 } }} placement="right-start" onClose={onClose} label={label} className="w-[300px] p-3">
+    <Popover anchor={{ point: { x: x + 12, y: y - 10 } }} placement="right-start" onClose={onClose} label={label} className="w-[min(340px,calc(100vw-16px))] p-3">
       {children}
     </Popover>
   )
@@ -92,14 +92,16 @@ export function CommentComposer({ x, y, target, sendTo, onSend, onClose }: { x: 
           }
         }}
       />
-      <div className="mt-2 flex items-center justify-end gap-2">
-        <Button size="sm" onClick={onClose}>
+      {/* Abbrechen links, Sammeln und Senden rechts – alles innerhalb des Fensters, auch bei schmalem Platz */}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" className="whitespace-nowrap" onClick={onClose}>
           Abbrechen
         </Button>
-        <Button size="sm" disabled={busy || !text.trim()} onClick={() => void send(true)} title="Erst sammeln, dann alle zusammen senden (⌘↩)">
+        <span className="flex-1" />
+        <Button size="sm" className="whitespace-nowrap" disabled={busy || !text.trim()} onClick={() => void send(true)} title="Erst sammeln, dann alle zusammen senden (⌘↩)">
           <Inbox size={12} /> Sammeln
         </Button>
-        <Button size="sm" variant="primary" disabled={busy || !text.trim()} onClick={() => void send()}>
+        <Button size="sm" variant="primary" className="whitespace-nowrap" disabled={busy || !text.trim()} onClick={() => void send()}>
           <Send size={12} /> Senden
         </Button>
       </div>
