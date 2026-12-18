@@ -1,11 +1,12 @@
 // Designs: mehrseitige Artefakte (Boards) – Anlegen, Lesen, Ändern als Versionen, Sperren, Wiederherstellen, Protokoll mit Version.
+import { DRAFT_BOARD_ID, PAGE_PIN_BOARD } from '@shared/api/hub'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { setDispatcherForTests } from '../src/main/hub/dispatch'
-import { addBoardsFromVersion, addDesignComment, listVersionsDescribed, sendDesignDrafts, boardIdFor, changeDesign, convertToDesign, designChatTarget, designSummaryText, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
+import { addBoardsFromVersion, addDesignComment, listVersionsDescribed, sendDesignDrafts, boardIdFor, changeDesign, changeDesignFromApp, convertToDesign, getDesignOrNull, designChatTarget, designSummaryText, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
 import { buildZip, crc32 } from '../src/main/hub/zip'
 import { printPageHtml } from '../src/main/hub/design-print'
 import { isBoardPath, withPlayLinks } from '../src/main/hub/design-play'
@@ -111,6 +112,27 @@ describe('Designs', () => {
     expect(getHubArtifact(draft.id).isDesign).toBe(true)
     expect(readArtifactText(draft.id, 1).text).toContain('ENTWURF')
     expect(convertToDesign(draft.id).version).toBe(2) // schon ein Design: nichts Neues
+  })
+
+  it('Alter Entwurf in der Bearbeitungsfläche: eine Seite, die erste Änderung aus der App wandelt um, Harness nicht', async () => {
+    const draft = publishArtifact({ projectId, threadId: null }, { title: 'Entwurf ohne Knopf', html: '<!DOCTYPE html><html><body><h1>ALT</h1></body></html>' })
+    expect(getDesignOrNull(draft.id)).toBeNull()
+    const view = getDesignOrNull(draft.id, undefined, true)!
+    expect(view.draft).toBe(true)
+    expect(view.manifest.boards.map((b) => b.id)).toEqual([DRAFT_BOARD_ID])
+    expect(readBoardHtml(draft.id, DRAFT_BOARD_ID)).toContain('ALT')
+    expect(designPrintBoards(draft.id).boards.map((b) => b.id)).toEqual([DRAFT_BOARD_ID]) // PNG-Export der Seite
+    // Kommentar auf die Seite des Entwurfs bleibt ein Seiten-Pin
+    const c = await addDesignComment(draft.id, 'Farbe?', { board: DRAFT_BOARD_ID, x: 10, y: 20 }, { draft: true })
+    expect(c.pin?.board).toBe(PAGE_PIN_BOARD)
+    // Harness: kein stilles Umwandeln
+    expect(() => changeDesign(draft.id, { notes: [] })).toThrow(/kein Design/)
+    const after = changeDesignFromApp(draft.id, { setHtml: [{ id: DRAFT_BOARD_ID, html: '<!DOCTYPE html><html><body><h1>NEU</h1></body></html>' }], baseVersion: 1 }, 'Text geändert', 'Du')
+    expect(after.draft).toBeUndefined()
+    expect(after.version).toBe(3) // 2 = umgewandelt, 3 = die Änderung
+    expect(readBoardHtml(draft.id, DRAFT_BOARD_ID)).toContain('NEU')
+    expect(readArtifactText(draft.id, 1).text).toContain('ALT') // das Original bleibt im Verlauf
+    expect(getDesignOrNull(draft.id, 1, true)?.draft).toBe(true)
   })
 
   it('Leinwand: Formen und Stiftzeichnungen werden geprüft gespeichert und gehen in die Kurzbeschreibung', () => {

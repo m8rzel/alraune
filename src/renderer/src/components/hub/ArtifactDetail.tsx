@@ -1,6 +1,5 @@
 // Detailansicht eines Artefakts: Vorschau (aktuell über leitstand-artifact://, ältere Versionen abgeschottet per srcdoc),
 // Versionen (hochladen, ansehen, wiederherstellen) und Kommentare, die an den erzeugenden Thread bzw. den Projekt-Chat gehen.
-import { PageWithPins } from './PageComments'
 import { DesignViewer } from './DesignViewer'
 import { Markdown } from '../Markdown'
 import { useEffect, useState } from 'react'
@@ -48,10 +47,12 @@ function MarkdownPreview({ text }: { text: string }) {
 export function CurrentPreview({ artifact, onChanged }: { artifact: HubArtifact; onChanged?: (a: HubArtifact) => void }) {
   if (artifact.isDesign) return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} />
   if (artifact.kind === 'markdown') return <OldPreview artifactId={artifact.id} version={artifact.version} />
-  return <CurrentFramePreview artifact={artifact} onChanged={onChanged} />
+  // Alter HTML-Entwurf: gleich in der Bearbeitungsfläche, ohne Umwandeln-Knopf – die erste Änderung wandelt ihn um
+  if (artifact.kind === 'html') return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} asDraft />
+  return <CurrentFramePreview artifact={artifact} />
 }
 
-function CurrentFramePreview({ artifact, onChanged }: { artifact: HubArtifact; onChanged?: (a: HubArtifact) => void }) {
+function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
   const [url, setUrl] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
@@ -75,7 +76,6 @@ function CurrentFramePreview({ artifact, onChanged }: { artifact: HubArtifact; o
         <ExternalLink size={14} className="flex-none" /> {url}
       </a>
     )
-  if (artifact.kind === 'html') return <PageWithPins artifact={artifact} url={url} onConverted={onChanged} />
   // Version im Query-Teil, damit das iframe nach einer neuen Version wirklich neu lädt
   return <iframe key={artifact.version} title={artifact.title} src={`${url}?v=${artifact.version}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
 }

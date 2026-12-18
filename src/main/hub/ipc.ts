@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
 import { PAGE_PIN_BOARD } from '@shared/api/hub'
-import { addBoardsFromVersion, addDesignComment, changeDesign, listVersionsDescribed, designChatTarget, designExportBase, resendDesignComment, sendDesignDrafts, getDesignOrNull, requestBoard, readBoardHtml, convertToDesign } from './design'
+import { addBoardsFromVersion, addDesignComment, changeDesignFromApp, listVersionsDescribed, designChatTarget, designExportBase, resendDesignComment, sendDesignDrafts, getDesignOrNull, requestBoard, readBoardHtml, convertToDesign } from './design'
 import { exportBoardPng } from './design-pdf'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
@@ -133,8 +133,8 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.discardDraft', (id) => discardDraft(id))
   handle('hub.artifacts.resolveComment', (id, resolved) => resolveComment(id, resolved))
   handle('hub.artifacts.resendComment', (id) => resendDesignComment(id))
-  handle('hub.design.get', (id, version) => getDesignOrNull(id, version))
-  handle('hub.design.change', (id, change, note) => changeDesign(id, change, note, 'Du').view)
+  handle('hub.design.get', (id, version, asDraft) => getDesignOrNull(id, version, !!asDraft))
+  handle('hub.design.change', (id, change, note) => changeDesignFromApp(id, change, note, 'Du'))
   handle('hub.design.convert', (id) => {
     convertToDesign(id, 'Du')
     return getHubArtifact(id)
@@ -144,7 +144,7 @@ export function registerHubIpc(): void {
   handle('hub.design.requestBoard', (id, input) => requestBoard(id, input))
   handle('hub.design.chatTarget', (id) => designChatTarget(id))
   handle('hub.design.exportBoard', async (id, boardId, version) => {
-    const d = getDesignOrNull(id, version)
+    const d = getDesignOrNull(id, version, true) // auch die Seite eines alten Entwurfs
     const b = d?.manifest.boards.find((x) => x.id === boardId)
     if (!d || !b) throw new Error('Board nicht gefunden')
     const win = BrowserWindow.getFocusedWindow()

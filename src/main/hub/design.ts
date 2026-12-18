@@ -4,12 +4,12 @@
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
-import { DESIGN_BOARD_ID_RE, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView } from '@shared/api/hub'
+import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { getCtx, getRepo } from '../context'
 import { renameArtifact } from './library-browse'
 import { buildZip } from './zip'
-import { addComment, addVersionRow, listComments, listVersions, resendComment, sendDrafts, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
+import { addComment, addPageComment, addVersionRow, listComments, listVersions, resendComment, sendDrafts, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
 
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_BOARDS = 60
@@ -223,6 +223,10 @@ export function readDesign(artifactId: string, version?: number): DesignView {
 }
 
 export function readBoardHtml(artifactId: string, boardId: string, version?: number): string {
+  const art = getRepo().getArtifact(artifactId)
+  const path = art && (version === undefined || version === art.version ? art.path : getVersionPath(artifactId, version))
+  // Entwurf: seine Seite ist die Datei selbst
+  if (art?.kind === 'html' && path && !designDirOf('html', path) && boardId === DRAFT_BOARD_ID) return readFileSync(join(getCtx().dataDir, 'artifacts', path), 'utf8')
   const { dir } = requireDesign(artifactId, version)
   const m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
   if (!m.boards.some((b) => b.id === boardId)) throw new Error(`Board „${boardId}“ gibt es nicht (vorhanden: ${m.boards.map((b) => b.id).join(', ')})`)
@@ -578,6 +582,9 @@ const MAX_TARGET = 160
 
 /** Kommentar an einer Stelle eines Boards (aktuelle Version); Stelle wird auf das Board begrenzt. */
 export async function addDesignComment(artifactId: string, body: string, pin: CommentPin, opts?: { draft?: boolean }): Promise<ArtifactComment> {
+  // Entwurf in der Bearbeitungsfläche: seine eine Seite nimmt Kommentare wie bisher als Seiten-Pin
+  const art = getRepo().getArtifact(artifactId)
+  if (art?.kind === 'html' && !designDirOf(art.kind, art.path) && pin.board === DRAFT_BOARD_ID) return addPageComment(artifactId, body, pin, opts)
   const v = readDesign(artifactId)
   const b = v.manifest.boards.find((x) => x.id === pin.board)
   if (!b) throw new Error('Dieses Board gibt es im Design nicht (mehr)')
@@ -595,12 +602,38 @@ export function sendDesignDrafts(artifactId: string): Promise<{ sent: number; er
 }
 
 /** Für die Oberfläche: Design dieser Version oder null, wenn das Artefakt keins ist. */
-export function getDesignOrNull(artifactId: string, version?: number): DesignView | null {
+export function getDesignOrNull(artifactId: string, version?: number, asDraft = false): DesignView | null {
   const a = getRepo().getArtifact(artifactId)
   if (!a) throw new Error('Artefakt nicht gefunden')
   if (a.kind === 'link') return null
   const path = version === undefined || version === a.version ? a.path : getVersionPath(artifactId, version)
-  return designDirOf('html', path) ? readDesign(artifactId, version) : null
+  if (designDirOf('html', path)) return readDesign(artifactId, version)
+  return asDraft && a.kind === 'html' ? draftView(a, version ?? a.version) : null
+}
+
+/**
+ * Änderung aus der App: ein alter HTML-Entwurf wird dabei erst umgewandelt (eigene Version, der Entwurf bleibt im
+ * Verlauf). Harnesses wandeln nie stillschweigend um – für sie bleibt ein Entwurf eine einzelne Seite.
+ */
+export function changeDesignFromApp(artifactId: string, change: DesignChange, note: string, author: string): DesignView {
+  const pre = getRepo().getArtifact(artifactId)
+  if (pre && pre.kind === 'html' && !designDirOf(pre.kind, pre.path)) {
+    convertToDesign(artifactId, author)
+    if (change.baseVersion === pre.version) change = { ...change, baseVersion: pre.version + 1 }
+  }
+  return changeDesign(artifactId, change, note, author).view
+}
+
+/** Alter HTML-Entwurf als Design mit einer Seite – nur zum Zeigen; gespeichert wird er erst beim Umwandeln. */
+function draftView(a: Artifact, version: number): DesignView {
+  return {
+    artifactId: a.id,
+    title: a.title,
+    version,
+    current: version === a.version,
+    draft: true,
+    manifest: { format: 'leitstand-design', version: 1, title: a.title, boards: [{ id: DRAFT_BOARD_ID, name: 'Seite', group: null, width: 1440, height: 1024, fill: true }] }
+  }
 }
 
 /** Auftrag „neue Seite“ an den Thread des Designs bzw. den Projekt-Chat (wie ein Kommentar). */
@@ -654,6 +687,9 @@ export function designChatTarget(artifactId: string): { projectId: string; threa
 
 /** Boards einer Version für den PDF-Export (Reihenfolge wie auf der Leinwand) */
 export function designPrintBoards(artifactId: string, version?: number): { title: string; version: number; boards: DesignBoard[] } {
+  // Alter Entwurf: seine eine Seite (das Protokoll liefert sie unter boards/seite.html)
+  const d = getDesignOrNull(artifactId, version, true)
+  if (d?.draft) return { title: d.title, version: d.version, boards: d.manifest.boards }
   const { a, dir, version: v } = requireDesign(artifactId, version)
   const m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
   return { title: a.title, version: v, boards: designGroups(m.boards).flatMap((g) => g.boards) }

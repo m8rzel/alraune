@@ -169,6 +169,8 @@ export interface DesignView {
   /** false = ältere Version (nur ansehen) */
   current: boolean
   manifest: DesignManifest
+  /** Alter HTML-Entwurf, gezeigt als ein Board (DRAFT_BOARD_ID); die erste Änderung wandelt ihn in ein Design um */
+  draft?: boolean
 }
 
 export interface DesignBoardInput {
@@ -770,7 +772,7 @@ export interface HubApi {
   /** Nicht zugestellten Kommentar erneut an Thread bzw. Projekt-Chat schicken */
   'hub.artifacts.resendComment': (commentId: string) => ArtifactComment
   /** null, wenn das Artefakt kein Design ist */
-  'hub.design.get': (artifactId: string, version?: number) => DesignView | null
+  'hub.design.get': (artifactId: string, version?: number, asDraft?: boolean) => DesignView | null
   'hub.design.change': (artifactId: string, change: DesignChange, note: string) => DesignView
   /** Alten HTML-Entwurf als neue Version in ein Design mit einer Seite umwandeln */
   'hub.design.convert': (artifactId: string) => HubArtifact

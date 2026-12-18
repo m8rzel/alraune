@@ -34,12 +34,15 @@ export function DesignViewer({
   version,
   atVersion,
   hasThread,
+  asDraft,
   showBoard: showRequest
 }: {
   artifactId: string
   version: number
   atVersion?: number
   hasThread?: boolean
+  /** Alter HTML-Entwurf: als eine Seite zeigen, die erste Änderung wandelt ihn um */
+  asDraft?: boolean
   /** Board anspringen (Verweis aus dem Verlauf); n zählt hoch, damit derselbe Verweis erneut springt. */
   showBoard?: { id: string; n: number }
 }) {
@@ -83,7 +86,7 @@ export function DesignViewer({
 
   useEffect(() => {
     let live = true
-    invoke('hub.design.get', artifactId, atVersion)
+    invoke('hub.design.get', artifactId, atVersion, asDraft)
       .then((v) => {
         if (!live) return
         if (!v) return setErr('Dieses Artefakt ist kein Design.')
@@ -94,7 +97,7 @@ export function DesignViewer({
     return () => {
       live = false
     }
-  }, [artifactId, version, atVersion])
+  }, [artifactId, version, atVersion, asDraft])
 
   const boards = view?.manifest.boards ?? []
   const notes = view?.manifest.notes ?? []
@@ -211,7 +214,7 @@ export function DesignViewer({
       } catch (e) {
         toast.error(friendlyError(e))
         // Optimistisch gezeigte Änderung verwerfen: Stand vom Server holen
-        const fresh = await invoke('hub.design.get', artifactId, atVersion).catch(() => null)
+        const fresh = await invoke('hub.design.get', artifactId, atVersion, asDraft).catch(() => null)
         if (fresh) setView(fresh)
       } finally {
         setBusy(false)
@@ -566,7 +569,7 @@ export function DesignViewer({
         { kind: 'separator' },
         { id: 'resolved', label: 'Erledigte Kommentare zeigen', icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
         { kind: 'separator' },
-        downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: true }, view.current ? undefined : view.version)!,
+        downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: !view.draft }, view.current ? undefined : view.version)!,
         { kind: 'separator' },
         { id: 'add', label: 'Board hinzufügen …', icon: <Plus size={14} />, disabled: !view.current, onSelect: () => setDialog({ kind: 'add' }) }
       ]}

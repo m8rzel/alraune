@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Inbox, RotateCcw, Send, Trash2, X } from 'lucide-react'
-import type { ArtifactComment, CommentPin } from '@shared/api/hub'
+import { DRAFT_BOARD_ID, PAGE_PIN_BOARD, type ArtifactComment, type CommentPin } from '@shared/api/hub'
 import { act, useApi } from '../../lib/api'
 import { agoShort } from '../../lib/format'
 import { toast } from '../../lib/toast'
@@ -10,7 +10,8 @@ import { Popover } from '../Menu'
 /** Kommentare eines Designs; lädt nach, wenn sich im Projekt etwas ändert (z. B. eine Harness erledigt einen). */
 export function useDesignComments(artifactId: string) {
   const res = useApi('hub.artifacts.comments', [artifactId], (e) => e.type === 'project.updated')
-  const all = res.data ?? []
+  // Seiten-Pins eines alten Entwurfs gehören zu dessen einer Seite (auch nach dem Umwandeln)
+  const all = useMemo(() => (res.data ?? []).map((c) => (c.pin?.board === PAGE_PIN_BOARD ? { ...c, pin: { ...c.pin, board: DRAFT_BOARD_ID } } : c)), [res.data])
   // Nummern wie in Claude Design: in der Reihenfolge des Anlegens, nur Kommentare mit Pin (Antworten nicht)
   const numbers = new Map<string, number>()
   all.filter((c) => c.pin && !c.parentId).forEach((c, i) => numbers.set(c.id, i + 1))
