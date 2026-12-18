@@ -79,16 +79,17 @@ export function ThreadsTab() {
                   key={a.id}
                   onClick={() => setPreview(a)}
                   title={a.title}
-                  className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-line bg-raised text-left transition-colors hover:border-line3"
+                  className="flex h-[84px] min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-line bg-raised text-left transition-colors hover:border-line3"
                 >
-                  <ArtifactThumbnail id={a.id} version={a.version} kind={a.kind} label={KIND_TINT[a.kind].label} className="aspect-[16/10] w-full border-b border-line" />
-                  <span className="flex flex-col gap-0.5 px-2 py-1.5">
-                    <span className="line-clamp-2 text-xs leading-[1.35] text-ink">{a.title}</span>
-                    <span className="text-[11px] text-faint">{relTime(a.createdAt)}</span>
+                  {/* Kachel in der bisherigen Größe: Miniatur füllt den oberen Teil, darunter Titel und Alter in einer Zeile */}
+                  <ArtifactThumbnail id={a.id} version={a.version} kind={a.kind} label={KIND_TINT[a.kind].label} className="min-h-0 w-full flex-1 border-b border-line" />
+                  <span className="flex items-baseline gap-1 px-2 py-1 text-xs">
+                    <span className="min-w-0 truncate text-ink">{a.title}</span>
+                    <span className="ml-auto flex-none pl-1 text-[11px] text-faint">{relTime(a.createdAt)}</span>
                   </span>
                 </button>
               ))}
-              <button className="flex min-h-[84px] flex-1 items-center justify-center rounded-[10px] border border-line text-[13px] text-text2 hover:bg-hover" onClick={() => s.go('library')}>
+              <button className="flex h-[84px] flex-1 items-center justify-center rounded-[10px] border border-line text-[13px] text-text2 hover:bg-hover" onClick={() => s.go('library')}>
                 Alle anzeigen
               </button>
             </div>

@@ -78,9 +78,9 @@ export function ChatMessage({ m, streaming, onEdit, onRetry }: { m: Message; str
       body = <DecisionFromMessage m={m} />
       break
     case 'artifact':
-      // Eine Karte je angelegtem/geändertem Artefakt; Sammelmeldungen (mehrere) als Kacheln
+      // Eine Karte je angelegtem/geändertem Artefakt; Sammelmeldungen (mehrere) als Zeilen, die umbrechen
       body = Array.isArray(m.meta.artifactIds) ? (
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap gap-2">
           {(m.meta.artifactIds as unknown[])
             .filter((x): x is string => typeof x === 'string')
             .map((id) => (

@@ -1,4 +1,5 @@
-// Karte im Verlauf, wenn ein Lauf ein Artefakt angelegt oder geändert hat: Miniatur, Titel, Art, Stand, Öffnen.
+// Karte im Verlauf, wenn ein Lauf ein Artefakt angelegt oder geändert hat – kompakt wie in claude.ai: eine flache Zeile
+// mit kleiner Miniatur links, Titel und Art daneben; die ganze Karte öffnet das Artefakt rechts.
 // Daten kommen frisch aus dem Hauptprozess (Titel/Version/Boards ändern sich während des Laufs mit).
 import { Trash2 } from 'lucide-react'
 import type { Message } from '@shared/types'
@@ -25,8 +26,8 @@ export function ArtifactCard({ m }: { m: Message }) {
   // Gelöscht (oder nie da gewesen): ruhig sagen, nichts zum Anklicken
   if (!artifactId || (a === null && !info.loading))
     return (
-      <div data-testid="artifact-card-gone" className="flex max-w-[340px] items-center gap-3 rounded-xl border border-dashed border-line3 bg-raised px-3 py-2.5">
-        <span className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-hover">
+      <div data-testid="artifact-card-gone" className="flex h-[68px] w-full max-w-[360px] items-center gap-3 rounded-xl border border-dashed border-line3 bg-raised px-2.5">
+        <span className="flex h-12 w-12 flex-none items-center justify-center rounded-lg bg-hover">
           <Trash2 size={15} className="text-faint" />
         </span>
         <span className="min-w-0">
@@ -35,7 +36,7 @@ export function ArtifactCard({ m }: { m: Message }) {
         </span>
       </div>
     )
-  if (!a) return <div className="aspect-[16/12] w-full max-w-[340px] animate-pulse rounded-xl border border-line bg-raised" />
+  if (!a) return <div className="h-[68px] w-full max-w-[360px] animate-pulse rounded-xl border border-line bg-raised" />
   const elsewhere = a.projectId !== project.id
   const kind = a.isDesign ? (a.slides ? 'Folien' : 'Design') : KIND_TINT[a.kind].label
   const detail = a.isDesign ? boardsLabel(a.boards.length, a.slides) : a.version > 1 ? `Version ${a.version}` : null
@@ -46,19 +47,16 @@ export function ArtifactCard({ m }: { m: Message }) {
       onClick={() => links?.open(a.id)}
       disabled={!links}
       title={a.title}
-      className="group flex w-full max-w-[340px] flex-col overflow-hidden rounded-xl border border-line bg-raised text-left transition-[border-color,box-shadow] hover:border-line3 hover:shadow-[0_2px_10px_rgba(0,0,0,0.06)]"
+      className="flex h-[68px] w-full max-w-[360px] items-center gap-3 rounded-xl border border-line bg-raised px-2.5 text-left transition-[background-color,border-color,box-shadow] hover:border-line3 hover:bg-hover hover:shadow-[0_1px_6px_rgba(0,0,0,0.05)] focus-visible:outline-2 focus-visible:outline-accent"
     >
-      <ArtifactThumbnail id={a.id} version={a.version} kind={a.kind} design={a.isDesign} slides={a.slides} label={kind} className="aspect-[16/10] w-full border-b border-line" />
-      <span className="flex w-full items-center gap-2 px-3 py-2.5">
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-medium text-ink">{a.title}</span>
-          <span className="block truncate text-[12px] text-muted">
-            {kind}
-            {detail ? ` · ${detail}` : ''}
-            {elsewhere && a.projectName ? ` · jetzt in ${a.projectName}` : ''}
-          </span>
+      <ArtifactThumbnail id={a.id} version={a.version} kind={a.kind} design={a.isDesign} slides={a.slides} className="h-12 w-14 flex-none rounded-lg" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-medium text-ink">{a.title}</span>
+        <span className="block truncate text-[12px] text-muted">
+          {kind}
+          {detail ? ` · ${detail}` : ''}
+          {elsewhere && a.projectName ? ` · jetzt in ${a.projectName}` : ''}
         </span>
-        <span className="flex-none rounded-md border border-line px-2.5 py-1 text-[12.5px] text-text2 group-hover:border-line3 group-hover:text-ink">Öffnen</span>
       </span>
     </button>
   )
