@@ -250,18 +250,27 @@ export function LibraryView() {
     noteOpened(refOf(e))
     if (e.docId) return s.openDoc(e.projectId, e.docId)
     setOpen(e)
+    s.setOpenedFocus({ kind: 'artifact', id: e.id })
   }
+  // Zurück/Vor: Verlaufseintrag ohne Artefakt schließt das offene
+  const { openedFocus } = s
+  useEffect(() => {
+    if (openedFocus?.kind !== 'artifact') setOpen(null)
+  }, [openedFocus])
   // Aus der Suche (⌘K) oder der Seitenleiste: Artefakt direkt öffnen
-  const { focus, clearFocus } = s
+  const { focus, clearFocus, setOpenedFocus } = s
   useEffect(() => {
     if (focus?.kind !== 'artifact' || !arts.data) return
     const hit = arts.data.find((a) => a.id === focus.id)
     if (hit) {
       noteOpened(refOf(hit))
       setOpen(hit)
-    } else toast.info('Artefakt gibt es nicht mehr')
+    } else {
+      toast.info('Artefakt gibt es nicht mehr')
+      setOpenedFocus(null)
+    }
     clearFocus()
-  }, [focus, arts.data, clearFocus])
+  }, [focus, arts.data, clearFocus, setOpenedFocus])
   // ⌘F fokussiert die Suche
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -654,7 +663,10 @@ export function LibraryView() {
   if (shown)
     return (
       <main className="flex min-w-0 flex-1 flex-col">
-        <ArtifactPage key={shown.id} artifact={shown} threadTitle={shown.threadTitle} onBack={() => setOpen(null)} onChanged={arts.reload} />
+        <ArtifactPage key={shown.id} artifact={shown} threadTitle={shown.threadTitle} onBack={() => {
+            setOpen(null)
+            s.setOpenedFocus(null)
+          }} onChanged={arts.reload} />
       </main>
     )
 
@@ -875,6 +887,7 @@ export function LibraryView() {
             if (folder) setFolders(moveToFolder(folders, a.id, folder.id))
             noteOpened(refOf(item))
             setOpen(item)
+            s.setOpenedFocus({ kind: 'artifact', id: item.id })
           }}
         />
       )}

@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { UI_EVENT_CHANNEL } from '@shared/ipc'
+import type { UiEvent } from '@shared/types'
 import { INTERNAL_NAME, PRODUCT_NAME } from '@shared/brand'
 import { handleArtifactProtocol, registerArtifactScheme } from './artifact-protocol'
 import { installAppMenu } from './app-menu'
@@ -85,7 +86,8 @@ function createWindow(): BrowserWindow {
     show: false,
     title: IS_TEST_INSTANCE ? `${PRODUCT_NAME} Test` : PRODUCT_NAME,
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 14, y: 14 },
+    // Ampel mittig in der 48 px hohen Titelleiste; rechts daneben Umschalter, Zurück/Vor, Projekt (TitleBar.tsx)
+    trafficLightPosition: { x: 16, y: 18 },
     backgroundColor: '#FFFFFF',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
@@ -109,6 +111,13 @@ function createWindow(): BrowserWindow {
     if (!win.isDestroyed()) win.webContents.send(UI_EVENT_CHANNEL, e)
   })
   mainWindows.add(win)
+  // Nur an dieses Fenster: Vollbild (Titelleiste rückt ohne Ampel nach links), Wischgeste und Maustasten Zurück/Vor
+  const toWin = (e: UiEvent) => !win.isDestroyed() && win.webContents.send(UI_EVENT_CHANNEL, e)
+  win.on('enter-full-screen', () => toWin({ type: 'window.fullscreen', on: true }))
+  win.on('leave-full-screen', () => toWin({ type: 'window.fullscreen', on: false }))
+  win.webContents.on('did-finish-load', () => win.isFullScreen() && toWin({ type: 'window.fullscreen', on: true }))
+  win.on('swipe', (_e, dir) => (dir === 'left' || dir === 'right') && toWin({ type: 'nav.step', dir: dir === 'right' ? -1 : 1 }))
+  win.on('app-command', (_e, cmd) => (cmd === 'browser-backward' || cmd === 'browser-forward') && toWin({ type: 'nav.step', dir: cmd === 'browser-backward' ? -1 : 1 }))
   win.on('closed', () => {
     off()
     mainWindows.delete(win)

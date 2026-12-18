@@ -344,6 +344,10 @@ export type UiEvent =
   /** ⌘W aus dem App-Menü: aktiven Inhalts-Tab schließen (sonst das Fenster). */
   | { type: 'app.closeTab' }
   | { type: 'app.about' }
+  /** Fenster im Vollbild (Titelleiste ohne Ampel rückt nach links) – nur an das betroffene Fenster */
+  | { type: 'window.fullscreen'; on: boolean }
+  /** Wischgeste bzw. Maustasten Zurück/Vor – nur an das betroffene Fenster */
+  | { type: 'nav.step'; dir: -1 | 1 }
   | { type: 'devices.updated' }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }

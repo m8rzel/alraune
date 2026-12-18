@@ -23,6 +23,10 @@ describe('Kürzel', () => {
     expect(matchShortcut(key('\\', { metaKey: true, altKey: true, shiftKey: true }))).toEqual({ id: 'toggleSidebar' })
     expect(matchShortcut(key('3', { metaKey: true, code: 'Digit3' }))).toEqual({ id: 'pinnedProject', index: 2 })
     expect(matchShortcut(key('Escape'))).toEqual({ id: 'escape' })
+    // Zurück/Vor: deutsche Tastatur „[“ = ⌥5, „]“ = ⌥6; US ohne ⌥
+    expect(matchShortcut(key('[', { metaKey: true, altKey: true, code: 'Digit5' }))).toEqual({ id: 'navBack' })
+    expect(matchShortcut(key(']', { metaKey: true, altKey: true, code: 'Digit6' }))).toEqual({ id: 'navForward' })
+    expect(matchShortcut(key('[', { metaKey: true, code: 'BracketLeft' }))).toEqual({ id: 'navBack' })
   })
 
   it('lässt Strg, ⌥ und Tasten ohne ⌘ in Ruhe', () => {

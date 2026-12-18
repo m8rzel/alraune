@@ -1,0 +1,213 @@
+// Titelleiste wie in der Claude-App: rechts neben der Ampel immer an derselben Stelle Umschalter der Seitenleiste,
+// Zurück und Vor, dann Projekt (Symbol, Name, ···). Eingeklappt ist die Seitenleiste ganz weg; Maus an den Umschalter
+// oder an den linken Fensterrand lässt sie als Überlagerung aufgleiten (SidebarPeek).
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, Laptop, MoreHorizontal, PanelLeft, Plus } from 'lucide-react'
+import { INBOX_PROJECT_ID } from '@shared/types'
+import { SymbolColorPicker } from './appDialogs'
+import { MenuButton, Popover, type MenuEntry } from './Menu'
+import { projectMenuItems } from './projectMenu'
+import { ProjectIcon } from './ui'
+import { useApi, onUiEvent } from '../lib/api'
+import { cx } from '../lib/format'
+import { keysOf, withKeys } from '../lib/shortcuts'
+import { useStore } from '../lib/store'
+import { peekBusy } from '../lib/sidebarState'
+
+/** Abstand der Leiste vom linken Fensterrand: rechts neben der Ampel, im Vollbild (ohne Ampel) weiter links. */
+export const TITLEBAR_LEFT = { traffic: 84, fullscreen: 12 } as const
+/** Verzögerung beim Aufgleiten bzw. Wegfahren der eingeklappten Seitenleiste. */
+export const PEEK_DELAY = { open: 150, close: 300 } as const
+
+// Vollbild ab dem Laden mithören (der Hauptprozess meldet es bei did-finish-load und bei jedem Wechsel), damit ein
+// später eingehängter TitleBar (Fehlergrenze, Neuaufbau) den Stand kennt
+let fullscreenNow = false
+const fullscreenListeners = new Set<(on: boolean) => void>()
+onUiEvent((e) => {
+  if (e.type !== 'window.fullscreen') return
+  fullscreenNow = e.on
+  fullscreenListeners.forEach((f) => f(e.on))
+})
+
+function useFullscreen(): boolean {
+  const [on, setOn] = useState(fullscreenNow)
+  useEffect(() => {
+    setOn(fullscreenNow)
+    fullscreenListeners.add(setOn)
+    return () => void fullscreenListeners.delete(setOn)
+  }, [])
+  return on
+}
+
+const btn = 'no-drag flex h-7 w-7 flex-none items-center justify-center rounded-md text-text2 outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-[0_0_0_2px_var(--c-accent)] disabled:pointer-events-none disabled:text-faint'
+
+export function TitleBar({ onPeek }: { onPeek: (open: boolean, immediate?: boolean) => void }) {
+  const s = useStore()
+  const fullscreen = useFullscreen()
+  const ref = useRef<HTMLDivElement>(null)
+
+  // Rechte Kante der Leiste: Kopfzeilen der Ansichten halten so viel Platz frei (HeaderLead)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const set = () => document.documentElement.style.setProperty('--tb-end', `${Math.ceil(el.getBoundingClientRect().right)}px`)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [fullscreen])
+
+  return (
+    <div
+      ref={ref}
+      role="toolbar"
+      aria-label="Titelleiste"
+      className="drag fixed top-0 z-[35] flex h-12 items-center gap-0.5"
+      style={{ left: fullscreen ? TITLEBAR_LEFT.fullscreen : TITLEBAR_LEFT.traffic }}
+    >
+      <button
+        type="button"
+        aria-label={withKeys(s.sidebarCollapsed ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden', 'toggleSidebar')}
+        title={withKeys(s.sidebarCollapsed ? 'Seitenleiste einblenden' : 'Seitenleiste ausblenden', 'toggleSidebar')}
+        aria-expanded={!s.sidebarCollapsed}
+        className={btn}
+        onClick={() => {
+          onPeek(false, true)
+          s.toggleSidebar()
+        }}
+        onMouseEnter={() => s.sidebarCollapsed && onPeek(true)}
+        onMouseLeave={() => s.sidebarCollapsed && onPeek(false)}
+        // Tastatur: Fokus auf dem Umschalter zeigt die eingeklappte Seitenleiste, Tab führt hinein
+        onFocus={(e) => s.sidebarCollapsed && e.currentTarget.matches(':focus-visible') && onPeek(true, true)}
+        onBlur={(e) => s.sidebarCollapsed && !(e.relatedTarget as Element | null)?.closest?.('[data-sidebar-peek]') && onPeek(false)}
+        onKeyDown={(e) => {
+          // Tab vom Umschalter führt in die aufgeglittene Seitenleiste (sie steht im DOM davor)
+          if (e.key !== 'Tab' || e.shiftKey || !s.sidebarCollapsed) return
+          const first = document.querySelector<HTMLElement>('[data-sidebar-peek] a[href], [data-sidebar-peek] button:not([disabled])')
+          if (!first) return
+          e.preventDefault()
+          first.focus()
+        }}
+      >
+        <PanelLeft size={17} strokeWidth={1.8} />
+      </button>
+      <button type="button" aria-label={withKeys('Zurück', 'navBack')} title={withKeys('Zurück', 'navBack')} className={btn} disabled={!s.canGoBack} onClick={s.goBack}>
+        <ArrowLeft size={17} strokeWidth={1.8} />
+      </button>
+      <button type="button" aria-label={withKeys('Vor', 'navForward')} title={withKeys('Vor', 'navForward')} className={btn} disabled={!s.canGoForward} onClick={s.goForward}>
+        <ArrowRight size={17} strokeWidth={1.8} />
+      </button>
+      <PlaceTitle />
+    </div>
+  )
+}
+
+/** Projekt (Symbol, Name, ···) bzw. Titel des Orts; leer, wo die Ansicht selbst einen Titel trägt. */
+function PlaceTitle() {
+  const s = useStore()
+  const pid = s.view === 'project' || s.view === 'docs' ? s.projectId : null
+  if (pid === INBOX_PROJECT_ID) return <span className="ml-2 truncate text-[13.5px] font-medium text-ink">Chat ohne Projekt</span>
+  const project = pid ? s.projects.find((p) => p.id === pid) : undefined
+  if (!project) return null
+  return <ProjectTitle key={project.id} projectId={project.id} />
+}
+
+function ProjectTitle({ projectId }: { projectId: string }) {
+  const s = useStore()
+  const project = s.projects.find((p) => p.id === projectId)!
+  const threads = useApi('threads.list', [projectId], (e) => e.type === 'thread.updated' && e.projectId === projectId)
+  const iconBtn = useRef<HTMLButtonElement>(null)
+  const [iconOpen, setIconOpen] = useState(false)
+  const items = (): MenuEntry[] => [
+    { label: 'Neuer Thread', icon: <Plus size={15} />, shortcut: keysOf('new'), onSelect: () => s.setDialog({ kind: 'newThread', projectId: project.id }) },
+    {
+      label: 'Auf anderem Gerät weitermachen',
+      icon: <Laptop size={15} />,
+      disabled: project.lockedByDevice ? `Läuft gerade auf ${project.lockedByDevice}` : false,
+      onSelect: () => s.setDialog({ kind: 'handoff', projectId: project.id })
+    },
+    { kind: 'separator' },
+    ...projectMenuItems(project, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: (threads.data ?? []).some((t) => t.unread) })
+  ]
+  return (
+    <span className="ml-2 flex min-w-0 items-center gap-0.5">
+      <button ref={iconBtn} type="button" aria-label="Projektsymbol und -farbe anpassen" title="Projektsymbol und -farbe anpassen" className={cx(btn, 'h-8 w-8')} onClick={() => setIconOpen((v) => !v)}>
+        <ProjectIcon id={project.id} name={project.name} color={project.color} size={20} />
+      </button>
+      {iconOpen && iconBtn.current && (
+        <Popover anchor={{ rect: iconBtn.current.getBoundingClientRect() }} onClose={() => setIconOpen(false)} ignoreRefs={[iconBtn]} label="Projektsymbol und -farbe" className="w-[300px] p-3">
+          <SymbolColorPicker project={project} />
+        </Popover>
+      )}
+      <button
+        type="button"
+        title="Umbenennen"
+        onClick={() => s.setDialog({ kind: 'renameProject', projectId: project.id })}
+        className="no-drag max-w-[260px] min-w-0 truncate rounded-md px-1.5 py-1 text-[13.5px] font-medium text-ink outline-none hover:bg-hover focus-visible:shadow-[0_0_0_2px_var(--c-accent)]"
+      >
+        {project.name}
+      </button>
+      <MenuButton label="Projektoptionen" items={items} width={260} className={btn}>
+        <MoreHorizontal size={16} />
+      </MenuButton>
+    </span>
+  )
+}
+
+/**
+ * Eingeklappte Seitenleiste als Überlagerung: gleitet auf, solange Maus oder Fokus darin bzw. am Umschalter sind; bleibt,
+ * solange ein Menü daraus offen ist. Der Inhalt darunter verschiebt sich nicht.
+ */
+export function usePeek() {
+  const [open, setOpen] = useState(false)
+  const timer = useRef<number | null>(null)
+  // Maustaste in der Überlagerung gedrückt (Scrollleiste ziehen, Text markieren): nicht wegfahren
+  const held = useRef(false)
+  useEffect(() => {
+    const down = (e: PointerEvent) => (held.current = !!(e.target as Element | null)?.closest?.('[data-sidebar-peek]'))
+    // Losgelassen außerhalb: jetzt wegfahren (ein neues mouseleave kommt nicht mehr)
+    const up = (e: PointerEvent) => {
+      const was = held.current
+      held.current = false
+      if (was && !document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-sidebar-peek]')) requestRef.current(false)
+    }
+    const reset = () => (held.current = false)
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('blur', reset)
+    }
+  }, [])
+  const clear = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current)
+    timer.current = null
+  }
+  const request = (want: boolean, immediate = false) => {
+    clear()
+    if (immediate) return setOpen(want)
+    const tryClose = () => {
+      // Offenes Menü oder Fokus in der Überlagerung: noch nicht wegfahren, gleich wieder prüfen
+      const busy = peekBusy({
+        popoverOpen: !!document.querySelector('[data-popover-layer]'),
+        // nur Tastaturfokus hält (ein Mausklick fokussiert den Eintrag auch)
+        focusInside: !!document.querySelector('[data-sidebar-peek]')?.contains(document.activeElement) && !!document.activeElement?.matches(':focus-visible'),
+        pointerHeld: held.current
+      })
+      if (busy) timer.current = window.setTimeout(tryClose, PEEK_DELAY.close)
+      else setOpen(false)
+    }
+    timer.current = window.setTimeout(want ? () => setOpen(true) : tryClose, want ? PEEK_DELAY.open : PEEK_DELAY.close)
+  }
+  const requestRef = useRef(request)
+  requestRef.current = request
+  useEffect(() => clear, [])
+  return { open, request }
+}
+
+/** Schmale Zone am linken Fensterrand (eingeklappt): Maus dort lässt die Seitenleiste aufgleiten. */
+export function PeekEdge({ onPeek }: { onPeek: (open: boolean) => void }) {
+  return <div aria-hidden className="fixed top-12 bottom-0 left-0 z-[29] w-[6px]" onMouseEnter={() => onPeek(true)} onMouseLeave={() => onPeek(false)} />
+}

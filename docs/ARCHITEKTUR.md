@@ -68,6 +68,8 @@ tests/                     vitest (läuft unter Electron-Node: `npm test`)
   Befehle laufen ohne Alraune-Karte), damit Hooks, Plugins und Skills aktiv bleiben. Kein `--setting-sources` setzen;
   die Rechte-Übersicht nennt die Lücke unter „nicht durchgesetzt“.
 - Live-Updates an die Oberfläche nur über `emitUi(...)` mit den `UiEvent`-Typen; die Oberfläche lädt dann per IPC nach.
+  Ausnahme: Zustände eines einzelnen Fensters (`window.fullscreen`, `nav.step` aus Wischgeste/Maustasten) schickt
+  `createWindow` in `src/main/index.ts` nur an dieses Fenster.
 - Geheimnisse nie in Logs. Zugangsdaten von Connectors nur verschlüsselt (safeStorage) in der DB, an Harnesses nur über
   0600-Dateien oder ausgefilterte Umgebungsvariablen, nie in Argumenten (Prozessliste).
   Grenze (live geprüft): Prozesse desselben Nutzers lesen die Start-Umgebung eines Prozesses per `ps -E` und jede

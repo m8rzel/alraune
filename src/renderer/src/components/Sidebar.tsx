@@ -13,7 +13,6 @@ import {
   Library,
   Monitor,
   MoreHorizontal,
-  PanelLeft,
   Pin,
   PinOff,
   Plug,
@@ -32,7 +31,7 @@ import { activityOf, useProjectActivity, type ProjectActivity } from '../lib/act
 import { cx, initials } from '../lib/format'
 import { PREF, SIDEBAR_WIDTH, setPref, usePref } from '../lib/prefs'
 import { ResizeHandle } from './ResizeHandle'
-import { keysOf, pinnedKey, pinnedOrder, withKeys } from '../lib/shortcuts'
+import { keysOf, pinnedKey, pinnedOrder } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { InterruptedNotice } from './InterruptedNotice'
@@ -44,7 +43,6 @@ import { HarnessLogo } from './HarnessLogo'
 import { mixRecents, togglePinned, type LibraryRef } from '../lib/library'
 import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
 import { createTileEntries, TypeIcon } from './library/types'
-import { BrandLockup } from './BrandMark'
 import { useStableOrder } from '../lib/stableOrder'
 import { PRODUCT_NAME } from '@shared/brand'
 
@@ -227,7 +225,7 @@ function createItems(s: ReturnType<typeof useStore>): MenuEntry[] {
   })
 }
 
-function AccountRow({ collapsed }: { collapsed?: boolean }) {
+function AccountRow() {
   const s = useStore()
   const account = useApi('ui.account', [])
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
@@ -261,31 +259,25 @@ function AccountRow({ collapsed }: { collapsed?: boolean }) {
   ]
   const close = () => setOpen(false)
   return (
-    <div className={cx('flex flex-none items-center gap-1 border-t border-line px-2 py-2', collapsed && 'flex-col border-t-0')}>
+    <div className="flex flex-none items-center gap-1 border-t border-line px-2 py-2">
       <button
         ref={btn}
         aria-label="Kontomenü"
         aria-haspopup="menu"
         aria-expanded={open}
-        className={cx('flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-hover', open && 'bg-hover', collapsed && 'flex-none justify-center px-1')}
+        className={cx('flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-hover', open && 'bg-hover')}
         onClick={() => setOpen((v) => !v)}
       >
         <span className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-text2 text-[12px] font-semibold text-surface">{initials(name).slice(0, 1)}</span>
-        {!collapsed && (
-          <>
-            <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span className="truncate text-[14px] font-medium">{name}</span>
-              <span className={cx('truncate text-xs', none ? 'text-[#B45309]' : 'text-muted')}>{harness.data ? plan : '…'}</span>
-            </span>
-            <ChevronDown size={14} className="flex-none text-muted" />
-          </>
-        )}
+        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+          <span className="truncate text-[14px] font-medium">{name}</span>
+          <span className={cx('truncate text-xs', none ? 'text-[#B45309]' : 'text-muted')}>{harness.data ? plan : '…'}</span>
+        </span>
+        <ChevronDown size={14} className="flex-none text-muted" />
       </button>
-      {!collapsed && (
-        <button aria-label="Geräte" title="Geräte" className="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink" onClick={() => s.setDialog({ kind: 'devices' })}>
-          <Monitor size={16} strokeWidth={1.8} />
-        </button>
-      )}
+      <button aria-label="Geräte" title="Geräte" className="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink" onClick={() => s.setDialog({ kind: 'devices' })}>
+        <Monitor size={16} strokeWidth={1.8} />
+      </button>
       {open && btn.current && <Menu items={withClose(items, close)} anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={close} placement="top-start" width={260} label="Kontomenü" />}
     </div>
   )
@@ -327,36 +319,8 @@ function SubscriptionsToday() {
   )
 }
 
-/** Eingeklappte Seitenleiste: schmale Symbolleiste. */
-function Rail() {
-  const s = useStore()
-  const item = (label: string, icon: ReactNode, onClick: () => void, active?: boolean) => (
-    <button aria-label={label} title={label} onClick={onClick} className={cx('flex h-9 w-9 items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink', active && 'bg-active text-ink')}>
-      {icon}
-    </button>
-  )
-  return (
-    <nav aria-label="Navigation" className="flex h-full w-[64px] flex-none flex-col items-center border-r border-line bg-sidebar">
-      <div className="drag h-[44px] w-full flex-none" />
-      <div className="flex flex-col items-center gap-1">
-        {item(withKeys('Seitenleiste einblenden', 'toggleSidebar'), <PanelLeft size={17} strokeWidth={1.8} />, s.toggleSidebar)}
-        {item(withKeys('Neu', 'new'), <Plus size={17} strokeWidth={1.8} />, () => s.go('home'), s.view === 'home')}
-        {item(withKeys('Suchen', 'search'), <Search size={17} strokeWidth={1.8} />, () => s.setDialog({ kind: 'search' }))}
-        {item('Projekte', <SquareStack size={17} strokeWidth={1.8} />, () => s.go('projects'), s.view === 'projects')}
-        {item('Deine Bibliothek', <Library size={17} strokeWidth={1.8} />, () => s.go('library'), s.view === 'library')}
-        {item('Harnesses & Abos', <Server size={17} strokeWidth={1.8} />, () => s.go('harness'), s.view === 'harness')}
-        {item('Connectors', <Plug size={17} strokeWidth={1.8} />, () => s.go('connectors'), s.view === 'connectors')}
-        {item('Skills', <BookOpen size={17} strokeWidth={1.8} />, () => s.go('skills'), s.view === 'skills')}
-        {item('Plugins', <Puzzle size={17} strokeWidth={1.8} />, () => s.go('plugins'), s.view === 'plugins')}
-      </div>
-      <div className="mt-auto pb-1">
-        <AccountRow collapsed />
-      </div>
-    </nav>
-  )
-}
-
-export function Sidebar() {
+/** overlay: eingeklappte Seitenleiste, die über dem Inhalt aufgleitet (TitleBar/usePeek). */
+export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean } = {}) {
   const s = useStore()
   // Neu zeichnen, wenn die Reihenfolge der angepinnten Projekte geändert wird
   usePref<string[]>(PREF.projectOrder, [])
@@ -383,11 +347,23 @@ export function Sidebar() {
   )
   const libItems = () => createItems(s)
   const recentStable = useStableOrder(recentMixed, (m) => (m.kind === 'project' ? 'p:' + m.item.id : 'a:' + m.item.key))
-  if (s.sidebarCollapsed) return <Rail />
+  // Eingeklappt: ganz weg (die Titelleiste behält den Umschalter); als Überlagerung nur auf Wunsch
+  if (s.sidebarCollapsed && !overlay) return null
 
   return (
-    <nav aria-label="Navigation" className="relative flex h-full flex-none flex-col border-r border-line bg-sidebar" style={{ width }}>
-      <ResizeHandle
+    <nav
+      aria-label="Navigation"
+      data-sidebar-peek={overlay || undefined}
+      className={cx(
+        'flex h-full flex-none flex-col border-r border-line bg-sidebar',
+        overlay
+          ? 'fixed top-0 bottom-0 left-0 z-30 shadow-[4px_0_24px_rgba(0,0,0,0.14)] transition-transform duration-[180ms] ease-out motion-reduce:transition-none'
+          : 'relative',
+        overlay && !shown && '-translate-x-full'
+      )}
+      style={{ width }}
+    >
+      {!overlay && <ResizeHandle
         panel="left"
         label="Breite der Seitenleiste"
         width={width}
@@ -397,13 +373,9 @@ export function Sidebar() {
         collapseBelow={SIDEBAR_WIDTH.collapseBelow}
         onCollapse={s.toggleSidebar}
         onWidth={setWidth}
-      />
-      <div className="drag flex h-[48px] flex-none items-center gap-2 pr-2 pl-[84px]">
-        <BrandLockup size={19} />
-        <button aria-label="Seitenleiste ausblenden" title={withKeys('Seitenleiste ausblenden', 'toggleSidebar')} className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink" onClick={s.toggleSidebar}>
-          <PanelLeft size={16} strokeWidth={1.8} />
-        </button>
-      </div>
+      />}
+      {/* Oben liegen Ampel und Titelleiste (Umschalter, Zurück/Vor) – hier nur Ziehfläche */}
+      <div className="drag h-12 flex-none" />
       <div className="flex flex-col gap-px px-2 py-1">
         <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label="Neu" active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
         <NavItem icon={<Search size={16} strokeWidth={1.8} />} label="Suchen" onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />

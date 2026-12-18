@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { BookText, Laptop, ListTodo, Maximize2, MessageSquareText, Minimize2, MoreHorizontal, PanelRight, PanelRightClose, Plus, Settings } from 'lucide-react'
-import { SymbolColorPicker } from '../../components/appDialogs'
-import { MenuButton, Popover, type MenuEntry } from '../../components/Menu'
-import { projectMenuItems } from '../../components/projectMenu'
+import { BookText, ListTodo, Maximize2, MessageSquareText, Minimize2, PanelRight, PanelRightClose, Plus, Settings } from 'lucide-react'
 import { PREF, usePref } from '../../lib/prefs'
 import { ResizeHandle } from '../../components/ResizeHandle'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { HeaderLead } from '../../components/HeaderLead'
-import { Button, IconButton, ProjectIcon } from '../../components/ui'
-import { act, run } from '../../lib/api'
-import { keysOf, withKeys } from '../../lib/shortcuts'
+import { Button, IconButton } from '../../components/ui'
+import { run } from '../../lib/api'
+import { withKeys } from '../../lib/shortcuts'
 import { useCurrentProject, useStore } from '../../lib/store'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
@@ -25,68 +22,13 @@ import { INBOX_PROJECT_ID } from '@shared/types'
 
 function ProjectHeader() {
   const s = useStore()
-  const { project, threads } = useProjectData()
+  const { project } = useProjectData()
   const content = useContent(project.id)
   const narrow = contentVisible(content)
-  const iconBtn = useRef<HTMLButtonElement>(null)
-  const [iconOpen, setIconOpen] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [name, setName] = useState(project.name)
-  useEffect(() => setName(project.name), [project.name])
-  const saveName = async () => {
-    setEditing(false)
-    const n = name.trim()
-    if (!n || n === project.name) return setName(project.name)
-    if (await act('projects.update', project.id, { name: n })) s.reloadProjects()
-  }
-  const menuItems = (): MenuEntry[] => [
-    { label: 'Neuer Thread', icon: <Plus size={15} />, shortcut: keysOf('new'), onSelect: () => s.setDialog({ kind: 'newThread', projectId: project.id }) },
-    {
-      label: 'Auf anderem Gerät weitermachen',
-      icon: <Laptop size={15} />,
-      disabled: project.lockedByDevice ? `Läuft gerade auf ${project.lockedByDevice}` : false,
-      onSelect: () => s.setDialog({ kind: 'handoff', projectId: project.id })
-    },
-    { kind: 'separator' },
-    ...projectMenuItems(project, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: threads.some((t) => t.unread) })
-  ]
   return (
     <header className="drag flex h-12 flex-none items-center gap-1.5 px-3">
       <HeaderLead />
-      <button ref={iconBtn} aria-label="Projektsymbol und -farbe anpassen" title="Projektsymbol und -farbe anpassen" className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-hover" onClick={() => setIconOpen((v) => !v)}>
-        <ProjectIcon id={project.id} name={project.name} color={project.color} />
-      </button>
-      {iconOpen && iconBtn.current && (
-        <Popover anchor={{ rect: iconBtn.current.getBoundingClientRect() }} onClose={() => setIconOpen(false)} ignoreRefs={[iconBtn]} label="Projektsymbol und -farbe" className="w-[300px] p-3">
-          <SymbolColorPicker project={project} />
-        </Popover>
-      )}
-      {editing ? (
-        <input
-          autoFocus
-          aria-label="Projektname"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={() => void saveName()}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void saveName()
-            if (e.key === 'Escape') {
-              e.stopPropagation()
-              setName(project.name)
-              setEditing(false)
-            }
-          }}
-          className="h-8 w-[260px] rounded-lg border border-line3 bg-surface px-2 text-[14px] font-medium outline-none"
-        />
-      ) : (
-        <button title="Umbenennen" onClick={() => setEditing(true)} className="min-w-0 truncate rounded-lg px-2 py-1 text-[14px] font-medium hover:bg-hover">
-          {project.name}
-        </button>
-      )}
-      <MenuButton label="Projektoptionen" items={menuItems} width={260} className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover hover:text-ink">
-        <MoreHorizontal size={16} />
-      </MenuButton>
+      {/* Symbol, Name und Menü des Projekts stehen in der Titelleiste (TitleBar) */}
       <span className="ml-auto flex items-center gap-1">
         <ShowContentButton scope={project.id} />
         {/* Neben offenem Inhalt ist die Chat-Spalte schmal: nur das Symbol */}
@@ -276,7 +218,7 @@ function InboxWorkspace({ projectId }: { projectId: string }) {
       {!chatHidden && (
         <main className={cx('relative flex min-w-0 flex-col', visible ? 'flex-none' : 'flex-1')} style={visible ? { width: Math.max(CHAT_COLUMN_MIN, chatW) } : undefined}>
           {/* Mit offenem Chat ist dessen Kopfzeile die Fensterleiste (eine Zeile wie bei claude.ai) */}
-          {!s.threadId && <div className="drag flex h-12 flex-none items-center px-4 text-[13px] text-muted">Chat · ohne Projekt</div>}
+          {!s.threadId && <div className="drag h-12 flex-none" />}
           <div className="flex min-h-0 w-full flex-1 flex-col">
             <ErrorBoundary label="Der Chat">
               {s.threadId ? (

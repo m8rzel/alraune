@@ -17,6 +17,7 @@ import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { ThreadChanges } from './ThreadChanges'
+import { HeaderLead } from '../../components/HeaderLead'
 
 const TAB_DRAG_TYPE = 'application/x-leitstand-tab'
 
@@ -140,6 +141,7 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
   return (
     <section ref={ref} aria-label="Inhalt" className="flex min-w-0 flex-1 flex-col border-l border-line bg-surface">
       <div className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2">
+        {chatHidden && <HeaderLead />}
         {chatHidden && (
           <button type="button" onClick={onShowChat} className="mr-1 flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-muted hover:bg-hover hover:text-ink">
             <PanelRightClose size={14} className="rotate-180" /> Chat anzeigen

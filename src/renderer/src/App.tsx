@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { ProjectSettingsDialog } from './components/project/ProjectSettingsDialog'
 import { AboutDialog, DeleteProjectDialog, DevicesDialog, FeedbackDialog, RenameProjectDialog, ReorderProjectsDialog, ShortcutsDialog } from './components/appDialogs'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -7,6 +7,8 @@ import { HandoffDialog, HandoffNotices, NewProjectDialog, NewThreadDialog } from
 import { ConfirmHost, TooltipLayer } from './components/controls'
 import { OnboardingGate } from './components/Onboarding'
 import { Sidebar } from './components/Sidebar'
+import { PeekEdge, TitleBar, usePeek } from './components/TitleBar'
+import { PREF, SIDEBAR_WIDTH, usePref } from './lib/prefs'
 import { Toasts } from './components/Toasts'
 import { inTerminal, matchShortcut, pinnedOrder, SHORTCUTS } from './lib/shortcuts'
 import { invoke, onUiEvent } from './lib/api'
@@ -60,6 +62,12 @@ function Shortcuts() {
           e.preventDefault()
           s.toggleSidebar()
           return
+        case 'navBack':
+        case 'navForward':
+          e.preventDefault()
+          if (hit.id === 'navBack') s.goBack()
+          else s.goForward()
+          return
         case 'toggleRight':
           if (s.view === 'project') {
             e.preventDefault()
@@ -91,6 +99,8 @@ function Shortcuts() {
   }, [s])
   // „Über Alraune“ aus dem App-Menü
   useEffect(() => onUiEvent((e) => e.type === 'app.about' && s.setDialog({ kind: 'about' })), [s])
+  // Wischgeste und Maustasten Zurück/Vor
+  useEffect(() => onUiEvent((e) => e.type === 'nav.step' && (e.dir < 0 ? s.goBack() : s.goForward())), [s])
   // ⌘W kommt als Menü-Befehl (greift auch im iframe): Dialog schließen, sonst aktiven Inhalts-Tab, sonst das Fenster
   useEffect(
     () =>
@@ -148,10 +158,53 @@ function Dialogs() {
 
 function Shell() {
   const s = useStore()
+  const peek = usePeek()
+  const [sidebarWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
+  // Linke Kante des Inhalts: Kopfzeilen halten bis zum Ende der Titelleiste frei (HeaderLead)
+  useEffect(() => {
+    document.documentElement.style.setProperty('--main-left', `${s.sidebarCollapsed ? 0 : sidebarWidth}px`)
+  }, [s.sidebarCollapsed, sidebarWidth])
+  // Überlagerung: erst einhängen, dann im nächsten Bild aufgleiten; nach dem Wegfahren aushängen
+  const [mounted, setMounted] = useState(false)
+  const [shown, setShown] = useState(false)
+  const peeking = s.sidebarCollapsed && peek.open
+  // Umschalten (Klick, ⌘\) beendet ein laufendes Aufgleiten
+  const { request: peekRequest } = peek
+  useEffect(() => peekRequest(false, true), [s.sidebarCollapsed]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (peeking) {
+      setMounted(true)
+      const id = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)))
+      return () => cancelAnimationFrame(id)
+    }
+    setShown(false)
+    const t = window.setTimeout(() => setMounted(false), 200)
+    return () => window.clearTimeout(t)
+  }, [peeking])
+  // Esc schließt die Überlagerung
+  useEffect(() => {
+    if (!peeking) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('[data-popover-layer]') && peek.request(false, true)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [peeking, peek])
   return (
     <div className="flex h-full bg-surface">
       <ErrorBoundary label="Die Seitenleiste">
         <Sidebar />
+        {s.sidebarCollapsed && <PeekEdge onPeek={(o) => peek.request(o)} />}
+        {s.sidebarCollapsed && mounted && (
+          <div
+            onMouseEnter={() => peek.request(true, true)}
+            onMouseLeave={() => peek.request(false)}
+            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && peek.request(false)}
+          >
+            <Sidebar overlay shown={shown} />
+          </div>
+        )}
+      </ErrorBoundary>
+      <ErrorBoundary label="Die Titelleiste">
+        <TitleBar onPeek={(o, now) => peek.request(o, now)} />
       </ErrorBoundary>
       <ErrorBoundary label="Diese Ansicht">
         {s.view === 'home' && <HomeView />}

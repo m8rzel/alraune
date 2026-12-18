@@ -16,6 +16,7 @@ import { chatWithArtifact } from '../lib/chatContext'
 import { agoShort, cx } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
+import { HeaderLead } from '../components/HeaderLead'
 
 export function ArtifactPage({
   artifact: initial,
@@ -217,6 +218,7 @@ export function ArtifactPage({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface" data-artifact-page>
       <header className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2">
+        <HeaderLead />
         <IconButton label={`Zurück zu ${backLabel}`} className="h-8 w-8 text-muted" onClick={onBack}>
           <ChevronLeft size={16} />
         </IconButton>

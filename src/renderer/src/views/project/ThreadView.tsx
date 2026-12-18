@@ -56,6 +56,7 @@ import { ArtifactCard } from './ArtifactCard'
 import { THREAD_TAB_EVENT, takeThreadTab, ThreadChanges } from './ThreadChanges'
 import { ThreadDetails } from './ThreadDetails'
 import { PRODUCT_NAME } from '@shared/brand'
+import { HeaderLead } from '../../components/HeaderLead'
 
 type Item = { type: 'msg'; m: Message } | { type: 'tools'; list: Message[] }
 
@@ -493,6 +494,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     <div className="relative flex min-h-0 flex-1 animate-slide-in">
     <div className="flex min-w-0 flex-1 flex-col">
       <div className={cx('flex items-center gap-1 px-2.5', inbox ? 'drag h-12 flex-none' : 'py-2')}>
+        {inbox && <HeaderLead />}
         <IconButton label={inbox ? 'Zur Startseite' : 'Zurück zu den Threads'} className="h-7 w-7" onClick={back}>
           <ChevronLeft size={16} />
         </IconButton>

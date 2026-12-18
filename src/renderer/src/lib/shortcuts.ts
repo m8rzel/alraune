@@ -10,6 +10,8 @@ export type ShortcutId =
   | 'help'
   | 'toggleSidebar'
   | 'toggleRight'
+  | 'navBack'
+  | 'navForward'
   | 'pinnedProject'
   | 'escape'
   | 'send'
@@ -40,6 +42,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'help', keys: '⌘/', label: 'Tastaturkürzel anzeigen', group: 'Allgemein', inTerminal: true },
   { id: 'toggleSidebar', keys: '⌘\\', label: 'Seitenleiste ein-/ausblenden', group: 'Navigation', inTerminal: true },
   { id: 'toggleRight', keys: '⌘.', label: 'Rechtes Panel ein-/ausblenden', group: 'Navigation', inTerminal: true },
+  { id: 'navBack', keys: '⌘[', label: 'Zurück', group: 'Navigation', inTerminal: true },
+  { id: 'navForward', keys: '⌘]', label: 'Vor', group: 'Navigation', inTerminal: true },
   { id: 'pinnedProject', keys: '⌘1 – ⌘9', label: 'Angepinntes Projekt 1–9 öffnen', group: 'Navigation', inTerminal: true },
   { id: 'escape', keys: 'Esc', label: 'Popover/Dialog schließen, sonst Thread bzw. Kontext schließen', group: 'Navigation', inTerminal: false },
   { id: 'send', keys: 'Enter · ⌘Enter', label: 'Senden (⌘Enter auch in mehrzeiligen Dialogfeldern)', group: 'Eingabe', inTerminal: false, local: true },
@@ -95,6 +99,9 @@ export function matchShortcut(e: KeyLike): ShortcutHit | null {
   // Deutsche Tastatur: „\“ ist ⌥⇧7, „/“ ist ⇧7 – hier zählt das erzeugte Zeichen
   if (e.key === '\\') return { id: 'toggleSidebar' }
   if (e.key === '/') return { id: 'help' }
+  // Deutsche Tastatur: „[“ und „]“ sind ⌥5 und ⌥6 – auch hier zählt das Zeichen
+  if (e.key === '[' && !e.shiftKey) return { id: 'navBack' }
+  if (e.key === ']' && !e.shiftKey) return { id: 'navForward' }
   if (e.altKey) return null
   const k = e.key.toLowerCase()
   if (k === 'k' && !e.shiftKey) return { id: 'search' }

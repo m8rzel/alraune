@@ -1,9 +1,11 @@
 // Globaler Oberflächen-Zustand: Ansicht, gewähltes Projekt, rechtes Panel, Dialoge.
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { readSidebarCollapsed, writeSidebarCollapsed } from './sidebarState'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { AppInfo } from '@shared/ipc'
 import { INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { useApi } from './api'
 import { getPref, PREF, setPref } from './prefs'
+import { canBack, canForward, emptyHistory, prune, step, visit, type NavHistory, type NavPlace } from './navHistory'
 
 /** Lokales „als ungelesen markiert“ eines Projekts beim Öffnen zurücksetzen. */
 function clearProjectUnread(id: string): void {
@@ -74,6 +76,14 @@ interface Store {
   openDoc: (projectId: string, docId: string) => void
   openArtifact: (artifactId: string) => void
   clearFocus: () => void
+  /** Lokal geöffnetes Artefakt/Doc (Bibliotheksraster) bzw. null nach dem Schließen – für Zurück/Vor */
+  openedFocus: FocusTarget | null
+  setOpenedFocus: (t: FocusTarget | null) => void
+  /** Zurück/Vor (Titelleiste, ⌘[ ⌘], Wischgeste) */
+  canGoBack: boolean
+  canGoForward: boolean
+  goBack: () => void
+  goForward: () => void
 }
 
 export type FocusTarget = { kind: 'doc'; projectId: string; id: string } | { kind: 'artifact'; id: string }
@@ -95,11 +105,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [rightTab, setRightTab] = useState<RightTab>('threads')
   const [threadId, setThreadId] = useState<string | null>(null)
   const [rightOpen, setRightOpen] = useState(true)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('leitstand.sidebar') === '1')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsed(localStorage))
   const [dialog, setDialog] = useState<DialogState>(null)
   const [recents, setRecents] = useState<Recent[]>(loadRecents)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [focus, setFocus] = useState<FocusTarget | null>(null)
+  // Geöffnetes Artefakt/Doc für den Verlauf (focus selbst wird nach dem Öffnen geleert)
+  const [navFocus, setNavFocus] = useState<FocusTarget | null>(null)
+  const [history, setHistory] = useState<NavHistory>(emptyHistory)
 
   // neue Nachricht = Aktivität: Reihenfolge „zuletzt“ in der Seitenleiste nachziehen
   const projectsApi = useApi('projects.list', [], (e) => e.type === 'projects.changed' || e.type === 'project.updated' || e.type === 'message.created')
@@ -116,6 +129,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const projects = projectsApi.data ?? []
 
+  // Jeder neue Ort kommt in den Verlauf; nach Zurück/Vor ist der Ort schon der aktuelle Eintrag (visit tut dann nichts)
+  const focusKey = navFocus ? `${navFocus.kind}:${navFocus.id}` : null
+  useEffect(() => {
+    const place: NavPlace = { view, projectId: view === 'project' || view === 'docs' ? projectId : null, threadId: view === 'project' ? threadId : null, focus: view === 'library' || view === 'docs' ? focusKey : null, section: view === 'settings' ? settingsSection : null }
+    setHistory((h) => visit(h, place))
+  }, [view, projectId, threadId, focusKey, settingsSection])
+  // Gelöschte Projekte aus dem Verlauf nehmen
+  useEffect(() => {
+    if (!projectsApi.data) return
+    const ids = new Set(projectsApi.data.map((p) => p.id))
+    setHistory((h) => prune(h, (p) => !p.projectId || p.projectId === INBOX_PROJECT_ID || ids.has(p.projectId)))
+  }, [projectsApi.data])
+  const navigate = useCallback(
+    (dir: -1 | 1) => {
+      const r = step(history, dir)
+      if (!r) return
+      const p = r.place
+      setHistory(r.history)
+      setView(p.view as View)
+      if (p.projectId) setProjectId(p.projectId)
+      setThreadId(p.threadId)
+      if (p.threadId) {
+        setRightOpen(true)
+        setRightTab('threads')
+      }
+      if (p.section) setSettingsSection(p.section as SettingsSection)
+      const [kind, ...rest] = p.focus?.split(':') ?? []
+      const target: FocusTarget | null = kind === 'artifact' ? { kind: 'artifact', id: rest.join(':') } : kind === 'doc' && p.projectId ? { kind: 'doc', projectId: p.projectId, id: rest.join(':') } : null
+      setNavFocus(target)
+      setFocus(target)
+      setDialog(null)
+    },
+    [history]
+  )
+
   const store = useMemo<Store>(
     () => ({
       view,
@@ -128,6 +176,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       settingsSection,
       openSettings: (section) => {
         setSettingsSection(section ?? 'general')
+        setNavFocus(null)
         setView('settings')
         setDialog(null)
       },
@@ -140,9 +189,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       info: infoApi.data,
       go: (v) => {
         setView(v)
+        setNavFocus(null)
         setDialog(null)
       },
       openProject: (id) => {
+        setNavFocus(null)
         setProjectId(id)
         setView('project')
         setThreadId(null)
@@ -156,6 +207,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setRightOpen(true)
         setRightTab('threads')
         setThreadId(tid)
+        setNavFocus(null)
         if (title) remember({ type: 'thread', id: tid, projectId: pid, title })
       },
       closeThread: () => setThreadId(null),
@@ -167,7 +219,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setRightOpen,
       toggleSidebar: () =>
         setSidebarCollapsed((v) => {
-          localStorage.setItem('leitstand.sidebar', v ? '0' : '1')
+          writeSidebarCollapsed(localStorage, !v)
           return !v
         }),
       setDialog,
@@ -175,17 +227,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openDoc: (pid, id) => {
         setProjectId(pid)
         setFocus({ kind: 'doc', projectId: pid, id })
+        setNavFocus({ kind: 'doc', projectId: pid, id })
         setView('docs')
         setDialog(null)
       },
       openArtifact: (id) => {
         setFocus({ kind: 'artifact', id })
+        setNavFocus({ kind: 'artifact', id })
         setView('library')
         setDialog(null)
       },
-      clearFocus: () => setFocus(null)
+      clearFocus: () => setFocus(null),
+      openedFocus: navFocus,
+      setOpenedFocus: setNavFocus,
+      canGoBack: canBack(history),
+      canGoForward: canForward(history),
+      goBack: () => navigate(-1),
+      goForward: () => navigate(1)
     }),
-    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settingsSection, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, remember]
+    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settingsSection, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, remember, history, navigate, navFocus]
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }
