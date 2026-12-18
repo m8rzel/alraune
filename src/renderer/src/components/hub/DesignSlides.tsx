@@ -1,23 +1,10 @@
 import { keyBelongsElsewhere } from '../../lib/keys'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Maximize2, Play, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Maximize2, Play } from 'lucide-react'
 import type { DesignBoard } from '@shared/api/hub'
 import { Button } from '../ui'
-
-/** Gemessene Größe eines Elements (für das Einpassen der Folie). */
-function useSize<T extends HTMLElement>() {
-  const ref = useRef<T>(null)
-  const [s, setS] = useState({ w: 0, h: 0 })
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setS({ w: el.clientWidth, h: el.clientHeight }))
-    ro.observe(el)
-    setS({ w: el.clientWidth, h: el.clientHeight })
-    return () => ro.disconnect()
-  }, [])
-  return [ref, s] as const
-}
+import { DesignPlayer } from './DesignPlayer'
+import { useSize } from '../../lib/useSize'
 
 function Slide({ board, src, w, h, pad = 0 }: { board: DesignBoard; src: string; w: number; h: number; pad?: number }) {
   const scale = Math.max(0.02, Math.min((w - pad * 2) / board.width, (h - pad * 2) / board.height))
@@ -87,7 +74,7 @@ export function DesignSlides({
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return // Knöpfe, Miniaturen und Präsentation behandeln ihre Tasten selbst
-        if (e.key === 'Enter') onOpen(board.id) // Pfeiltasten: siehe oben, fensterweit
+        if (e.key === 'Enter' && !e.metaKey) onOpen(board.id) // ⌘↩ spielt ab (DesignViewer); Pfeiltasten: siehe oben, fensterweit
       }}
     >
       <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-2">
@@ -134,69 +121,7 @@ export function DesignSlides({
           </button>
         ))}
       </div>
-      {presenting && <Presenter boards={boards} start={idx} srcOf={srcOf} onClose={(i) => { setPresenting(false); onCurrent(boards[i].id) }} />}
-    </div>
-  )
-}
-
-function Presenter({ boards, start, srcOf, onClose }: { boards: DesignBoard[]; start: number; srcOf: (b: DesignBoard) => string; onClose: (i: number) => void }) {
-  const [i, setI] = useState(start)
-  const [ref, size] = useSize<HTMLDivElement>()
-  useEffect(() => {
-    const el = ref.current
-    el?.focus()
-    el?.requestFullscreen?.().catch(() => {})
-    const onFs = () => !document.fullscreenElement && onClose(iRef.current)
-    document.addEventListener('fullscreenchange', onFs)
-    return () => {
-      document.removeEventListener('fullscreenchange', onFs)
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-    }
-  }, [])
-  const iRef = useRef(i)
-  iRef.current = i
-  const go = (d: number) => setI((x) => Math.min(boards.length - 1, Math.max(0, x + d)))
-  return (
-    <div
-      ref={ref}
-      tabIndex={0}
-      role="dialog"
-      aria-label="Präsentation"
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black outline-none"
-      onClick={() => go(1)}
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        if (['ArrowRight', 'ArrowDown', ' ', 'PageDown', 'Enter'].includes(e.key)) {
-          e.preventDefault()
-          go(1)
-        } else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) {
-          e.preventDefault()
-          go(-1)
-        } else if (e.key === 'Home') setI(0)
-        else if (e.key === 'End') setI(boards.length - 1)
-        else if (e.key === 'Escape') {
-          e.preventDefault()
-          onClose(i)
-        }
-      }}
-    >
-      {size.w > 0 && <Slide board={boards[i]} src={srcOf(boards[i])} w={size.w} h={size.h} />}
-      <div className="group absolute right-0 bottom-0 left-0 flex h-16 items-end justify-center pb-4">
-        <div className="flex items-center gap-3 rounded-full bg-white/10 px-4 py-1.5 text-[12.5px] text-white/80 opacity-0 transition-opacity group-hover:opacity-100">
-          {i + 1} / {boards.length}
-          <button
-            type="button"
-            aria-label="Präsentation beenden"
-            className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-white/15"
-            onClick={(e) => {
-              e.stopPropagation()
-              onClose(i)
-            }}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      </div>
+      {presenting && <DesignPlayer boards={boards} start={idx} srcOf={srcOf} onClose={(i) => { setPresenting(false); onCurrent(boards[i].id) }} />}
     </div>
   )
 }

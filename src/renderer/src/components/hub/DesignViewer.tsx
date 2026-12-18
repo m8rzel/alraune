@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { downloadMenuEntry } from './downloadMenu'
 import { overlayOpen } from '../../lib/keys'
-import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Trash2 } from 'lucide-react'
 import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
@@ -13,6 +13,7 @@ import { Button, Field, IconButton, Modal, Spinner, inputCls, textareaCls } from
 import { BoardEditor } from './BoardEditor'
 import { DesignCanvas, type CanvasSel } from './DesignCanvas'
 import { DesignSlides } from './DesignSlides'
+import { DesignPlayer } from './DesignPlayer'
 import { DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
 
 /** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
@@ -103,6 +104,24 @@ export function DesignViewer({
       if (!next) return
       e.preventDefault()
       leaveEditor(() => setOpen(next.id))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  // Abspielen wie in Claude: ⌘↩ ab dem geöffneten bzw. gewählten Board
+  const [playing, setPlaying] = useState<number | null>(null)
+  const playFrom = () => {
+    const id = open ?? (sel?.kind === 'board' ? sel.id : null) ?? currentBoard?.id
+    setPlaying(Math.max(0, flat.findIndex((b) => b.id === id)))
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || !e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || playing !== null || !flat.length || overlayOpen()) return
+      const t = e.target as HTMLElement | null
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.closest('.xterm'))) return
+      e.preventDefault()
+      playFrom()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -219,6 +238,24 @@ export function DesignViewer({
           (e) => toast.error(friendlyError(e))
         )
     },
+    { kind: 'label', label: 'Abspielen' },
+    {
+      id: 'interactive',
+      label: 'Prototyp (klickbar)',
+      description: 'Klicks gehen an die Seite, Links auf andere Boards springen dorthin',
+      icon: <MousePointerClick size={14} />,
+      checked: !!b.interactive,
+      onSelect: () => void change({ update: [{ id: b.id, interactive: !b.interactive }] }, b.interactive ? `„${b.name}“ kein Prototyp mehr` : `„${b.name}“ als Prototyp`)
+    },
+    {
+      id: 'fill',
+      label: 'Füllt das Fenster',
+      description: 'Für responsive Seiten: volle Fenstergröße statt eingepasst',
+      icon: <Expand size={14} />,
+      checked: !!b.fill,
+      onSelect: () => void change({ update: [{ id: b.id, fill: !b.fill }] }, b.fill ? `„${b.name}“ eingepasst` : `„${b.name}“ füllt das Fenster`)
+    },
+    { kind: 'separator' },
     { id: 'rename', label: 'Umbenennen', icon: <Pencil size={14} />, onSelect: () => setRenaming(b.id) },
     { id: 'group', label: slides ? 'Abschnitt ändern …' : 'Leinwand ändern …', icon: <FolderInput size={14} />, onSelect: () => setDialog({ kind: 'group', board: b }) },
     {
@@ -323,6 +360,12 @@ export function DesignViewer({
     </IconButton>
   )
   const trailing = (
+    <>
+    {!slides && (
+      <IconButton label="Abspielen (⌘↩)" onClick={playFrom}>
+        <Play size={15} />
+      </IconButton>
+    )}
     <MenuButton
       label="Darstellung"
       placement="bottom-end"
@@ -342,6 +385,7 @@ export function DesignViewer({
     >
       <MoreHorizontal size={15} />
     </MenuButton>
+    </>
   )
   const pagePicker = slides ? (
     <span className="truncate px-1 text-[13px] font-medium text-ink">{view.title}</span>
@@ -441,6 +485,24 @@ export function DesignViewer({
           sendTo={SEND_TO}
           onCommentsChanged={comments.reload}
           onComment={(board, x, y, text, draft) => onComment(board, x, y, text, null, null, draft)}
+        />
+      )}
+      {playing !== null && (
+        <DesignPlayer
+          boards={flat}
+          start={playing}
+          srcOf={srcOf}
+          onClose={(i) => {
+            setPlaying(null)
+            const b = flat[i]
+            if (b && !open) {
+              if (!slides) {
+                setPage(pageKey(b.group))
+                setSel({ kind: 'board', id: b.id })
+              }
+              setCurrent(b.id)
+            }
+          }}
         />
       )}
       {dialog?.kind === 'add' && addRef && (

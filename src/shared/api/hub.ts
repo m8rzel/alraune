@@ -74,6 +74,10 @@ export interface DesignBoard {
   /** Lage auf der Leinwand seiner Gruppe; fehlt = automatisch in einer Reihe */
   x?: number
   y?: number
+  /** Abspielen: füllt das Fenster (z. B. responsive Webseiten) statt in fester Größe eingepasst zu werden */
+  fill?: boolean
+  /** Abspielen: Prototyp – Klicks gehen an die Seite, Links auf andere Boards springen dorthin */
+  interactive?: boolean
 }
 
 /** Notizzettel oder Überschrift auf einer Leinwand (Gruppe) */
@@ -158,7 +162,7 @@ export interface DesignChange {
   /** Neue Boards; after = Board-ID, hinter der sie eingefügt werden (sonst ans Ende) */
   add?: (DesignBoardInput & { after?: string })[]
   /** Umbenennen, Gruppe, Größe, Lage auf der Leinwand */
-  update?: { id: string; name?: string; group?: string | null; width?: number; height?: number; x?: number; y?: number }[]
+  update?: { id: string; name?: string; group?: string | null; width?: number; height?: number; x?: number; y?: number; fill?: boolean; interactive?: boolean }[]
   /** Alle Notizen und Überschriften ersetzen (Breite optional) */
   notes?: (Omit<DesignNote, 'width'> & { width?: number })[]
   mode?: DesignMode

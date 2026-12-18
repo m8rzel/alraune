@@ -81,7 +81,9 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
               group: z.string().nullable().optional().describe('null = ohne Gruppe'),
               ...size,
               x: z.number().optional().describe('Lage auf der Leinwand der Gruppe (nur zusammen mit y)'),
-              y: z.number().optional()
+              y: z.number().optional(),
+              fill: z.boolean().optional().describe('Abspielen: füllt das Fenster (responsive Webseiten)'),
+              interactive: z.boolean().optional().describe('Abspielen: Prototyp – klickbar, Links auf boards/<id>.html springen zum Board')
             })
           )
           .optional(),

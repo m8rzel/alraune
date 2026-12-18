@@ -7,6 +7,7 @@ import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:
 import { getCtx, getRepo } from './context'
 import { withEditor } from './hub/design-editor'
 import { withPagePins } from './hub/page-pins'
+import { isBoardPath, withPlayLinks } from './hub/design-play'
 import { printPageHtml } from './hub/design-print'
 import { parseManifest } from './hub/design'
 import { DESIGN_BOARD_ID_RE } from '@shared/api/hub'
@@ -75,6 +76,8 @@ export function handleArtifactProtocol(): void {
     // Board-Editor: nur aktuelle Boards eines Designs, nur auf Wunsch der Oberfläche
     const u = new URL(req.url)
     if (u.searchParams.get('ls-edit') === '1' && isEditableBoard(u.pathname, file)) body = withEditor(body.toString('utf8'))
+    // Abspielen: Links auf andere Boards springen per Nachricht an die Oberfläche (auch ältere Versionen)
+    else if (u.searchParams.get('ls-play') === '1' && isBoardPath(u.pathname) && file.endsWith('.html')) body = withPlayLinks(body.toString('utf8'))
     // PDF-Export: Druckseite aller Boards statt der Übersicht (nur für Design-Ordner)
     else if (u.searchParams.get('ls-print') === '1' && basename(file) === 'index.html' && existsSync(join(dirname(file), 'design.json')))
       body = printPageHtml(parseManifest(readFileSync(join(dirname(file), 'design.json'), 'utf8')))

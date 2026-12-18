@@ -8,6 +8,7 @@ import { setDispatcherForTests } from '../src/main/hub/dispatch'
 import { addBoardsFromVersion, addDesignComment, listVersionsDescribed, sendDesignDrafts, boardIdFor, changeDesign, designChatTarget, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
 import { buildZip, crc32 } from '../src/main/hub/zip'
 import { printPageHtml } from '../src/main/hub/design-print'
+import { isBoardPath, withPlayLinks } from '../src/main/hub/design-play'
 import { execFileSync } from 'node:child_process'
 import { addPageComment, discardDraft, replyComment, addComment, artifactCommentText, getHubArtifact, listComments, resolveComment, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
 import { duplicateArtifact } from '../src/main/hub/library-browse'
@@ -66,6 +67,24 @@ describe('Designs', () => {
     expect(readDesignForTool(projectId, a.id)).toContain('login · Login · Onboarding · 390×844')
     expect(readDesignForTool(projectId, a.id, 'login')).toContain('LOGIN')
     expect(readArtifactForTool(projectId, a.id)).toContain('Design, Version 1')
+  })
+
+  it('Abspielen: Prototyp und „füllt das Fenster“ je Board, nur true wird gespeichert; Link-Skript nur für Boards', () => {
+    const a = make()
+    changeDesign(a.id, { update: [{ id: 'login', interactive: true, fill: true }] })
+    let b = readDesign(a.id).manifest.boards.find((x) => x.id === 'login')!
+    expect([b.interactive, b.fill]).toEqual([true, true])
+    expect(parseManifest(JSON.stringify(readDesign(a.id).manifest)).boards.find((x) => x.id === 'login')?.interactive).toBe(true)
+    changeDesign(a.id, { update: [{ id: 'login', fill: false }] })
+    b = readDesign(a.id).manifest.boards.find((x) => x.id === 'login')!
+    expect('fill' in b).toBe(false)
+    expect(() => changeDesign(a.id, { update: [{ id: 'login', fill: 'ja' as unknown as boolean }] })).toThrow(/true oder false/)
+    const html = withPlayLinks('<html><body><a href="boards/kasse.html">x</a></body></html>')
+    expect(html).toMatch(/play-go[\s\S]*<\/script><\/body>/)
+    expect(isBoardPath('/boards/kasse.html')).toBe(true)
+    expect(isBoardPath('/@v3/boards/kasse.html')).toBe(true)
+    expect(isBoardPath('/index.html')).toBe(false)
+    expect(isBoardPath('/boards/../x.html')).toBe(false)
   })
 
   it('Ändern: Board ersetzen, hinzufügen, umbenennen, verschieben – je eine Version, IDs bleiben', () => {

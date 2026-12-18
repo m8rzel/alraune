@@ -115,7 +115,9 @@ export function parseManifest(raw: string): DesignManifest {
       group: typeof b.group === 'string' && b.group.trim() ? b.group : null,
       width: Number.isFinite(b.width) ? b.width : DEFAULT_SIZE.width,
       height: Number.isFinite(b.height) ? b.height : DEFAULT_SIZE.height,
-      ...(finite(b.x) && finite(b.y) ? { x: b.x, y: b.y } : {})
+      ...(finite(b.x) && finite(b.y) ? { x: b.x, y: b.y } : {}),
+      ...(b.fill === true ? { fill: true } : {}),
+      ...(b.interactive === true ? { interactive: true } : {})
     })
   }
   const m: DesignManifest = { format: 'leitstand-design', version: 1, title: typeof j.title === 'string' ? j.title : '', boards }
@@ -239,6 +241,13 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
     if (u.x !== undefined && u.y !== undefined) {
       b.x = cleanCoord(u.x)
       b.y = cleanCoord(u.y)
+    }
+    // Schalter fürs Abspielen: nur true wird gespeichert
+    for (const k of ['fill', 'interactive'] as const) {
+      if (u[k] === undefined) continue
+      if (typeof u[k] !== 'boolean') throw new Error(`${k} muss true oder false sein`)
+      if (u[k]) b[k] = true
+      else delete b[k]
     }
   }
   if (change.notes !== undefined) {
@@ -421,7 +430,7 @@ export function addBoardsFromVersion(artifactId: string, version: number, author
 export function designSummaryText(v: DesignView): string {
   const lines = [`# ${v.title} (${v.artifactId}) – Design, Version ${v.version}${v.current ? '' : ' (nicht die aktuelle)'}`, '', 'Boards (id · Name · Gruppe · Größe):']
   if (v.manifest.mode === 'slides') lines.splice(1, 0, 'Darstellung: Folien (ein Board nach dem anderen)')
-  for (const b of v.manifest.boards) lines.push(`- ${b.id} · ${b.name} · ${b.group ?? '–'} · ${b.width}×${b.height}${b.x !== undefined ? ` · bei ${b.x},${b.y}` : ''}`)
+  for (const b of v.manifest.boards) lines.push(`- ${b.id} · ${b.name} · ${b.group ?? '–'} · ${b.width}×${b.height}${b.x !== undefined ? ` · bei ${b.x},${b.y}` : ''}${b.interactive ? ' · Prototyp' : ''}${b.fill ? ' · füllt das Fenster' : ''}`)
   if (v.manifest.notes?.length) {
     lines.push('', 'Notizen/Überschriften auf den Leinwänden:')
     for (const n of v.manifest.notes) lines.push(`- ${n.kind === 'heading' ? 'Überschrift' : 'Notiz'} (${n.group ?? 'ohne Gruppe'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
