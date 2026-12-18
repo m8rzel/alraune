@@ -15,6 +15,7 @@ import { designToolDefs } from './design-tools'
 import { proxyConnectorRequest } from '../hub/connector-proxy'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
 import {
+  linkHint,
   listArtifactsText,
   messageCoordinator,
   publishArtifact,
@@ -168,7 +169,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     async ({ title, html, markdown }) =>
       run(() => {
         const art = publishArtifact(scope, { title, html, markdown })
-        return text(`Artefakt veröffentlicht: ${art.title} (${art.id}).`)
+        return text(`Artefakt veröffentlicht: ${art.title} (${art.id}). ${linkHint(art)}`)
       })
   )
 
@@ -207,7 +208,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
     async ({ artifact_id, html, markdown, note }) =>
       run(() => {
         const a = updateArtifactForTool(scope, artifact_id, { html, markdown, note })
-        return text(`Gespeichert: ${a.title} (${a.id}) ist jetzt Version ${a.version}.`)
+        return text(`Gespeichert: ${a.title} (${a.id}) ist jetzt Version ${a.version}. ${linkHint(a)}`)
       })
   )
 

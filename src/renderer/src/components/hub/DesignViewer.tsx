@@ -22,7 +22,20 @@ const pageName = (g: string | null) => g ?? 'Allgemein'
  * Notizen und Überschriften; ein Board groß geöffnet ist der Editor (Ebenen, Eigenschaften). Folien laufen eine nach
  * der anderen. Jede Änderung ist eine Version; neue Inhalte kann auch eine Harness schreiben.
  */
-export function DesignViewer({ artifactId, version, atVersion, hasThread }: { artifactId: string; version: number; atVersion?: number; hasThread?: boolean }) {
+export function DesignViewer({
+  artifactId,
+  version,
+  atVersion,
+  hasThread,
+  showBoard: showRequest
+}: {
+  artifactId: string
+  version: number
+  atVersion?: number
+  hasThread?: boolean
+  /** Board anspringen (Verweis aus dem Verlauf); n zählt hoch, damit derselbe Verweis erneut springt. */
+  showBoard?: { id: string; n: number }
+}) {
   const [view, setView] = useState<DesignView | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [page, setPage] = useState<string | null>(null)
@@ -142,6 +155,14 @@ export function DesignViewer({ artifactId, version, atVersion, hasThread }: { ar
     setSel({ kind: 'board', id: b.id })
     setFocus((f) => ({ id: b.id, n: (f?.n ?? 0) + 1 }))
   }
+
+  // Verweis auf ein Board (aus dem Verlauf): anspringen, sobald das Design geladen ist
+  const boardsLoaded = !!view
+  useEffect(() => {
+    if (!showRequest || !boardsLoaded) return
+    const b = boards.find((x) => x.id === showRequest.id)
+    if (b) showBoard(b)
+  }, [showRequest?.id, showRequest?.n, boardsLoaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const askChat = (ctx: ChatContext) =>
     void chatAboutDesign(store, artifactId, ctx).then(

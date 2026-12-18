@@ -364,6 +364,15 @@ export class Repo {
       .run(id, input.projectId, input.threadId ?? null, input.role, input.kind ?? 'text', input.content, JSON.stringify(input.meta ?? {}), nowIso())
     return mapMessage(this.db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Row)
   }
+  /** Letzte Nachrichten, neueste zuerst (Thread oder, mit threadId null, Projekt-Chat). */
+  recentMessages(projectId: string, threadId: string | null, limit = 50): Message[] {
+    const rows = threadId
+      ? this.db.prepare('SELECT * FROM messages WHERE thread_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(threadId, limit)
+      : this.db
+          .prepare('SELECT * FROM messages WHERE project_id = ? AND thread_id IS NULL ORDER BY created_at DESC, rowid DESC LIMIT ?')
+          .all(projectId, limit)
+    return rows.map((r) => mapMessage(r as Row))
+  }
   updateMessage(id: string, patch: { content?: string; meta?: Record<string, unknown> }): void {
     if (patch.content !== undefined) this.db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(patch.content, id)
     if (patch.meta !== undefined) this.db.prepare('UPDATE messages SET meta = ? WHERE id = ?').run(JSON.stringify(patch.meta), id)

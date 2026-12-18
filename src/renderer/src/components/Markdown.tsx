@@ -1,9 +1,11 @@
 import { Check, Copy } from 'lucide-react'
-import { isValidElement, memo, useState, type ReactNode } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import { isValidElement, memo, useMemo, useState, type ReactNode } from 'react'
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import { cx } from '../lib/format'
+import { ARTIFACT_LINK_PREFIX, parseArtifactLink } from '@shared/artifact-links'
+import { remarkArtifactTitles, useArtifactLinks, useLinkedBoards } from '../lib/artifactLinks'
 
 /** Reiner Text eines React-Knotens (für den Kopieren-Knopf am Codeblock). */
 function textOf(node: ReactNode): string {
@@ -39,13 +41,38 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   )
 }
 
-const components: Components = {
-  // Links öffnen extern (der Hauptprozess leitet http(s) an den Standardbrowser)
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer">
+/** Verweis auf ein Artefakt: öffnet in der App; ohne Projekt-Umgebung (z. B. Startseite) nur als Text. */
+function ArtifactAnchor({ href, children }: { href: string; children?: ReactNode }) {
+  const links = useArtifactLinks()
+  const target = parseArtifactLink(href)
+  if (!target || !links) return <span className="md-artifact-link">{children}</span>
+  return (
+    <a
+      href="#"
+      className="md-artifact-link"
+      onClick={(e) => {
+        e.preventDefault()
+        links.open(target.artifactId, target.boardId)
+      }}
+    >
       {children}
     </a>
-  ),
+  )
+}
+
+/** Artefakt-Links (leitstand://artifact/…) durchlassen, alles andere wie gewohnt säubern (javascript: u. ä. fallen weg). */
+const urlTransform = (url: string) => (url.startsWith(ARTIFACT_LINK_PREFIX) ? url : defaultUrlTransform(url))
+
+const components: Components = {
+  // Links öffnen extern (der Hauptprozess leitet http(s) an den Standardbrowser); Artefakt-Verweise in der App
+  a: ({ href, children }) =>
+    href?.startsWith(ARTIFACT_LINK_PREFIX) ? (
+      <ArtifactAnchor href={href}>{children}</ArtifactAnchor>
+    ) : (
+      <a href={href} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    ),
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   // Breite Tabellen scrollen quer statt die Spalte zu sprengen
   table: ({ children }) => (
@@ -60,11 +87,18 @@ const remarkPlugins = [remarkGfm]
 // Nur ausgezeichnete Sprachen hervorheben (detect aus): halbfertige Blöcke beim Streamen nicht raten
 const rehypePlugins: Parameters<typeof ReactMarkdown>[0]['rehypePlugins'] = [[rehypeHighlight, { detect: false }]]
 
-/** Markdown im Chat-Stil (Verlauf, Koordinator, Docs, Memory, Artefakte). */
-export const Markdown = memo(function Markdown({ text, className }: { text: string; className?: string }) {
+/**
+ * Markdown im Chat-Stil (Verlauf, Koordinator, Docs, Memory, Artefakte).
+ * linkTitles: genannte Artefakt-Titel des Projekts klickbar machen (nur für Antworten, nicht für Nutzertext).
+ */
+export const Markdown = memo(function Markdown({ text, className, linkTitles }: { text: string; className?: string; linkTitles?: boolean }) {
+  const links = useArtifactLinks()
+  const boards = useLinkedBoards(text, !!linkTitles && !!links)
+  const titles = useMemo(() => (linkTitles && links ? [...links.titles, ...boards] : undefined), [linkTitles, links, boards])
+  const plugins = useMemo(() => (titles?.length ? [...remarkPlugins, [remarkArtifactTitles, { titles }] as never] : remarkPlugins), [titles])
   return (
     <div className={cx('md', className)}>
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
+      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components} urlTransform={urlTransform}>
         {text}
       </ReactMarkdown>
     </div>

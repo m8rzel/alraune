@@ -48,17 +48,3 @@ export function ArtifactPreview({ artifact, onClose }: { artifact: Artifact; onC
     </Modal>
   )
 }
-
-/** Skizzierte Kachel wie in den Boards. */
-export function ArtifactThumb({ kind, height = 92 }: { kind: Artifact['kind']; height?: number }) {
-  const t = KIND_TINT[kind]
-  return (
-    <span className="flex items-end justify-center px-4 pt-3" style={{ height, background: t.tint }}>
-      <span className="flex h-[76%] w-full flex-col gap-1.5 rounded-t-md bg-white p-2.5 shadow-[0_1px_4px_rgba(0,0,0,0.08)]">
-        <span className="h-[6px] w-3/5 rounded-[3px]" style={{ background: t.ink }} />
-        <span className="h-[4px] w-[90%] rounded-[3px] bg-line" />
-        <span className="h-[4px] w-4/5 rounded-[3px] bg-line" />
-      </span>
-    </span>
-  )
-}

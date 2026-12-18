@@ -13,7 +13,8 @@ import { MenuButton, type MenuEntry } from '../Menu'
 export const TAG_TILES: CreateTile[] = CREATE_TILES.filter((t) => t.instruction)
 
 export function createTag(tile: CreateTile): MessageTag {
-  return { kind: 'create', id: tile.id, label: tile.label, instruction: tile.instruction }
+  // Ergebnis gleich anklickbar: Die Werkzeug-Antwort liefert dafür einen Artefakt-Link
+  return { kind: 'create', id: tile.id, label: tile.label, instruction: `${tile.instruction} Verlinke das Ergebnis am Anfang deiner Antwort mit dem Verweis aus der Werkzeug-Antwort.` }
 }
 
 export function skillTag(name: string): MessageTag {

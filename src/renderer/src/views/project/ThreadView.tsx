@@ -52,6 +52,7 @@ import { cx, STATUS_CHIP } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
+import { ArtifactCard } from './ArtifactCard'
 import { THREAD_TAB_EVENT, takeThreadTab, ThreadChanges } from './ThreadChanges'
 import { ThreadDetails } from './ThreadDetails'
 
@@ -386,6 +387,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
       if (!dec || firstCardFor.get(dec.id) !== m.id) return null
       return <DecisionCard key={m.id} decision={dec} onAnswered={detail.reload} />
     }
+    // Angelegtes/geändertes Artefakt: Karte zum Öffnen (eine je Artefakt und Antwort)
+    if (m.kind === 'artifact') return <ArtifactCard key={m.id} m={m} />
     if (m.role === 'user') {
       // Anhänge als Kacheln über der Blase, nie als Pfad-Text
       // Anhänge als Kacheln, Aufträge (z. B. „Design“) als Pillen – beides nie als Rohtext
@@ -421,7 +424,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     if (streaming || !content) return <Markdown key={m.id} text={content} className={streaming ? 'caret' : undefined} />
     return (
       <MessageShell key={m.id} id={m.id} text={content} align="start">
-        <Markdown text={content} />
+        <Markdown text={content} linkTitles />
       </MessageShell>
     )
   }

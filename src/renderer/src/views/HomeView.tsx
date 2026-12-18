@@ -3,7 +3,8 @@ import { ChevronDown, MessageSquare } from 'lucide-react'
 import { Composer } from '../components/Composer'
 import { HomeTargetPicker, harnessBlocked, homeTargetLabel, type HomeTarget } from '../components/composer/HomeTargetPicker'
 import { UsageRing } from '../components/composer/UsageRing'
-import { ArtifactPreview, ArtifactThumb } from '../components/ArtifactPreview'
+import { ArtifactPreview } from '../components/ArtifactPreview'
+import { KIND_TINT } from '../lib/artifacts'
 import { act, invoke, useApi } from '../lib/api'
 import { getPref, PREF, setPref, usePref } from '../lib/prefs'
 import { toast } from '../lib/toast'
@@ -16,6 +17,7 @@ import type { ConnectorPick } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { BrandMark } from '../components/BrandMark'
 import { createTag, TAG_TILES } from '../components/composer/Tags'
+import { ArtifactThumbnail } from '../components/hub/ArtifactThumbnail'
 
 function greeting(): string {
   const h = new Date().getHours()
@@ -187,8 +189,8 @@ export function HomeView() {
             </div>
             <div className="grid grid-cols-3 gap-3">
               {rows.slice(0, 3).map((a) => (
-                <button key={a.id} onClick={() => setPreview(a)} className="flex flex-col overflow-hidden rounded-xl border border-line text-left transition-shadow hover:shadow-[0_4px_14px_rgba(0,0,0,0.06)]">
-                  <ArtifactThumb kind={a.kind} />
+                <button key={a.id} onClick={() => setPreview(a)} title={a.title} className="flex flex-col overflow-hidden rounded-xl border border-line bg-raised text-left transition-shadow hover:shadow-[0_4px_14px_rgba(0,0,0,0.06)]">
+                  <ArtifactThumbnail id={a.id} version={a.version} kind={a.kind} label={KIND_TINT[a.kind].label} className="aspect-[16/10] w-full border-b border-line" />
                   <span className="flex items-center gap-1.5 px-2.5 py-[9px] text-[13px]">
                     <span className="min-w-0 flex-1 truncate">{a.title}</span>
                     <span className="label-mono text-xs text-faint">{agoShort(a.createdAt)}</span>

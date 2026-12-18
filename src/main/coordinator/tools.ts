@@ -9,7 +9,7 @@ import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { getRepo } from '../context'
 import { resolveDevice } from '../handoff/devices'
 import { startHandoff } from '../handoff/service'
-import { listArtifactsText, publishArtifact, readArtifactForTool, readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, updateArtifactForTool, writeMemory } from '../mcp/tools'
+import { linkHint, listArtifactsText, publishArtifact, readArtifactForTool, readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, updateArtifactForTool, writeMemory } from '../mcp/tools'
 import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule, suggestRule } from '../routing/service'
 import { ruleLabel } from '../routing/router'
 import { sendToThread, startThread } from '../threads/manager'
@@ -181,7 +181,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
       async (a) =>
         run(() => {
           const art = publishArtifact({ projectId, threadId: null }, a)
-          return text(`Artefakt veröffentlicht: ${art.title} (${art.id}).`)
+          return text(`Artefakt veröffentlicht: ${art.title} (${art.id}). ${linkHint(art)}`)
         })
     ),
     tool(
@@ -191,7 +191,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
       async (a) =>
         run(() => {
           const art = updateArtifactForTool({ projectId, threadId: null }, a.artifact_id, a)
-          return text(`Gespeichert: ${art.title} (${art.id}) ist jetzt Version ${art.version}.`)
+          return text(`Gespeichert: ${art.title} (${art.id}) ist jetzt Version ${art.version}. ${linkHint(art)}`)
         })
     ),
     ...designToolDefs({ projectId, threadId: null }),

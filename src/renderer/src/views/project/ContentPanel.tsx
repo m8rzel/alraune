@@ -27,7 +27,7 @@ function tabIcon(t: ContentTab): ReactNode {
   return <LayoutTemplate size={13} />
 }
 
-function ArtifactContent({ scope, tabId, title, artifactId }: { scope: string; tabId: string; title: string; artifactId: string }) {
+function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: string; tabId: string; title: string; artifactId: string; board?: { id: string; n: number } }) {
   const { project, artifacts, artifactsLoaded } = useProjectData()
   const a = artifacts.find((x) => x.id === artifactId)
   // „Letzte Elemente“ der Seitenleiste und Sortierung der Bibliothek kennen auch Öffnungen aus dem Panel
@@ -97,7 +97,7 @@ function ArtifactContent({ scope, tabId, title, artifactId }: { scope: string; t
         </a>
       )}
       {/* Abgeschottet: eigenes Schema, ohne allow-same-origin */}
-      {url && design && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} />}
+      {url && design && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} showBoard={board} />}
       {url && a.kind === 'html' && design === false && <PageWithPins key={nonce} artifact={a} url={url} />}
       {url && a.kind !== 'link' && a.kind !== 'html' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
       {detail && <ArtifactDetail artifact={detail} onClose={() => setDetail(null)} onChanged={() => setNonce((n) => n + 1)} />}
@@ -219,7 +219,7 @@ export function ContentPanel({ scope, chatHidden, onShowChat }: { scope: string;
       </div>
       <ErrorBoundary label="Der Inhalt">
         {active.kind === 'artifact' ? (
-          <ArtifactContent key={active.id} scope={scope} tabId={active.id} title={active.title} artifactId={active.artifactId} />
+          <ArtifactContent key={active.id} scope={scope} tabId={active.id} title={active.title} artifactId={active.artifactId} board={active.boardId ? { id: active.boardId, n: active.boardNonce ?? 0 } : undefined} />
         ) : active.kind === 'attachment' ? (
           <AttachmentContent key={active.id} a={active.attachment} />
         ) : (

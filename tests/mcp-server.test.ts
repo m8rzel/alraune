@@ -186,6 +186,28 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
+  it('Artefakt-Karte im Thread und im Projekt-Chat, eine je Artefakt und Antwort, Verweis in der Antwort', async () => {
+    const c = await connect()
+    const r = await c.callTool({ name: 'artifact_publish', arguments: { title: 'Karte', markdown: '# Eins' } })
+    const art = getRepo().listArtifacts(projectId).find((a) => a.title === 'Karte')!
+    expect(JSON.stringify(r.content)).toContain(`leitstand://artifact/${art.id}`)
+    await c.callTool({ name: 'artifact_update', arguments: { artifact_id: art.id, markdown: '# Zwei' } })
+    await c.callTool({ name: 'artifact_update', arguments: { artifact_id: art.id, markdown: '# Drei' } })
+    const inThread = getRepo().listMessages(projectId, threadId).filter((m) => m.kind === 'artifact' && m.meta.artifactId === art.id)
+    expect(inThread).toHaveLength(1)
+    expect(inThread[0].content).toBe('Karte · Version 3')
+    const inChat = getRepo().listMessages(projectId, null).filter((m) => m.kind === 'artifact' && m.meta.artifactId === art.id)
+    expect(inChat).toHaveLength(1)
+    expect(inChat[0].meta).toMatchObject({ threadId, changes: 3 })
+    // neue Nutzer-Nachricht im Thread → neue Antwort → neue Karte im Thread und im Projekt-Chat
+    await new Promise((r) => setTimeout(r, 5))
+    getRepo().addMessage({ projectId, threadId, role: 'user', kind: 'text', content: 'Nochmal', meta: {} })
+    await c.callTool({ name: 'artifact_update', arguments: { artifact_id: art.id, markdown: '# Vier' } })
+    expect(getRepo().listMessages(projectId, threadId).filter((m) => m.kind === 'artifact' && m.meta.artifactId === art.id)).toHaveLength(2)
+    expect(getRepo().listMessages(projectId, null).filter((m) => m.kind === 'artifact' && m.meta.artifactId === art.id)).toHaveLength(2)
+    await c.close()
+  })
+
   it('ohne Thread-Bezug: Thread-Werkzeuge melden einen Fehler, Memory geht', async () => {
     const c = await connect({ projectId })
     const r = await c.callTool({ name: 'checklist_set', arguments: { items: [{ text: 'a', state: 'todo' }] } })

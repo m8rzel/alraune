@@ -1,93 +1,14 @@
 // Bibliothek (Block 5): Kachel und Listenzeile mit echter Vorschau.
-// HTML: verkleinertes iframe über leitstand-artifact:// mit sandbox="" (keine Skripte, keine Navigation, keine Formulare),
-// pointer-events:none und erst bei Sichtbarkeit geladen. Netz sperrt die CSP des Schemas (connect-src 'none', nur 'self'/data:).
-// Bilder: verkleinertes Vorschaubild aus dem Hauptprozess (data-URL). Markdown/Text: Textauszug. Sonst Typ-Symbol.
-import { forwardRef, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+// Miniaturen rendert der Hauptprozess für jede Art (hub/thumbnail-render.ts, abgeschottetes Fenster bzw. Schnellansicht),
+// erst wenn die Kachel sichtbar wird; Links zeigen ihr Symbol mit Adresse.
+import { forwardRef, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { AlertTriangle, File, FileCode2, FileText, Globe, Image as ImageIcon, MessageSquareText, MoreHorizontal, Sparkles, Upload } from 'lucide-react'
 import { ARTIFACT_SOURCE_LABELS, type LibraryItem } from '@shared/api/hub'
-import { invoke } from '../../lib/api'
+import { ArtifactThumbnail } from './ArtifactThumbnail'
 import { KIND_TINT } from '../../lib/artifacts'
 import { agoShort, cx } from '../../lib/format'
 import { highlightParts } from '../../lib/library'
 import { HarnessLogo, harnessName } from '../HarnessLogo'
-
-/** Breite, in der HTML-Vorschauen gerendert und dann verkleinert werden. */
-const RENDER_WIDTH = 1100
-
-const artifactUrl = (id: string, version: number) => `leitstand-artifact://${id}/?v=${version}`
-
-/** true, sobald das Element einmal (fast) sichtbar war. */
-function useSeen<T extends Element>(): [React.RefObject<T | null>, boolean] {
-  const ref = useRef<T>(null)
-  const [seen, setSeen] = useState(false)
-  useEffect(() => {
-    const el = ref.current
-    if (!el || seen) return
-    if (typeof IntersectionObserver === 'undefined') return setSeen(true)
-    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setSeen(true), { rootMargin: '200px' })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [seen])
-  return [ref, seen]
-}
-
-function HtmlPreview({ item }: { item: LibraryItem }) {
-  const [ref, seen] = useSeen<HTMLDivElement>()
-  const [box, setBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 })
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [ref])
-  const scale = box.w ? box.w / RENDER_WIDTH : 0
-  return (
-    <div ref={ref} className="relative h-full w-full overflow-hidden bg-white">
-      {seen && scale > 0 && (
-        <iframe
-          title={`Vorschau ${item.title}`}
-          src={artifactUrl(item.id, item.version)}
-          sandbox=""
-          loading="lazy"
-          tabIndex={-1}
-          aria-hidden
-          referrerPolicy="no-referrer"
-          className="pointer-events-none absolute top-0 left-0 origin-top-left border-0 bg-white"
-          style={{ width: RENDER_WIDTH, height: box.h / scale, transform: `scale(${scale})` }}
-        />
-      )}
-    </div>
-  )
-}
-
-function ImagePreview({ item }: { item: LibraryItem }) {
-  const [ref, seen] = useSeen<HTMLDivElement>()
-  const [src, setSrc] = useState<string | null | undefined>(undefined)
-  useEffect(() => {
-    if (!seen) return
-    let alive = true
-    invoke('hub.artifacts.thumbnail', item.id)
-      .then((d) => alive && setSrc(d))
-      .catch(() => alive && setSrc(null))
-    return () => {
-      alive = false
-    }
-  }, [seen, item.id, item.version])
-  return (
-    <div ref={ref} className="flex h-full w-full items-center justify-center overflow-hidden bg-surface">
-      {src ? <img src={src} alt="" draggable={false} className="h-full w-full object-cover" /> : src === null ? <KindSymbol item={item} /> : null}
-    </div>
-  )
-}
-
-function TextPreview({ item }: { item: LibraryItem }) {
-  return (
-    <div className="h-full w-full overflow-hidden bg-surface px-3 py-2.5">
-      <p className="m-0 font-mono text-[10.5px] leading-[1.5] break-words whitespace-pre-wrap text-text2">{item.excerpt}</p>
-    </div>
-  )
-}
 
 function hostOf(url: string): string {
   try {
@@ -117,10 +38,10 @@ export function LibraryPreview({ item }: { item: LibraryItem }) {
         <AlertTriangle size={18} /> Dateien fehlen
       </div>
     )
-  if (item.kind === 'html') return <HtmlPreview item={item} />
-  if (item.kind === 'image') return <ImagePreview item={item} />
-  if (item.excerpt) return <TextPreview item={item} />
-  return <KindSymbol item={item} />
+  if (item.kind === 'link') return <KindSymbol item={item} />
+  // Eine Quelle für alle Miniaturen (auch Chat-Karte und Threads-Panel): gerendertes Bild, sonst Symbol der Art
+  const ext = item.fileName?.split('.').pop()?.toUpperCase()
+  return <ArtifactThumbnail id={item.id} version={item.version} kind={item.kind} design={item.isDesign} label={ext ?? KIND_TINT[item.kind].label} className="h-full w-full" />
 }
 
 /** Quelle als Abzeichen: Harness mit Logo, Koordinator, Import-Quelle. */

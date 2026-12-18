@@ -16,6 +16,7 @@ import { toast } from '../../lib/toast'
 import { ChatPane } from './ChatPane'
 import { ContextTab } from './ContextTab'
 import { ProjectDataProvider, useProjectData } from './ProjectData'
+import { ArtifactLinkProvider } from '../../lib/artifactLinks'
 import { ThreadsTab } from './ThreadsTab'
 import { ThreadView } from './ThreadView'
 import { ContentPanel, ShowContentButton } from './ContentPanel'
@@ -246,14 +247,18 @@ export function ProjectView() {
     return (
       <ProjectDataProvider project={project}>
         <ContentScope.Provider value={project.id}>
-          <InboxWorkspace projectId={project.id} />
+          <ProjectArtifactLinks>
+            <InboxWorkspace projectId={project.id} />
+          </ProjectArtifactLinks>
         </ContentScope.Provider>
       </ProjectDataProvider>
     )
   return (
     <ProjectDataProvider project={project}>
       <ContentScope.Provider value={project.id}>
-        <ProjectWorkspace projectId={project.id} />
+        <ProjectArtifactLinks>
+          <ProjectWorkspace projectId={project.id} />
+        </ProjectArtifactLinks>
       </ContentScope.Provider>
     </ProjectDataProvider>
   )
@@ -332,4 +337,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       )}
     </div>
   )
+}
+
+/** Verweise auf Artefakte im Verlauf öffnen (Karte, Artefakt-Links, genannte Titel). */
+function ProjectArtifactLinks({ children }: { children: ReactNode }) {
+  const { artifacts } = useProjectData()
+  return <ArtifactLinkProvider projectArtifacts={artifacts}>{children}</ArtifactLinkProvider>
 }

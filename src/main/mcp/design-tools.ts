@@ -3,7 +3,9 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { CoordinatorToolDef } from '../coordinator/tools'
 import { MCP_TOOL_NAMES } from './endpoint'
-import { changeDesignForTool, createDesignForTool, designCommentsForTool, readDesignForTool, replyDesignCommentForTool, resolveDesignCommentForTool, ToolError } from './tools'
+import { changeDesignForTool, createDesignForTool, designCommentsForTool, linkHint, readDesignForTool, replyDesignCommentForTool, resolveDesignCommentForTool, ToolError } from './tools'
+import { readDesign } from '../hub/design'
+import { artifactLink } from '@shared/artifact-links'
 
 const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] })
 async function run(fn: () => CallToolResult | Promise<CallToolResult>): Promise<CallToolResult> {
@@ -39,7 +41,9 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
       },
       (a) => {
         const art = createDesignForTool(scope, a)
-        return text(`Design angelegt: ${art.title} (${art.id}). Boards: design_read mit artifact_id.`)
+        const boards = readDesign(art.id).manifest.boards
+        const boardLinks = boards.map((b) => `${b.name}: ${artifactLink(art.id, b.id)}`).join('\n')
+        return text(`Design angelegt: ${art.title} (${art.id}). Boards: design_read mit artifact_id. ${linkHint(art)}\nEinzelne Boards kannst du genauso verlinken:\n${boardLinks}`)
       }
     ),
     def(

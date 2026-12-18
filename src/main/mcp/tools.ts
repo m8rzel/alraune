@@ -17,6 +17,7 @@ import { addVersionFromText, designDirOf, ensureVersions, listComments, readArti
 import { changeDesign, designCommentsText, designFilesFor, designSummaryText, readBoardHtml, readDesign, writeDesignFiles } from '../hub/design'
 import type { DesignBoardInput, DesignChange, DesignMode } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { artifactLink } from '@shared/artifact-links'
 
 export class ToolError extends Error {}
 
@@ -365,15 +366,48 @@ export function publishArtifact(scope: { projectId: string; threadId: string | n
     path: join(rel, 'index.html')
   })
   repo.addEvent('artifact.published', { artifactId: art.id, title: art.title }, scope.projectId, scope.threadId)
-  postMessage({
-    projectId: scope.projectId,
-    threadId: null,
-    role: scope.threadId ? 'thread' : 'coordinator',
-    kind: 'artifact',
-    content: art.title,
-    meta: { artifactId: art.id, ...(scope.threadId ? { threadId: scope.threadId, threadTitle: repo.getThread(scope.threadId)?.title } : {}) }
-  })
+  artifactCard(scope, art, art.title)
   return art
+}
+
+/**
+ * Karte zu einem angelegten oder geänderten Artefakt: im Verlauf des Threads (Chats ohne Projekt eingeschlossen) und
+ * wie bisher im Projekt-Chat. Mehrere Änderungen am selben Artefakt innerhalb einer Antwort ergeben eine Karte –
+ * gibt es seit der letzten Nutzer-Nachricht schon eine, wird sie aktualisiert statt eine neue anzulegen.
+ */
+export function artifactCard(scope: { projectId: string; threadId: string | null }, a: Artifact, content: string): void {
+  const repo = getRepo()
+  if (scope.threadId) upsertArtifactCard(scope.projectId, scope.threadId, 'thread', a.id, content, {})
+  // „Ohne Projekt“ hat keinen Projekt-Chat
+  if (scope.projectId === INBOX_PROJECT_ID) return
+  const threadMeta = scope.threadId ? { threadId: scope.threadId, threadTitle: repo.getThread(scope.threadId)?.title } : {}
+  upsertArtifactCard(scope.projectId, null, scope.threadId ? 'thread' : 'coordinator', a.id, content, threadMeta)
+}
+
+function upsertArtifactCard(
+  projectId: string,
+  threadId: string | null,
+  role: 'thread' | 'coordinator',
+  artifactId: string,
+  content: string,
+  extra: { threadId?: string; threadTitle?: string }
+): void {
+  const repo = getRepo()
+  // Karte eines Threads im Projekt-Chat: Die Antwort beginnt mit der letzten Nutzer-Nachricht im Thread selbst
+  const since = !threadId && extra.threadId ? repo.recentMessages(projectId, extra.threadId, 200).find((m) => m.role === 'user')?.createdAt : undefined
+  for (const m of repo.recentMessages(projectId, threadId, 60)) {
+    if (m.role === 'user') break
+    if (since && m.createdAt < since) break
+    // Im Projekt-Chat nur die Karte desselben Absenders (Thread bzw. Koordinator) zusammenfassen
+    const sameSource = threadId ? true : (m.meta.threadId ?? null) === (extra.threadId ?? null)
+    if (m.kind === 'artifact' && m.meta.artifactId === artifactId && sameSource) {
+      const meta = { ...m.meta, ...extra, artifactId, changes: (typeof m.meta.changes === 'number' ? m.meta.changes : 1) + 1 }
+      repo.updateMessage(m.id, { content, meta })
+      emitUi({ type: 'message.created', projectId, threadId, message: { ...m, content, meta } })
+      return
+    }
+  }
+  postMessage({ projectId, threadId, role, kind: 'artifact', content, meta: { artifactId, changes: 1, ...extra } })
 }
 
 /** Artefakte des Projekts als kurze Liste für Harnesses (id, Titel, Art, Version). */
@@ -407,28 +441,15 @@ export function updateArtifactForTool(
   if (!input.html && !input.markdown) throw new ToolError('html oder markdown angeben.')
   const a = addVersionFromText(artifactId, input, input.note)
   // Karte wie bei artifact_publish: Rolle und Thread vom Aufrufer, nicht vom Ersteller des Artefakts
-  postMessage({
-    projectId: scope.projectId,
-    threadId: null,
-    role: scope.threadId ? 'thread' : 'coordinator',
-    kind: 'artifact',
-    content: `${a.title} · Version ${a.version}`,
-    meta: { artifactId: a.id, ...(scope.threadId ? { threadId: scope.threadId, threadTitle: getRepo().getThread(scope.threadId)?.title } : {}) }
-  })
+  artifactCard(scope, a, `${a.title} · Version ${a.version}`)
   return a
 }
 
 // ---------- Designs (mehrseitig: Boards wie Startseite, Login, Unterseiten) ----------
 
-function designCard(scope: { projectId: string; threadId: string | null }, a: Artifact, content: string): void {
-  postMessage({
-    projectId: scope.projectId,
-    threadId: null,
-    role: scope.threadId ? 'thread' : 'coordinator',
-    kind: 'artifact',
-    content,
-    meta: { artifactId: a.id, ...(scope.threadId ? { threadId: scope.threadId, threadTitle: getRepo().getThread(scope.threadId)?.title } : {}) }
-  })
+/** Hinweis an die Harness in der Werkzeug-Antwort: Verweis, den sie am Anfang ihrer Antwort als Link setzt. */
+export function linkHint(a: { id: string; title: string }): string {
+  return `Verlinke das Ergebnis am Anfang deiner Antwort als Markdown-Link, genau so: [${a.title.replace(/[[\]]/g, '')}](${artifactLink(a.id)}) – der Nutzer öffnet es damit in Konrad. Zeig ihm keine Kennungen.`
 }
 
 const asTool = <T>(fn: () => T): T => {
@@ -451,7 +472,7 @@ export function createDesignForTool(scope: { projectId: string; threadId: string
     const art = repo.addArtifact({ id, projectId: scope.projectId, threadId: scope.threadId, title: manifest.title, kind: 'html', path: join(rel, 'index.html') })
     ensureVersions(art)
     repo.addEvent('artifact.published', { artifactId: art.id, title: art.title }, scope.projectId, scope.threadId)
-    designCard(scope, art, art.title)
+    artifactCard(scope, art, art.title)
     return art
   })
 }
@@ -501,7 +522,7 @@ export function changeDesignForTool(scope: { projectId: string; threadId: string
   return asTool(() => {
     const { view, added } = changeDesign(artifactId, change, note)
     const a = getRepo().getArtifact(artifactId)!
-    designCard(scope, a, `${a.title} · Version ${view.version}`)
-    return { text: `Gespeichert: ${view.title} (${artifactId}) ist jetzt Version ${view.version}.${added.length ? ` Neue Boards: ${added.join(', ')}.` : ''}` }
+    artifactCard(scope, a, `${a.title} · Version ${view.version}`)
+    return { text: `Gespeichert: ${view.title} (${artifactId}) ist jetzt Version ${view.version}.${added.length ? ` Neue Boards: ${added.join(', ')}.` : ''} ${linkHint(a)}` }
   })
 }

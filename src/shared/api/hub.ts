@@ -2,6 +2,19 @@
 // Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
 import type { Artifact, HarnessId } from '../types'
 
+/** Artefakt-Karte im Verlauf (Thread, Projekt-Chat): Stand, Ort und bei Designs die Boards. */
+export interface ArtifactCardInfo {
+  id: string
+  title: string
+  projectId: string
+  projectName: string
+  kind: Artifact['kind']
+  version: number
+  isDesign: boolean
+  slides: boolean
+  boards: { id: string; name: string }[]
+}
+
 /** Eigener MCP-Server (Connector), der für alle Harnesses gilt. Zugangsdaten trägt nur der Nutzer selbst ein. */
 export interface McpServerSpec {
   /** Eindeutiger Name, nur [a-z0-9_-]. */
@@ -738,7 +751,9 @@ export interface HubApi {
   'hub.artifacts.library': () => LibraryItem[]
   /** Volltextsuche im Textinhalt (Markdown, Text, HTML ohne Tags); den Titel filtert die Oberfläche selbst. */
   'hub.artifacts.searchText': (query: string) => LibrarySearchHit[]
-  /** Verkleinertes Vorschaubild (data-URL) für Bild-Artefakte, gecacht im Datenordner; null = keins. */
+  /** Daten für die Artefakt-Karte im Verlauf; null = gelöscht. */
+  'hub.artifacts.card': (artifactId: string) => ArtifactCardInfo | null
+  /** Miniatur als data-URL (jede Art, beim ersten Anzeigen gerendert); null = keine → Symbol der Art. */
   'hub.artifacts.thumbnail': (artifactId: string) => string | null
   'hub.artifacts.rename': (artifactId: string, title: string) => HubArtifact
   /** Löscht nur den DB-Eintrag und den eigenen Artefakt-Ordner im Datenordner, nie Projektdateien. */

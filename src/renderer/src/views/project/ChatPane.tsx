@@ -64,7 +64,8 @@ export function ChatPane() {
           })
         }
         if (e.type === 'message.created' && e.projectId === pid && e.threadId === null) {
-          setPending((p) => (p.some((m) => m.id === e.message.id) ? p : [...p, e.message]))
+          // Bekannte Nachricht (z. B. aktualisierte Artefakt-Karte) ersetzen statt doppelt anhängen
+          setPending((p) => (p.some((m) => m.id === e.message.id) ? p.map((m) => (m.id === e.message.id ? e.message : m)) : [...p, e.message]))
           // fertige Nachricht ersetzt die vorläufige Stream-Blase (meta.streamId)
           const streamId = typeof e.message.meta.streamId === 'string' ? e.message.meta.streamId : e.message.id
           setLive((prev) => {

@@ -5,7 +5,7 @@ import type { MessageAttachment } from '@shared/attachments'
 import { getPref, setPref, usePref } from './prefs'
 
 export type ContentTab =
-  | { id: string; kind: 'artifact'; artifactId: string; title: string }
+  | { id: string; kind: 'artifact'; artifactId: string; title: string; /** Board eines Designs, das gezeigt werden soll (Verweis aus dem Text) */ boardId?: string; boardNonce?: number }
   | { id: string; kind: 'attachment'; path: string; title: string; attachment: MessageAttachment }
   | { id: string; kind: 'changes'; threadId: string; title: string }
 

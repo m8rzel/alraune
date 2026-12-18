@@ -40,6 +40,7 @@ import { isInbox, scratchDirIn } from './inbox'
 import { setPendingWorkdirResolver } from '../hub/connector-proxy'
 import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, type Workdir } from './worktree'
 import { threadDiff } from '../review/diff'
+import { stripArtifactLinks } from '@shared/artifact-links'
 
 export interface StartThreadOptions extends StartThreadInput {
   /** Bereits getroffene Routing-Entscheidung (sonst löst der Manager selbst auf). */
@@ -86,7 +87,7 @@ function patchThread(threadId: string, patch: Partial<Thread>): Thread {
 
 /** Internes Event für den Koordinator (siehe ARCHITEKTUR.md „Interne Events“). */
 function emitFinished(t: Pick<Thread, 'projectId' | 'id'>, status: ThreadStatus, summary?: string): void {
-  internal.emit('thread.finished', { projectId: t.projectId, threadId: t.id, status, summary: summary ? clip(summary, 2000) : undefined })
+  internal.emit('thread.finished', { projectId: t.projectId, threadId: t.id, status, summary: summary ? clip(stripArtifactLinks(summary), 2000) : undefined })
 }
 
 function statusLine(t: Pick<Thread, 'projectId' | 'id'>, text: string, meta: Record<string, unknown> = {}): void {
@@ -151,6 +152,7 @@ const THREAD_RULES = `# Regeln für diesen Thread (Konrad)
   mit Boards: design_create, design_read, design_set_board (ein Board ändern), design_add_board, design_update
   (umbenennen, gruppieren, ordnen). Kommentare zu einem Design mit design_comments lesen, nach dem Umsetzen
   design_resolve_comment mit kurzer Notiz; Rückfragen am Kommentar mit design_reply_comment. Ein Design nie mit artifact_update überschreiben.
+- Nach dem Anlegen oder Ändern eines Artefakts verlinkst du es am Anfang deiner Antwort mit dem Verweis aus der Werkzeug-Antwort (Markdown-Link, leitstand://…); Kennungen zeigst du dem Nutzer nicht.
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
 
@@ -194,6 +196,7 @@ export function buildHistorySummary(threadId: string, maxChars = 8000): string {
       const who = m.role === 'user' ? 'Nutzer' : m.role === 'coordinator' ? 'Koordinator' : m.role === 'thread' ? 'Agent' : 'System'
       lines.push(`${who}: ${clip(m.content.trim(), 1500)}`)
     } else if (m.kind === 'tool_use') lines.push(`(Werkzeug) ${m.content}`)
+    else if (m.kind === 'artifact' && typeof m.meta.artifactId === 'string') lines.push(`(Artefakt ${m.meta.artifactId}) ${clip(m.content, 200)}`)
     else if (m.kind === 'error') lines.push(`(Fehler) ${clip(m.content, 300)}`)
   }
   const checklist = getRepo().getChecklist(threadId)
@@ -708,7 +711,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     content: failed ? `**${t.title}** ist fehlgeschlagen: ${clip(summary, 600)}` : `**${t.title}** ist fertig.\n\n${clip(summary, 1500)}`,
     meta: { threadId: t.id, threadTitle: t.title, status: done.status, harness: t.harness }
   })
-  emitThreadAttention({ kind: failed ? 'failed' : 'finished', thread: done, text: firstLine(summary) || (failed ? 'Fehlgeschlagen' : 'Fertig') })
+  emitThreadAttention({ kind: failed ? 'failed' : 'finished', thread: done, text: firstLine(stripArtifactLinks(summary)) || (failed ? 'Fehlgeschlagen' : 'Fertig') })
   emitFinished(done, done.status, summary)
 }
 

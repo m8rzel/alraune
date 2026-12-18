@@ -63,7 +63,6 @@ import {
   versionPreview
 } from './library'
 import {
-  artifactThumbnail,
   clipboardPayload,
   deleteArtifact,
   duplicateArtifact,
@@ -76,6 +75,8 @@ import {
   searchLibraryText,
   setImageThumbnailer
 } from './library-browse'
+import { artifactCardInfo } from './artifact-card'
+import { renderedThumbnail } from './thumbnail-render'
 import { getLibraryPrefs, importLocalLibraryPrefs, setLibraryFolder, setLibraryPin } from './library-prefs'
 import { deleteSchedule, listSchedules, runScheduleNow, saveSchedule, setScheduleEnabled } from './scheduler'
 import { adoptWorkdirArtifactAny, listWorkdirArtifactsAny } from './workdir-remote'
@@ -173,7 +174,9 @@ export function registerHubIpc(): void {
   })
   handle('hub.artifacts.library', () => listLibraryItems())
   handle('hub.artifacts.searchText', (query) => searchLibraryText(query))
-  handle('hub.artifacts.thumbnail', (id) => artifactThumbnail(id))
+  // Miniatur jeder Art (gerendert und zwischengespeichert); Bilder wie bisher verkleinert
+  handle('hub.artifacts.thumbnail', (id) => renderedThumbnail(id))
+  handle('hub.artifacts.card', (id) => artifactCardInfo(id))
   handle('hub.artifacts.rename', (id, title) => renameArtifact(id, title))
   handle('hub.artifacts.delete', (id) => deleteArtifact(id))
   handle('hub.artifacts.export', async (id) => {

@@ -4,22 +4,20 @@ import { splitTags, type MessageTag } from '@shared/tags'
 import { MessageAttachments } from '../../components/Attachments'
 import { MessageTags } from '../../components/composer/Tags'
 import { useState } from 'react'
-import { AlertTriangle, Info, Trash2, Wrench } from 'lucide-react'
-import type { Artifact, Message, RoutingRule, RoutingSuggestion } from '@shared/types'
+import { AlertTriangle, Info, Wrench } from 'lucide-react'
+import type { Message, RoutingRule, RoutingSuggestion } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { DecisionCard } from '../../components/DecisionCard'
 import { MessageShell } from '../../components/MessageActions'
 import { Markdown } from '../../components/Markdown'
 import { RuleDialog } from '../../components/RuleDialog'
-import { ArtifactPreview } from '../../components/ArtifactPreview'
-import { useOpenContent } from '../../lib/contentTabs'
 import { HarnessBadge, HarnessTile, Pill, ProgressRing, StatusIcon } from '../../components/ui'
-import { act, invoke, run, useApi } from '../../lib/api'
+import { act, invoke, run } from '../../lib/api'
 import { useStore } from '../../lib/store'
-import { KIND_TINT } from '../../lib/artifacts'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { ThreadSummaryCard } from './ThreadSummaryCard'
+import { ArtifactCard } from './ArtifactCard'
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
@@ -80,7 +78,18 @@ export function ChatMessage({ m, streaming, onEdit, onRetry }: { m: Message; str
       body = <DecisionFromMessage m={m} />
       break
     case 'artifact':
-      body = <ArtifactTiles m={m} />
+      // Eine Karte je angelegtem/geändertem Artefakt; Sammelmeldungen (mehrere) als Kacheln
+      body = Array.isArray(m.meta.artifactIds) ? (
+        <div className="flex flex-wrap gap-2.5">
+          {(m.meta.artifactIds as unknown[])
+            .filter((x): x is string => typeof x === 'string')
+            .map((id) => (
+              <ArtifactCard key={id} m={{ ...m, content: '', meta: { ...m.meta, artifactId: id } }} />
+            ))}
+        </div>
+      ) : (
+        <ArtifactCard m={m} />
+      )
       break
     case 'status':
       body = (
@@ -105,7 +114,7 @@ export function ChatMessage({ m, streaming, onEdit, onRetry }: { m: Message; str
       )
       break
     default:
-      body = <Markdown text={m.content} className={streaming ? 'caret' : undefined} />
+      body = <Markdown text={m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} />
   }
   // Fertig-Meldung eines Threads (Review bereit) als Zusammenfassungskarte
   if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && m.meta.status === 'review') body = <ThreadSummaryCard m={m} />
@@ -322,55 +331,4 @@ function DecisionFromMessage({ m }: { m: Message }) {
   )
 }
 
-function ArtifactTiles({ m }: { m: Message }) {
-  const { artifacts, artifactsLoaded } = useProjectData()
-  const [open, setOpenDialog] = useState<Artifact | null>(null)
-  const openContent = useOpenContent()
-  // Im Panel nur Artefakte dieses Projekts (gewanderte Threads bringen fremde mit → Dialog)
-  const setOpen = (a: Artifact) => (artifacts.some((x) => x.id === a.id) && openContent({ kind: 'artifact', artifactId: a.id, title: a.title })) || setOpenDialog(a)
-  const ids = Array.isArray(m.meta.artifactIds) ? (m.meta.artifactIds as string[]) : [str(m.meta.artifactId)].filter((x): x is string => !!x)
-  // Nicht im Projekt: nachschlagen (z. B. mit einem Thread in ein anderes Projekt gewandert) – sonst gelöscht
-  const notHere = artifactsLoaded ? ids.filter((id) => !artifacts.some((a) => a.id === id)) : []
-  const lookup = useApi('artifacts.lookup', notHere.length ? [notHere] : null)
-  const tiles = ids.map((id) => {
-    const a = artifacts.find((x) => x.id === id) ?? lookup.data?.find((x) => x.id === id)?.artifact ?? null
-    const gone = !a && artifactsLoaded && (notHere.length === 0 || (!!lookup.data && !lookup.loading))
-    return { id, a, gone }
-  })
-  const label = (t: string) => <span className="absolute right-0 bottom-0 left-0 bg-gradient-to-b from-[rgba(17,17,19,0.35)] to-[rgba(17,17,19,0.92)] px-2 pt-[22px] pb-[7px] text-[11px] leading-[1.3] text-white">{t}</span>
-  return (
-    <>
-      {m.content && tiles.some((t) => t.a) && <Markdown text={m.content} />}
-      <div className="flex flex-wrap gap-2.5">
-        {ids.length === 0 && <div className="relative h-[112px] w-[112px] overflow-hidden rounded-xl border border-line bg-[#F3F1EC]">{label(m.content || 'Artefakt')}</div>}
-        {tiles.map(({ id, a, gone }) =>
-          a ? (
-            <button key={id} onClick={() => setOpen(a)} className="relative h-[112px] w-[112px] overflow-hidden rounded-xl border border-line text-left transition-transform hover:-translate-y-px" style={{ background: KIND_TINT[a.kind].tint }}>
-              {a.kind === 'markdown' ? (
-                <span className="absolute top-2.5 right-2.5 left-2.5 font-display text-xs leading-[1.15] font-medium tracking-[-0.01em] text-ink">{a.title}</span>
-              ) : (
-                <span className="absolute top-3 right-2.5 left-2.5 h-[52px] rounded-[5px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08)]" />
-              )}
-              {label(a.title)}
-            </button>
-          ) : gone ? (
-            <div
-              key={id}
-              data-testid="artifact-deleted"
-              title="Dieses Artefakt wurde gelöscht und lässt sich nicht mehr öffnen."
-              className="flex h-[112px] w-[112px] cursor-default flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-line3 bg-raised px-2 text-center"
-            >
-              <Trash2 size={16} className="text-faint" />
-              <span className="text-xs font-medium text-muted">Gelöscht</span>
-              {m.content && <span className="line-clamp-2 text-[11px] leading-[1.3] text-faint">{m.content}</span>}
-            </div>
-          ) : (
-            <div key={id} className="h-[112px] w-[112px] animate-pulse rounded-xl border border-line bg-raised" />
-          )
-        )}
-      </div>
-      {open && <ArtifactPreview artifact={open} onClose={() => setOpenDialog(null)} />}
-    </>
-  )
-}
 

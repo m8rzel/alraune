@@ -45,6 +45,13 @@ function mainFile(a: Artifact): string | null {
   return f.startsWith(root + sep) ? f : null
 }
 
+/** Absoluter Pfad der Hauptdatei eines Artefakts (nur innerhalb des Artefakt-Ordners), sonst null. */
+export function artifactFilePath(id: string): string | null {
+  const a = getRepo().getArtifact(id)
+  const f = a ? mainFile(a) : null
+  return f && existsSync(f) ? f : null
+}
+
 /** Bei Markdown liegt die .md-Quelle neben der HTML-Vorschau. */
 function sourceFile(a: Artifact): string | null {
   const f = mainFile(a)

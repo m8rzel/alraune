@@ -56,7 +56,7 @@ export function ThreadSummaryCard({ m }: { m: Message }) {
       </div>
       {summary && (
         <div className="text-[13.5px] leading-normal text-ink2">
-          <Markdown text={full ? fullBody : summary} />
+          <Markdown text={full ? fullBody : summary} linkTitles />
           {fullBody.length > summary.length && (
             <button className="mt-1 text-xs text-muted hover:text-ink" onClick={() => setFull((v) => !v)}>
               {full ? 'Weniger' : 'Ganze Antwort'}

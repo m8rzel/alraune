@@ -10,6 +10,7 @@ import { KIND_TINT } from '../../lib/artifacts'
 import { useStore } from '../../lib/store'
 import { cx, GROUP_LABELS, relTime, STATUS_GROUP, type StatusGroup } from '../../lib/format'
 import { useProjectData } from './ProjectData'
+import { ArtifactThumbnail } from '../../components/hub/ArtifactThumbnail'
 
 const GROUP_ORDER: StatusGroup[] = ['needs', 'running', 'review', 'reminder', 'done']
 const reasonCache = new Map<string, string>()
@@ -72,16 +73,22 @@ export function ThreadsTab() {
             Artefakte {artOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           </button>
           {artOpen && (
-            <div className="flex gap-2">
+            <div className="flex items-stretch gap-2">
               {artifacts.slice(0, 2).map((a) => (
-                <button key={a.id} onClick={() => setPreview(a)} className="flex h-[84px] min-w-0 flex-1 flex-col justify-end rounded-[10px] border border-line transition-colors hover:border-[#DEDBD4]" style={{ background: KIND_TINT[a.kind].tint }}>
-                  <span className="flex rounded-b-[10px] bg-white px-2 py-1.5 text-xs">
-                    <span className="truncate">{a.title}</span>
-                    <span className="label-mono ml-auto pl-1 whitespace-nowrap text-faint">{relTime(a.createdAt)}</span>
+                <button
+                  key={a.id}
+                  onClick={() => setPreview(a)}
+                  title={a.title}
+                  className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-line bg-raised text-left transition-colors hover:border-line3"
+                >
+                  <ArtifactThumbnail id={a.id} version={a.version} kind={a.kind} label={KIND_TINT[a.kind].label} className="aspect-[16/10] w-full border-b border-line" />
+                  <span className="flex flex-col gap-0.5 px-2 py-1.5">
+                    <span className="line-clamp-2 text-xs leading-[1.35] text-ink">{a.title}</span>
+                    <span className="text-[11px] text-faint">{relTime(a.createdAt)}</span>
                   </span>
                 </button>
               ))}
-              <button className="flex h-[84px] flex-1 items-center justify-center rounded-[10px] border border-line text-[13px] text-[#4A4945] hover:bg-hover" onClick={() => s.go('library')}>
+              <button className="flex min-h-[84px] flex-1 items-center justify-center rounded-[10px] border border-line text-[13px] text-text2 hover:bg-hover" onClick={() => s.go('library')}>
                 Alle anzeigen
               </button>
             </div>
