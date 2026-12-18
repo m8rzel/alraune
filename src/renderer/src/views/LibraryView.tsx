@@ -398,9 +398,10 @@ export function LibraryView() {
     await act('hub.artifacts.reveal', a.id)
   }
   const moveToProject = async (a: LibraryEntry, p: Project) => {
-    const r = await act('hub.artifacts.move', a.id, p.id)
+    const r = a.docId ? await act('hub.docs.move', a.docId, p.id) : await act('hub.artifacts.move', a.id, p.id)
     if (!r) return
-    arts.reload()
+    if (a.docId) reloadDocs()
+    else arts.reload()
     toast.success(`Nach „${p.name}“ verschoben`)
   }
   const moveItems = (a: LibraryEntry): MenuEntry[] => {
@@ -423,7 +424,7 @@ export function LibraryView() {
       {
         label: 'Anderes Projekt',
         icon: <FolderInput size={15} />,
-        disabled: a.docId ? 'Docs bleiben in ihrem Projekt' : projects.some((p) => p.id !== a.projectId) ? undefined : 'Kein anderes Projekt vorhanden',
+        disabled: projects.some((p) => p.id !== a.projectId) ? undefined : 'Kein anderes Projekt vorhanden',
         submenu: projects
           .filter((p) => p.id !== a.projectId)
           .map<MenuEntry>((p) => ({ id: 'p:' + p.id, label: p.name, icon: <FolderOpen size={15} />, onSelect: () => void moveToProject(a, p) }))

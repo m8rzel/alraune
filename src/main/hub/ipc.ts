@@ -45,7 +45,7 @@ import {
   updateMarketplace
 } from './plugins'
 import { deleteSkill, getSkill, importSkills, listSkills, saveSkill, scanSkillSources, setSkillEnabled, setSkillInPick, setSkillOffHarnesses, skillsForPick } from './skills'
-import { addDocComment, createDoc, deleteDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
+import { addDocComment, createDoc, deleteDoc, moveDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
   addComment,
   importFile,
@@ -215,6 +215,7 @@ export function registerHubIpc(): void {
   handle('hub.docs.resolveComment', (id, resolved) => resolveDocComment(id, resolved))
   handle('hub.docs.sendComment', (id, threadId) => sendDocComment(id, threadId))
   handle('hub.docs.delete', (docId) => deleteDoc(docId))
+  handle('hub.docs.move', (docId, projectId) => moveDoc(docId, projectId))
 
   // ---------- Geplante Aufgaben ----------
   handle('hub.schedules.list', (projectId) => listSchedules(projectId))

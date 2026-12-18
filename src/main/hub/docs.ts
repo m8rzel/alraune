@@ -85,6 +85,25 @@ export function saveDoc(docId: string, patch: { content?: string; title?: string
   return getDoc(docId)
 }
 
+/** Verschiebt ein Doc samt Versionen und Kommentaren in ein anderes Projekt. Kommentare behalten den Vermerk,
+ *  an welchen Thread sie gingen (Verlauf); neue Kommentare gehen an Threads des Zielprojekts. */
+export function moveDoc(docId: string, projectId: string): HubDoc {
+  const doc = getDoc(docId)
+  const target = getRepo().getProject(projectId)
+  if (!target) throw new Error('Projekt nicht gefunden')
+  if (doc.projectId === projectId) return doc
+  // Läuft ein Projekt gerade auf einem anderen Gerät, würde das Zurückholen die Verschiebung überschreiben
+  for (const p of [getRepo().getProject(doc.projectId), target])
+    if (p?.lockedByDevice) throw new Error(`„${p.name}“ läuft gerade auf ${p.lockedByDevice}. Erst zurückholen, dann verschieben.`)
+  db().transaction(() => {
+    db().prepare('UPDATE hub_docs SET project_id = ? WHERE id = ?').run(projectId, doc.id)
+    getRepo().addEvent('doc.moved', { docId: doc.id, title: doc.title, from: doc.projectId, to: projectId }, projectId)
+  })()
+  emitUi({ type: 'project.updated', projectId: doc.projectId })
+  emitUi({ type: 'project.updated', projectId })
+  return getDoc(doc.id)
+}
+
 /** Löscht das Doc samt Versionen und Kommentaren; Pin und Ordner-Zuordnung werden vergessen. */
 export function deleteDoc(docId: string): void {
   const doc = getDoc(docId)

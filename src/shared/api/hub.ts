@@ -765,6 +765,7 @@ export interface HubApi {
   'hub.docs.sendComment': (commentId: string, threadId: string) => HubDocComment
   /** Doc samt Versionen und Kommentaren löschen. */
   'hub.docs.delete': (docId: string) => void
+  'hub.docs.move': (docId: string, projectId: string) => HubDoc
 
   /** Angepinntes und Ordner der Bibliothek. */
   'hub.library.prefs': () => LibraryPrefs

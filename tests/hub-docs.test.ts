@@ -13,6 +13,7 @@ import {
   listDocComments,
   listDocs,
   listDocVersions,
+  moveDoc,
   resolveDocComment,
   restoreDoc,
   saveDoc,
@@ -85,5 +86,28 @@ describe('Docs', () => {
     const t = docCommentText({ title: 'D', version: 2 }, { quote: 'x'.repeat(400), body: 'b', version: 2 })
     expect(t.length).toBeLessThan(360)
     expect(t).toContain('…')
+  })
+
+  it('verschiebt ein Doc samt Versionen und Kommentaren in ein anderes Projekt', () => {
+    const other = getRepo().createProject({ name: 'Ziel', path: '/tmp' }).id
+    const d = createDoc(projectId, 'Umzug', '# 1')
+    saveDoc(d.id, { content: '# 2' })
+    addDocComment({ docId: d.id, quote: '2', body: 'passt' })
+    const moved = moveDoc(d.id, other)
+    expect(moved.projectId).toBe(other)
+    expect(moved.version).toBe(2)
+    expect(listDocs(other).map((x) => x.id)).toContain(d.id)
+    expect(listDocs(projectId).map((x) => x.id)).not.toContain(d.id)
+    expect(listDocVersions(d.id)).toHaveLength(2)
+    expect(listDocComments(d.id)).toHaveLength(1)
+    expect(() => moveDoc(d.id, 'prj_gibtsnicht')).toThrow('Projekt nicht gefunden')
+  })
+
+  it('verweigert das Verschieben, solange ein Projekt auf einem anderen Gerät läuft', () => {
+    const locked = getRepo().createProject({ name: 'Woanders', path: '/tmp' }).id
+    getRepo().db.prepare('UPDATE projects SET locked_by_device = ? WHERE id = ?').run('Gerät B', locked)
+    const d = createDoc(projectId, 'Bleibt', '')
+    expect(() => moveDoc(d.id, locked)).toThrow('läuft gerade auf Gerät B')
+    expect(listDocs(projectId).map((x) => x.id)).toContain(d.id)
   })
 })
