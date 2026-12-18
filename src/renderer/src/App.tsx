@@ -192,19 +192,6 @@ function Shell() {
     <div className="flex h-full bg-surface">
       <ErrorBoundary label="Die Seitenleiste">
         <Sidebar />
-        {s.sidebarCollapsed && <PeekEdge onPeek={(o) => peek.request(o)} />}
-        {s.sidebarCollapsed && mounted && (
-          <div
-            onMouseEnter={() => peek.request(true, true)}
-            onMouseLeave={() => peek.request(false)}
-            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && peek.request(false)}
-          >
-            <Sidebar overlay shown={shown} />
-          </div>
-        )}
-      </ErrorBoundary>
-      <ErrorBoundary label="Die Titelleiste">
-        <TitleBar onPeek={(o, now) => peek.request(o, now)} />
       </ErrorBoundary>
       <ErrorBoundary label="Diese Ansicht">
         {s.view === 'home' && <HomeView />}
@@ -218,6 +205,25 @@ function Shell() {
         {s.view === 'skills' && <SkillsView />}
         {s.view === 'plugins' && <PluginsView />}
         {s.view === 'settings' && <SettingsView />}
+      </ErrorBoundary>
+      {/* Fest positionierte Leisten NACH den Ansichten: Chromium sammelt die Ziehbereiche (app-region) in DOM-Reihenfolge,
+          spätere gewinnen. Stünden sie davor, verschluckte der Ziehbereich der Kopfzeile darunter Hover und Klick am
+          Umschalter (nur mit echter Maus – synthetische Testereignisse gehen am Fenstersystem vorbei). Bewusst in Kauf
+          genommen: Tab erreicht die Titelleiste erst nach der Ansicht; vom Umschalter führt Tab weiter in die Seitenleiste. */}
+      <ErrorBoundary label="Die Seitenleiste">
+        {s.sidebarCollapsed && <PeekEdge onPeek={(o) => peek.request(o)} />}
+        {s.sidebarCollapsed && mounted && (
+          <div
+            onMouseEnter={() => peek.request(true, true)}
+            onMouseLeave={() => peek.request(false)}
+            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && peek.request(false)}
+          >
+            <Sidebar overlay shown={shown} />
+          </div>
+        )}
+      </ErrorBoundary>
+      <ErrorBoundary label="Die Titelleiste">
+        <TitleBar onPeek={(o, now) => peek.request(o, now)} />
       </ErrorBoundary>
       <ErrorBoundary label="Der Dialog">
         <Dialogs />

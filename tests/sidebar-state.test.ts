@@ -1,4 +1,6 @@
 // Seitenleiste: eingeklappter Zustand bleibt über Neustarts, Überlagerung bleibt bei Menü, Fokus und Ziehen.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { peekBusy, readSidebarCollapsed, SIDEBAR_COLLAPSED_KEY, writeSidebarCollapsed } from '../src/renderer/src/lib/sidebarState'
 
@@ -24,5 +26,14 @@ describe('Seitenleiste', () => {
     expect(peekBusy({ ...none, popoverOpen: true })).toBe(true)
     expect(peekBusy({ ...none, focusInside: true })).toBe(true)
     expect(peekBusy({ ...none, pointerHeld: true })).toBe(true)
+  })
+
+  it('Titelleiste und aufgleitende Seitenleiste stehen im DOM nach den Ansichten (Ziehbereiche: spätere gewinnen)', () => {
+    // Sonst verschluckt der Ziehbereich (app-region: drag) einer Kopfzeile Hover und Klick am Umschalter – nur mit echter Maus sichtbar
+    const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
+    const shell = app.slice(app.indexOf('function Shell'))
+    const lastView = shell.lastIndexOf("s.view === 'settings'")
+    expect(lastView).toBeGreaterThan(0)
+    for (const el of ['<TitleBar', '<PeekEdge', '<Sidebar overlay']) expect(shell.indexOf(el)).toBeGreaterThan(lastView)
   })
 })

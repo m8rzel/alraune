@@ -191,7 +191,8 @@ export function usePeek() {
     const tryClose = () => {
       // Offenes Menü oder Fokus in der Überlagerung: noch nicht wegfahren, gleich wieder prüfen
       const busy = peekBusy({
-        popoverOpen: !!document.querySelector('[data-popover-layer]'),
+        // offenes Menü oder Dialog (Suchen, Neues Projekt …) aus der Seitenleiste
+        popoverOpen: !!document.querySelector('[data-popover-layer], [role="dialog"]:not([aria-label="Abspielen"])'),
         // nur Tastaturfokus hält (ein Mausklick fokussiert den Eintrag auch)
         focusInside: !!document.querySelector('[data-sidebar-peek]')?.contains(document.activeElement) && !!document.activeElement?.matches(':focus-visible'),
         pointerHeld: held.current
