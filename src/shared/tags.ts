@@ -1,12 +1,12 @@
-// Aufträge als Pillen im Eingabefeld (z. B. „Design“ aus „Etwas Neues erstellen“, ein Skill, ein Connector).
+// Aufträge als Pillen im Eingabefeld (z. B. „Design“ aus „Etwas Neues erstellen“, ein Skill, ein Connector, ein Plugin).
 // Transport an die Harness bleibt Text: ein kurzer Block vor der Nachricht, den jede Harness liest. Die Oberfläche
 // trennt ihn wieder ab und zeigt eine Pille statt der Anweisung.
 
-export type MessageTagKind = 'create' | 'skill' | 'connector'
+export type MessageTagKind = 'create' | 'skill' | 'connector' | 'plugin'
 
 export interface MessageTag {
   kind: MessageTagKind
-  /** create: Kachel-ID (design, slides …); skill/connector: Name. */
+  /** create: Kachel-ID (design, slides …); skill/connector: Name; plugin: name@marktplatz. */
   id: string
   /** Sichtbarer Name der Pille. */
   label: string
@@ -14,9 +14,9 @@ export interface MessageTag {
   instruction: string
 }
 
-const KINDS: readonly MessageTagKind[] = ['create', 'skill', 'connector']
+const KINDS: readonly MessageTagKind[] = ['create', 'skill', 'connector', 'plugin']
 // [Auftrag: Design · create:design]\n<Anweisung>\n[/Auftrag]\n\n
-const BLOCK_RE = /^\[Auftrag: ([^\]\n]{1,80}) · (create|skill|connector):([^\]\n]{1,120})\]\n([\s\S]*?)\n\[\/Auftrag\](?:\n\n|$)/
+const BLOCK_RE = /^\[Auftrag: ([^\]\n]{1,80}) · (create|skill|connector|plugin):([^\]\n]{1,120})\]\n([\s\S]*?)\n\[\/Auftrag\](?:\n\n|$)/
 
 /** Ohne Zeichen, die das Format brechen; nie länger als das Lesen erlaubt (sonst bliebe der Block Rohtext). */
 const clean = (s: string, max: number): string => s.replace(/[\]\n]/g, ' ').replace(/ · /g, ' – ').trim().slice(0, max).trim() || '–'

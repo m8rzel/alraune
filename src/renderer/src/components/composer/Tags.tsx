@@ -1,7 +1,7 @@
 // Pillen für Aufträge im Eingabefeld und an gesendeten Nachrichten: „Design“ aus „Etwas Neues erstellen“,
-// ein Skill oder ein Connector. Hover (oder Fokus) zeigt in Alltagssprache, was die Pille bewirkt; ein Klick
+// ein Skill, ein Connector oder ein Plugin. Hover (oder Fokus) zeigt in Alltagssprache, was die Pille bewirkt; ein Klick
 // öffnet ein kleines Menü (Art wechseln, entfernen). Die Anweisung selbst ist nie als Rohtext zu sehen.
-import { BookOpen, Plug, X } from 'lucide-react'
+import { BookOpen, Plug, Puzzle, X } from 'lucide-react'
 import { useId, type ComponentType } from 'react'
 import type { LucideProps } from 'lucide-react'
 import type { MessageTag } from '@shared/tags'
@@ -19,6 +19,11 @@ export function createTag(tile: CreateTile): MessageTag {
 
 export function skillTag(name: string): MessageTag {
   return { kind: 'skill', id: name, label: name, instruction: `Nutze für diese Nachricht den Skill „${name}“ (lies zuerst seine Anleitung).` }
+}
+
+/** id: name@marktplatz (eindeutig), label: Name des Plugins. */
+export function pluginTag(id: string, name: string): MessageTag {
+  return { kind: 'plugin', id, label: name, instruction: `Nutze für diese Nachricht das Plugin „${name}“ (${id}: seine Skills, Befehle und Werkzeuge).` }
 }
 
 export function connectorTag(name: string): MessageTag {
@@ -45,6 +50,8 @@ export function tagLook(tag: MessageTag, descriptions?: Map<string, string>): Lo
     return { color: NEUTRAL, icon: BookOpen, kindLabel: 'Skill', hint: descriptions?.get(`skill:${tag.id}`) || 'Der Skill gibt der Harness eine fertige Anleitung für diese Art Aufgabe mit.' }
   if (tag.kind === 'connector')
     return { color: NEUTRAL, icon: Plug, kindLabel: 'Connector', hint: 'Die Harness darf dafür die Werkzeuge dieses Connectors benutzen.' }
+  if (tag.kind === 'plugin')
+    return { color: NEUTRAL, icon: Puzzle, kindLabel: 'Plugin', hint: 'Die Harness nutzt dafür, was dieses Plugin mitbringt: Skills, Befehle und Werkzeuge.' }
   return { color: NEUTRAL, icon: BookOpen, kindLabel: 'Auftrag', hint: '' }
 }
 

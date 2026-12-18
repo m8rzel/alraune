@@ -5,6 +5,7 @@ import { joinTags, splitTags, type MessageTag } from '@shared/tags'
 
 const design: MessageTag = { kind: 'create', id: 'design', label: 'Design', instruction: 'Entwirf ein Oberflächen-Design mit design_create für das, was in der Nachricht steht.' }
 const skill: MessageTag = { kind: 'skill', id: 'pdf', label: 'pdf', instruction: 'Nutze für diese Nachricht den Skill „pdf“.' }
+const plugin: MessageTag = { kind: 'plugin', id: 'figma@claude-plugins-official', label: 'figma', instruction: 'Nutze für diese Nachricht das Plugin „figma“.' }
 
 describe('Aufträge (Pillen) in Nachrichten', () => {
   it('ohne Pillen bleibt der Text unverändert', () => {
@@ -19,6 +20,12 @@ describe('Aufträge (Pillen) in Nachrichten', () => {
     const back = splitTags(sent)
     expect(back.text).toBe('Ein Login für eine Bäckerei\nmit zwei Seiten')
     expect(back.tags).toEqual([design, skill])
+  })
+
+  it('Plugin-Pille mit name@marktplatz hin und zurück', () => {
+    const sent = joinTags('Entwurf übernehmen', [plugin, skill])
+    expect(sent.startsWith('[Auftrag: figma · plugin:figma@claude-plugins-official]\n')).toBe(true)
+    expect(splitTags(sent)).toEqual({ text: 'Entwurf übernehmen', tags: [plugin, skill] })
   })
 
   it('zusammen mit Anhängen: erst Anhänge, dann Pillen abtrennen', () => {

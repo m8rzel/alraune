@@ -18,7 +18,7 @@ import { MenuButton, type MenuEntry } from './Menu'
 import { TypeSwatch } from './library/types'
 import { DOC_TEMPLATES } from './docTemplates'
 import { LevelMeter, type LevelSource } from './composer/LevelMeter'
-import { connectorTag, createTag, skillTag, TAG_TILES, TagPill, tagLook } from './composer/Tags'
+import { connectorTag, createTag, pluginTag, skillTag, TAG_TILES, TagPill, tagLook } from './composer/Tags'
 
 /** Anhang im Eingabefeld: Datei/Bild (schon in den Anhang-Ordner kopiert) oder Kontext-Dokument. */
 type Attachment = MessageAttachment & { id: string; size?: number; pages?: number | null }
@@ -426,10 +426,11 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     requestAnimationFrame(() => ref.current?.focus())
   }
   const skillDescriptions = new Map((pickSkills ?? []).map((s) => [`skill:${s.name}`, s.description] as const))
-  /** Skill oder Connector per Pille: für diesen Thread/Entwurf auch einschalten, sonst kennt die Harness ihn nicht. */
-  const enableFor = (kind: 'skill' | 'connector', key: string) => {
+  /** Skill, Connector oder Plugin per Pille: für diesen Thread/Entwurf auch einschalten, sonst kennt die Harness ihn nicht. */
+  const enableFor = (kind: 'skill' | 'connector' | 'plugin', key: string) => {
     if (!connectorPick) return
     if (kind === 'skill') void act('hub.skills.setForPick', connectorPick, key, true).then((r) => r && setPickSkills(r))
+    else if (kind === 'plugin') void act('hub.plugins.setForPick', connectorPick, key, true).then((r) => r && setPickPlugins(r))
     else void act('hub.connectors.setForPick', connectorPick, key, true).then((r) => r && setPickConnectors(r))
   }
   type SlashItem = { key: string; label: string; sub: string; swatch: ReactNode; pick: () => void }
@@ -448,6 +449,9 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           ...(pickSkills ?? [])
             .filter((s) => !s.unavailable)
             .map<SlashItem>((s) => ({ key: `skill:${s.name}`, label: s.name, sub: 'Skill', swatch: <BookOpen size={15} className="text-text2" />, pick: () => (s.on || enableFor('skill', s.name), addTag(skillTag(s.name))) })),
+          ...(pickPlugins ?? [])
+            .filter((p) => !p.unavailable)
+            .map<SlashItem>((p) => ({ key: `plugin:${p.id}`, label: p.name, sub: p.onlyClaude ? 'Plugin · nur Claude Code' : 'Plugin', swatch: <Puzzle size={15} className="text-text2" />, pick: () => (p.on || enableFor('plugin', p.id), addTag(pluginTag(p.id, p.name))) })),
           ...(pickConnectors ?? [])
             .filter((c) => !c.unavailable)
             .map<SlashItem>((c) => ({ key: `connector:${c.id}`, label: c.name, sub: 'Connector', swatch: <Plug size={15} className="text-text2" />, pick: () => (c.on || enableFor('connector', c.id), addTag(connectorTag(c.name))) }))
