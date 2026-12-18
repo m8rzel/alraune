@@ -287,6 +287,23 @@ function readCsvHead(file: string): { csv: string; csvTruncated: boolean } {
   return { csv: cut > 0 ? text.slice(0, cut) : text, csvTruncated: true }
 }
 
+const PDF_MAX_BYTES = 64 * 1024 * 1024
+
+/** Bytes eines PDF-Artefakts (aktuelle oder bestimmte Version) für die Ansicht mit Kommentar-Pins. */
+export function pdfData(artifactId: string, version?: number): Uint8Array {
+  const v = getVersion(artifactId, version ?? requireArtifact(artifactId).version)
+  const file = join(artifactsRoot(), v.path)
+  if (!file.startsWith(artifactsRoot()) || extname(file).toLowerCase() !== '.pdf') throw new Error('Kein PDF')
+  if (!existsSync(file)) throw new Error('Die Dateien dieser Version fehlen')
+  if (statSync(file).size > PDF_MAX_BYTES) throw new Error('PDF ist zu groß für die Kommentar-Ansicht (höchstens 64 MB)')
+  return new Uint8Array(readFileSync(file))
+}
+
+/** Seiten-Pin eines PDFs: Seite steht im Anker („page:3“), x/y sind PDF-Punkte von oben links. */
+export const PDF_PAGE_ANCHOR = /^page:([1-9]\d{0,4})$/
+/** Stelle im Markdown: Index des Blocks (Überschrift, Absatz, Listenpunkt …), y gilt ab dessen Oberkante. */
+export const MD_BLOCK_ANCHOR = /^block:(\d{1,5})$/
+
 export function versionPreview(artifactId: string, version: number): ArtifactVersionPreview {
   const v = getVersion(artifactId, version)
   if (v.kind === 'link') return { kind: 'link', url: v.path }
@@ -417,9 +434,14 @@ export function artifactCommentText(
       : ''
   if (pinned && pinned.pin.board === PAGE_PIN_BOARD) {
     const { pin } = pinned
+    const page = PDF_PAGE_ANCHOR.exec(pin.anchor ?? '')
+    const where = page
+      ? `Seite ${page[1]} des PDFs, Stelle x ${Math.round(pin.x)} / y ${Math.round(pin.y)} pt von oben links`
+      : a.kind === 'markdown'
+        ? `Stelle im Text${pin.target ? ` bei ${pin.target}` : ''}`
+        : `Stelle x ${Math.round(pin.x)} / y ${Math.round(pin.y)} px auf der Seite${pin.target ? `, am Element ${pin.target}` : ''}`
     return (
-      `Kommentar ${pinned.id} zu Artefakt „${a.title}“ v${version}${how}, Stelle x ${Math.round(pin.x)} / y ${Math.round(pin.y)} px auf der Seite` +
-      `${pin.target ? `, am Element ${pin.target}` : ''}: ${body.trim()}\n` +
+      `Kommentar ${pinned.id} zu Artefakt „${a.title}“ v${version}${how}, ${where}: ${body.trim()}\n` +
       `Wenn umgesetzt: design_resolve_comment (gilt auch für Seiten) mit artifact_id ${a.id}, comment_id ${pinned.id} und kurzer Notiz. Rückfragen am Pin: design_reply_comment.`
     )
   }
@@ -462,10 +484,14 @@ export async function addComment(artifactId: string, body: string, pinned?: { pi
 /** Kommentar an einer Stelle einer einfachen HTML-Seite (kein Design) */
 export async function addPageComment(artifactId: string, body: string, pin: CommentPin, opts?: { draft?: boolean }): Promise<ArtifactComment> {
   const a = requireArtifact(artifactId)
-  if (a.kind !== 'html' || designDirOf(a.kind, a.path)) throw new Error('Pins gibt es nur auf HTML-Seiten und Design-Boards')
+  const pdf = a.kind === 'file' && extname(a.path).toLowerCase() === '.pdf'
+  if (!((a.kind === 'html' && !designDirOf(a.kind, a.path)) || a.kind === 'markdown' || pdf)) throw new Error('Pins gibt es nur auf HTML-Seiten, Markdown, PDFs und Design-Boards')
   if (!Number.isFinite(pin.x) || !Number.isFinite(pin.y)) throw new Error('Stelle des Kommentars fehlt')
   const target = typeof pin.target === 'string' ? pin.target.replace(/\s+/g, ' ').trim().slice(0, 160) || null : null
-  const clean: CommentPin = { board: PAGE_PIN_BOARD, x: Math.round(Math.max(0, Math.min(100_000, pin.x))), y: Math.round(Math.max(0, Math.min(100_000, pin.y))), anchor: null, target }
+  // PDF: die Seite steht im Anker; Markdown: der Block; HTML-Seiten haben keinen
+  const anchor = typeof pin.anchor === 'string' && ((pdf && PDF_PAGE_ANCHOR.test(pin.anchor)) || (a.kind === 'markdown' && MD_BLOCK_ANCHOR.test(pin.anchor))) ? pin.anchor : null
+  if (pdf && !anchor) throw new Error('Seite des Kommentars fehlt')
+  const clean: CommentPin = { board: PAGE_PIN_BOARD, x: Math.round(Math.max(0, Math.min(100_000, pin.x))), y: Math.round(Math.max(0, Math.min(100_000, pin.y))), anchor, target }
   return addComment(artifactId, body, { pin: clean, boardName: 'Seite' }, opts)
 }
 

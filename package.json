@@ -33,6 +33,7 @@
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "pdfjs-dist": "6.5.438",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",

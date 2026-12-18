@@ -879,6 +879,8 @@ export interface HubApi {
   /** Design: Boards einer älteren Version als neue Boards in den aktuellen Stand holen (ersetzt nichts). */
   'hub.design.addFromVersion': (artifactId: string, version: number) => DesignView
   'hub.artifacts.versionPreview': (artifactId: string, version: number) => ArtifactVersionPreview
+  /** Bytes eines PDF-Artefakts für die Ansicht mit Kommentar-Pins (höchstens 64 MB). */
+  'hub.artifacts.pdfData': (artifactId: string, version?: number) => Uint8Array
   'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
   'hub.artifacts.comment': (artifactId: string, body: string, pin?: CommentPin, opts?: { draft?: boolean }) => ArtifactComment
   /** Antwort im Faden eines Kommentars; geht an die Harness */

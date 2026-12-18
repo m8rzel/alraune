@@ -11,7 +11,7 @@ import { whiteboardReadText } from '@shared/whiteboard-ops'
 import { getCtx, getRepo } from '../context'
 import { renameArtifact } from './library-browse'
 import { buildZip } from './zip'
-import { addComment, addPageComment, addVersionRow, listComments, listVersions, resendComment, sendDrafts, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
+import { MD_BLOCK_ANCHOR, PDF_PAGE_ANCHOR, addComment, addPageComment, addVersionRow, listComments, listVersions, resendComment, sendDrafts, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
 
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_BOARDS = 60
@@ -615,7 +615,11 @@ function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boar
     .map((c) => {
       const where = c.pin
         ? c.pin.board === PAGE_PIN_BOARD
-          ? ` · Seite · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}`
+          ? MD_BLOCK_ANCHOR.test(c.pin.anchor ?? '')
+            ? ` · Text${c.pin.target ? ` · ${c.pin.target}` : ''}`
+            : PDF_PAGE_ANCHOR.test(c.pin.anchor ?? '')
+            ? ` · PDF Seite ${PDF_PAGE_ANCHOR.exec(c.pin.anchor ?? '')![1]} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)} pt`
+            : ` · Seite · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}`
           : ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` („${names.get(c.pin.board)}“)` : ' (entfernt)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
         : ''
       const state = c.resolvedAt ? ` · erledigt${c.resolution ? `: ${c.resolution.replace(/\s+/g, ' ').slice(0, 200)}` : ''}` : ''

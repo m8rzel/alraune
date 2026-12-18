@@ -11,7 +11,7 @@ import { buildZip, crc32 } from '../src/main/hub/zip'
 import { printPageHtml } from '../src/main/hub/design-print'
 import { isBoardPath, withPlayLinks } from '../src/main/hub/design-play'
 import { execFileSync } from 'node:child_process'
-import { addPageComment, discardDraft, replyComment, addComment, artifactCommentText, getHubArtifact, listComments, resolveComment, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
+import { addPageComment, importFile, pdfData, discardDraft, replyComment, addComment, artifactCommentText, getHubArtifact, listComments, resolveComment, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
 import { duplicateArtifact } from '../src/main/hub/library-browse'
 import { publishArtifact, changeDesignForTool, createDesignForTool, designCommentsForTool, replyDesignCommentForTool, readArtifactForTool, resolveDesignCommentForTool, readDesignForTool, updateArtifactForTool } from '../src/main/mcp/tools'
 import { isEditableBoard, resolveArtifactFile } from '../src/main/artifact-protocol'
@@ -486,6 +486,31 @@ describe('Designs', () => {
     expect(listComments(a.id).find((c) => c.id === d1.id)!.resolvedAt).toBeNull()
   })
 
+  it('Pins auf Markdown und PDF: Stelle im Text bzw. Seite in PDF-Punkten', async () => {
+    const md = publishArtifact({ projectId, threadId: null }, { title: 'Notiz', markdown: '# Titel\n\nErster Absatz.' })
+    const m = await addPageComment(md.id, 'Kürzer', { board: '_page', x: 40, y: 80, anchor: 'page:2', target: 'Absatz „Erster Absatz.“' })
+    expect(m.pin).toEqual({ board: '_page', x: 40, y: 80, anchor: null, target: 'Absatz „Erster Absatz.“' })
+    expect(sent.at(-1)).toContain('Stelle im Text bei Absatz „Erster Absatz.“')
+    expect(sent.at(-1)).not.toContain('px')
+    expect((await addPageComment(md.id, 'Block', { board: '_page', x: 500, y: 4, anchor: 'block:3', target: 'Listenpunkt „A“' })).pin?.anchor).toBe('block:3')
+    expect(designCommentsForTool(projectId, md.id, false)).toContain('· Text · Listenpunkt „A“')
+    await expect(addPageComment(make().id, 'x', { board: '_page', x: 1, y: 1, anchor: 'page:0' })).rejects.toThrow()
+    // PDF: Seite im Anker, ohne gültige Seite abgelehnt
+    const dir = mkdtempSync(join(tmpdir(), 'leitstand-pdf-'))
+    const file = join(dir, 'Bericht.pdf')
+    writeFileSync(file, '%PDF-1.4\n%%EOF\n')
+    const pdf = importFile({ projectId, filePath: file })
+    expect(pdf.kind).toBe('file')
+    await expect(addPageComment(pdf.id, 'x', { board: '_page', x: 1, y: 1, anchor: 'page:x' })).rejects.toThrow(/Seite/)
+    await expect(addPageComment(pdf.id, 'x', { board: '_page', x: 1, y: 1, anchor: 'page:0' })).rejects.toThrow(/Seite/)
+    const c = await addPageComment(pdf.id, 'Zahl prüfen', { board: '_page', x: 72.4, y: 100, anchor: 'page:3', target: 'Seite 3' })
+    expect(c.pin?.anchor).toBe('page:3')
+    expect(sent.at(-1)).toContain('Seite 3 des PDFs, Stelle x 72 / y 100 pt')
+    expect(designCommentsForTool(projectId, pdf.id, false)).toContain('PDF Seite 3 · x 72 / y 100 pt')
+    expect(Buffer.from(pdfData(pdf.id)).toString()).toContain('%PDF')
+    expect(() => pdfData(md.id)).toThrow(/Kein PDF/)
+  })
+
   it('Pins auf einfachen HTML-Seiten: Stelle, Text an die Harness, nur für HTML ohne Design', async () => {
     const page = publishArtifact({ projectId, threadId: null }, { title: 'Landingpage', html: '<!DOCTYPE html><html><body><h1>Hallo</h1></body></html>' })
     const n0 = sent.length
@@ -499,6 +524,7 @@ describe('Designs', () => {
     expect(resolveDesignCommentForTool(projectId, page.id, c.id, 'größer gemacht')).toMatch(/erledigt/)
     const d = make()
     await expect(addPageComment(d.id, 'x', { board: '_page', x: 1, y: 1 })).rejects.toThrow(/nur auf HTML-Seiten/)
+    await expect(addPageComment(make().id, 'x', { board: '_page', x: 1, y: 1 })).rejects.toThrow(/Markdown, PDFs/)
     const html = withPagePins('<html><body><p>a</p></body></html>')
     expect(html.indexOf(EDITOR_MARK)).toBeLessThan(html.indexOf('</body>'))
     expect(html).toContain('__lsPins')

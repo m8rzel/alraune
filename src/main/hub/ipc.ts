@@ -67,6 +67,7 @@ import {
   setSource,
   uploadVersion,
   versionPreview,
+  pdfData,
   getHubArtifact
 } from './library'
 import {
@@ -131,6 +132,7 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.workdirList', (threadId) => listWorkdirArtifactsAny(threadId))
   handle('hub.artifacts.adoptWorkdir', (threadId, relPath) => adoptWorkdirArtifactAny(threadId, relPath))
   handle('hub.artifacts.versionPreview', (id, version) => versionPreview(id, version))
+  handle('hub.artifacts.pdfData', (id, version) => pdfData(id, version))
   handle('hub.artifacts.comments', (id) => listComments(id))
   handle('hub.artifacts.comment', (id, body, pin, opts) =>
     pin ? (pin.board === PAGE_PIN_BOARD ? addPageComment(id, body, pin, opts) : addDesignComment(id, body, pin, opts)) : addComment(id, body, undefined, opts)

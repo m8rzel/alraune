@@ -1,6 +1,7 @@
 // Detailansicht eines Artefakts: Vorschau (aktuell über leitstand-artifact://, ältere Versionen abgeschottet per srcdoc),
 // Versionen (hochladen, ansehen, wiederherstellen) und Kommentare, die an den erzeugenden Thread bzw. den Projekt-Chat gehen.
 import { DesignViewer } from './DesignViewer'
+import { CurrentMarkdown, PdfWithPins } from './DocPins'
 import { CsvTable, PdfFrame, isCsvPath, isPdfPath } from './FilePreviews'
 import { Markdown } from '../Markdown'
 import { useEffect, useState } from 'react'
@@ -47,12 +48,12 @@ function MarkdownPreview({ text }: { text: string }) {
 
 export function CurrentPreview({ artifact, onChanged }: { artifact: HubArtifact; onChanged?: (a: HubArtifact) => void }) {
   if (artifact.isDesign) return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} />
-  if (artifact.kind === 'markdown') return <OldPreview artifactId={artifact.id} version={artifact.version} />
+  if (artifact.kind === 'markdown') return <CurrentMarkdown key={artifact.id} artifact={artifact} />
   // Alter HTML-Entwurf: gleich in der Bearbeitungsfläche, ohne Umwandeln-Knopf – die erste Änderung wandelt ihn um
   if (artifact.kind === 'html') return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} asDraft />
-  // Hochgeladene CSV/PDF: im abgeschotteten iframe leer (CSV wäre ein Download, der PDF-Betrachter startet dort nicht)
+  // Hochgeladene CSV: im abgeschotteten iframe leer (wäre ein Download); PDF über pdf.js mit Kommentar-Pins
   if (artifact.kind === 'file' && isCsvPath(artifact.path)) return <OldPreview key={artifact.version} artifactId={artifact.id} version={artifact.version} />
-  if (artifact.kind === 'file' && isPdfPath(artifact.path)) return <PdfFrame artifactId={artifact.id} version={artifact.version} title={artifact.title} />
+  if (artifact.kind === 'file' && isPdfPath(artifact.path)) return <PdfWithPins key={artifact.id} artifact={artifact} />
   return <CurrentFramePreview artifact={artifact} />
 }
 

@@ -1,7 +1,31 @@
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+
+// pdf.js braucht zur Laufzeit Schriften, CMaps, Farbprofile und Bild-Decoder (wasm bzw. JS-Ersatz):
+// im Build nach out/renderer/pdfjs/ kopieren, im Entwicklungsserver unter /pdfjs/ ausliefern
+const PDFJS_DIRS = ['cmaps', 'standard_fonts', 'wasm', 'iccs']
+function pdfjsAssets(): Plugin {
+  const root = resolve('node_modules/pdfjs-dist')
+  const files = () => PDFJS_DIRS.flatMap((d) => readdirSync(join(root, d)).filter((f) => statSync(join(root, d, f)).isFile()).map((f) => `${d}/${f}`))
+  return {
+    name: 'pdfjs-assets',
+    configureServer(server) {
+      server.middlewares.use('/pdfjs/', (req, res, next) => {
+        const rel = decodeURIComponent((req.url ?? '').split('?')[0]).replace(/^\/+/, '')
+        if (!files().includes(rel)) return next()
+        res.setHeader('Content-Type', rel.endsWith('.js') ? 'text/javascript' : 'application/octet-stream')
+        res.end(readFileSync(join(root, rel)))
+      })
+    },
+    generateBundle() {
+      for (const rel of files()) this.emitFile({ type: 'asset', fileName: `pdfjs/${rel}`, source: readFileSync(join(root, rel)) })
+    }
+  }
+}
 
 export default defineConfig({
   main: {
@@ -22,7 +46,7 @@ export default defineConfig({
   renderer: {
     root: resolve('src/renderer'),
     resolve: { alias: { '@shared': resolve('src/shared'), '@': resolve('src/renderer/src') } },
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), pdfjsAssets()],
     build: { rollupOptions: { input: { index: resolve('src/renderer/index.html') } } }
   }
 })
