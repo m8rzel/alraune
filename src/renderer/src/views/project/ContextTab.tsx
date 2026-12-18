@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FolderOpen, Plus, X } from 'lucide-react'
+import { FolderOpen, Plus, Settings2, X } from 'lucide-react'
 import type { Artifact, MemoryDoc } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
@@ -11,19 +11,15 @@ import { KIND_TINT } from '../../lib/artifacts'
 import { useStore } from '../../lib/store'
 import { agoShort } from '../../lib/format'
 import { toast } from '../../lib/toast'
-import { LocationSettings } from '../../components/LocationSettings'
-import { PermissionsSection } from '../../components/phase2/PermissionsSection'
 import { useProjectData } from './ProjectData'
 import { HarnessLogo } from '../../components/HarnessLogo'
-import { CostGrid } from '../../components/review/cost'
-import { PinnedFilesSection, StorageSection } from './ContextExtras'
+import { PinnedFilesSection } from './ContextExtras'
 
 const HINT_KEY = 'leitstand.hint.files'
 
 export function ContextTab() {
   const s = useStore()
   const { project, artifacts, threads } = useProjectData()
-  const costs = useApi('projects.costs', [project.id], (e) => e.type === 'thread.updated' && e.projectId === project.id)
   const memory = useApi('memory.list', [project.id], (e) => e.type === 'memory.updated' && (e.projectId === project.id || e.projectId === null))
   const [editInstr, setEditInstr] = useState<string | null>(null)
   const [openDoc, setOpenDoc] = useState<MemoryDoc | null>(null)
@@ -158,16 +154,6 @@ export function ContextTab() {
 
         <PinnedFilesSection project={project} />
 
-        <PermissionsSection projectId={project.id} />
-
-        <div className="flex flex-col gap-2" data-testid="project-costs">
-          <span className="text-[14px] font-medium">Kosten aller Threads</span>
-          <CostGrid cost={costs.data?.total} />
-          <span className="text-xs text-muted">Nur was die Harnesses melden (Claude Code: Listenpreis-Gegenwert, Codex: Token). Nichts geschätzt – sonst „unbekannt“.</span>
-        </div>
-
-        <StorageSection project={project} />
-
         {artifacts.length > 0 ? (
           <table className="w-full border-separate border-spacing-0 text-[14px]">
             <thead>
@@ -228,8 +214,11 @@ export function ContextTab() {
         <span className="selectable min-w-0 truncate font-mono text-xs text-muted" title={project.path}>
           {project.path.replace(/^\/Users\/[^/]+/, '~')}
         </span>
+        {/* Rechte, Kosten, Speicher, Arbeitsort und Routing liegen in den Projekteinstellungen */}
+        <Button size="sm" variant="ghost" className="ml-auto flex-none" onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
+          <Settings2 size={13} /> Projekteinstellungen
+        </Button>
       </div>
-      <LocationSettings project={project} />
       {openDoc && <MemoryEditor doc={openDoc} onClose={() => setOpenDoc(null)} onSaved={() => memory.reload()} />}
       {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
     </div>

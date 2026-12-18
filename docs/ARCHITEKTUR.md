@@ -199,6 +199,8 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
 ## Offene Aufräumpunkte
 
 - `src/renderer/src/components/phase2/ModelEffortPicker.tsx` ist seit f0f38e9 unbenutzt (ersetzt durch `components/composer/HarnessPicker.tsx`). Löschung offen, wartet auf Marcels Ja.
+- `src/renderer/src/components/LocationSettings.tsx` ist unbenutzt, seit Arbeitsort samt Prüfstatus in den Projekteinstellungen
+  (`components/project/ProjectSettingsDialog.tsx`, Bereich Umgebung) liegt. Löschung offen, wartet auf Marcels Ja.
 
 ## Bibliothek gegen den Entwurf (docs/design/Library.dc.html)
 
@@ -210,6 +212,14 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
   nicht mit, werden neu erzeugt). HTML-Vorschau per iframe mit `sandbox=""` (keine Skripte).
 
 ## Projekt-Werkzeuge (src/main/projects/, IPC in src/shared/api/project-tools.ts)
+
+- **Projekteinstellungen** (`components/project/ProjectSettingsDialog.tsx`): ein Dialog mit Navigation links (Allgemein,
+  Benachrichtigungen, Gedächtnis, Routing | Umgebung, Werkzeuge, Nutzung | Erweitert); alle Projekt-Einstellungen liegen
+  dort, der Kontext-Tab verweist nur noch darauf (tests/project-settings.test.ts prüft die Erreichbarkeit).
+- **Mitteilungen je Projekt** (`notify-prefs.ts`, `projects.notify.get`/`projects.notify.set`): Schalter für „braucht dich“,
+  fertig, fehlgeschlagen, Erinnerungen; Setting `notify.projects`, nur Abweichungen gespeichert, ausgewertet in
+  `threads/notify.ts`. Bleibt auf dem Gerät (wandert beim Gerätewechsel nicht mit); beim Löschen eines Projekts bleibt der
+  Eintrag liegen (harmlos, ohne Projekt wird nichts gemeldet).
 
 - **Thread verschieben** (`move-thread.ts`, `threads.moveTargets`/`threads.move`): nur wenn kein Lauf aktiv ist, der Status
   nicht running/queued ist und keine Karte offen ist; beide Projekte lokal und nicht auf einem anderen Gerät; Ziel ist ein Git-Repo.

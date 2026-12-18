@@ -8,6 +8,7 @@ import { registerStarter } from '../services/startup'
 import { onThreadAttention } from './events'
 import { fireDueReminders } from './reminders'
 import { PRODUCT_NAME } from '@shared/brand'
+import { getNotifyPrefs } from '../projects/notify-prefs'
 
 function focusApp(): void {
   const w = BrowserWindow.getAllWindows()[0]
@@ -30,6 +31,7 @@ function notify(title: string, body: string): void {
 
 registerStarter('notify', () => {
   onDecisionCreated((d) => {
+    if (!getNotifyPrefs(d.projectId).decisions) return
     const repo = getRepo()
     const t = d.threadId ? repo.getThread(d.threadId) : null
     const p = repo.getProject(d.projectId)
@@ -37,6 +39,8 @@ registerStarter('notify', () => {
     notify(title, d.question)
   })
   onThreadAttention((a) => {
+    const prefs = getNotifyPrefs(a.thread.projectId)
+    if (!(a.kind === 'finished' ? prefs.finished : a.kind === 'failed' ? prefs.failed : prefs.decisions)) return
     const p = getRepo().getProject(a.thread.projectId)
     const who = `${HARNESS_LABELS[a.thread.harness]} · ${p?.name ?? ''}`.trim()
     if (a.kind === 'finished') notify(`${a.thread.title} – Review bereit`, `${who}\n${a.text}`)
@@ -45,7 +49,7 @@ registerStarter('notify', () => {
   })
   // Erinnerungen: jede halbe Minute fällige auslösen
   const tick = () => {
-    for (const t of fireDueReminders()) notify(`Erinnerung: ${t.title}`, t.stepText ?? 'Du wolltest dir diesen Thread noch einmal ansehen.')
+    for (const t of fireDueReminders()) if (getNotifyPrefs(t.projectId).reminders) notify(`Erinnerung: ${t.title}`, t.stepText ?? 'Du wolltest dir diesen Thread noch einmal ansehen.')
   }
   tick()
   setInterval(tick, 30_000).unref()

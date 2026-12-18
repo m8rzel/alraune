@@ -151,12 +151,18 @@ export function Modal({
   onClose,
   children,
   width = 480,
+  height,
+  bare,
   footer
 }: {
   title: ReactNode
   onClose: () => void
   children: ReactNode
   width?: number
+  /** Feste Höhe (gedeckelt auf das Fenster), z. B. für Einstellungsdialoge mit Navigation. */
+  height?: number
+  /** Ohne Kopfzeile und Innenabstand: der Inhalt baut sein eigenes Layout (Titel bleibt für Screenreader). */
+  bare?: boolean
   footer?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -167,6 +173,9 @@ export function Modal({
         if (document.querySelector('[data-confirm]') && !ref.current?.closest('[data-confirm]')) return
         // Offene Auswahlliste/Popover (eigener Portal-Layer) schließt zuerst – nicht gleich den ganzen Dialog
         if (Array.from(document.querySelectorAll('[data-popover-layer]')).some((l) => !ref.current?.contains(l))) return
+        // Nur der oberste Dialog schließt (z. B. Arbeitsort-Dialog über den Projekteinstellungen)
+        const dialogs = document.querySelectorAll('[role="dialog"]')
+        if (dialogs.length > 1 && dialogs[dialogs.length - 1] !== ref.current) return
         e.stopPropagation()
         onClose()
       }
@@ -178,15 +187,20 @@ export function Modal({
   }, [onClose])
   // Portal: sonst bricht ein Vorfahr mit transform (virtuelle Nachrichtenliste) die feste Positionierung
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-[rgba(20,19,18,0.36)] pt-[12vh] animate-fade-in" onMouseDown={onClose}>
+    <div className={cx('fixed inset-0 z-50 flex justify-center bg-[rgba(20,19,18,0.36)] animate-fade-in', height ? 'items-center' : 'items-start pt-[12vh]')} onMouseDown={onClose}>
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[76vh] flex-col overflow-hidden rounded-2xl border border-line2 bg-pop shadow-[0_24px_60px_rgba(0,0,0,0.22)] animate-pop-in"
-        style={{ width }}
+        aria-label={bare && typeof title === 'string' ? title : undefined}
+        className={cx('flex flex-col overflow-hidden rounded-2xl border border-line2 bg-pop shadow-[0_24px_60px_rgba(0,0,0,0.22)] animate-pop-in', height ? 'max-h-[calc(100vh-48px)]' : 'max-h-[76vh]')}
+        style={{ width, maxWidth: 'calc(100vw - 48px)', height }}
         onMouseDown={(e) => e.stopPropagation()}
       >
+        {bare ? (
+          children
+        ) : (
+          <>
         <div className="flex items-center gap-2 px-5 pt-4 pb-2">
           <h2 className="m-0 text-[15px] font-medium">{title}</h2>
           <IconButton label="Schließen" className="ml-auto -mr-2 h-7 w-7" onClick={onClose}>
@@ -195,6 +209,8 @@ export function Modal({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
         {footer && <div className="flex items-center justify-end gap-2 border-t border-line-soft bg-raised px-5 py-3">{footer}</div>}
+          </>
+        )}
       </div>
     </div>,
     document.body

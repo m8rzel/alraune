@@ -32,6 +32,16 @@ export interface ThreadMoveResult {
   notes: string[]
 }
 
+// ---------- Mitteilungen je Projekt ----------
+
+export interface ProjectNotifyPrefs {
+  /** Entscheidungen und Fragen („braucht dich“). */
+  decisions: boolean
+  finished: boolean
+  failed: boolean
+  reminders: boolean
+}
+
 // ---------- Angeheftete Dateien ----------
 
 export interface PinnedFile {
@@ -108,6 +118,10 @@ export interface ProjectToolsApi {
   'threads.moveTargets': (threadId: string) => ThreadMoveTarget[]
   /** Verschiebt den Thread samt Nachrichten, Entscheidungen, Ereignissen (Kosten), Artefakten. Prüft alles erneut. */
   'threads.move': (threadId: string, targetProjectId: string) => ThreadMoveResult
+
+  'projects.notify.get': (projectId: string) => ProjectNotifyPrefs
+  /** Nur die genannten Schalter ändern; gibt den neuen Stand zurück. */
+  'projects.notify.set': (projectId: string, patch: Partial<ProjectNotifyPrefs>) => ProjectNotifyPrefs
 
   'projects.pins.list': (projectId: string) => PinnedFile[]
   /** Dateiauswahl (startet im Projektordner) und anheften. Nur Pfade innerhalb des Projektordners (realpath). */

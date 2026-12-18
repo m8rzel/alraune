@@ -1,9 +1,9 @@
-// Dialoge rund um Projekte und App: Umbenennen, Löschen, Neu anordnen, Projekteinstellungen, Geräte,
+// Dialoge rund um Projekte und App: Umbenennen, Löschen, Neu anordnen, Symbol und Farbe, Geräte,
 // Tastaturkürzel, Über-Dialog, Feedback (lokale Notiz, kein Versand).
 import { useEffect, useState } from 'react'
-import { ArrowDown, ArrowUp, FolderOpen, Monitor, RefreshCw } from 'lucide-react'
+import { ArrowDown, ArrowUp, Monitor, RefreshCw } from 'lucide-react'
 import type { Project } from '@shared/types'
-import { act, invoke, run, useApi } from '../lib/api'
+import { act, run, useApi } from '../lib/api'
 import { cx, PROJECT_COLORS, relTime } from '../lib/format'
 import { PREF, usePref } from '../lib/prefs'
 import { useStore } from '../lib/store'
@@ -11,8 +11,6 @@ import { toast } from '../lib/toast'
 import { PROJECT_SYMBOLS } from './project-symbols'
 import { ShortcutList } from './ShortcutList'
 import { Button, Field, inputCls, Modal, ProjectIcon, Spinner, textareaCls } from './ui'
-import { ProjectConnectors, ProjectGithub } from './project/ProjectIntegrations'
-import { HarnessModelEffortFields, type HarnessModelEffortValue } from './HarnessModelEffortFields'
 import { BrandLockup } from './BrandMark'
 import { PRODUCT_NAME } from '@shared/brand'
 
@@ -219,80 +217,6 @@ export function SymbolColorPicker({ project, onChanged }: { project: Project; on
         </div>
       </div>
     </div>
-  )
-}
-
-export function ProjectSettingsDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
-  const s = useStore()
-  const p = useProject(projectId)
-  const [name, setName] = useState(p?.name ?? '')
-  const [instructions, setInstructions] = useState(p?.instructions ?? '')
-  const [coord, setCoord] = useState<HarnessModelEffortValue>({ harness: p?.coordinatorHarness ?? '', model: p?.coordinatorModel ?? '', effort: p?.coordinatorEffort ?? '' })
-  const [busy, setBusy] = useState(false)
-  if (!p) return null
-  const save = async () => {
-    setBusy(true)
-    let res = await act('projects.update', p.id, { name: name.trim() || p.name, instructions })
-    const changed = (coord.harness || null) !== p.coordinatorHarness || (coord.model.trim() || null) !== p.coordinatorModel || (coord.effort || null) !== p.coordinatorEffort
-    if (res && changed) res = await act('coordinator.set', p.id, { harness: coord.harness || null, model: coord.model.trim() || null, effort: coord.effort || null })
-    setBusy(false)
-    if (res) {
-      s.reloadProjects()
-      toast.success('Projekteinstellungen gespeichert')
-      onClose()
-    }
-  }
-  return (
-    <Modal
-      title="Projekteinstellungen"
-      onClose={onClose}
-      width={560}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Abbrechen
-          </Button>
-          <Button variant="primary" disabled={busy} onClick={save}>
-            Speichern
-          </Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-4 pt-2">
-        <Field label="Name">
-          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label="Symbol und Farbe" hint="Die Farbe wird im Projekt gespeichert, das Symbol nur auf diesem Gerät.">
-          <SymbolColorPicker project={p} />
-        </Field>
-        <Field label="Anweisungen für den Koordinator">
-          <textarea className={cx(textareaCls, 'min-h-[110px]')} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="z. B. „Kurze Antworten, E-Mails nur nach Freigabe“" />
-        </Field>
-        <Field label="Koordinator" hint="Harness, Modell und Aufwand – gilt ab dem nächsten Zug im Projekt-Chat. Ein Wechsel behält den Chat.">
-          <HarnessModelEffortFields value={coord} onChange={setCoord} inheritLabel="Standard aus den Einstellungen" />
-        </Field>
-        <Field label="Arbeitsordner">
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate rounded-[9px] border border-line2 bg-raised px-3 py-2 font-mono text-[12.5px] text-text2" title={p.path}>
-              {p.path}
-            </span>
-            <Button type="button" onClick={() => void invoke('ui.openFolder', p.path).then((ok) => !ok && toast.error('Ordner nicht gefunden'))}>
-              <FolderOpen size={14} /> Im Finder
-            </Button>
-          </div>
-        </Field>
-        <Field label="GitHub">
-          <ProjectGithub project={p} />
-        </Field>
-        <Field label="Connectors (MCP) in diesem Projekt">
-          <ProjectConnectors projectId={p.id} />
-        </Field>
-        <div className="flex gap-4 text-xs text-muted">
-          <span>Angelegt {new Date(p.createdAt).toLocaleDateString('de-DE')}</span>
-          <span>Arbeitsort: {p.location === 'local' ? 'Dieser Mac' : p.location}</span>
-        </div>
-      </div>
-    </Modal>
   )
 }
 

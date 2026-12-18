@@ -11,6 +11,7 @@ import { HARNESS_LABELS } from '@shared/types'
 import { handle } from '../ipc/handle'
 import { moveTargets, moveThread } from './move-thread'
 import { addPin, listPins, removePin } from './pins'
+import { getNotifyPrefs, setNotifyPrefs } from './notify-prefs'
 import { cleanWorktrees, projectStorage } from './storage'
 
 async function openDialog(opts: OpenDialogOptions): Promise<string[]> {
@@ -37,6 +38,8 @@ export function registerProjectToolsIpc(): void {
   handle('threads.moveTargets', (threadId) => moveTargets(threadId))
   handle('threads.move', (threadId, targetProjectId) => moveThread(threadId, targetProjectId))
 
+  handle('projects.notify.get', (projectId) => getNotifyPrefs(projectId))
+  handle('projects.notify.set', (projectId, patch) => setNotifyPrefs(projectId, patch))
   handle('projects.pins.list', (projectId) => listPins(projectId))
   handle('projects.pins.add', (projectId, path) => addPin(projectId, path))
   handle('projects.pins.remove', (projectId, path) => removePin(projectId, path))

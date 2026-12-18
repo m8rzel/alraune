@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { AboutDialog, DeleteProjectDialog, DevicesDialog, FeedbackDialog, ProjectSettingsDialog, RenameProjectDialog, ReorderProjectsDialog, ShortcutsDialog } from './components/appDialogs'
+import { ProjectSettingsDialog } from './components/project/ProjectSettingsDialog'
+import { AboutDialog, DeleteProjectDialog, DevicesDialog, FeedbackDialog, RenameProjectDialog, ReorderProjectsDialog, ShortcutsDialog } from './components/appDialogs'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { CommandPalette } from './components/CommandPalette'
 import { HandoffDialog, HandoffNotices, NewProjectDialog, NewThreadDialog } from './components/dialogs'
@@ -127,7 +128,7 @@ function Dialogs() {
     case 'handoff':
       return <HandoffDialog projectId={d.projectId} threadIds={d.threadIds} onClose={close} />
     case 'projectSettings':
-      return <ProjectSettingsDialog projectId={d.projectId} onClose={close} />
+      return <ProjectSettingsDialog projectId={d.projectId} section={d.section} onClose={close} />
     case 'renameProject':
       return <RenameProjectDialog projectId={d.projectId} onClose={close} />
     case 'deleteProject':
