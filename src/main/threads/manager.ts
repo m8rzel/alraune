@@ -38,6 +38,7 @@ import { rmdirSync } from 'node:fs'
 import { isInbox, scratchDirIn } from './inbox'
 import { setPendingWorkdirResolver } from '../hub/connector-proxy'
 import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, type Workdir } from './worktree'
+import { threadDiff } from '../review/diff'
 
 export interface StartThreadOptions extends StartThreadInput {
   /** Bereits getroffene Routing-Entscheidung (sonst löst der Manager selbst auf). */
@@ -690,10 +691,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     repo.addEvent('harness.limit_cleared', { harness: t.harness }, t.projectId, t.id)
     emitUi({ type: 'harness.updated' })
   }
-  const status: ThreadStatus = failed ? 'failed' : 'review'
+  // Nur gelesen (keine Datei geändert, kein Commit): nichts zu prüfen – gleich „Erledigt“ statt „Review bereit“
+  const untouched = !failed && (await threadDiff(t.id).then((d) => d.available && !d.files.length && !d.commits && !d.uncommitted, () => false))
+  const status: ThreadStatus = failed ? 'failed' : untouched ? 'done' : 'review'
   const done = patchThread(t.id, {
     status: cur.status === 'needs_you' && !failed ? 'needs_you' : status,
-    stepText: failed ? (limitHit ? 'Limit erreicht' : 'Fehlgeschlagen') : 'Fertig – Review bereit',
+    stepText: failed ? (limitHit ? 'Limit erreicht' : 'Fehlgeschlagen') : untouched ? 'Fertig – nichts geändert' : 'Fertig – Review bereit',
     unread: true
   })
   addMsg({
@@ -790,7 +793,13 @@ async function switchHarness(threadId: string, to: HarnessId, reason: string, pr
   const remembered = repo.getSetting<{ model: string | null; effort: string | null } | null>(harnessModelKey(threadId, to), null)
   const decRule = repo.latestRoutingDecision(threadId)?.ruleId
   const rule = decRule ? repo.getRule(decRule) : null
-  const ruleFor = rule && rule.harness === to ? rule : null
+  let ruleFor: { model: string | null; effort: string | null } | null = rule && rule.harness === to ? rule : null
+  if (!usePending && !remembered && !ruleFor) {
+    // Regel des Threads zeigt nicht auf das Ziel: Modell der Regel nehmen, die für diesen Auftrag auf die Ziel-Harness zeigt
+    const first = repo.listMessages(t.projectId, threadId, 2000).find((m) => m.role === 'user' && m.kind === 'text')
+    const r = await resolveRouting({ projectId: t.projectId, prompt: first?.content ?? t.title, taskKind: t.taskKind ?? undefined, explicitHarness: to, ruleModelForExplicit: true }).catch(() => null)
+    if (r && r.harness === to && (r.model || r.effort)) ruleFor = { model: r.model, effort: r.effort }
+  }
   const validEffort = (e: string | null | undefined) => (e && HARNESS_EFFORTS[to].includes(e) ? e : null)
   const model = usePending ? pending.model : remembered ? remembered.model : (ruleFor?.model ?? null)
   const effort = usePending ? pending.effort : remembered ? validEffort(remembered.effort) : validEffort(ruleFor?.effort ?? t.effort)

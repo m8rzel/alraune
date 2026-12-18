@@ -19,6 +19,8 @@ export interface ResolveInput {
   /** Ausdrückliche Vorgabe des Nutzers oder Koordinators in genau diesem Auftrag. */
   explicitHarness?: HarnessId
   explicitModel?: string
+  /** Siehe RouterInput.ruleModelForExplicit. */
+  ruleModelForExplicit?: boolean
 }
 
 /** Ab so vielen gleichen Wechseln (gleiche Aufgabenart, gleiche Ziel-Harness) ohne Regel entsteht ein Vorschlag. */
@@ -48,6 +50,7 @@ export async function resolveRouting(input: ResolveInput): Promise<RoutingResolu
       taskKind,
       explicitHarness: input.explicitHarness,
       explicitModel: input.explicitModel,
+      ruleModelForExplicit: input.ruleModelForExplicit,
       repo: project ? basename(project.path) : undefined,
       folder: project?.path,
       device
@@ -250,7 +253,7 @@ export function suggestRule(projectId: string | null, rule: RoutingSuggestion['r
       projectId: target,
       role: 'coordinator',
       kind: 'routing_card',
-      content: `Mir ist aufgefallen: ${evidence} Als Regel speichern? ${kindLabel(s.rule.taskKind)} → ${HARNESS_LABELS[s.rule.harness]}`,
+      content: `Mir ist aufgefallen: ${evidence} Als Regel speichern? ${kindLabel(s.rule.taskKind)} → ${HARNESS_LABELS[s.rule.harness]}${s.rule.model ? ` · ${s.rule.model}` : ''}${s.rule.effort ? ` · Aufwand ${s.rule.effort}` : ''}`,
       meta: { suggestionId: s.id, variant: 'suggestion' }
     })
   }
@@ -272,6 +275,7 @@ export function acceptSuggestion(suggestionId: string): RoutingRule {
       taskKind: s.rule.taskKind,
       harness: s.rule.harness,
       model: s.rule.model ?? null,
+      effort: s.rule.effort ?? null,
       fallback: s.rule.fallback ?? [],
       match: s.rule.match ?? {},
       label: s.rule.label ?? null,

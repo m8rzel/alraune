@@ -118,6 +118,8 @@ describe('ThreadManager', () => {
     expect(t.harness).toBe('claude-code')
     expect(t.worktreePath).toContain(join('worktrees', p.id, t.id))
     expect(t.branch).toMatch(/^leitstand\/hallo-datei-/)
+    // Was das Write-Ereignis der Attrappe beschreibt, liegt auch wirklich im Worktree (sonst wäre es „nichts geändert“)
+    writeFileSync(join(t.worktreePath!, 'hallo.txt'), 'Hallo')
     await waitForThreadIdle(t.id)
 
     const done = repo.getThread(t.id)!
@@ -154,6 +156,15 @@ describe('ThreadManager', () => {
     expect(claude.inputs[0].systemContext).toContain('Regeln für diesen Thread')
     expect(claude.inputs[0].location.cwd).toBe(t.worktreePath)
     expect(claude.inputs[0].resumeSessionId).toBeNull()
+  })
+
+  it('nur gelesen (keine Änderung, kein Commit) → gleich „Erledigt“ statt „Review bereit“', async () => {
+    const repo = getRepo()
+    const p = repo.createProject({ name: 'Nur lesen', path: gitProject() })
+    claude.scripts.push([{ type: 'session', sessionId: 'sess-r' }, { type: 'text', text: 'Zwei Funktionen.' }, { type: 'result', text: 'Zwei Funktionen.' }, { type: 'exit', code: 0 }])
+    const t = await startThread({ projectId: p.id, title: 'Zählen', prompt: 'Wie viele Funktionen? Nichts ändern.', startedBy: 'user' })
+    await waitForThreadIdle(t.id)
+    expect(repo.getThread(t.id)).toMatchObject({ status: 'done', stepText: 'Fertig – nichts geändert' })
   })
 
   it('Folge-Nachricht setzt die Sitzung fort; während eines Laufs landet sie in der Warteschlange', async () => {

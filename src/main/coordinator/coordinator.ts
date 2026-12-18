@@ -26,6 +26,7 @@ import { buildProjectContext } from '../services/memory'
 import { assertProjectUnlocked } from '../services/locks'
 import { postMessage, pushCoordinatorNote, takeCoordinatorNotes } from './chat'
 import { buildCoordinatorSystemContext } from './prompt'
+import { coordinatorToolsSignature } from './tools'
 
 export { COORDINATOR_ROLE } from './prompt'
 
@@ -137,6 +138,7 @@ function saveSession(projectId: string, harness: HarnessId, sessionId: string): 
   const repo = getRepo()
   const map = loadSessions(projectId)
   map[harness] = { sessionId, updatedAt: nowIso() }
+  repo.setSetting(toolsSigKey(projectId, harness), coordinatorToolsSignature())
   repo.setSetting(sessionsKey(projectId), map)
   // Projektfeld nur für Claude Code: der Gerätewechsel nimmt dessen Transkript mit (handoff/bundle.ts)
   if (harness === 'claude-code' && repo.getProject(projectId)?.coordinatorSessionId !== sessionId) {
@@ -285,6 +287,8 @@ interface TurnPlan {
   history: string | null
 }
 
+const toolsSigKey = (projectId: string, harness: HarnessId) => `coordinator.toolsSig.${projectId}.${harness}`
+
 /** Wie startet der Zug mit dieser Harness: Sitzung fortsetzen (ggf. mit Kurzfassung) oder neu mit Übergabe? */
 function planTurn(projectId: string, harness: HarnessId, pending: string[]): TurnPlan {
   const repo = getRepo()
@@ -301,7 +305,9 @@ function planTurn(projectId: string, harness: HarnessId, pending: string[]): Tur
       history.splice(i, 1)
     }
   }
-  const prev = sessions[harness]
+  // Werkzeuge seit dieser Sitzung geändert (Leitstand-Update): die Sitzung kennt im Verlauf noch die alten Schemas und
+  // verlässt sich darauf („das Werkzeug hat keinen Parameter harness“) – dann neu beginnen, mit dem Verlauf als Übergabe
+  const prev = repo.getSetting<string | null>(toolsSigKey(projectId, harness), null) === coordinatorToolsSignature() ? sessions[harness] : undefined
   if (prev) {
     // Alles, was diese Sitzung noch nicht gesehen hat: Züge einer anderen Harness oder auf einem anderen Gerät
     const since = history.filter((m) => m.createdAt > prev.updatedAt)

@@ -347,7 +347,7 @@ interface State {
   /** Arbeitsordner für relative Pfade; null = unbekannt (cd mit Variable, popd …). */
   cwd: string | null
   /** Kam irgendwo (auch verschachtelt) ein nicht prüfbarer Teil vor (python -c, Skript, Heredoc an Interpreter …)? */
-  opaque: { seen: boolean }
+  opaque: { seen: boolean; okRedirects?: string[] }
 }
 
 /** „Ordner erlauben“ nur für tiefe Ordner – nie /, /Users, den Home-Ordner selbst. */
@@ -535,7 +535,7 @@ export function checkCommandWorkspace(perms: ProjectPermissions, ctx: Permission
   if (strict.verdict === 'deny') return strict
   const roots = writableRoots(perms, ctx)
   const hits: Hit[] = []
-  const opaque = { seen: false }
+  const opaque: State['opaque'] = { seen: false, okRedirects: [] }
   // Heredoc-Text (python3 - <<'EOF' …) ist Eingabe, keine Befehle; die grobe Heikel-Suche unten sieht ihn weiter
   const original = command
   const hd = stripHeredocs(command)
@@ -550,7 +550,9 @@ export function checkCommandWorkspace(perms: ProjectPermissions, ctx: Permission
   if (opaque.seen) {
     const remembered = perms.autoAllow.some((p) => autoAllowMatches(p, joinWords(lexWords(original).map((w) => w.text)), false))
     for (const m of OPAQUE_MARKERS) {
-      if (!sensitiveOn(perms, m.id) || hits.some((h) => h.id === m.id) || !m.re.test(original)) continue
+      // Umleitungen, die oben schon genau geprüft und für gut befunden wurden (cat > /tmp/x.mjs <<'EOF'), zählen nicht noch einmal grob
+      const text = m.id === 'outsideWrite' ? withoutCheckedRedirects(original, opaque.okRedirects ?? []) : original
+      if (!sensitiveOn(perms, m.id) || hits.some((h) => h.id === m.id) || !m.re.test(text)) continue
       if (m.id === 'publish' && remembered) continue
       hits.push({ id: m.id, reason: `Nicht prüfbarer Befehl ${m.reason}`, remember: null })
     }
@@ -578,11 +580,23 @@ function walk(perms: ProjectPermissions, roots: string[], command: string, st: S
   }
 }
 
+/** Nimmt die genau geprüften Ausgabe-Umleitungen (> ziel, >> ziel, 2> ziel) aus dem Text – je Ziel einmal. */
+function withoutCheckedRedirects(text: string, targets: string[]): string {
+  for (const t of targets) {
+    const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    text = text.replace(new RegExp(`(?:\\d|&)?>>?\\|?\\s*(['"]?)${esc}\\1(?=$|[\\s;&|)])`), ' ')
+  }
+  return text
+}
+
 /** Umleitungen eines Teilbefehls (relativ zum Arbeitsordner an dieser Stelle, cd davor zählt). */
 function redirectHits(perms: ProjectPermissions, roots: string[], part: string, st: State, home: string, hits: Hit[]): void {
   // Ausgabe-Umleitungen: ausführungsrelevante Dateien und Ziele außerhalb
   for (const target of splitCommand(part).redirects) {
-    if (DEV_OK.test(target)) continue
+    if (DEV_OK.test(target)) {
+      st.opaque.okRedirects?.push(target)
+      continue
+    }
     const r = protectedPathReason(target)
     if (r) {
       hits.push({ id: 'protected', reason: `Umleitung in ausführungsrelevante Datei: ${r}`, remember: null })
@@ -602,6 +616,7 @@ function redirectHits(perms: ProjectPermissions, roots: string[], part: string, 
         reason: abs ? `Umleitung schreibt außerhalb des Arbeitsordners: ${abs}` : `Umleitung in einen Pfad, der erst zur Laufzeit feststeht: ${target}`,
         remember: abs ? rememberDir(abs, home) : null
       })
+    else st.opaque.okRedirects?.push(target)
   }
   // Eingabe-Umleitungen (< datei) auf Anmeldedaten
   if (sensitiveOn(perms, 'credentials')) {

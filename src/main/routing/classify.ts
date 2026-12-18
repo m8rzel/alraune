@@ -59,11 +59,14 @@ export function containsKeyword(haystack: string, keyword: string): boolean {
   let idx = h.indexOf(k)
   while (idx !== -1) {
     const before = idx === 0 ? ' ' : h[idx - 1]
-    if (!/[\p{L}\p{N}]/u.test(before)) return true
+    if (!/[\p{L}\p{N}]/u.test(before) && !NEGATED_RE.test(h.slice(Math.max(0, idx - 40), idx))) return true
     idx = h.indexOf(k, idx + 1)
   }
   return false
 }
+
+/** „keine Tests“, „ohne die Tests“, „not tests“: verneinte Erwähnung (bis zu ein Wort dazwischen) zählt nicht als Stichwort. */
+const NEGATED_RE = /(?:^|[^\p{L}\p{N}])(?:kein|keine|keinen|keiner|keines|nicht|ohne|no|not|without)\s+(?!(?:nur|bloß|allein|only|just)\s)(?:[\p{L}\p{N}-]+\s+)?$/u
 
 export function classifyTask(prompt: string): Classification {
   const scores: Array<{ kind: string; score: number; matched: string[] }> = []

@@ -162,6 +162,12 @@ describe('Routing-Dienst', () => {
     expect(() => acceptSuggestion(s.id)).toThrow()
   })
 
+  it('Vorschlag mit Modell und Aufwand: beides landet in der Regel und im Kartentext', () => {
+    const s = suggestRule(projectId, { taskKind: 'writing', harness: 'claude-code', fallback: [], match: {}, model: 'haiku', effort: 'low', projectId, label: 'Texte' }, 'Wunsch des Nutzers.')
+    expect(getRepo().listMessages(projectId, null).at(-1)!.content).toContain('Claude Code · haiku · Aufwand low')
+    expect(acceptSuggestion(s.id)).toMatchObject({ model: 'haiku', effort: 'low', source: 'detected' })
+  })
+
   it('abgelehnter Vorschlag wird keine Regel und kommt nicht wieder', async () => {
     const s = suggestRule(projectId, { taskKind: 'research', harness: 'gemini', fallback: [], match: {}, model: null, projectId, label: null }, 'x')
     rejectSuggestion(s.id)

@@ -23,6 +23,9 @@ export interface RouterInput {
   taskKind: string
   explicitHarness?: HarnessId
   explicitModel?: string
+  /** Bei ausdrücklicher Harness ohne Modell: Modell/Aufwand der passenden Regel für diese Harness nehmen (Harness-Wechsel,
+   *  Koordinator). Aus der Oberfläche heißt „Standard“ dagegen bewusst das Standardmodell der CLI. */
+  ruleModelForExplicit?: boolean
   /** Merkmale des Auftrags für Regeln mit match.repo/folder/device/language. */
   repo?: string
   folder?: string
@@ -134,11 +137,15 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
   if (input.explicitHarness) {
     const want = input.explicitHarness
     const fallback = DEFAULT_ORDER.filter((h) => h !== want)
+    // Ohne vorgegebenes Modell: Modell und Aufwand der passenden Regel, die auf genau diese Harness zeigt –
+    // sonst liefe z. B. ein Wechsel auf Claude mit dem teuren Standardmodell statt mit dem Modell deiner Regel.
+    const forWant = (rs: RoutingRule[]) => pickRule(rs.filter((r) => r.harness === want), input)
+    const wantRule = input.explicitModel || !input.ruleModelForExplicit ? null : (forWant(rules.filter((r) => r.projectId === input.projectId)) ?? forWant(rules.filter((r) => r.projectId === null)))
     if (isAvailable(availability, want)) {
       return {
         harness: want,
-        model: input.explicitModel ?? null,
-        effort: null,
+        model: input.explicitModel ?? wantRule?.model ?? null,
+        effort: wantRule?.effort ?? null,
         fallback,
         ruleId: null,
         taskKind: input.taskKind,
@@ -151,8 +158,8 @@ export function resolve(rules: RoutingRule[], input: RouterInput, availability: 
     if (availability[want]?.reason === 'limit') {
       return {
         harness: want,
-        model: input.explicitModel ?? null,
-        effort: null,
+        model: input.explicitModel ?? wantRule?.model ?? null,
+        effort: wantRule?.effort ?? null,
         fallback,
         ruleId: null,
         taskKind: input.taskKind,

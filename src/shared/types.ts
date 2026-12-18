@@ -228,7 +228,7 @@ export interface RoutingSuggestion {
   id: string
   projectId: string | null
   /** Vorgeschlagene Regel (ohne IDs/Zähler). */
-  rule: Pick<RoutingRule, 'taskKind' | 'match' | 'harness' | 'model' | 'fallback' | 'projectId' | 'label'>
+  rule: Pick<RoutingRule, 'taskKind' | 'match' | 'harness' | 'model' | 'fallback' | 'projectId' | 'label'> & { effort?: string | null }
   evidence: string
   status: 'pending' | 'accepted' | 'rejected'
   createdAt: string

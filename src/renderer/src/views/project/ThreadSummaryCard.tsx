@@ -88,7 +88,8 @@ export function ThreadSummaryCard({ m }: { m: Message }) {
             </Button>
           )}
         </div>
-      ) : (
+      ) : d?.available && !d.files.length && !d.commits && !d.uncommitted ? null : (
+        // Nur gelesen: nichts anzusehen, zu übernehmen oder zu verwerfen
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={!t} onClick={openChanges}>
             <FileDiff size={13} /> Änderungen ansehen

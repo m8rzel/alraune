@@ -1,5 +1,6 @@
 // Werkzeuge des Koordinators – unabhängig von der Harness. Der lokale Leitstand-MCP-Server bietet sie im
 // Koordinator-Bezug (?role=coordinator) an; so nutzt jede Harness (Claude Code, Codex, Gemini, OpenCode, Grok) dieselben.
+import { createHash } from 'node:crypto'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { HarnessId } from '@shared/types'
@@ -50,6 +51,19 @@ function threadOfProject(projectId: string, threadId: string) {
   return t
 }
 
+/** Fingerabdruck der Werkzeug-Schemas: ändert er sich (Leitstand-Update), kennt eine fortgesetzte Sitzung noch die alten. */
+let toolsSig: string | null = null
+export function coordinatorToolsSignature(): string {
+  if (toolsSig) return toolsSig
+  try {
+    const defs = coordinatorToolDefs('prj_signatur').map((d) => [d.name, d.description, z.toJSONSchema(z.object(d.inputSchema), { unrepresentable: 'any' })])
+    toolsSig = createHash('sha1').update(JSON.stringify(defs)).digest('hex').slice(0, 16)
+  } catch {
+    toolsSig = 'unbekannt'
+  }
+  return toolsSig
+}
+
 /** Die Werkzeuge des Koordinators als Liste (für den MCP-Server und für Tests). signal: Abbruch von außen, falls der Aufruf keinen eigenen mitbringt. */
 export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal | undefined = () => undefined): CoordinatorToolDef[] {
   return [
@@ -66,7 +80,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
       },
       async (a) =>
         run(async () => {
-          const res = await resolveRouting({ projectId, prompt: a.prompt, taskKind: a.task_kind, explicitHarness: a.harness, explicitModel: a.model })
+          const res = await resolveRouting({ projectId, prompt: a.prompt, taskKind: a.task_kind, explicitHarness: a.harness, explicitModel: a.model, ruleModelForExplicit: true })
           const thread = await startThread({
             projectId,
             title: a.title,
@@ -97,13 +111,14 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'thread_message',
-      'Schickt eine Nachricht an einen laufenden oder fertigen Thread (Folgeauftrag, Antwort, Korrektur).',
-      { thread_id: z.string(), text: z.string().min(1) },
+      'Schickt eine Nachricht an einen laufenden oder fertigen Thread (Folgeauftrag, Antwort, Korrektur). Mit harness wechselt der Thread ab dieser Nachricht die Harness (Verlauf und Arbeitsstand ziehen mit) – nur, wenn der Nutzer das verlangt.',
+      { thread_id: z.string(), text: z.string().min(1), harness: z.enum(HARNESS_IDS).optional() },
       async (a) =>
         run(async () => {
-          threadOfProject(projectId, a.thread_id)
-          await sendToThread(a.thread_id, a.text, { from: 'coordinator' })
-          return text('Nachricht zugestellt.')
+          const t = threadOfProject(projectId, a.thread_id)
+          const sw = a.harness && a.harness !== t.harness ? a.harness : undefined
+          await sendToThread(a.thread_id, a.text, { from: 'coordinator', ...(sw ? { harness: sw, switchMode: 'once' as const } : {}) })
+          return text(sw ? `Nachricht zugestellt, Thread läuft ab jetzt mit ${HARNESS_LABELS[sw]}.` : 'Nachricht zugestellt.')
         })
     ),
     tool(
@@ -256,13 +271,18 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           fallback: z.array(z.enum(HARNESS_IDS)).optional(),
           scope: z.enum(['project', 'global']).default('project'),
           keywords: z.array(z.string()).optional(),
-          label: z.string().optional()
+          label: z.string().optional(),
+          model: z.string().optional().describe('Nur, wenn der Nutzer ein Modell nennt oder das Muster an einem Modell hängt'),
+          effort: z.string().optional().describe('Nur, wenn der Nutzer einen Aufwand nennt (low, medium, high …)')
         }),
         evidence: z.string().min(1).describe('Belege in einem Satz, z. B. "Die letzten 4 Recherchen mit Gemini wurden ohne Nachbesserung übernommen."')
       },
       async (a) =>
         run(() => {
           const pid = a.rule.scope === 'global' ? null : projectId
+          const effort = a.rule.effort?.trim() || null
+          if (effort && !HARNESS_EFFORTS[a.rule.harness as HarnessId].includes(effort))
+            throw new ToolError(`Aufwand „${effort}“ gibt es bei ${HARNESS_LABELS[a.rule.harness as HarnessId]} nicht (möglich: ${HARNESS_EFFORTS[a.rule.harness as HarnessId].join(', ') || 'keiner'})`)
           const s = suggestRule(
             pid,
             {
@@ -270,7 +290,8 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
               harness: a.rule.harness as HarnessId,
               fallback: (a.rule.fallback ?? []) as HarnessId[],
               match: a.rule.keywords?.length ? { keywords: a.rule.keywords } : {},
-              model: null,
+              model: a.rule.model?.trim() || null,
+              effort,
               projectId: pid,
               label: a.rule.label ?? TASK_KIND_LABELS[a.rule.task_kind] ?? a.rule.task_kind
             },

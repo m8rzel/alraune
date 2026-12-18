@@ -259,3 +259,32 @@ describe('Klassifizierung', () => {
     expect(clear.confidence).toBeGreaterThan(mixed.confidence)
   })
 })
+
+describe('Router: Arbeitstag-Funde', () => {
+  it('verneinte Erwähnung („keine Tests“) löst die Stichwort-Regel nicht aus', () => {
+    const rules = [rule({ taskKind: 'code', harness: 'codex', match: { keywords: ['tests'] } })]
+    expect(resolve(rules, input({ taskKind: 'code', prompt: 'Lege src/length.js an. Keine Tests, die schreibt ein anderer Thread.' })).harness).toBe('claude-code')
+    expect(resolve(rules, input({ taskKind: 'code', prompt: 'Schreib ohne die Tests nur den Code' })).harness).toBe('claude-code')
+    expect(resolve(rules, input({ taskKind: 'code', prompt: 'Ergänze Tests für Randfälle' })).harness).toBe('codex')
+    expect(resolve(rules, input({ taskKind: 'code', prompt: 'Nicht nur Tests, sondern auch Doku' })).harness).toBe('codex')
+  })
+
+  it('ausdrückliche Harness ohne Modell nimmt Modell und Aufwand der Regel für genau diese Harness', () => {
+    const rules = [
+      rule({ taskKind: '*', harness: 'claude-code', model: 'haiku' }),
+      rule({ taskKind: 'code', harness: 'codex', model: 'gpt-5.6-luna', effort: 'low', match: { keywords: ['tests'] } })
+    ]
+    const r = resolve(rules, input({ taskKind: 'code', prompt: 'Tests ergänzen', explicitHarness: 'claude-code', ruleModelForExplicit: true }))
+    expect(r).toMatchObject({ harness: 'claude-code', model: 'haiku', effort: null })
+    // Aus der Oberfläche („Standard“): bewusst das CLI-Standardmodell
+    expect(resolve(rules, input({ explicitHarness: 'claude-code' })).model).toBeNull()
+    expect(resolve(rules, input({ explicitHarness: 'claude-code', explicitModel: 'opus', ruleModelForExplicit: true })).model).toBe('opus')
+    expect(resolve(rules, input({ explicitHarness: 'gemini', ruleModelForExplicit: true })).model).toBeNull()
+  })
+
+  it('bei ausdrücklicher Harness gewinnt die Projektregel vor der globalen', () => {
+    const rules = [rule({ taskKind: '*', harness: 'codex', model: 'global-m', projectId: null }), rule({ taskKind: '*', harness: 'codex', model: 'projekt-m' })]
+    expect(resolve(rules, input({ explicitHarness: 'codex', ruleModelForExplicit: true })).model).toBe('projekt-m')
+    expect(resolve([rules[0]], input({ explicitHarness: 'codex', ruleModelForExplicit: true })).model).toBe('global-m')
+  })
+})

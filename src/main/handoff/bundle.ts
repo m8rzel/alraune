@@ -723,7 +723,7 @@ const SETTINGS_SCOPE_V3 = `(settings.key IN (SELECT 'threads.fallback.' || value
     UNION SELECT 'mcp.alwaysAllow.' || value FROM json_each(@pidThreads)
     UNION SELECT 'library.pin.' || value FROM json_each(@libKeys) UNION SELECT 'library.folder.' || value FROM json_each(@libKeys)
     UNION SELECT 'permissions.level.' || @pid UNION SELECT 'drafts.skillsOff.' || @pid UNION SELECT 'drafts.pluginsOff.' || @pid
-    UNION SELECT 'projects.coordinatorSkillsOff.' || @pid)
+    UNION SELECT 'projects.coordinatorSkillsOff.' || @pid UNION SELECT 'coordinator.toolsSig.' || @pid || '.claude-code')
   OR EXISTS (SELECT 1 FROM json_each(@pidThreads) t WHERE substr(settings.key, 1, length('threads.harnessModel.' || t.value || '.')) = 'threads.harnessModel.' || t.value || '.'))`
 /** Löschbereich der Einstellungen am Ziel, je nach Protokoll der Quelle (ältere Quelle → nur ihr Bereich). */
 function settingsScopeFor(protocol: number): string {

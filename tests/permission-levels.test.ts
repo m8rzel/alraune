@@ -688,3 +688,16 @@ describe('Pipe in eine Shell', () => {
     expect(verdict(ws(), "sh <<'EOF'\nls -la\nEOF")).toBe('allow')
   })
 })
+
+describe('Arbeitstag: Prüfskript in /tmp ohne Karte', () => {
+  const p = ws()
+  it('cat > /tmp/x.mjs <<EOF … und node /tmp/x.mjs laufen ohne Nachfrage', () => {
+    const cmd = `cat > /tmp/weight-check.mjs <<'EOF'\nimport { kgToPounds } from '${W}/src/weight.js'\nconsole.log(kgToPounds(10))\nEOF\nnode /tmp/weight-check.mjs`
+    expect(verdict(p, cmd)).toBe('allow')
+  })
+  it('grob gefundene Umleitung, die nicht genau geprüft wurde, fragt weiter', () => {
+    expect(verdict(p, `node -e "require('child_process').execSync('echo x > ~/.zshrc')"`)).toBe('ask')
+    expect(verdict(p, `cat > /tmp/a.mjs <<'EOF'\nx\nEOF\nnode -e "require('child_process').execSync('echo x > ~/.zshrc')"`)).toBe('ask')
+    expect(verdict(p, `echo x > ~/notiz.txt; node /tmp/a.mjs`)).toBe('ask')
+  })
+})

@@ -163,10 +163,11 @@ function ThreadCard({ m }: { m: Message }) {
   )
 }
 
-function ruleText(r: Pick<RoutingRule, 'taskKind' | 'harness' | 'fallback' | 'label'>): string {
+function ruleText(r: Pick<RoutingRule, 'taskKind' | 'harness' | 'fallback' | 'label'> & { model?: string | null; effort?: string | null }): string {
   const kind = r.label ?? TASK_KIND_LABELS[r.taskKind] ?? r.taskKind
   const fb = r.fallback.length ? ', dann ' + r.fallback.map((h) => HARNESS_LABELS[h] ?? h).join(', ') : ''
-  return `${kind} → ${HARNESS_LABELS[r.harness] ?? r.harness}${fb}`
+  const how = [r.model, r.effort ? `Aufwand ${r.effort}` : ''].filter(Boolean).join(' · ')
+  return `${kind} → ${HARNESS_LABELS[r.harness] ?? r.harness}${how ? ` · ${how}` : ''}${fb}`
 }
 
 function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
@@ -240,6 +241,8 @@ function SuggestionCard({ m }: { m: Message }) {
   const sid = str(m.meta.suggestionId)
   const sug = suggestions.find((x) => x.id === sid) ?? (m.meta.suggestion as RoutingSuggestion | undefined)
   const [state, setState] = useState<'open' | 'accepted' | 'rejected'>(sug?.status === 'accepted' ? 'accepted' : sug?.status === 'rejected' ? 'rejected' : 'open')
+  // Die Liste enthält nur offene Vorschläge: fehlt dieser, ist er schon entschieden (auch anderswo, z. B. in den Regeln)
+  const decided = state === 'open' && !!sid && !sug
   const accept = async () => {
     if (!sid) return
     const r = await act('routing.acceptSuggestion', sid)
@@ -257,10 +260,13 @@ function SuggestionCard({ m }: { m: Message }) {
   }
   return (
     <>
-      {m.content && <Markdown text={m.content} />}
+      {/* Die Karte zeigt Regel und Belege selbst – den gleichen Text nicht noch einmal darüber */}
+      {m.content && !sug && !decided && <Markdown text={m.content} />}
       <div className="flex max-w-[560px] flex-col gap-3 rounded-xl border border-[#E6D3A8] bg-[#FFFBF0] p-3.5">
         <div className="flex items-center gap-2.5">
-          <b className="text-[14px] font-medium">{state === 'accepted' ? 'Als Regel gespeichert' : state === 'rejected' ? 'Nicht gespeichert' : 'Als Regel speichern?'}</b>
+          <b className="text-[14px] font-medium">
+            {state === 'accepted' ? 'Als Regel gespeichert' : state === 'rejected' ? 'Nicht gespeichert' : decided ? 'Vorschlag entschieden' : 'Als Regel speichern?'}
+          </b>
           <span className="ml-auto">
             <Pill bg={ld('#F6EBCF', 'rgba(224,182,92,0.16)')} fg={ld('#7A5B12', '#E0B65C')}>
               Vorschlag
@@ -278,7 +284,8 @@ function SuggestionCard({ m }: { m: Message }) {
               ))}
           </div>
         )}
-        {state === 'open' && (
+        {decided && <span className="text-[13px] text-muted">{m.content}</span>}
+        {state === 'open' && !decided && (
           <div className="flex gap-2">
             <button className="h-[30px] rounded-lg bg-ink px-3 text-[13px] font-medium text-white hover:bg-black" onClick={accept}>
               Ja, speichern
@@ -289,7 +296,7 @@ function SuggestionCard({ m }: { m: Message }) {
           </div>
         )}
       </div>
-      {state === 'open' && <span className="text-xs text-muted">Ein Vorschlag wird nie still zur Regel. Erst dein Ja speichert ihn mit Herkunft „Erkannt“.</span>}
+      {state === 'open' && !decided && <span className="text-xs text-muted">Ein Vorschlag wird nie still zur Regel. Erst dein Ja speichert ihn mit Herkunft „Erkannt“.</span>}
     </>
   )
 }
