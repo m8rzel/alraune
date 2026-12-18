@@ -5,7 +5,7 @@ import {
   b64, identityId, newKey, safetyCode, sealForPerson, sealJson, signGrant, unb64,
   type AccountLookup, type MemberWire, type SpaceRole
 } from '@protocol'
-import type { ProjectShare, ShareMember, ShareRole, SharedWithMe } from '@shared/api/share'
+import type { ArtifactKey, ArtifactRights, ArtifactRole, ProjectShare, ShareMember, ShareRole, SharedWithMe } from '@shared/api/share'
 import type { Repo } from '../db/repo'
 import { stampAuthors } from './records'
 import { SyncHttpError } from './client'
@@ -42,6 +42,12 @@ export function keyChanged(verified: VerifiedMap, account: string, signPublic: s
   const v = verified[account]
   return !!v && v.signPublic !== signPublic
 }
+
+const ARTIFACT_KEY_RE = /^(doc|design):[A-Za-z0-9_-]{1,80}$/
+function checkArtifactKey(k: string): void {
+  if (!ARTIFACT_KEY_RE.test(k)) throw new Error('Ungültiges Artefakt')
+}
+const canWriteRole = (r: ShareRole): boolean => r === 'owner' || r === 'admin' || r === 'editor'
 
 export interface ShareDeps {
   repo: Repo
@@ -197,6 +203,47 @@ export class ShareService {
       })
     }
     return { projectId, scope, orgId: r.org, myRole: r.role, members, links, rotationDue: list.some((m) => m.rotationDue) }
+  }
+
+  // ---------- Rechte je Artefakt ----------
+
+  /** Rechte an einem Doc/Design/Whiteboard (Vertrag: wire-share.ts, Abschnitt „Rechte je Artefakt“) */
+  async artifactRights(projectId: string, artifact: ArtifactKey): Promise<ArtifactRights> {
+    checkArtifactKey(artifact)
+    const share = await this.get(projectId)
+    const base: ArtifactRights = { projectId, artifact, shared: false, canManage: false, myRole: share.myRole, mine: null, everyone: null, members: [] }
+    if (share.scope !== 'shared' && share.scope !== 'org') return base
+    const row = this.engine.objectRow(projectId)!
+    const rights = await this.engine.fetchRights(row.object_id)
+    const tag = await this.engine.tagFor(row.object_id, artifact)
+    const at = rights.filter((r) => r.tag === tag)
+    const roleOf = (account: string): ArtifactRole | null => at.find((r) => r.account === account)?.role ?? null
+    const exempt = (role: ShareRole) => role === 'owner' || role === 'admin' || !canWriteRole(role)
+    const sp = this.engine.space(row.space_id)
+    return {
+      ...base,
+      shared: true,
+      canManage: canManage(share.myRole),
+      mine: this.engine.restrictionFor(row.object_id, sp?.role, tag),
+      everyone: roleOf('*'),
+      members: share.members.map((m) => ({ account: m.account, email: m.email, role: m.role, restricted: roleOf(m.account), exempt: exempt(m.role), self: m.self }))
+    }
+  }
+
+  async setArtifactRight(projectId: string, artifact: ArtifactKey, account: string, role: ArtifactRole | null): Promise<ArtifactRights> {
+    checkArtifactKey(artifact)
+    if (role !== null && role !== 'viewer' && role !== 'commenter') throw new Error('Unbekannte Rolle')
+    const { row } = await this.rowFor(projectId)
+    const tag = await this.engine.tagFor(row.object_id, artifact)
+    await this.engine.http().req('PUT', `/v1/objects/${encodeURIComponent(row.object_id)}/rights`, { tag, account, role })
+    this.deps.emit()
+    return this.artifactRights(projectId, artifact)
+  }
+
+  /** Ohne Netz: Einschränkung laut letztem Abgleich */
+  artifactAccess(projectId: string, artifact: ArtifactKey): { restricted: ArtifactRole | null } {
+    checkArtifactKey(artifact)
+    return { restricted: this.engine.lockedDocs(projectId).get(artifact) ?? null }
   }
 
   async lookup(email: string): Promise<{ email: string; safetyCode: string } | null> {

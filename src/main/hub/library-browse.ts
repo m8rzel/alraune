@@ -8,6 +8,7 @@ import type { Artifact } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { newId } from '../db/db'
+import { assertArtifactWritable } from '../sync/artifact-guard'
 import { DESIGN_FILE, designDirOf, getHubArtifact, listHubArtifacts, listVersions } from './library'
 import { forgetLibraryKeys } from './library-prefs'
 
@@ -222,6 +223,7 @@ export function thumbnailCachePath(id: string, version: number, changed = false)
 
 export function renameArtifact(id: string, title: string): HubArtifact {
   const a = requireArtifact(id)
+  assertArtifactWritable(a.projectId, `design:${a.id}`)
   const t = title.replace(/\s+/g, ' ').trim()
   if (!t) throw new Error('Der Titel ist leer')
   if (t.length > MAX_TITLE) throw new Error(`Der Titel ist länger als ${MAX_TITLE} Zeichen`)

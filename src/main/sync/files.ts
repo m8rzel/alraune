@@ -22,7 +22,7 @@ const NONCE = 24
 const TAG = 16
 export const PART_OVERHEAD = NONCE + TAG
 
-interface FileRow {
+export interface FileRow {
   blob_id: string
   direction: 'up' | 'down'
   project_id: string
@@ -63,7 +63,7 @@ export async function openPart(key: Uint8Array, blobId: string, idx: number, par
   }
 }
 
-async function sha256File(path: string): Promise<string> {
+export async function sha256File(path: string): Promise<string> {
   const h = createHash('sha256')
   for await (const chunk of createReadStream(path)) h.update(chunk as Buffer)
   return h.digest('hex')
@@ -74,10 +74,13 @@ const nowIso = (): string => new Date().toISOString()
 const RECENT_MS = 10 * 60_000
 class Cancelled extends Error {}
 
+/** Was FileSync vom Server braucht – „Nur Speicher“ bildet dieselben Aufrufe auf Dateien ab (storage/sync.ts) */
+export type BlobApi = Pick<SyncClient, 'req' | 'putBytes' | 'getBytes'>
+
 export interface FileSyncDeps {
   repo: Repo
   dataDir: string
-  api: () => SyncClient
+  api: () => BlobApi
   /** Fortschritt hat sich geändert (Oberfläche) */
   emit: () => void
   /** Nachricht hat neue lokale Dateien (Oberfläche neu laden) */
@@ -382,6 +385,40 @@ export class FileSync {
     await rename(tmp, row.path)
     this.setState(row.blob_id, 'done')
     this.deps.emit()
+  }
+
+  // ---------- Einzelne Übertragungen (Dateien von Designs, src/main/sync/design-assets.ts) ----------
+
+  /**
+   * Eine wartende Zeile übertragen (hoch: objectId nötig). Netz-/Serverfehler werfen (nächster Abgleich macht weiter),
+   * alles andere wird als endgültig fehlgeschlagen vermerkt. 'later': Blob wird beim Server noch hochgeladen.
+   */
+  async transfer(blobId: string, objectId?: string): Promise<'done' | 'later' | 'failed' | 'cancelled' | 'skip'> {
+    const row = this.db.prepare('SELECT * FROM sync_files WHERE blob_id = ?').get(blobId) as FileRow | undefined
+    if (!row || row.state !== 'pending') return 'skip'
+    try {
+      if (row.direction === 'up') {
+        if (!objectId) return 'skip'
+        await this.upload(objectId, row)
+      } else {
+        await this.download(row, { b: row.blob_id, k: row.file_key, n: row.name, s: row.size, h: row.sha256, p: row.part_size })
+      }
+      return 'done'
+    } catch (e) {
+      if (e instanceof Cancelled) return 'cancelled'
+      if (row.direction === 'down' && e instanceof SyncHttpError && e.status === 409) return 'later'
+      if (e instanceof SyncHttpError && (e.status === 0 || e.status >= 500 || e.status === 429 || e.status === 401)) throw e
+      if (row.direction === 'down') {
+        await rm(`${row.path}.teil`, { force: true })
+        this.db.prepare('UPDATE sync_files SET done_parts = 0 WHERE blob_id = ?').run(row.blob_id)
+      }
+      this.setState(row.blob_id, 'failed', e instanceof Error ? e.message : 'Fehler')
+      return 'failed'
+    } finally {
+      this.aborts.delete(row.blob_id)
+      this.progress.delete(row.blob_id)
+      this.deps.emit()
+    }
   }
 
   // ---------- Fortschritt, Abbruch, Wiederholen ----------

@@ -1,7 +1,34 @@
 // Speicherort für Geteiltes, Schlüssel und Sync (src/main/sync/). Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
 // „Nur lokal“ ist der Standard und heißt: kein Netzverkehr, kein Schlüssel-Dialog – genau das bisherige Verhalten.
 
-export type StorageMode = 'local' | 'server' | 'cloud'
+export type StorageMode = 'local' | 'storage' | 'server' | 'cloud'
+
+/** „Nur Speicher“: wohin die eigenen Geräte ihre verschlüsselten Logs legen (ohne Geheimnisse) */
+export type StoreTarget =
+  | { kind: 'folder'; path: string }
+  | { kind: 's3'; endpoint: string; region: string; bucket: string; prefix: string; pathStyle: boolean; accessKeyId: string }
+
+/** Eingabe beim Verbinden; das S3-Geheimnis geht nur hinein (verschlüsselt im Schlüsselbund), nie zurück */
+export type StoreTargetInput = StoreTarget | (Extract<StoreTarget, { kind: 's3' }> & { secretAccessKey: string })
+
+export interface StoreStatus {
+  target: StoreTarget | null
+  /** Abstand zwischen zwei Lesedurchgängen in Sekunden */
+  intervalSec: number
+  /** Bekannte eigene Geräte im Speicher (ohne dieses) */
+  otherDevices: number
+  /** Hinweise zu einzelnen Geräten (verändert, zurückgesetzt, Daten fehlen noch) */
+  warnings: string[]
+}
+
+/** Nach einem Wechsel des Speicherorts: was am neuen Ort von selbst wieder eingeschaltet wird, und ob der alte geleert werden kann */
+export interface StorageMigration {
+  from: StorageMode
+  projects: number
+  /** Alter Speicher („Nur Speicher“) lässt sich auf Wunsch leeren */
+  canClearOld: boolean
+  oldLabel: string | null
+}
 
 export interface StorageSetting {
   mode: StorageMode
@@ -38,6 +65,10 @@ export interface SyncStatus {
   error: string | null
   /** Projekte, die auf den eigenen Geräten synchronisiert werden */
   projects: { id: string; name: string; since: string }[]
+  /** Nur bei „Nur Speicher“ */
+  store?: StoreStatus | null
+  /** Umzug zwischen Speicherorten (falls einer läuft) */
+  migration?: StorageMigration | null
 }
 
 /** Übertragung eines abgeglichenen Anhangs (verschlüsselt in Teilen über den Sync-Server) */
@@ -141,4 +172,14 @@ export interface SyncApi {
   /** Wer in den letzten Minuten anderswo an Docs/Designs eines Projekts geändert hat (doc: 'doc:<id>' oder 'design:<id>') */
   'sync.collabActivity': (projectId: string) => CollabActivity[]
   'sync.signOut': () => SyncStatus
+  /** „Nur Speicher“: Ordner über den Systemdialog wählen (Test-Instanzen: LEITSTAND_TEST_STORE_DIR, nie ein Dialog) */
+  'sync.storeChooseFolder': () => string | null
+  /** „Nur Speicher“: Ordner oder Bucket verbinden (prüft den Zugriff, erkennt einen vorhandenen Speicher) */
+  'sync.storeConnect': (t: StoreTargetInput) => SyncStatus
+  /** „Nur Speicher“: Abstand zwischen zwei Lesedurchgängen (Sekunden) */
+  'sync.storeInterval': (sec: number) => SyncStatus
+  /** Umzug: alten Speicher („Nur Speicher“) leeren */
+  'sync.migrationClearOld': () => SyncStatus
+  /** Umzug: Hinweis schließen, alten Ort unverändert lassen */
+  'sync.migrationDismiss': () => SyncStatus
 }

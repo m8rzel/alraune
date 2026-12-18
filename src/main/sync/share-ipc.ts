@@ -1,10 +1,11 @@
 // IPC für Teilen, Links, Abo und Organisationen (share.*, billing.*, org.*). Alles läuft über die Sync-Engine:
 // bei „Nur lokal“ gibt es keinen Netzverkehr (share.get liefert dann scope 'local', Listen sind leer).
-import { shell } from 'electron'
+import { openExternal } from '../external'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { BillingService } from './billing'
+import { setArtifactGuard } from './artifact-guard'
 import { blockedHarnesses } from './harness-policy'
 import type { SyncEngine } from './engine'
 import { takeIncomingLink } from '../app-link'
@@ -20,10 +21,10 @@ export function registerShareIpc(e: SyncEngine): void {
   const repo = getRepo()
   const emit = (): void => emitUi({ type: 'share.updated' })
   const share = new ShareService(e, { repo, emit })
-  const links = new LinkService(e, repo, emit)
+  const links = new LinkService(e, repo, emit, getCtx().dataDir)
   share.links = links
   const orgs = new OrgService(e, share, repo, emit)
-  const billing = new BillingService(e, (url) => shell.openExternal(url))
+  const billing = new BillingService(e, (url) => openExternal(url))
   // Live-Meldung zum Abo: Oberfläche holt neu (Bereiche und Organisationen stößt ShareService an)
   e.onLive((m) => {
     if (m.type === 'billing') emit()
@@ -40,7 +41,19 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('share.waiting', async () => orgs.waiting())
   handle('share.localFiles', async (projectId, threadId) => countLocalFiles(repo, projectId, threadId ?? null))
   handle('share.blockedHarnesses', async (projectId) => blockedHarnesses(repo, projectId))
-  handle('share.linkCreate', async (projectId, days, threadId, password) => links.create(projectId, days, threadId ?? null, typeof password === 'string' ? password : null))
+  handle('share.lostAccess', async (projectId) => e.lostAccess(projectId))
+  handle('share.keepLocal', async (projectId) => {
+    const ok = await e.keepLocal(projectId)
+    if (ok) emit()
+    return ok
+  })
+  handle('share.linkCreate', async (projectId, days, target, password) => links.create(projectId, days, target ?? null, typeof password === 'string' ? password : null))
+  handle('share.linkTargets', async (projectId) => links.targets(projectId))
+  handle('share.artifactRights', async (projectId, artifact) => share.artifactRights(projectId, artifact))
+  handle('share.setArtifactRight', async (projectId, artifact, account, role) => share.setArtifactRight(projectId, artifact, account, role))
+  handle('share.artifactAccess', async (projectId, artifact) => share.artifactAccess(projectId, artifact))
+  // Speichern gesperrter Artefakte lokal verhindern (Stand des letzten Abgleichs; der Server setzt es ohnehin durch)
+  setArtifactGuard((projectId, doc) => e.lockedDocs(projectId).get(doc) ?? null)
   handle('share.linkRefresh', async (linkId) => links.refresh(linkId))
   handle('share.linkDelete', async (linkId) => links.remove(linkId))
   handle('share.linkSetExpiry', async (linkId, days) => links.setExpiry(linkId, days))
@@ -57,8 +70,13 @@ export function registerShareIpc(e: SyncEngine): void {
   })
 
   handle('billing.get', async () => billing.get())
-  handle('billing.checkout', async (tier, interval) => billing.checkout(tier, interval))
+  handle('billing.checkout', async (tier, interval, seats) => billing.checkout(tier, interval, seats))
   handle('billing.portal', async () => billing.portal())
+  handle('billing.invoices', async () => billing.invoices())
+  handle('billing.setSeats', async (seats) => billing.setSeats(seats))
+  handle('billing.cancelAtPeriodEnd', async (cancel) => billing.cancelAtPeriodEnd(cancel === true))
+  handle('billing.openInvoice', async (url) => billing.openInvoice(url))
+  handle('billing.account', async (section) => billing.account(section ?? null))
 
   handle('org.list', async () => orgs.list())
   handle('org.get', async (orgId) => orgs.get(orgId))

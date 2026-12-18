@@ -1,4 +1,5 @@
-import { app, BrowserWindow, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme } from 'electron'
+import { openExternal } from './external'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { hostname } from 'node:os'
@@ -16,6 +17,7 @@ import { registerCoordinatorIpc } from './coordinator/ipc'
 import { registerHandoffIpc } from './handoff/ipc'
 import { registerHubIpc } from './hub/ipc'
 import { registerSyncIpc } from './sync/ipc'
+import { setSyncAppVersion } from './sync/client'
 import { registerHarnessLoginIpc } from './harness/login-ipc'
 import { stopScheduler } from './hub/scheduler'
 import { registerDictationIpc } from './dictation/ipc'
@@ -144,7 +146,7 @@ function createWindow(): BrowserWindow {
     win.once('ready-to-show', () => win.showInactive())
   } else win.once('ready-to-show', () => win.show())
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) shell.openExternal(url)
+    if (/^https?:/.test(url)) void openExternal(url)
     return { action: 'deny' }
   })
   const off = addUiSink((e) => {
@@ -168,6 +170,7 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(async () => {
+  setSyncAppVersion(app.getVersion())
   // Ungepackt (Entwicklung) zeigt das Dock sonst das Electron-Symbol. Fehlt das Bild (z. B. nur out/ kopiert),
   // darf das den Start nie aufhalten – ein Fehler hier bräche sonst den ganzen whenReady-Block ab.
   const devIcon = join(__dirname, '../../build/icon.png')

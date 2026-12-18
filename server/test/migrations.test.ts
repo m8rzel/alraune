@@ -42,7 +42,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
 
     expect(await migrate(db)).toBeGreaterThanOrEqual(4)
     const versions = (await db.all<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version')).map((r) => Number(r.version))
-    expect(versions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(versions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
 
     const keys = await db.all<{ object_id: string; key_version: number; wrapped_key: string }>('SELECT object_id, key_version, wrapped_key FROM object_keys ORDER BY object_id')
     expect(keys.map((k) => ({ ...k, key_version: Number(k.key_version) }))).toEqual([

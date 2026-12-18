@@ -173,6 +173,8 @@ export async function startHandoffServices(): Promise<void> {
           repo.addEvent('handoff.received', { source: sourceDevice, threads: result.resumeThreadIds, warnings: result.warnings }, result.projectId)
           emitUi({ type: 'projects.changed' })
           emitUi({ type: 'project.updated', projectId: result.projectId })
+          // Übernommener Projekt-Chat kommt ohne message.created
+          emitUi({ type: 'chat.changed', projectId: result.projectId })
           // Zurückgeholte Chats ohne Projekt sind hier wieder frei: offene Ansichten auffrischen
           if (result.projectId === INBOX_PROJECT_ID) for (const t of repo.listThreads(INBOX_PROJECT_ID)) emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
           await resumeAfterHandoff(

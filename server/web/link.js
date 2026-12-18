@@ -1,8 +1,10 @@
 // Web-Ansicht eines Links: holt die verschlossene Momentaufnahme und entschlüsselt sie hier im Browser.
 // Der Schlüssel steht nur im Fragment (#…) und verlässt den Browser nie. Inhalte werden ausschließlich per
-// textContent/createElement eingesetzt – nie als HTML (Markdown: markdown.js). Gebündelt von build.mjs nach web/dist/link.js.
+// textContent/createElement eingesetzt – nie als HTML (Markdown: markdown.js). Einzige Ausnahme: Board-HTML aus Designs,
+// und das nur in <iframe sandbox="" srcdoc> (board-frame.js). Gebündelt von build.mjs nach web/dist/link.js.
 import { LinkPasswordError, isPasswordLink, openLink } from '../../packages/protocol/src/share.ts'
 import { appLink } from './app-link.js'
+import { boardFrame } from './board-frame.js'
 import { parseMarkdown, toDom } from './markdown.js'
 
 const PRODUCT = 'Alraune'
@@ -64,7 +66,7 @@ function importBox(snap, withPassword) {
     el(
       'p',
       'meta',
-      `Du kannst ${snap.copy ? 'diese Kopie' : 'diese Momentaufnahme'} als eigenes Projekt in ${PRODUCT} übernehmen – unabhängig vom Original, ohne Konto. ` +
+      `Du kannst ${snap.scope === 'doc' ? 'dieses Doc' : snap.scope === 'design' ? 'dieses Design' : snap.copy ? 'diese Kopie' : 'diese Momentaufnahme'} als eigenes Projekt in ${PRODUCT} übernehmen – unabhängig vom Original, ohne Konto. ` +
         `„In ${PRODUCT} öffnen“ füllt die Adresse dort vor, übernommen wird erst nach deiner Bestätigung. ` +
         `Ohne installierte App: Adresse kopieren und in ${PRODUCT} unter „Mit mir geteilt“ → „Aus Link übernehmen“ einfügen${withPassword ? ' (dort wird auch das Passwort abgefragt)' : ''}.`,
     ),
@@ -89,16 +91,112 @@ function importBox(snap, withPassword) {
   return box
 }
 
+/** Doc: Titel (außer es ist der Seitentitel), Stand, Markdown */
+function docSection(d, single) {
+  const section = el('section', 'doc')
+  if (!single) section.append(el('h2', '', d.title || 'Doc'))
+  const at = day(d.updatedAt)
+  if (at && !single) section.append(el('p', 'meta', `Stand vom ${at}`))
+  const body = markdown(d.markdown)
+  body.classList.add('doc-body')
+  section.append(body)
+  return section
+}
+
+/** Whiteboard als ein Board (fertige, skriptfreie Seite aus der App) */
+const WHITEBOARD = { id: 'whiteboard', name: 'Whiteboard', group: null, width: 1440, height: 900 }
+
+/**
+ * Design: Kacheln mit den Board-Namen, Klick öffnet das Board darunter – nur in <iframe sandbox> (board-frame.js),
+ * auf die verfügbare Breite verkleinert.
+ */
+function designSection(d, single) {
+  const section = el('section', 'design')
+  if (!single) section.append(el('h2', '', d.title || 'Design'))
+  const boards = d.mode === 'whiteboard' && typeof d.whiteboard === 'string' ? [{ ...WHITEBOARD, html: d.whiteboard }] : d.boards
+  const facts = [boards.length === 1 ? '1 Board' : `${boards.length} Boards`, 'Vorschau ohne Skripte – interaktive Teile laufen hier nicht']
+  if (d.imagesOmitted) facts.push(d.imagesOmitted === 1 ? '1 Bild nur als Platzhalter' : `${d.imagesOmitted} Bilder nur als Platzhalter`)
+  section.append(el('p', 'meta', facts.join(' · ')))
+  if (!boards.length) {
+    section.append(el('p', 'status', 'Dieses Design enthält keine Boards.'))
+    return section
+  }
+  const tiles = el('div', 'tiles')
+  const viewer = el('div', 'board-view')
+  viewer.hidden = true
+  let open = null
+  const close = () => {
+    open = null
+    viewer.hidden = true
+    viewer.replaceChildren()
+    for (const t of tiles.children) t.setAttribute('aria-pressed', 'false')
+  }
+  boards.forEach((b, i) => {
+    const tile = el('button', 'tile')
+    tile.type = 'button'
+    tile.setAttribute('aria-pressed', 'false')
+    tile.append(el('span', 'tile-name', b.name || b.id))
+    tile.append(el('span', 'tile-meta', [b.group, `${Math.round(b.width)} × ${Math.round(b.height)}`].filter(Boolean).join(' · ')))
+    tile.addEventListener('click', () => {
+      if (open === i) return close()
+      open = i
+      for (const t of tiles.children) t.setAttribute('aria-pressed', t === tile ? 'true' : 'false')
+      showBoard(viewer, b, close)
+    })
+    tiles.append(tile)
+  })
+  section.append(tiles, viewer)
+  return section
+}
+
+function showBoard(viewer, b, close) {
+  const head = el('div', 'board-head')
+  head.append(el('strong', '', b.name || b.id))
+  const x = el('button', 'secondary', 'Schließen')
+  x.type = 'button'
+  x.addEventListener('click', close)
+  head.append(x)
+  const stage = el('div', 'board-stage')
+  const frame = boardFrame(document, b.html, b.name || b.id)
+  const w = Math.max(1, b.width)
+  const h = Math.max(1, b.height)
+  // Maße über CSSOM (erlaubt unter der CSP, anders als style-Attribute im HTML)
+  frame.style.width = `${w}px`
+  frame.style.height = `${h}px`
+  const fit = () => {
+    const scale = Math.min(1, (stage.clientWidth || w) / w)
+    frame.style.transform = `scale(${scale})`
+    stage.style.height = `${Math.ceil(h * scale)}px`
+  }
+  stage.append(frame)
+  viewer.replaceChildren(head, stage)
+  viewer.hidden = false
+  fit()
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(stage)
+  viewer.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+}
+
+const KICKER = { doc: 'Geteiltes Doc', design: 'Geteiltes Design' }
+
 function render(snap, expiresAt, withPassword) {
   document.title = `${snap.title || 'Ohne Titel'} – ${PRODUCT}`
   const count = snap.threads.length
+  const docs = Array.isArray(snap.docs) ? snap.docs : []
+  const designs = Array.isArray(snap.designs) ? snap.designs : []
+  const single = snap.scope === 'doc' || snap.scope === 'design'
   const facts = [`Stand vom ${when(snap.createdAt)}`]
   if (count > 1) facts.push(`${count} Unterhaltungen`)
+  if (!single && docs.length) facts.push(docs.length === 1 ? '1 Doc' : `${docs.length} Docs`)
+  if (!single && designs.length) facts.push(designs.length === 1 ? '1 Design' : `${designs.length} Designs`)
   if (expiresAt) facts.push(`Link läuft am ${day(expiresAt)} ab`)
   const head = el('header', 'page-head')
-  head.append(el('p', 'kicker', snap.copy ? 'Geteilte Kopie' : 'Geteilte Momentaufnahme'), el('h1', '', snap.title || 'Ohne Titel'), el('p', 'meta', facts.join(' · ')))
+  head.append(
+    el('p', 'kicker', KICKER[snap.scope] ?? (snap.copy ? 'Geteilte Kopie' : 'Geteilte Momentaufnahme')),
+    el('h1', '', snap.title || 'Ohne Titel'),
+    el('p', 'meta', facts.join(' · ')),
+  )
   const parts = [head]
-  if (count === 0) parts.push(el('p', 'status', 'Diese Momentaufnahme enthält keine Unterhaltungen.'))
+  if (count === 0 && !docs.length && !designs.length) parts.push(el('p', 'status', 'Diese Momentaufnahme enthält keine Unterhaltungen.'))
   for (const t of snap.threads) {
     const section = el('section', 'thread')
     if (count > 1 || (t.title && t.title !== snap.title)) section.append(el('h2', '', t.title || 'Unterhaltung'))
@@ -114,6 +212,10 @@ function render(snap, expiresAt, withPassword) {
     }
     parts.push(section)
   }
+  if (docs.length && !single) parts.push(el('h2', 'part', docs.length === 1 ? 'Doc' : 'Docs'))
+  for (const d of docs) parts.push(docSection(d, single))
+  if (designs.length && !single) parts.push(el('h2', 'part', designs.length === 1 ? 'Design' : 'Designs'))
+  for (const d of designs) parts.push(designSection(d, single))
   parts.push(importBox(snap, withPassword))
   app.replaceChildren(...parts)
 }

@@ -135,7 +135,8 @@ export const HANDOFF_EXCLUDED_TABLES: Record<string, string> = {
   sync_files: 'Übertragungsstand abgeglichener Anhänge des Geräts; die Verweise selbst stehen in den Nachrichten',
   sync_crdt: 'Yjs-Stand gemeinsam bearbeiteter Docs/Designs dieses Geräts; das Zielgerät holt ihn über sein eigenes Konto',
   sync_crdt_outbox: 'Noch nicht hochgeladene Yjs-Änderungen dieses Geräts',
-  sync_crdt_entries: 'Log-Einträge im Yjs-Stand dieses Geräts (fürs Verdichten)'
+  sync_crdt_entries: 'Log-Einträge im Yjs-Stand dieses Geräts (fürs Verdichten)',
+  sync_design_assets: 'Prüfsummen und Verweise der Design-Dateien dieses Geräts; die Verweise selbst stehen im Yjs-Stand'
 }
 
 export type Row = Record<string, unknown>

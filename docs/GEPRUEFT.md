@@ -1,6 +1,6 @@
 # Was wirklich geprüft ist
 
-Stand: 18. Dezember 2026 (Build `dist/neu37`; Teilen-Abschnitte auf dem Stand nach Commit 627d324 und Folgecommit). Drei Stufen, damit niemand eine Testzeile für einen echten
+Stand: 18. Dezember 2026 (Build `dist/neu38`; Teilen-, Cloud- und Speicher-Abschnitte auf dem Stand der Cloud-Runde). Drei Stufen, damit niemand eine Testzeile für einen echten
 Lauf hält:
 
 - **Echt** – selbst laufen sehen: in der gepackten App oder in einer Testinstanz (eigener Datenordner, `LEITSTAND_TEST=1`)
@@ -9,7 +9,7 @@ Lauf hält:
   durchgeklickt oder nicht gegen das echte Gegenüber gelaufen.
 - **Offen** – weder noch: angenommen oder bewusst nicht gebaut.
 
-Grundlage jeder Stufe: Typecheck ohne Fehler, 919 App-Tests und 221 Server-Tests (SQLite und Postgres) grün (20 übersprungen – die Live-Tests, die ein echtes Ziel per
+Grundlage jeder Stufe: Typecheck ohne Fehler, App- und Server-Tests (SQLite und Postgres) grün (die übersprungenen sind – die Live-Tests, die ein echtes Ziel per
 Umgebungsvariable brauchen), `electron-vite build` sauber, Prüfung des ersten Starts der gepackten App.
 
 ## Harnesses
@@ -82,4 +82,39 @@ eigenen Sync-Server, per Playwright geklickt und auf Bildschirmfotos angesehen.
 | Gleichzeitiges Bearbeiten | Doc, Design, Whiteboard in zwei Instanzen; Anzeige „bearbeitet gerade“, Zusammenführen, Hinweis bei gleichem Element | Yjs-Modell, Verdichten, zwei Engines gegen echten Server | Auswahl im Board-Editor nach dem Zusammenführen geht verloren |
 | Bilder aus Werkzeugen | lokaler Test-MCP-Server mit Ersatz-Harness, Bild im Verlauf | Formate Claude, Codex, OpenCode, Grok; Gemini liefert keine Bilder; Aufräumen beim Projekt-Löschen | echte Läufe der CLIs mit Bild-Werkzeugen |
 
+| Design-Dateien beim gemeinsamen Bearbeiten | Bild und Logo aus Alices Design bei Bob sichtbar, Hinweis „bearbeitet gerade“ | Ende-zu-Ende über Server und über „Nur Speicher“, Server/Ordner sieht kein Klartext-Muster | ein offenes Board lädt ein eingetroffenes Bild erst beim nächsten Öffnen |
+| Entferntes Mitglied | Hinweis „Nicht mehr geteilt“, „Als eigenes Projekt behalten“ | Entfernen über Bereichsliste und über 404, Wiederaufnahme | dunkle Darstellung des Hinweises |
+| Board-Auswahl nach Neuladen | Bob fügt oben ein Element ein, Alices Absatz bleibt gewählt | Kennung, Pfad, Text; gelöschtes Element | Aufschub während des Tippens im Fenster |
+| Lese-Links mit Docs und Designs | Web-Ansicht im Browser (Doc, Design, Board verkleinert, Bild eingebettet, 360 px) | Board-Skripte laufen nicht (Gegenprobe ohne sandbox läuft) | Auswahl im Teilen-Dialog der App nicht im Fenster gesehen |
+| Rechte je Artefakt | Bob „Nur lesen“ am Doc, „Nur kommentieren“ am Design, Speichern abgelehnt | Server lehnt gesperrte und markenlose Kennungen ab (403), gefälschte Marke wird verworfen | Kommentare werden nicht abgeglichen |
+
+## Alraune Cloud (lokal)
+
+Echt heißt hier: das Compose-Cloud-Profil (Sync-Server gehostet, Postgres, MinIO, Mailpit, Caddy mit lokalem TLS) auf
+diesem Rechner, drei App-Testinstanzen und Chromium per Playwright, Mails aus Mailpit. Nichts davon ist online.
+
+| Bereich | Echt | Nur Test | Offen |
+|---|---|---|---|
+| Neukunde | Cloud in der App gewählt, Code aus Mailpit, Schlüssel, Stufe Free | – | echte Domain, echter Mailversand |
+| Bezahlen | Free → Pro jährlich über die Attrappe (Rechnung 60 €), Team mit 3 Plätzen → 4 Plätze, Kündigung zum Periodenende | Schonfrist, Nur-Lesen über der Grenze, Webhook-Signatur und Doppel, Stripe gegen lokalen Nachbau | Stripe selbst (nie gelaufen) |
+| Zweites Gerät, Teilen, Organisation | in echten App-Instanzen, aber per IPC statt per Klick: Kopplung mit gleichem Code, Projekt auf dem Laptop; geteilt mit Bob; Bob gründet Organisation, Einladung per Mail kommt an, Dora nimmt an | – | die Dialoge dazu gegen die Cloud nicht durchgeklickt (gegen den eigenen Server schon, Abschnitt oben) |
+| Konto-Seiten im Web | Übergabe aus der App, Rechnungen, Export als ZIP, Löschen-Seite mit Hindernissen; Passkey mit virtuellem Authenticator | Magic Link einmalig, Cookie-Reichweite, CSRF, Passkey-Fälschungen, Löschen trifft nur das eigene Konto | echter Passkey (Touch ID, Telefon) |
+| Versionsverträglichkeit, Grenzen | – | zu alte App 426, zu alter Server, Rate-Limits, Dateigröße je Stufe, /healthz, /readyz | – |
+
 Die ausführliche Fassung mit Commit je Punkt führt die Projektseite im Vault; diese Datei ist der Auszug fürs Repo.
+
+## Nur Speicher (ohne Server)
+
+Echt heißt hier: zwei App-Testinstanzen mit eigenem Datenordner über einen gemeinsamen lokalen Ordner, per Playwright
+geklickt und auf Bildschirmfotos angesehen.
+
+| Bereich | Echt | Nur Test | Offen |
+|---|---|---|---|
+| Einrichten | Nur Speicher → Ordner wählen (Testinstanz ohne Dialog) → Schlüssel → Wortprüfung → Projekt an | – | echter Ordner-Dialog |
+| Kopplung | Text von B bei A eingefügt, gleicher Code auf beiden, freigegeben → Projekt bei B | 24 Wörter, falsche Wörter abgelehnt | – |
+| Abgleich | Umbenennen auf B kommt bei A an | gleichzeitige Nachrichten und Doc-Änderungen über drei Engines, Anhang 300 KB | – |
+| Robustheit | – | halbe Datei, iCloud-Platzhalter, Konfliktkopie, Manipulation, Rücksetzung, lange offline + Verdichten | – |
+| S3 | – | dieselben Szenarien gegen MinIO | AWS S3, R2, Backblaze |
+| iCloud Drive, Dropbox | – | – | **nicht geprüft**: Verhalten echter Clients (Platzhalter, Konfliktkopien, Verzögerung) nur nachgestellt |
+| Umzug | – | Speicher → lokal → neuer Ordner, Projekt wieder an, alten Speicher leeren | Server → Speicher |
+| WebDAV | – | – | nicht gebaut |

@@ -261,6 +261,9 @@ describe.skipIf(!existsSync(SERVER))('Teilen zwischen zwei Personen (echter Serv
     a.d.repo.addMessage({ projectId: q.id, threadId: qt.id, role: 'user', content: 'Nach Austritt' })
     await settle(a, b)
     expect(msgs(b, q.id)).not.toContain('Nach Austritt')
+    // Bob behält seine Kopie, gekennzeichnet als „nicht mehr geteilt“
+    expect(b.e.lostAccess(q.id)).toBeTruthy()
+    expect(msgs(b, q.id)).toContain('Für alle in der Firma')
     expect(a.e.status().error).toBeNull()
     expect(b.e.status().error).toBeNull()
   }, 120_000)

@@ -7,7 +7,13 @@ export interface Mailer {
   sendLoginCode(email: string, code: string): Promise<void>
   /** Einladung in eine Organisation; der Name der Organisation ist verschlossen und steht deshalb nicht in der Mail */
   sendInvite(email: string, invitedBy: string): Promise<void>
+  /** Anmeldelink für die Konto-Seiten im Web (einmalig, kurz gültig); url enthält das Geheimnis hinter „#“ */
+  sendMagicLink(email: string, url: string): Promise<void>
 }
+
+const magicText = (server: string, url: string): string =>
+  `Mit diesem Link meldest du dich auf den Konto-Seiten von ${server} an:\n\n${url}\n\n` +
+  `Er gilt 15 Minuten und nur ein einziges Mal. Wenn du dich nicht anmelden wolltest, ignoriere diese Nachricht.\n`
 
 const inviteText = (server: string, invitedBy: string): string =>
   `${invitedBy || 'Jemand'} hat dich in eine Organisation auf ${server} eingeladen.\n\n` +
@@ -27,6 +33,9 @@ export function createMailer(config: Config, log: LogSink): Mailer {
       async sendInvite(email, invitedBy) {
         log.info(`Einladung für ${email} von ${invitedBy || 'unbekannt'}`)
       },
+      async sendMagicLink(email, url) {
+        log.info(`Anmeldelink für ${email}: ${url}`)
+      },
     }
   }
   if (config.mailMode === 'smtp' && config.smtpUrl) {
@@ -43,6 +52,9 @@ export function createMailer(config: Config, log: LogSink): Mailer {
       async sendInvite(email, invitedBy) {
         await transport.sendMail({ from: config.mailFrom, to: email, subject: `Einladung zu ${config.name}`, text: inviteText(config.name, invitedBy) })
       },
+      async sendMagicLink(email, url) {
+        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Anmelden bei ${config.name}`, text: magicText(config.name, url) })
+      },
     }
   }
   return {
@@ -50,6 +62,9 @@ export function createMailer(config: Config, log: LogSink): Mailer {
       throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
     },
     async sendInvite() {
+      throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
+    },
+    async sendMagicLink() {
       throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
     },
   }

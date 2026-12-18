@@ -10,6 +10,7 @@ import { HARNESS_LABELS, type Artifact } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
+import { assertArtifactWritable } from '../sync/artifact-guard'
 import { getDispatcher } from './dispatch'
 import { PRODUCT_NAME } from '@shared/brand'
 
@@ -174,6 +175,7 @@ export function notifyArtifact(a: Artifact): void {
 
 export function uploadVersion(artifactId: string, filePath: string, note?: string, author: string | null = null): HubArtifact {
   const a = requireArtifact(artifactId)
+  assertArtifactWritable(a.projectId, `design:${a.id}`)
   if (a.kind === 'link') throw new Error('Ein Link hat keine Dateiversionen – lege den neuen Link als eigenes Artefakt an.')
   // Eine einzelne Datei würde Manifest und Boards ersetzen
   if (designDirOf(a.kind, a.path)) throw new Error(`„${a.title}“ ist ein Design mit mehreren Boards – ändern mit design_set_board, design_add_board oder design_update`)
@@ -205,6 +207,7 @@ function keepViewMode(currentPath: string, targetManifest: string): void {
 /** Wiederherstellen = alte Version als neue, oberste Version übernehmen (Verlauf bleibt linear). */
 export function restoreVersion(artifactId: string, version: number, author: string | null = null): HubArtifact {
   const a = requireArtifact(artifactId)
+  assertArtifactWritable(a.projectId, `design:${a.id}`)
   const old = getVersion(artifactId, version)
   if (version === a.version) return getHubArtifact(a.id)
   // Kein neuer Eintrag, wenn der aktuelle Stand schon genau dieser Inhalt ist (zweimal dieselbe Quelle, inhaltsgleich)

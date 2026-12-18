@@ -1,0 +1,214 @@
+// Lese-Links mit Docs und Designs, reine Teile: Momentaufnahme (Doc, Design, ganzes Projekt), Bilder einbetten mit
+// Grenzen, Größenlimit, Formprüfung beim Öffnen, Übernehmen (fremd). Ende-zu-Ende mit Server und Chromium:
+// tests/link-docs-e2e.test.ts.
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { newKey, b64, openLink, sealLink, type LinkSnapshot } from '@protocol'
+import { designFilesFor, writeDesignFiles } from '../src/main/hub/design'
+import {
+  IMAGE_PLACEHOLDER, LINK_IMAGE_MAX_BYTES, LINK_IMAGES_TOTAL_BYTES, LINK_SNAPSHOT_MAX_BYTES, inlineBoardImages, linkTargetOptions, newImageBudget
+} from '../src/main/sync/link-content'
+import { LINK_AUTHOR, importSnapshot } from '../src/main/sync/link-import'
+import { buildSnapshot, toTarget } from '../src/main/sync/links'
+import { importedParts, linkScopeText, linkTargetOf, linkTargetSelectOptions } from '../src/renderer/src/components/share/shareModel'
+import { makeDevice, tempRoot, type Device } from './handoff-fixture'
+
+const NOW = '2026-01-01T00:00:00.000Z'
+
+function addDoc(d: Device, projectId: string, title: string, content: string): string {
+  const id = 'doc_' + Math.random().toString(36).slice(2, 10)
+  d.repo.db.prepare('INSERT INTO hub_docs (id, project_id, title, content, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(id, projectId, title, content, NOW, NOW)
+  return id
+}
+
+function addDesign(d: Device, projectId: string, title: string, boards: { name: string; html: string }[], files: Record<string, Buffer> = {}): { id: string; dir: string } {
+  const { manifest, html } = designFilesFor(title, boards.map((b) => ({ ...b, width: 800, height: 600 })))
+  const id = 'art_' + Math.random().toString(36).slice(2, 10)
+  const rel = join(projectId, id, 'v1')
+  const dir = join(d.dataDir, 'artifacts', rel)
+  writeDesignFiles(dir, manifest, html)
+  for (const [name, data] of Object.entries(files)) writeFileSync(join(dir, 'boards', name), data)
+  d.repo.addArtifact({ id, projectId, threadId: null, title, kind: 'html', path: join(rel, 'index.html') })
+  return { id, dir }
+}
+
+const png = (n: number): Buffer => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(Math.max(0, n - 8), 1)])
+
+describe('Momentaufnahme mit Docs und Designs', () => {
+  it('ein Doc: nur dieses, Pfade gekürzt, scope doc', () => {
+    const a = makeDevice(tempRoot(), 'a')
+    const p = a.repo.createProject({ name: 'P', path: '/Users/test/p' })
+    const t = a.repo.createThread({ projectId: p.id, title: 'T', harness: 'claude-code' })
+    a.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'Thread-Text' })
+    const doc = addDoc(a, p.id, 'Plan', '# Plan\nSiehe /Users/test/geheim/x.md')
+    addDoc(a, p.id, 'Anderes', 'nicht dabei')
+    const snap = buildSnapshot(a.repo, p.id, NOW, { kind: 'doc', id: doc }, a.dataDir)
+    expect(snap).toEqual({ v: 1, title: 'Plan', createdAt: NOW, threads: [], scope: 'doc', docs: [{ id: doc, title: 'Plan', markdown: '# Plan\nSiehe x.md', updatedAt: NOW }] })
+    expect(() => buildSnapshot(a.repo, p.id, NOW, { kind: 'doc', id: 'doc_fremd' }, a.dataDir)).toThrow('Doc nicht gefunden')
+    // Doc eines anderen Projekts
+    const q = a.repo.createProject({ name: 'Q', path: '/Users/test/q' })
+    expect(() => buildSnapshot(a.repo, q.id, NOW, { kind: 'doc', id: doc }, a.dataDir)).toThrow('Doc nicht gefunden')
+  })
+
+  it('ein Design: Manifest-Auszug und Board-HTML, eigene Bilder eingebettet, fremde Adressen bleiben', () => {
+    const a = makeDevice(tempRoot(), 'a')
+    const p = a.repo.createProject({ name: 'P', path: '/Users/test/p' })
+    const html = '<h1>Start</h1><img src="logo.png"><img src=\'fehlt.png\'><img src="https://example.invalid/x.png"><div style="background:url(bg.png)"></div><script src="app.js"></script>'
+    const { id } = addDesign(a, p.id, 'App', [{ name: 'Start', html }, { name: 'Login', html: '<p>Login</p>' }], { 'logo.png': png(100), 'bg.png': png(50) })
+    const snap = buildSnapshot(a.repo, p.id, NOW, { kind: 'design', id }, a.dataDir)
+    expect(snap.scope).toBe('design')
+    expect(snap.title).toBe('App')
+    const d = snap.designs![0]
+    expect(d.boards.map((b) => [b.id, b.name, b.width, b.height])).toEqual([['start', 'Start', 800, 600], ['login', 'Login', 800, 600]])
+    const out = d.boards[0].html
+    expect(out).toContain('src="data:image/png;base64,')
+    expect(out).toContain(`src='${IMAGE_PLACEHOLDER}'`)
+    expect(out).toContain('src="https://example.invalid/x.png"')
+    expect(out).toMatch(/url\("data:image\/png;base64,/)
+    expect(out).toContain('src="app.js"')
+    expect(d.imagesOmitted).toBe(1)
+    expect(() => buildSnapshot(a.repo, p.id, NOW, { kind: 'design', id: 'art_fremd' }, a.dataDir)).toThrow('Design nicht gefunden')
+  })
+
+  it('ganzes Projekt: Threads, Docs und Designs; ohne Docs/Designs unverändert wie bisher', () => {
+    const a = makeDevice(tempRoot(), 'a')
+    const p = a.repo.createProject({ name: 'P', path: '/Users/test/p' })
+    a.repo.createThread({ projectId: p.id, title: 'T', harness: 'claude-code' })
+    expect(Object.keys(buildSnapshot(a.repo, p.id, NOW, null, a.dataDir)).sort()).toEqual(['createdAt', 'threads', 'title', 'v'])
+    addDoc(a, p.id, 'D', 'x')
+    addDesign(a, p.id, 'G', [{ name: 'B', html: '<p>b</p>' }])
+    const snap = buildSnapshot(a.repo, p.id, NOW, null, a.dataDir)
+    expect(snap.scope).toBeUndefined()
+    expect(snap.docs).toHaveLength(1)
+    expect(snap.designs).toHaveLength(1)
+    // ohne Datenordner (älterer Aufruf): keine Designs
+    expect(buildSnapshot(a.repo, p.id, NOW).designs).toBeUndefined()
+    expect(linkTargetOptions(a.repo, a.dataDir, p.id).map((o) => o.kind)).toEqual(['thread', 'doc', 'design'])
+  })
+
+  it('Ziel: Text = Thread (älterer Aufruf), unbekannte Art wird abgelehnt', () => {
+    expect(toTarget('thr_1')).toEqual({ kind: 'thread', id: 'thr_1' })
+    expect(toTarget(null)).toBeNull()
+    expect(() => toTarget({ kind: 'datei' as 'doc', id: 'x' })).toThrow('Ungültiges Ziel')
+  })
+})
+
+describe('Bilder einbetten: Grenzen', () => {
+  it('einzelnes Bild über der Grenze → Platzhalter; Gesamtbudget wird eingehalten', () => {
+    const root = tempRoot()
+    const boards = join(root, 'boards')
+    mkdirSync(boards, { recursive: true })
+    writeFileSync(join(boards, 'gross.png'), png(LINK_IMAGE_MAX_BYTES + 1))
+    writeFileSync(join(boards, 'ok.png'), png(LINK_IMAGE_MAX_BYTES))
+    const budget = newImageBudget()
+    const r = inlineBoardImages('<img src="gross.png"><img src="ok.png">', boards, root, budget)
+    expect(r.omitted).toBe(1)
+    expect(r.html).toContain(`src="${IMAGE_PLACEHOLDER}"`)
+    expect(r.html).toContain('src="data:image/png;base64,')
+    expect(budget.left).toBe(LINK_IMAGES_TOTAL_BYTES - LINK_IMAGE_MAX_BYTES)
+    // Budget aufgebraucht: weitere Bilder nur noch als Platzhalter
+    const many = Array.from({ length: 6 }, (_, i) => `<img src="b${i}.png">`).join('')
+    for (let i = 0; i < 6; i++) writeFileSync(join(boards, `b${i}.png`), png(LINK_IMAGE_MAX_BYTES))
+    const r2 = inlineBoardImages(many, boards, root, budget)
+    expect(r2.omitted).toBe(3)
+    expect(budget.left).toBeGreaterThanOrEqual(0)
+    // images=false: alles Platzhalter
+    expect(inlineBoardImages('<img src="ok.png">', boards, root, newImageBudget(false)).omitted).toBe(1)
+  })
+
+  it('nichts außerhalb des Versionsordners, keine Verknüpfungen, keine absoluten Pfade', () => {
+    const root = tempRoot()
+    const ver = join(root, 'v1')
+    const boards = join(ver, 'boards')
+    mkdirSync(boards, { recursive: true })
+    writeFileSync(join(root, 'geheim.png'), png(20))
+    symlinkSync(join(root, 'geheim.png'), join(boards, 'link.png'))
+    mkdirSync(join(ver, 'assets'))
+    writeFileSync(join(ver, 'assets', 'erlaubt.png'), png(20))
+    const r = inlineBoardImages(
+      `<img src="../../geheim.png"><img src="link.png"><img src="${join(root, 'geheim.png')}"><img src="../assets/erlaubt.png">`,
+      boards,
+      ver,
+      newImageBudget()
+    )
+    expect(r.omitted).toBe(3)
+    expect(r.html.match(/data:image\/png;base64/g)).toHaveLength(1)
+    expect(r.html).not.toContain(root)
+  })
+
+  it('zu groß: erst ohne Bilder, dann klarer Fehler', () => {
+    const a = makeDevice(tempRoot(), 'a')
+    const p = a.repo.createProject({ name: 'P', path: '/Users/test/p' })
+    // Bilder machen die Momentaufnahme zu groß, ohne Bilder passt sie
+    const filler = 'x'.repeat(LINK_SNAPSHOT_MAX_BYTES - 1_000_000)
+    const imgs = Array.from({ length: 4 }, (_, i) => `<img src="i${i}.png">`).join('')
+    const files = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`i${i}.png`, png(LINK_IMAGE_MAX_BYTES)]))
+    const { id } = addDesign(a, p.id, 'Gross', [{ name: 'B', html: `<p>${filler}</p>${imgs}` }], files)
+    const snap = buildSnapshot(a.repo, p.id, NOW, { kind: 'design', id }, a.dataDir)
+    expect(snap.designs![0].imagesOmitted).toBe(4)
+    expect(snap.designs![0].boards[0].html).not.toContain('base64')
+    // ganzes Projekt: zwei solche Designs passen auch ohne Bilder nicht
+    addDesign(a, p.id, 'Gross 2', [{ name: 'B', html: `<p>${filler}</p>` }])
+    expect(() => buildSnapshot(a.repo, p.id, NOW, null, a.dataDir)).toThrow(/zu groß .*höchstens 3 MB.*nur einen Thread, ein Doc oder ein Design/)
+  })
+})
+
+describe('Formprüfung beim Öffnen', () => {
+  const base: LinkSnapshot = { v: 1, title: 'T', createdAt: NOW, threads: [] }
+  const roundTrip = async (snap: unknown) => {
+    const key = b64(await newKey())
+    return openLink(key, 'lnk_aaaaaaaaaaaaaaaa', await sealLink(key, 'lnk_aaaaaaaaaaaaaaaa', snap as LinkSnapshot))
+  }
+  it('gültige Docs und Designs kommen durch, kaputte Formen nicht', async () => {
+    const ok = { ...base, scope: 'design', docs: [{ id: 'd', title: 'D', markdown: 'm', updatedAt: NOW }], designs: [{ id: 'g', title: 'G', boards: [{ id: 'b', name: 'B', group: null, width: 1, height: 1, html: '<p>' }] }] }
+    expect(await roundTrip(ok)).toEqual(ok)
+    for (const bad of [
+      { ...base, scope: 'datei' },
+      { ...base, docs: [{ id: 'd', title: 'D', markdown: 5, updatedAt: NOW }] },
+      { ...base, designs: [{ id: 'g', title: 'G', boards: [{ id: 'b', name: 'B', group: null, width: '1', height: 1, html: '' }] }] },
+      { ...base, designs: [{ id: 'g', title: 'G', boards: [], mode: 'film' }] },
+      { ...base, designs: [{ id: 'g', title: 'G', boards: 'x' }] }
+    ])
+      await expect(roundTrip(bad)).rejects.toThrow('Unbekanntes Format')
+  })
+})
+
+describe('Aus Link übernehmen: Docs und Designs, fremd gekennzeichnet', () => {
+  it('legt Docs (Version von „link“) und Designs (Quelle Link) an; kaputte Designs werden ausgelassen', () => {
+    const b = makeDevice(tempRoot(), 'b')
+    const snap: LinkSnapshot = {
+      v: 1, title: 'Übernahme', createdAt: NOW, threads: [],
+      docs: [{ id: 'd1', title: 'Doc', markdown: '# Hallo', updatedAt: NOW }],
+      designs: [
+        { id: 'g1', title: 'Design', boards: [{ id: 'start', name: 'Start', group: null, width: 800, height: 600, html: '<h1>Start</h1>' }] },
+        { id: 'g2', title: 'Kaputt', boards: [{ id: '../../böse', name: 'X', group: null, width: 800, height: 600, html: '<p>' }] },
+        { id: 'g3', title: 'Whiteboard', mode: 'whiteboard', boards: [], notes: [{ id: 'n1', kind: 'note', x: 0, y: 0, w: 200, h: 120, text: 'Idee' }], whiteboard: '<svg></svg>' }
+      ]
+    }
+    const r = importSnapshot(b.repo, b.dataDir, snap, 'https://example.invalid/l/lnk_x')
+    expect(r).toMatchObject({ docs: 1, designs: 2, threads: 0 })
+    const v = b.repo.db.prepare('SELECT v.author, d.content FROM hub_doc_versions v JOIN hub_docs d ON d.id = v.doc_id WHERE d.project_id = ?').get(r.projectId) as { author: string; content: string }
+    expect(v).toEqual({ author: LINK_AUTHOR, content: '# Hallo' })
+    const arts = b.repo.listArtifacts(r.projectId)
+    expect(arts.map((x) => x.title).sort()).toEqual(['Design', 'Whiteboard'])
+    for (const art of arts) {
+      expect(b.repo.db.prepare('SELECT source, origin_url FROM hub_artifact_meta WHERE artifact_id = ?').get(art.id)).toEqual({ source: 'link', origin_url: 'https://example.invalid/l/lnk_x' })
+      expect(art.path.startsWith(r.projectId)).toBe(true)
+    }
+  })
+})
+
+describe('Teilen-Dialog: Auswahl und Texte', () => {
+  it('Auswahl → Ziel, Anzeige des Ziels, Meldung nach dem Übernehmen', () => {
+    const opts = linkTargetSelectOptions([{ kind: 'doc', id: 'doc_1', title: 'Plan' }, { kind: 'design', id: 'art_1', title: 'App' }])
+    expect(opts.map((o) => o.label)).toEqual(['Ganzes Projekt', 'Doc · Plan', 'Design · App'])
+    expect(linkTargetOf('project')).toBeNull()
+    expect(linkTargetOf('design:art_1')).toEqual({ kind: 'design', id: 'art_1' })
+    expect(linkScopeText({ threadId: null, target: { kind: 'doc', id: 'd', title: 'Plan' } })).toBe('Nur Doc „Plan“')
+    expect(linkScopeText({ threadId: null, target: { kind: 'design', id: 'g', title: null } })).toBe('Nur ein Design (inzwischen gelöscht)')
+    expect(importedParts({ threads: 1, docs: 0, designs: 0 })).toBe(' – mit einem Thread')
+    expect(importedParts({ threads: 2, docs: 1, designs: 3 })).toBe(' – mit 2 Threads, einem Doc und 3 Designs')
+    expect(importedParts({ threads: 0 })).toBe('')
+  })
+})

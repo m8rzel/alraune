@@ -5,7 +5,7 @@ import {
   b64, createRecovery, deriveIdentity, identityId, newKey, openForPerson, openLink, sealForPerson, sealLink, signGrant, verifyGrant,
   type Identity, type LinkSnapshot, type MemberGrant
 } from '@protocol'
-import { allowedPaymentUrl } from '../src/main/sync/billing'
+import { allowedPaymentUrl, toBillingInfo } from '../src/main/sync/billing'
 import { acceptGrant, buildRotation, canManage, canWrite, decodeContentKey, encodeContentKey, unwrapContentKey, wrapContentKey } from '../src/main/sync/keyring'
 import { sharedContent, withoutLocalPaths } from '@shared/attachments'
 import { copyName, fetchLinkBody, importSnapshot, parseLinkUrl } from '../src/main/sync/link-import'
@@ -328,6 +328,23 @@ describe('Zahlungsseiten', () => {
     expect(allowedPaymentUrl('file:///etc/passwd', server)).toBeNull()
     expect(allowedPaymentUrl('https://user:pw@sync.example.org/x', server)).toBeNull()
     expect(allowedPaymentUrl('http://127.0.0.1:4000/billing/mock/1', 'http://127.0.0.1:4000')).toBe('http://127.0.0.1:4000/billing/mock/1')
+    expect(allowedPaymentUrl('https://invoice.stripe.com/i/acct_x/test_y', server)).toBe('https://invoice.stripe.com/i/acct_x/test_y')
+    expect(allowedPaymentUrl('https://invoice.stripe.com.evil.example/i', server)).toBeNull()
+  })
+  test('Abo-Stand: ältere Server ohne neue Felder, neue Felder werden übernommen', () => {
+    const base = {
+      hosted: true,
+      tier: 'pro' as const,
+      status: 'past_due' as const,
+      renewsAt: null,
+      limits: { devices: null, storageBytes: null, shareMembers: null, links: null, orgs: false, seats: null },
+      usage: { devices: 1, storageBytes: 0, links: 0 },
+      plans: [],
+      provider: 'mock' as const,
+    }
+    expect(toBillingInfo(base)).toMatchObject({ interval: null, seats: null, cancelAtPeriodEnd: false, graceUntil: null, downgraded: null, readOnly: null, yearlyDiscountPercent: null })
+    const full = toBillingInfo({ ...base, interval: 'year', seats: 3, cancelAtPeriodEnd: true, graceUntil: '2027-01-01T00:00:00.000Z', downgraded: { from: 'team', reason: 'grace_expired' }, readOnly: { storage: true, message: 'Nur lesen' }, yearlyDiscountPercent: 20 })
+    expect(full).toMatchObject({ interval: 'year', seats: 3, cancelAtPeriodEnd: true, graceUntil: '2027-01-01T00:00:00.000Z', downgraded: { from: 'team' }, readOnly: { storage: true }, yearlyDiscountPercent: 20 })
   })
 })
 
@@ -385,7 +402,7 @@ describe('Link übernehmen (link-import)', () => {
       threads: [{ id: 't', title: 'Faden', messages: [{ role: 'user', text: 'Frage', at: '2026-12-01T09:00:00.000Z' }, { role: 'assistant', text: 'Antwort', at: '2026-12-01T09:05:00.000Z' }] }]
     }
     const r = importSnapshot(d.repo, d.dataDir, snap)
-    expect(r).toEqual({ projectId: expect.any(String), name: 'Kopie', threads: 1, messages: 2 })
+    expect(r).toEqual({ projectId: expect.any(String), name: 'Kopie', threads: 1, messages: 2, docs: 0, designs: 0 })
     const th = d.repo.listThreads(r.projectId)[0]
     expect(th).toMatchObject({ title: 'Faden', status: 'done' })
     expect(d.repo.listMessages(r.projectId, th.id).map((m) => [m.role, m.content, m.createdAt])).toEqual([

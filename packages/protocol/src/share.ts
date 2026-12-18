@@ -260,5 +260,26 @@ function checkSnapshot(snap: LinkSnapshot): LinkSnapshot {
     for (const m of t.messages)
       if (!m || typeof m.text !== 'string' || typeof m.at !== 'string' || (m.role !== 'user' && m.role !== 'assistant')) throw new Error('Unbekanntes Format der Momentaufnahme')
   }
+  const bad = (): never => {
+    throw new Error('Unbekanntes Format der Momentaufnahme')
+  }
+  const str = (v: unknown): boolean => typeof v === 'string'
+  const num = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v)
+  if (snap.scope !== undefined && !['project', 'thread', 'doc', 'design'].includes(snap.scope)) bad()
+  if (snap.docs !== undefined) {
+    if (!Array.isArray(snap.docs)) bad()
+    for (const d of snap.docs) if (!d || !str(d.id) || !str(d.title) || !str(d.markdown) || !str(d.updatedAt)) bad()
+  }
+  if (snap.designs !== undefined) {
+    if (!Array.isArray(snap.designs)) bad()
+    for (const d of snap.designs) {
+      if (!d || !str(d.id) || !str(d.title) || !Array.isArray(d.boards)) bad()
+      if (d.mode !== undefined && d.mode !== 'slides' && d.mode !== 'canvas' && d.mode !== 'whiteboard') bad()
+      if ((d.notes !== undefined && !Array.isArray(d.notes)) || (d.whiteboard !== undefined && !str(d.whiteboard))) bad()
+      if (d.imagesOmitted !== undefined && !num(d.imagesOmitted)) bad()
+      for (const b of d.boards)
+        if (!b || !str(b.id) || !str(b.name) || !str(b.html) || !num(b.width) || !num(b.height) || (b.group !== null && !str(b.group))) bad()
+    }
+  }
   return snap
 }

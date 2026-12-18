@@ -1,12 +1,22 @@
-// Stripe – nur Gerüst hinter der BillingProvider-Schnittstelle. Fertig ist die Webhook-Signaturprüfung nach Stripes
-// Schema (Kopf „Stripe-Signature: t=<Sekunden>,v1=<hex>“, HMAC-SHA256 über „<t>.<Rohbody>“, Toleranz) und die Abbildung
-// der Ereignisse. Checkout und Portal rufen (noch) nicht die Stripe-API auf – siehe README „Stufen und Bezahlen“.
+// Stripe hinter der BillingProvider-Schnittstelle: Checkout Session, Kundenportal, Plätze (anteilig), Kündigung zum
+// Periodenende, Webhook-Signaturprüfung nach Stripes Schema (Kopf „Stripe-Signature: t=<Sekunden>,v1=<hex>“, HMAC-SHA256
+// über „<t>.<Rohbody>“, Toleranz) und die Abbildung der Ereignisse. Aufrufe über stripe-api.ts (fetch injizierbar).
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Tier } from '@alraune/protocol'
 import { HttpError } from '../http'
 import { WebhookSignatureError } from './errors'
-import { TIERS } from './plans'
-import { header, type BillingEvent, type BillingProvider, type CheckoutRequest, type PortalRequest, type SubscriptionStatus } from './provider'
+import { planFor, TIERS, type BillingInterval, type Plan, type ProrationBehavior } from './plans'
+import {
+  header,
+  type BillingEvent,
+  type BillingProvider,
+  type CheckoutRequest,
+  type InvoiceInfo,
+  type PortalRequest,
+  type SubscriptionRef,
+  type SubscriptionStatus,
+} from './provider'
+import { StripeApi, type FetchLike } from './stripe-api'
 
 /** Stripes Standard-Toleranz: 5 Minuten */
 export const SIGNATURE_TOLERANCE_S = 300
@@ -46,17 +56,56 @@ const STATUS: Record<string, SubscriptionStatus> = {
   past_due: 'past_due',
   unpaid: 'past_due',
   incomplete: 'past_due',
+  paused: 'past_due',
   canceled: 'canceled',
   incomplete_expired: 'canceled',
 }
 
 type Obj = Record<string, unknown>
-const obj = (v: unknown): Obj => (v && typeof v === 'object' ? (v as Obj) : {})
+const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {})
 const s = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const ms = (v: unknown): number | null => (num(v) === null ? null : (v as number) * 1000)
 const tierOf = (v: unknown): Tier | null => (TIERS.includes(v as Tier) ? (v as Tier) : null)
+const intervalOf = (v: unknown): BillingInterval | null => (v === 'month' || v === 'year' ? v : null)
+/** Stripe liefert IDs verknüpfter Objekte als Zeichenkette oder – expandiert – als Objekt mit id */
+const ref = (v: unknown): string | null => s(v) ?? s(obj(v).id)
+
+/** Abo-Felder: neuere API-Versionen tragen die Periode am Abo-Posten statt am Abo */
+function subscriptionFields(o: Obj): Pick<BillingEvent, 'renewsAt' | 'seats' | 'interval' | 'cancelAtPeriodEnd'> {
+  const item = obj((obj(o.items).data as unknown[] | undefined)?.[0])
+  const price = obj(item.price)
+  return {
+    renewsAt: ms(o.current_period_end) ?? ms(item.current_period_end),
+    seats: num(item.quantity) ?? num(o.quantity),
+    interval: intervalOf(obj(price.recurring).interval) ?? intervalOf(obj(obj(o.plan)).interval),
+    cancelAtPeriodEnd: o.cancel_at_period_end === true,
+  }
+}
+
+function invoiceOf(o: Obj, failed: boolean): InvoiceInfo | null {
+  const id = s(o.id)
+  if (!id) return null
+  const line = obj((obj(o.lines).data as unknown[] | undefined)?.[0])
+  const period = obj(line.period)
+  const taxes = Array.isArray(o.total_taxes) ? (o.total_taxes as unknown[]).reduce<number>((a, t) => a + (num(obj(t).amount) ?? 0), 0) : num(o.tax)
+  const paid = o.status === 'paid'
+  return {
+    id,
+    number: s(o.number),
+    status: paid ? 'paid' : failed ? 'failed' : o.status === 'void' ? 'void' : 'open',
+    amountCents: (paid ? num(o.amount_paid) : num(o.amount_due)) ?? num(o.total) ?? 0,
+    taxCents: taxes,
+    currency: (s(o.currency) ?? 'eur').toUpperCase(),
+    periodStart: ms(period.start) ?? ms(o.period_start),
+    periodEnd: ms(period.end) ?? ms(o.period_end),
+    url: s(o.hosted_invoice_url),
+    createdAt: ms(o.created) ?? 0,
+  }
+}
 
 /** Stripe-Ereignis → BillingEvent. Erwartet metadata.accountId und metadata.tier am Checkout bzw. Abo (setzt createCheckout). */
-export function mapStripeEvent(evt: Obj): BillingEvent | null {
+export function mapStripeEvent(evt: Obj, plans: Plan[] = []): BillingEvent | null {
   const id = s(evt.id)
   const type = s(evt.type)
   const o = obj(obj(evt.data).object)
@@ -67,39 +116,158 @@ export function mapStripeEvent(evt: Obj): BillingEvent | null {
     const accountId = s(o.client_reference_id) ?? s(meta.accountId)
     const tier = tierOf(meta.tier)
     if (!accountId || !tier) return null
-    return { id, type: 'checkout.completed', accountId, tier, status: 'active', providerRef: s(o.subscription), renewsAt: null, createdAt }
+    // asynchrone Zahlarten (z. B. SEPA): erst das Abo-Ereignis entscheidet über den Status
+    if (o.payment_status === 'unpaid') return null
+    return {
+      id,
+      type: 'checkout.completed',
+      accountId,
+      tier,
+      status: 'active',
+      providerRef: ref(o.subscription),
+      customerRef: ref(o.customer),
+      renewsAt: null,
+      createdAt,
+      interval: intervalOf(meta.interval),
+      seats: Number(meta.seats) > 0 ? Number(meta.seats) : null,
+      cancelAtPeriodEnd: false,
+    }
   }
   if (type === 'customer.subscription.updated' || type === 'customer.subscription.created' || type === 'customer.subscription.deleted') {
     const accountId = s(meta.accountId)
-    const tier = tierOf(meta.tier)
+    // Stufe aus der Preis-ID (Wechsel im Kundenportal ändert die Metadaten nicht), sonst aus den Metadaten
+    const priceId = s(obj(obj((obj(o.items).data as unknown[] | undefined)?.[0]).price).id)
+    const byPrice = priceId ? plans.find((p) => p.stripePriceMonthly === priceId || p.stripePriceYearly === priceId)?.tier : undefined
+    const tier = byPrice ?? tierOf(meta.tier)
     if (!accountId || !tier) return null
     const deleted = type === 'customer.subscription.deleted'
     const status = deleted ? 'canceled' : (STATUS[s(o.status) ?? ''] ?? 'past_due')
-    const end = typeof o.current_period_end === 'number' ? o.current_period_end * 1000 : null
-    return { id, type: status === 'canceled' ? 'subscription.canceled' : 'subscription.updated', accountId, tier, status, providerRef: s(o.id), renewsAt: end, createdAt }
+    return {
+      id,
+      type: status === 'canceled' ? 'subscription.canceled' : 'subscription.updated',
+      accountId,
+      tier,
+      status,
+      providerRef: s(o.id),
+      customerRef: ref(o.customer),
+      createdAt,
+      ...subscriptionFields(o),
+      ...(deleted ? { cancelAtPeriodEnd: false } : {}),
+    }
+  }
+  if (type === 'invoice.paid' || type === 'invoice.payment_succeeded' || type === 'invoice.payment_failed') {
+    // Abo und Konto: je nach API-Version direkt am Beleg oder unter parent.subscription_details
+    const details = obj(o.subscription_details)
+    const parentDetails = obj(obj(o.parent).subscription_details)
+    const subMeta = { ...obj(parentDetails.metadata), ...obj(details.metadata) }
+    const providerRef = ref(o.subscription) ?? ref(parentDetails.subscription)
+    if (!providerRef) return null // Einzelrechnung ohne Abo – für uns ohne Bedeutung
+    const failed = type === 'invoice.payment_failed'
+    return {
+      id,
+      type: failed ? 'payment.failed' : 'payment.succeeded',
+      accountId: s(subMeta.accountId),
+      tier: null,
+      status: null,
+      providerRef,
+      customerRef: ref(o.customer),
+      renewsAt: null,
+      createdAt,
+      invoice: invoiceOf(o, failed),
+    }
   }
   return null
 }
 
+export interface StripeOptions {
+  secretKey: string | null
+  webhookSecret: string | null
+  plans: Plan[]
+  automaticTax: boolean
+  proration: ProrationBehavior
+  /** nur Tests: lokaler Nachbau statt api.stripe.com */
+  fetch?: FetchLike
+  apiBase?: string
+}
+
 export class StripeProvider implements BillingProvider {
   readonly name = 'stripe' as const
+  private readonly api: StripeApi | null
+
   constructor(
-    private readonly opts: { secretKey: string | null; webhookSecret: string | null },
+    private readonly opts: StripeOptions,
     private readonly now: () => number,
-  ) {}
-
-  private notReady(): never {
-    if (!this.opts.secretKey) throw new HttpError(503, 'conflict', 'Stripe ist nicht konfiguriert (STRIPE_SECRET_KEY fehlt)')
-    // Gerüst: der Aufruf der Stripe-API (Checkout Session / Billing Portal) ist noch nicht gebaut
-    throw new HttpError(503, 'conflict', 'Stripe-Anbindung ist noch nicht fertig – Checkout und Portal fehlen')
+  ) {
+    this.api = opts.secretKey ? new StripeApi(opts.secretKey, opts.fetch, opts.apiBase) : null
   }
 
-  async createCheckout(_req: CheckoutRequest): Promise<{ url: string }> {
-    return this.notReady()
+  private client(): StripeApi {
+    if (!this.api) throw new HttpError(503, 'conflict', 'Stripe ist nicht konfiguriert (STRIPE_SECRET_KEY fehlt)')
+    return this.api
   }
 
-  async createPortal(_req: PortalRequest): Promise<{ url: string }> {
-    return this.notReady()
+  private priceId(tier: Tier, interval: BillingInterval): string {
+    const plan = planFor(this.opts.plans, tier)
+    const id = plan ? (interval === 'year' ? plan.stripePriceYearly : plan.stripePriceMonthly) : null
+    if (!id) throw new HttpError(503, 'conflict', `Für ${plan?.name ?? tier} (${interval === 'year' ? 'jährlich' : 'monatlich'}) ist keine Stripe-Preis-ID hinterlegt (TIERS_JSON)`)
+    return id
+  }
+
+  async createCheckout(req: CheckoutRequest): Promise<{ url: string }> {
+    const api = this.client()
+    const price = this.priceId(req.tier, req.interval)
+    const meta = { accountId: req.accountId, tier: req.tier, interval: req.interval, seats: String(req.seats) }
+    const tax = this.opts.automaticTax
+    const session = await api.request('POST', '/v1/checkout/sessions', {
+      mode: 'subscription',
+      line_items: [{ price, quantity: req.seats }],
+      client_reference_id: req.accountId,
+      ...(req.customerRef ? { customer: req.customerRef } : { customer_email: req.email }),
+      success_url: `${req.baseUrl}/billing/return?status=success`,
+      cancel_url: `${req.baseUrl}/billing/return?status=cancel`,
+      metadata: meta,
+      subscription_data: { metadata: meta },
+      allow_promotion_codes: true,
+      // EU-Umsatzsteuer: Stripe Tax berechnet sie aus der Rechnungsadresse; Firmen geben die USt-IdNr. an (Reverse Charge)
+      ...(tax
+        ? {
+            automatic_tax: { enabled: true },
+            billing_address_collection: 'required',
+            tax_id_collection: { enabled: true },
+            ...(req.customerRef ? { customer_update: { address: 'auto', name: 'auto' } } : {}),
+          }
+        : {}),
+    })
+    const url = s(session.url)
+    if (!url) throw new HttpError(502, 'conflict', 'Stripe hat keine Zahlungsseite geliefert')
+    return { url }
+  }
+
+  async createPortal(req: PortalRequest): Promise<{ url: string }> {
+    if (!req.customerRef) throw new HttpError(409, 'conflict', 'Zu diesem Abo ist kein Stripe-Kunde bekannt')
+    const portal = await this.client().request('POST', '/v1/billing_portal/sessions', { customer: req.customerRef, return_url: `${req.baseUrl}/billing/return?status=portal` })
+    const url = s(portal.url)
+    if (!url) throw new HttpError(502, 'conflict', 'Stripe hat keine Verwaltungsseite geliefert')
+    return { url }
+  }
+
+  async updateSeats(sub: SubscriptionRef, seats: number): Promise<void> {
+    const api = this.client()
+    if (!sub.providerRef) throw new HttpError(409, 'conflict', 'Kein laufendes Abo beim Zahlungsanbieter')
+    const current = await api.request('GET', `/v1/subscriptions/${encodeURIComponent(sub.providerRef)}`)
+    const item = ref((obj(current.items).data as unknown[] | undefined)?.[0])
+    if (!item) throw new HttpError(502, 'conflict', 'Abo beim Zahlungsanbieter hat keinen Posten')
+    await api.request(
+      'POST',
+      `/v1/subscriptions/${encodeURIComponent(sub.providerRef)}`,
+      { items: [{ id: item, quantity: seats }], proration_behavior: this.opts.proration, metadata: { seats: String(seats) } },
+      `seats-${sub.providerRef}-${seats}-${Math.floor(this.now() / 60_000)}`,
+    )
+  }
+
+  async setCancelAtPeriodEnd(sub: SubscriptionRef, cancel: boolean): Promise<void> {
+    if (!sub.providerRef) throw new HttpError(409, 'conflict', 'Kein laufendes Abo beim Zahlungsanbieter')
+    await this.client().request('POST', `/v1/subscriptions/${encodeURIComponent(sub.providerRef)}`, { cancel_at_period_end: cancel })
   }
 
   async parseWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): Promise<BillingEvent | null> {
@@ -111,6 +279,6 @@ export class StripeProvider implements BillingProvider {
     } catch {
       throw new HttpError(400, 'invalid', 'Webhook ist kein gültiges JSON')
     }
-    return mapStripeEvent(obj(evt))
+    return mapStripeEvent(obj(evt), this.opts.plans)
   }
 }

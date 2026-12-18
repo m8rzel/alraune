@@ -3,6 +3,7 @@
 // Grundsatz bleibt: der Server sieht keine Inhalte und keine Titel. Namen von Organisationen und Teams sind
 // verschlossen (meta, mit dem Bereichs-Schlüssel); E-Mail-Adressen und Rollen sieht er.
 
+import { b64, sodium, utf8 } from './sodium'
 import type { PublicIdentityWire, SpaceRole } from './wire'
 
 // =====================================================================
@@ -115,7 +116,7 @@ export interface ObjectMove { space: string; wrappedKey: string; keyVersion: num
  */
 export interface LinkWire { id: string; object: string; size: number; createdAt: string; updatedAt: string; expiresAt: string | null }
 
-/** Inhalt der Momentaufnahme (JSON, verschlossen). Nur Texte, keine Pfade. */
+/** Inhalt der Momentaufnahme (JSON, verschlossen). Texte, Docs, Board-HTML – keine Pfade. */
 export interface LinkSnapshot {
   v: 1
   title: string
@@ -123,6 +124,47 @@ export interface LinkSnapshot {
   threads: { id: string; title: string; messages: { role: 'user' | 'assistant'; text: string; at: string }[] }[]
   /** „Als Kopie teilen“: nur ein Thread, gedacht zum Übernehmen in die eigene App (die Web-Ansicht hebt das hervor) */
   copy?: true
+  /** Was der Link zeigt (fehlt bei älteren Links: Projekt bzw. mit copy ein Thread) */
+  scope?: LinkScope
+  /** Markdown-Docs (nur, wenn welche dabei sind) */
+  docs?: LinkDoc[]
+  /** Designs: Manifest-Auszug und Board-HTML (nur, wenn welche dabei sind). Die Web-Ansicht zeigt Boards nur in <iframe sandbox>. */
+  designs?: LinkDesign[]
+}
+
+export type LinkScope = 'project' | 'thread' | 'doc' | 'design'
+
+export interface LinkDoc {
+  id: string
+  title: string
+  /** Markdown-Text, lokale Pfade auf den Dateinamen gekürzt */
+  markdown: string
+  updatedAt: string
+}
+
+export interface LinkDesignBoard {
+  id: string
+  name: string
+  group: string | null
+  width: number
+  height: number
+  x?: number
+  y?: number
+  /** Board-HTML; eigene Bilder als data:-Adresse eingebettet oder durch einen Platzhalter ersetzt (docs/KRYPTO.md) */
+  html: string
+}
+
+export interface LinkDesign {
+  id: string
+  title: string
+  mode?: 'slides' | 'canvas' | 'whiteboard'
+  boards: LinkDesignBoard[]
+  /** Whiteboard-Elemente (Form wie DesignNote der App; beim Übernehmen erneut geprüft) */
+  notes?: unknown[]
+  /** Whiteboard als fertige, skriptfreie Seite (nur für die Web-Ansicht) */
+  whiteboard?: string
+  /** Bilder, die wegen der Grenzen nur als Platzhalter dabei sind */
+  imagesOmitted?: number
 }
 
 // =====================================================================
@@ -140,12 +182,19 @@ export interface TierLimits {
   orgs: boolean
   /** Plätze je Organisation (team/enterprise) */
   seats: number | null
+  /** größte einzelne Datei (Anhang) in Byte; null = nur die Server-Grenze BLOB_MAX_BYTES. Ältere Server: fehlt */
+  fileBytes?: number | null
 }
 /**
  * GET  /v1/billing → BillingWire. Selbst gehostet: { hosted:false, tier:'enterprise', limits: alles null/true }.
  * POST /v1/billing/checkout { tier, interval } → { url } (Zahlungsseite des Anbieters; Attrappe: /billing/mock/<id>)
  * POST /v1/billing/portal → { url } (Abo verwalten/kündigen)
  * POST /v1/billing/webhook OHNE Anmeldung – vom Anbieter; Signatur geprüft (Attrappe: HMAC mit BILLING_MOCK_SECRET)
+ * POST /v1/billing/seats { seats } → BillingWire (Plätze eines Abos je Person ändern, anteilig abgerechnet)
+ * POST /v1/billing/cancel → BillingWire (Kündigung zum Periodenende);  POST /v1/billing/resume → BillingWire (zurücknehmen)
+ * GET  /v1/billing/invoices → InvoiceWire[] (neueste zuerst)
+ * Schonfrist: eine fehlgeschlagene Zahlung lässt die Stufe bis graceUntil bestehen, danach gilt free (downgraded).
+ * Über einer Grenze (z. B. Speicher nach Herabstufung) ist das Konto nur lesend: Lesen/Export geht, neues Schreiben → 402.
  * Grenzen werden serverseitig durchgesetzt → 402 { code:'limit', error } mit Klartext („Free erlaubt 2 Geräte“).
  * Preise und Grenzen stehen in der Server-Konfiguration (TIERS_JSON), nie im Code der App.
  */
@@ -162,8 +211,38 @@ export interface BillingWire {
    */
   usage: { devices: number; storageBytes: number; storageLogBytes?: number; storageFileBytes?: number; links: number }
   /** Preise in ganzen Währungseinheiten (8 = 8 €), null = auf Anfrage */
-  plans: { tier: Tier; name: string; priceMonthly: number | null; priceYearly: number | null; currency: string; limits: TierLimits }[]
+  plans: { tier: Tier; name: string; priceMonthly: number | null; priceYearly: number | null; currency: string; limits: TierLimits; perSeat?: boolean }[]
   provider: 'mock' | 'stripe' | 'none'
+  // ---- ab Bezahlen-Ausbau; ältere Server liefern diese Felder nicht ----
+  /** gebuchter Zeitraum */
+  interval?: 'month' | 'year' | null
+  /** gebuchte Plätze (Stufen je Person) */
+  seats?: number | null
+  /** gekündigt zum Periodenende (renewsAt = Ende); bis dahin gilt die Stufe */
+  cancelAtPeriodEnd?: boolean
+  /** Zahlung fehlgeschlagen: Stufe gilt bis zu diesem Zeitpunkt weiter (ISO) */
+  graceUntil?: string | null
+  /** Stufe wurde herabgesetzt, obwohl ein Abo besteht: Schonfrist abgelaufen bzw. Periode nach Kündigung vorbei */
+  downgraded?: { from: Tier; reason: 'grace_expired' | 'period_ended' } | null
+  /** über einer Grenze: nur Lesen und Export, neues Schreiben wird abgelehnt */
+  readOnly?: { storage: boolean; message: string } | null
+  /** Rabatt für jährliche Zahlung in Prozent (Anzeige) */
+  yearlyDiscountPercent?: number
+}
+
+export interface InvoiceWire {
+  id: string
+  number: string | null
+  status: 'paid' | 'open' | 'failed' | 'void'
+  /** Beträge in Cent */
+  amount: number
+  tax: number | null
+  currency: string
+  createdAt: string
+  periodStart: string | null
+  periodEnd: string | null
+  /** Rechnung beim Anbieter (Stripe: hosted_invoice_url); Attrappe: null */
+  url: string | null
 }
 
 // =====================================================================
@@ -242,6 +321,56 @@ export interface OrgDetailWire extends OrgWire {
 
 /** Live-Kanal: zusätzliche Meldungen */
 export type LiveShareMessage =
-  | { type: 'spaces'; reason: 'member' | 'rotate' | 'move' }
+  | { type: 'spaces'; reason: 'member' | 'rotate' | 'move' | 'rights' }
   | { type: 'orgs' }
   | { type: 'billing' }
+
+// =====================================================================
+// Rechte je Artefakt (Doc, Design, Whiteboard) innerhalb eines geteilten Projekts
+// =====================================================================
+
+/**
+ * Docs, Designs und Whiteboards liegen als Yjs-Einträge im Log ihres Projekts (wire.ts, COMPACTABLE_PREFIX). Damit der
+ * Server das Schreiben an einem einzelnen Artefakt sperren kann, trägt jede Yjs-Kennung eine Artefakt-Marke:
+ *   ARTIFACT_ENTRY_PREFIX + tag (22 Zeichen) + hash (22 Zeichen)
+ *   tag = base64url(BLAKE2b-128("alraune-artifact-v1\n" + Objekt-ID + "\n" + doc))   (doc: 'doc:<id>' | 'design:<id>')
+ * Die Marke ist ohne Schlüssel berechnet (sie bleibt über Schlüsselwechsel gleich); der Server erfährt daraus, welche
+ * Einträge zum selben Artefakt gehören (nicht zu welchem: die IDs sind zufällig, ~71 Bit). Die Kennung ist Teil der AAD
+ * (`<objekt-id>/<eintrag-id>`), und Empfänger prüfen tag == artifactTag(Objekt, doc des Inhalts) – eine falsche oder
+ * fehlende Marke an einem eingeschränkten Artefakt wird verworfen.
+ *
+ * Rechte sind nur Einschränkungen nach unten (nie mehr als die Rolle im Bereich) und gelten nur für editor; owner und
+ * admin verwalten sie und sind nicht einschränkbar. account '*' = alle Mitglieder mit Schreibrecht (außer owner/admin).
+ *   GET /v1/objects/:id/rights → ArtifactRightWire[]  (Mitglieder; wer nicht verwaltet, sieht nur eigene und '*')
+ *   PUT /v1/objects/:id/rights { tag, account, role: 'viewer' | 'commenter' | null } → ArtifactRightWire[]
+ *       nur owner/admin; null hebt die Einschränkung auf
+ * Beim Anhängen (POST …/log) und Verdichten (POST …/compact) lehnt der Server Einträge mit einer Marke ab, an der das
+ * Konto nur lesen/kommentieren darf (403). Wer an irgendeinem Artefakt des Objekts eingeschränkt ist, darf keine
+ * Yjs-Einträge ohne Marke (ältere Clients) anhängen oder verdichten.
+ *
+ * Lesen lässt sich so NICHT einschränken: Wer das Projekt hat, hat den Inhalts-Schlüssel und kann jedes Artefakt
+ * entschlüsseln. Nur ein eigener Bereich (eigenes Projekt) oder ein Lese-Link gibt einem Artefakt einen eigenen Schlüssel.
+ */
+export const ARTIFACT_ENTRY_PREFIX = 'yjs-a'
+export const ARTIFACT_TAG_LEN = 22
+export type ArtifactRole = 'viewer' | 'commenter'
+export const ARTIFACT_ALL = '*'
+export interface ArtifactRightWire { tag: string; account: string; role: ArtifactRole }
+const TAG_RE = /^[A-Za-z0-9_-]{22}$/
+
+/** Marke eines Artefakts (siehe oben) */
+export async function artifactTag(objectId: string, doc: string): Promise<string> {
+  const s = await sodium()
+  return b64(s.crypto_generichash(16, utf8(`alraune-artifact-v1\n${objectId}\n${doc}`), null))
+}
+/** Yjs-Kennung mit Marke */
+export function artifactEntryId(tag: string, hash: string): string {
+  return ARTIFACT_ENTRY_PREFIX + tag + hash
+}
+/** Marke aus einer Eintrags-Kennung; null bei Kennungen ohne Marke (ältere Clients, gewöhnliche Datensätze) */
+export function artifactTagOf(entryId: string): string | null {
+  if (!entryId.startsWith(ARTIFACT_ENTRY_PREFIX) || entryId.length !== ARTIFACT_ENTRY_PREFIX.length + 2 * ARTIFACT_TAG_LEN) return null
+  const tag = entryId.slice(ARTIFACT_ENTRY_PREFIX.length, ARTIFACT_ENTRY_PREFIX.length + ARTIFACT_TAG_LEN)
+  return TAG_RE.test(tag) ? tag : null
+}
+export const isArtifactTag = (v: unknown): v is string => typeof v === 'string' && TAG_RE.test(v)

@@ -89,5 +89,25 @@ export const migrations: FeatureMigration[] = [
       );
       CREATE INDEX IF NOT EXISTS sync_crdt_entries_doc ON sync_crdt_entries(object_id, doc_key, seq);
     `
+  },
+  {
+    name: 'sync-4-design-assets',
+    sql: `
+      -- Dateien von Designs (Bilder, Schriften …) im Abgleich: je Design und Pfad im Versionsordner die Prüfsumme und der
+      -- Verweis auf die verschlüsselte Datei beim Server (Schlüssel wie in sync_files). stat = Größe:Änderungszeit der
+      -- Datei, als sie gehasht wurde; leer = vom Abgleich erwartet, aber noch nicht hier (wird geholt, Platzhalter).
+      CREATE TABLE IF NOT EXISTS sync_design_assets (
+        artifact_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        stat TEXT NOT NULL DEFAULT '',
+        blob_id TEXT NOT NULL,
+        file_key TEXT NOT NULL,
+        part_size INTEGER NOT NULL,
+        PRIMARY KEY (artifact_id, path)
+      );
+      CREATE INDEX IF NOT EXISTS sync_design_assets_sha ON sync_design_assets(sha256);
+    `
   }
 ]

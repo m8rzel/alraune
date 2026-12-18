@@ -196,6 +196,8 @@ export interface DesignView {
   draft?: boolean
   /** Projekt des Designs (Anzeige „Gerade auch bearbeitet von …“) */
   projectId?: string
+  /** Geteiltes Projekt, Rechte je Artefakt: hier nur lesen bzw. kommentieren (current ist dann false) */
+  locked?: 'viewer' | 'commenter'
   /** Nur in der Antwort auf eine Änderung: sie beruhte auf einem überholten Stand und wurde zusammengeführt */
   merge?: DesignMergeInfo
 }

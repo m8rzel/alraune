@@ -13,11 +13,15 @@ export const PG_URL = process.env.ALRAUNE_TEST_PG || ''
 export class TestMailer implements Mailer {
   readonly codes = new Map<string, string>()
   readonly invites: { email: string; invitedBy: string }[] = []
+  readonly magicLinks = new Map<string, string>()
   async sendLoginCode(email: string, code: string): Promise<void> {
     this.codes.set(email, code)
   }
   async sendInvite(email: string, invitedBy: string): Promise<void> {
     this.invites.push({ email, invitedBy })
+  }
+  async sendMagicLink(email: string, url: string): Promise<void> {
+    this.magicLinks.set(email, url)
   }
 }
 

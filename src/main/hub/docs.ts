@@ -2,6 +2,7 @@
 import type { HubDoc, HubDocComment, HubDocVersion } from '@shared/api/hub'
 import { emitUi, internal } from '../bus'
 import { mergeText } from '../sync/collab-model'
+import { assertArtifactWritable } from '../sync/artifact-guard'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { getDispatcher } from './dispatch'
@@ -79,6 +80,7 @@ export function createDoc(projectId: string, title: string, content = ''): HubDo
  */
 export function saveDoc(docId: string, patch: { content?: string; title?: string; baseVersion?: number }, author = 'user'): HubDoc {
   const cur = getDoc(docId)
+  assertArtifactWritable(cur.projectId, `doc:${docId}`)
   const base =
     patch.baseVersion !== undefined && patch.baseVersion < cur.version
       ? (db().prepare('SELECT title, content FROM hub_doc_versions WHERE doc_id = ? AND version = ?').get(docId, patch.baseVersion) as { title: string; content: string } | undefined)

@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { buildApp } from './app'
 import { describeBlobConfig } from './blob'
 import { loadConfig } from './config'
+import { DEV_MAIL } from './log'
 import { createMailer } from './mailer'
 import { openStore } from './store/sql-store'
 
@@ -10,7 +11,8 @@ async function main(): Promise<void> {
   const config = loadConfig()
   const store = await openStore(config)
   let app: FastifyInstance | null = null
-  const mailer = createMailer(config, { info: (m) => app?.log.info(m) })
+  // MAIL_MODE=log schreibt Codes bewusst ins Log (Kennzeichen DEV_MAIL: sonst entfernt die Bereinigung die Adresse)
+  const mailer = createMailer(config, { info: (m) => app?.log.info({ [DEV_MAIL]: true }, m) })
   app = await buildApp({ config, store, mailer, logger: { level: process.env.LOG_LEVEL || 'info' } })
   app.addHook('onClose', async () => store.close())
 
@@ -30,6 +32,7 @@ async function main(): Promise<void> {
     if (config.oidc.trustUnverifiedEmail) app.log.warn('OIDC_TRUST_UNVERIFIED_EMAIL=true – nur bei einem Anbieter, der E-Mail-Adressen selbst verwaltet')
   }
   if (config.allowedEmails.length > 0) app.log.info(`Anmeldung nur für ${config.allowedEmails.length} Einträge aus ALLOWED_EMAILS`)
+  if (config.minAppVersion) app.log.info(`Älteste angenommene App-Version: ${config.minAppVersion}`)
   if (config.trustProxy !== false) app.log.info(`TRUST_PROXY: ${Array.isArray(config.trustProxy) ? config.trustProxy.join(', ') : `${config.trustProxy} Stufe(n)`}`)
 
   const stop = async (sig: string): Promise<void> => {

@@ -44,11 +44,24 @@ export interface ShareLink {
   /** Nur dieser Thread als Kopie (sonst das ganze Projekt); nur auf dem anlegenden Gerät bekannt */
   threadId?: string | null
   threadTitle?: string | null
+  /** Was der Link zeigt, wenn nicht das ganze Projekt (Thread, Doc oder Design); nur auf dem anlegenden Gerät bekannt. title null: inzwischen gelöscht */
+  target?: { kind: LinkTargetKind; id: string; title: string | null } | null
+}
+
+/** Einzelnes Ziel eines Lese-Links (sonst das ganze Projekt) */
+export type LinkTargetKind = 'thread' | 'doc' | 'design'
+export interface LinkTarget {
+  kind: LinkTargetKind
+  id: string
+}
+/** Auswahl im Teilen-Dialog: Threads, Docs und Designs des Projekts */
+export interface LinkTargetOption extends LinkTarget {
+  title: string
 }
 
 /** Ergebnis von „Aus Link übernehmen“: neues lokales Projekt oder Rückfrage nach dem Passwort */
 export type LinkImportResult =
-  | { status: 'imported'; projectId: string; title: string; threads: number; messages: number }
+  | { status: 'imported'; projectId: string; title: string; threads: number; messages: number; docs?: number; designs?: number }
   | { status: 'password'; wrong: boolean }
 
 /** Warum ein geteiltes Projekt hier noch nicht lesbar ist: Schlüssel fehlt, bis jemand ihn freigibt */
@@ -98,9 +111,35 @@ export interface BillingInfo {
   limits: PlanLimits
   /** storageLogBytes/storageFileBytes: Aufteilung des Speichers (fehlt bei älteren Servern) */
   usage: { devices: number; storageBytes: number; storageLogBytes?: number; storageFileBytes?: number; links: number }
-  plans: { tier: Tier; name: string; priceMonthly: number | null; priceYearly: number | null; currency: string; limits: PlanLimits }[]
+  plans: { tier: Tier; name: string; priceMonthly: number | null; priceYearly: number | null; currency: string; limits: PlanLimits; perSeat?: boolean }[]
   /** 'mock' = Attrappe (Entwicklung), es fließt kein Geld */
   provider: 'mock' | 'stripe' | 'none'
+  /** Die folgenden Felder fehlen bei älteren Servern (dann null/false) */
+  interval: 'month' | 'year' | null
+  seats: number | null
+  /** gekündigt zum Periodenende (renewsAt = letzter Tag) */
+  cancelAtPeriodEnd: boolean
+  /** Zahlung fehlgeschlagen: Stufe gilt bis dahin weiter */
+  graceUntil: string | null
+  /** Stufe herabgesetzt: Schonfrist abgelaufen bzw. Periode nach Kündigung vorbei */
+  downgraded: { from: Tier; reason: 'grace_expired' | 'period_ended' } | null
+  /** über einer Grenze: nur Lesen und Export */
+  readOnly: { storage: boolean; message: string } | null
+  yearlyDiscountPercent: number | null
+}
+
+export interface BillingInvoice {
+  id: string
+  number: string | null
+  status: 'paid' | 'open' | 'failed' | 'void'
+  /** Cent */
+  amount: number
+  tax: number | null
+  currency: string
+  createdAt: string
+  periodStart: string | null
+  periodEnd: string | null
+  url: string | null
 }
 
 export type OrgRole = 'owner' | 'admin' | 'member'
@@ -137,6 +176,38 @@ export interface OrgDetail extends OrgSummary {
 /** orgName ist vor dem Annehmen null: der Name ist mit dem Schlüssel der Organisation verschlossen */
 export interface IncomingInvite { id: string; orgName: string | null; role: OrgRole; invitedBy: string; expiresAt: string }
 
+/**
+ * Rechte an einem einzelnen Doc, Design oder Whiteboard eines geteilten Projekts (nur Einschränkungen nach unten).
+ * Durchgesetzt wird nur das Bearbeiten (der Server nimmt Änderungen nicht an). Lesen lässt sich innerhalb eines
+ * Projekts nicht einschränken – alle Mitglieder haben denselben Schlüssel.
+ */
+export type ArtifactRole = 'viewer' | 'commenter'
+/** doc:<hub_docs.id> oder design:<artifacts.id> (Designs und Whiteboards) */
+export type ArtifactKey = `doc:${string}` | `design:${string}`
+export interface ArtifactRightsMember {
+  account: string
+  email: string
+  role: ShareRole
+  /** Einschränkung an diesem Artefakt (null = wie im Projekt) */
+  restricted: ArtifactRole | null
+  /** owner/admin: verwalten und sind nicht einschränkbar; Leserollen schreiben ohnehin nicht */
+  exempt: boolean
+  self: boolean
+}
+export interface ArtifactRights {
+  projectId: string
+  artifact: ArtifactKey
+  /** false: Projekt ist nicht mit Personen geteilt (nur lokal oder nur eigene Geräte) */
+  shared: boolean
+  canManage: boolean
+  myRole: ShareRole
+  /** Eigene Einschränkung (null = frei) */
+  mine: ArtifactRole | null
+  /** Einschränkung für alle Mitglieder mit Schreibrecht (außer Besitzer und Admins) */
+  everyone: ArtifactRole | null
+  members: ArtifactRightsMember[]
+}
+
 export interface ShareApi {
   // ---- Phase 2: Personen ----
   /** Teilen-Stand eines Projekts (lokal: scope 'local') */
@@ -161,9 +232,24 @@ export interface ShareApi {
   'share.localFiles': (projectId: string, threadId?: string | null) => LocalFilesInfo
   /** Harnesses, die die Organisation in diesem Projekt nicht erlaubt, mit Hinweis (leer = keine Einschränkung) */
   'share.blockedHarnesses': (projectId: string) => Partial<Record<HarnessId, string>>
+  /** Seit wann dieses Projekt nicht mehr geteilt ist (dieses Konto wurde entfernt; lokale Kopie bleibt); null = nicht betroffen */
+  'share.lostAccess': (projectId: string) => string | null
+  /** Hinweis „nicht mehr geteilt“ ausblenden: Projekt als gewöhnliches lokales Projekt behalten */
+  'share.keepLocal': (projectId: string) => boolean
+  /** Rechte an einem Doc/Design/Whiteboard (Verwaltende sehen alle Mitglieder, andere nur sich) */
+  'share.artifactRights': (projectId: string, artifact: ArtifactKey) => ArtifactRights
+  /** account: Konto oder '*' (alle mit Schreibrecht außer Besitzer/Admins); role null = wie im Projekt. Nur Besitzer/Admins */
+  'share.setArtifactRight': (projectId: string, artifact: ArtifactKey, account: string, role: ArtifactRole | null) => ArtifactRights
+  /** Ohne Netz, Stand des letzten Abgleichs: darf ich dieses Artefakt hier bearbeiten? (für Editoren) */
+  'share.artifactAccess': (projectId: string, artifact: ArtifactKey) => { restricted: ArtifactRole | null }
   // ---- Phase 2: Links ----
-  /** Lese-Link (Momentaufnahme) anlegen; expiresInDays null = ohne Ablauf; threadId = nur dieser Thread als Kopie; password optional (mind. 8 Zeichen) */
-  'share.linkCreate': (projectId: string, expiresInDays: number | null, threadId?: string | null, password?: string | null) => ShareLink
+  /**
+   * Lese-Link (Momentaufnahme) anlegen; expiresInDays null = ohne Ablauf; target: null = ganzes Projekt, Text = nur dieser Thread
+   * als Kopie (älterer Aufruf), sonst { kind, id } für einen Thread, ein Doc oder ein Design; password optional (mind. 8 Zeichen)
+   */
+  'share.linkCreate': (projectId: string, expiresInDays: number | null, target?: string | LinkTarget | null, password?: string | null) => ShareLink
+  /** Was ein Link dieses Projekts zeigen kann (Threads, Docs, Designs) */
+  'share.linkTargets': (projectId: string) => LinkTargetOption[]
   /** Momentaufnahme neu hochladen (gleiche Adresse) */
   'share.linkRefresh': (linkId: string) => ShareLink
   'share.linkDelete': (linkId: string) => boolean
@@ -176,8 +262,17 @@ export interface ShareApi {
   // ---- Phase 3: Abo ----
   'billing.get': () => BillingInfo
   /** Öffnet die Zahlungsseite im Browser; bei der Attrappe gleich auf der lokalen Testseite */
-  'billing.checkout': (tier: Tier, interval: 'month' | 'year') => { url: string }
+  'billing.checkout': (tier: Tier, interval: 'month' | 'year', seats?: number) => { url: string }
   'billing.portal': () => { url: string }
+  'billing.invoices': () => BillingInvoice[]
+  /** Plätze ändern (Stufen je Person), anteilig abgerechnet */
+  'billing.setSeats': (seats: number) => BillingInfo
+  /** Kündigung zum Periodenende setzen (true) bzw. zurücknehmen (false) */
+  'billing.cancelAtPeriodEnd': (cancel: boolean) => BillingInfo
+  /** Rechnung beim Zahlungsanbieter im Browser öffnen */
+  'billing.openInvoice': (url: string) => void
+  /** Konto-Seiten des Servers im Browser öffnen, schon angemeldet (Einmal-Link, 2 Minuten); section z. B. 'abo' */
+  'billing.account': (section?: string | null) => { url: string }
   // ---- Phase 4: Organisationen ----
   'org.list': () => OrgSummary[]
   'org.get': (orgId: string) => OrgDetail

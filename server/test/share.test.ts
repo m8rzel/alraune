@@ -279,6 +279,10 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(page.headers['content-type']).toContain('text/html')
     expect(page.headers['content-security-policy']).toContain("script-src 'self' 'wasm-unsafe-eval'")
     expect(page.headers['content-security-policy']).toContain("default-src 'self'")
+    // Board-HTML aus Designs läuft nur in <iframe sandbox srcdoc>: keine Inline-Skripte, keine eingebetteten Seiten
+    expect(page.headers['content-security-policy']).toContain("frame-src 'none'")
+    expect(page.headers['content-security-policy']).not.toMatch(/script-src[^;]*unsafe-inline/)
+    expect(page.headers['x-frame-options']).toBe('DENY')
     expect(page.headers['referrer-policy']).toBe('no-referrer')
     expect(page.body).toContain('/l/assets/link.js')
     expect(page.body).not.toMatch(/<script>|style=/)
@@ -418,8 +422,14 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   it('begrenzt den öffentlichen Link-Abruf', async () => {
     await h.close()
     h = await harness(kind, { RATE_LIMITS: 'true' })
-    for (let i = 0; i < 120; i++) expect((await req(null, 'GET', `/v1/links/${rid(16)}/body`)).statusCode).toBe(404)
-    expect((await req(null, 'GET', `/v1/links/${rid(16)}/body`)).statusCode).toBe(429)
+    // unbekannte IDs sperren schon nach LINK_MISS_MAX (Durchprobieren, ops.test.ts); die allgemeine Grenze je IP
+    // (120 je 10 Minuten) zeigt sich an einem vorhandenen Link
+    const anna = await person(h, 'anna@example.org')
+    const { object } = await sharedSpace(req, anna)
+    const lid = rid(16)
+    expect((await req(anna.s, 'POST', '/v1/links', { id: lid, object, body: 'a1.link', expiresAt: null })).statusCode).toBe(201)
+    for (let i = 0; i < 120; i++) expect((await req(null, 'GET', `/v1/links/${lid}/body`)).statusCode).toBe(200)
+    expect((await req(null, 'GET', `/v1/links/${lid}/body`)).statusCode).toBe(429)
   })
 
   it('ruft den Haken für Stufen-Grenzen auf (Mitglieder, Links)', async () => {

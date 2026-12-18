@@ -9,6 +9,7 @@ import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { Button, IconButton, Spinner, inputCls } from '../ui'
 import { useShareAct } from './shareApi'
+import { importedParts } from './shareModel'
 
 export function LinkImport() {
   const s = useStore()
@@ -44,7 +45,7 @@ export function LinkImport() {
       return
     }
     clearIncomingLink()
-    toast.success(`Als eigenes Projekt „${r.title}“ übernommen${r.threads === 0 ? '' : r.threads === 1 ? ' – mit einem Thread' : ` – mit ${r.threads} Threads`}. Es hängt nicht am Original.`)
+    toast.success(`Als eigenes Projekt „${r.title}“ übernommen${importedParts(r)}. Es hängt nicht am Original.`)
     setUrl('')
     setPassword('')
     setNeedsPassword(false)

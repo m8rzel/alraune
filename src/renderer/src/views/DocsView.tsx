@@ -13,6 +13,7 @@ import { toast } from '../lib/toast'
 import { keysOf } from '../lib/shortcuts'
 import { keyBelongsElsewhere } from '../lib/keys'
 import { confirmDialog, Select } from '../components/controls'
+import { ArtifactLockChip, ArtifactRightsButton, useArtifactLock } from '../components/share/ArtifactRights'
 
 type Side = 'comments' | 'versions'
 type Mode = 'split' | 'edit' | 'preview'
@@ -126,6 +127,8 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   const activity = useApi('sync.collabActivity', [doc.projectId], (e) => e.type === 'project.updated' && e.projectId === doc.projectId)
   const others = [...new Set((activity.data ?? []).filter((a) => a.doc === `doc:${doc.id}`).map((a) => a.by ?? 'einem anderen Gerät'))]
 
+  // Geteiltes Projekt, Rechte je Artefakt: nur lesen/kommentieren → Editor schreibgeschützt (Speichern sperrt auch der Hauptprozess)
+  const locked = useArtifactLock(doc.projectId, `doc:${doc.id}`)
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
   useEffect(() => {
@@ -137,7 +140,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   }, [doc.id, doc.version, doc.title, doc.content])
 
   const save = async () => {
-    if (!dirty) return
+    if (!dirty || locked) return
     const d = await act('hub.docs.save', doc.id, { content: draft, title, baseVersion: base.version })
     if (d) {
       setTitle(d.title)
@@ -148,12 +151,12 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
     }
   }
   // Ungespeicherten Stand beim Verlassen sichern: Fenster zu, anderes Doc, andere Ansicht
-  const pending = useRef({ id: doc.id, title, draft, dirty, onSaved, baseVersion: base.version })
-  pending.current = { id: doc.id, title, draft, dirty, onSaved, baseVersion: base.version }
+  const pending = useRef({ id: doc.id, title, draft, dirty, onSaved, baseVersion: base.version, locked: !!locked })
+  pending.current = { id: doc.id, title, draft, dirty, onSaved, baseVersion: base.version, locked: !!locked }
   useEffect(() => {
     const flush = () => {
       const p = pending.current
-      if (!p.dirty || p.id !== doc.id) return
+      if (!p.dirty || p.id !== doc.id || p.locked) return
       pending.current = { ...p, dirty: false }
       // Liste danach auffrischen, sonst zeigt das Doc beim Zurückkehren den alten Stand
       invoke('hub.docs.save', p.id, { content: p.draft, title: p.title, baseVersion: p.baseVersion })
@@ -216,7 +219,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
     <div className="flex min-h-0 min-w-0 flex-1 gap-4">
       <section className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <input aria-label="Titel" className={cx(inputCls, 'h-10 min-w-[200px] flex-1 basis-[240px] border-transparent font-display text-[20px] font-medium tracking-[-0.02em] hover:border-[#E3E1DB]')} value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input aria-label="Titel" className={cx(inputCls, 'h-10 min-w-[200px] flex-1 basis-[240px] border-transparent font-display text-[20px] font-medium tracking-[-0.02em] hover:border-[#E3E1DB]')} value={title} readOnly={!!locked} onChange={(e) => setTitle(e.target.value)} />
           <div role="group" aria-label="Ansicht" className="flex flex-none gap-1">
             {(['edit', 'split', 'preview'] as Mode[]).map((m) => (
               <button
@@ -231,9 +234,14 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
           <Button size="sm" onMouseDown={(e) => e.preventDefault()} onClick={startComment} title="Markierte Stelle kommentieren">
             <MessageSquareText size={13} /> Kommentieren
           </Button>
-          <Button size="sm" variant="primary" disabled={!dirty} onClick={() => void save()}>
-            Speichern
-          </Button>
+          {locked ? (
+            <ArtifactLockChip role={locked} kind="doc" />
+          ) : (
+            <Button size="sm" variant="primary" disabled={!dirty} onClick={() => void save()}>
+              Speichern
+            </Button>
+          )}
+          {doc.projectId && <ArtifactRightsButton projectId={doc.projectId} artifact={`doc:${doc.id}`} title={doc.title} />}
         </div>
         <div className="text-xs text-muted">
           Version {doc.version} · {agoShort(doc.updatedAt)}
@@ -262,6 +270,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                 aria-label="Markdown"
                 className={cx(textareaCls, 'min-h-0 flex-1 resize-none font-mono text-[13px]')}
                 value={draft}
+                readOnly={!!locked}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="# Überschrift&#10;&#10;Text in Markdown …"
               />
@@ -308,6 +317,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                     <span className="label-mono ml-auto text-xs text-muted">{agoShort(v.createdAt)}</span>
                   </div>
                   {v.author.startsWith('restore:') && <span className="text-xs text-muted">Wiederhergestellt aus {v.author.replace('restore:v', 'Version ')}</span>}
+                  {v.author === 'link' && <span className="text-xs text-muted">Aus Link übernommen – fremder Inhalt</span>}
                   {!current && (
                     <div className="flex gap-1.5">
                       <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setViewVersion(v.version)}>
@@ -317,6 +327,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                         size="sm"
                         variant="ghost"
                         className="h-6 px-2 text-xs"
+                        disabled={!!locked}
                         onClick={async () => {
                           const ok = await confirmDialog(`Der Inhalt von Version ${v.version} wird als neue Version gespeichert. Die aktuelle bleibt im Verlauf erhalten.`, {
                             title: `Version ${v.version} wiederherstellen?`,

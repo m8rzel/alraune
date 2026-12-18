@@ -3,10 +3,28 @@
 // Alle Inhalte, Titel eingeschlossen, kommen als Hülle (envelope.ts) an.
 
 export const PROTOCOL_VERSION = 1
+/** älteste Protokollversion, die dieser Stand (App wie Server) noch spricht. Erst anheben, wenn der Code die ältere
+ *  Version wirklich nicht mehr bedient – dann melden alte Apps „Bitte aktualisieren“ statt still falsch zu arbeiten. */
+export const PROTOCOL_MIN = 1
+
+/**
+ * Versionsverträglichkeit App ↔ Server. Die App schickt bei jeder Anfrage ihre Protokollversion und ihre App-Version
+ * mit; der Server lehnt mit 426 (code 'upgrade') ab, wenn die App zu alt ist (Protokoll unter `protocolMin` oder
+ * App-Version unter `minApp`). Ist der Server zu alt (sein `protocol` liegt unter PROTOCOL_MIN der App), erkennt die
+ * App das an GET /v1/info (checkCompatibility) und meldet „Server ist älter …“. Fehlen die Köpfe (ältere Apps,
+ * Web-Ansicht), prüft der Server nichts.
+ */
+export const CLIENT_PROTOCOL_HEADER = 'x-client-protocol'
+export const CLIENT_VERSION_HEADER = 'x-client-version'
 
 export interface ServerInfo {
   name: string
+  /** höchste Protokollversion des Servers */
   protocol: number
+  /** älteste Protokollversion, die der Server noch annimmt (ältere Server: fehlt = gleich `protocol`) */
+  protocolMin?: number
+  /** älteste App-Version (x.y.z), die der Server annimmt; null/fehlt = jede */
+  minApp?: string | null
   /** Gehosteter Dienst (Stufen und Grenzen); selbst gehostet immer false */
   hosted: boolean
   auth: ('email' | 'oidc' | 'passkey')[]
@@ -116,7 +134,7 @@ export interface PairingNonce { nonce: string }
 export interface PairingAnswer { sealed: string }
 
 // ---------- Fehler ----------
-export interface ErrorWire { error: string; code?: 'limit' | 'auth' | 'forbidden' | 'not_found' | 'conflict' | 'invalid' | 'expired' }
+export interface ErrorWire { error: string; code?: 'limit' | 'auth' | 'forbidden' | 'not_found' | 'conflict' | 'invalid' | 'expired' | 'upgrade' }
 
 // ---------- Große Dateien (verschlüsselte Anhänge in Teilen) ----------
 // POST   /v1/objects/:id/blobs          {id, size, parts} → BlobWire (201 neu, 200 gleiche Ankündigung: Wiederaufnahme)

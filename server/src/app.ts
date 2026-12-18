@@ -7,8 +7,13 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import {
+  CLIENT_PROTOCOL_HEADER,
+  CLIENT_VERSION_HEADER,
   PAIRING_TTL_MS,
+  PROTOCOL_MIN,
   PROTOCOL_VERSION,
+  appOutdatedMessage,
+  compareVersions,
   identityId,
   unb64,
   verifyDeviceBindProof,
@@ -65,12 +70,16 @@ import {
   type RouteContext,
 } from './http'
 import { LiveHub } from './live'
+import { logOptions } from './log'
 import type { Mailer } from './mailer'
 import { registerOidcRoutes } from './oidc'
 import { registerOrgRoutes } from './org-routes'
 import { RateLimiter } from './ratelimit'
+import { createWebAuth, registerAccountRoutes } from './routes/account'
 import { registerBillingRoutes } from './routes/billing'
+import type { FetchLike } from './billing/stripe-api'
 import { guestBlocksObject, parseGrant, registerShareRoutes } from './share-routes'
+import { checkArtifactWrite, registerRightsRoutes } from './rights'
 import type { AccountRow, DeviceRow, LogRow, MembershipRow, ObjectRow, PairingField, Store } from './store/types'
 
 export { HttpError, limitReached, type LimitKind, type LimitsHook } from './http'
@@ -110,6 +119,10 @@ export interface AppDeps {
   webDir?: string
   /** Speicher für große Dateien (Standard: aus config.blob – Ordner oder S3) */
   blobs?: BlobStore
+  /** älteste angenommene Protokollversion (Standard PROTOCOL_MIN; Tests spielen eine spätere Anhebung durch) */
+  protocolMin?: number
+  /** Nur für Tests: Stripe-Aufrufe gegen einen lokalen Nachbau (fetch/Basis-Adresse) */
+  stripeHttp?: { fetch?: FetchLike; apiBase?: string }
 }
 
 
@@ -153,21 +166,29 @@ const logWire = (l: LogRow): LogEntryWire => ({
   keyVersion: Number(l.key_version),
 })
 
+/** so lange gilt ein Ergebnis von /readyz (S3 wird nicht bei jeder Abfrage gefragt) */
+const READY_CACHE_MS = 5_000
+const READY_TIMEOUT_MS = 3_000
+/** Anmeldecodes je Adresse und Tag (gegen Mail-Bombing über viele IPs) */
+export const EMAIL_ADDR_PER_DAY = 20
+
+const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T> =>
+  Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('Zeitüberschreitung')), ms).unref())])
+
 /** vertraut den ersten n Stationen (Gegenstelle und n−1 Einträge aus X-Forwarded-For von hinten) */
 const trustHops =
   (n: number) =>
   (_addr: string, hop: number): boolean =>
     hop < n
 
-/** Pfade ohne Kopplungs-IDs und Query fürs Log */
-const safeUrl = (url: string): string => url.split('?')[0].replace(/\/pairing\/[^/]+/, '/pairing/:id')
-
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { config, store, mailer } = deps
   const now = deps.now ?? Date.now
   const limiter = new RateLimiter(config.rateLimits, now)
+  const blobStore = deps.blobs ?? openBlobStore(config.blob)
+  const protocolMin = deps.protocolMin ?? PROTOCOL_MIN
   const hub = new LiveHub()
-  const limits = deps.limits ?? new LimitChecker({ hosted: config.hosted, plans: config.billing.plans, store })
+  const limits = deps.limits ?? new LimitChecker({ hosted: config.hosted, plans: config.billing.plans, store, now })
   // Zähler für Grenzen, deren Tabellen Teilen/Orgs anlegen
   // abgelaufene Links (Grabstein bis zum endgültigen Löschen) zählen nicht
   limits.setCounter('links', async (accountId) => (await store.listLinks(accountId)).filter((l) => l.expires_at === null || Number(l.expires_at) > now()).length)
@@ -175,7 +196,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Stufe einer Organisation = Stufe ihres zahlenden Kontos (des Anlegenden bzw. eines owners)
   const orgPayer = async (orgId: string): Promise<string | null> => (await store.orgOwners(orgId))[0] ?? null
   const shareLimits: LimitsHook = deps.shareLimits ?? {
-    check: (accountId, kind, scopeId) => limits.check(accountId, kind, scopeId),
+    // Plätze zählen beim zahlenden Konto der Organisation (gebuchte Plätze), nicht beim einladenden Admin
+    check: async (accountId, kind, scopeId) => limits.check(kind === 'seats' && scopeId ? ((await orgPayer(scopeId)) ?? accountId) : accountId, kind, scopeId),
     async orgTier(orgId) {
       const payer = await orgPayer(orgId)
       return payer ? (await limits.effective(payer)).tier : 'free'
@@ -190,19 +212,56 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     bodyLimit: config.bodyLimit,
     // Zahl = so viele Proxy-Stufen (Fastify selbst lehnt reine Stufenzahlen ab, daher als Funktion), Liste = vertraute Adressen
     trustProxy: typeof config.trustProxy === 'number' ? trustHops(config.trustProxy) : config.trustProxy,
-    logger:
-      deps.logger === undefined || deps.logger === false
-        ? false
-        : {
-            ...(typeof deps.logger === 'object' ? deps.logger : {}),
-            // keine Geheimnisse ins Log: Tokens, Cookies; Bodies werden ohnehin nicht geloggt
-            redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["x-device"]'],
-            serializers: {
-              req: (r: { method: string; url: string }) => ({ method: r.method, url: safeUrl(r.url) }),
-            },
-          },
+    // JSON-Logs ohne Inhalte, Tokens, E-Mail-Adressen (src/log.ts)
+    logger: deps.logger === undefined || deps.logger === false ? false : logOptions(typeof deps.logger === 'object' ? (deps.logger as Record<string, unknown>) : {}),
   })
   app.decorateRequest('ctx', null)
+
+  // ---------- Versionsverträglichkeit (wire.ts, CLIENT_PROTOCOL_HEADER) ----------
+  // Nur wenn die App ihre Version mitschickt; /v1/info bleibt offen, damit eine zu alte App die Meldung zeigen kann.
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/v1/') || req.url.startsWith('/v1/info')) return
+    const proto = req.headers[CLIENT_PROTOCOL_HEADER]
+    if (typeof proto === 'string' && proto !== '') {
+      const n = Number(proto)
+      if (!Number.isSafeInteger(n) || n < 1) return reply.status(400).send({ error: 'Ungültige Protokollversion', code: 'invalid' } satisfies ErrorWire)
+      if (n < protocolMin) return reply.status(426).send({ error: appOutdatedMessage(), code: 'upgrade' } satisfies ErrorWire)
+    }
+    const ver = req.headers[CLIENT_VERSION_HEADER]
+    if (config.minAppVersion && typeof ver === 'string' && ver !== '') {
+      const c = compareVersions(ver, config.minAppVersion)
+      if (c !== null && c < 0)
+        return reply
+          .status(426)
+          .send({ error: appOutdatedMessage(undefined, `der Server verlangt mindestens Version ${config.minAppVersion}`), code: 'upgrade' } satisfies ErrorWire)
+    }
+  })
+
+  // ---------- Betrieb: Lebenszeichen und Bereitschaft ----------
+  // /healthz: Prozess lebt (ohne Abhängigkeiten, für Container-Neustarts). /readyz: Datenbank und Dateispeicher
+  // antworten (für Lastverteiler). Antworten nennen nur ok/fail – Fehlertexte stehen allein im Log.
+  app.get('/healthz', async (_req, reply) => reply.header('cache-control', 'no-store').send({ status: 'ok' }))
+  let ready: { at: number; ok: boolean; checks: { database: 'ok' | 'fail'; storage: 'ok' | 'fail' } } | null = null
+  app.get('/readyz', async (req, reply) => {
+    const t = Date.now()
+    if (!ready || t - ready.at > READY_CACHE_MS) {
+      const check = async (what: string, fn: () => Promise<void>): Promise<'ok' | 'fail'> => {
+        try {
+          await withTimeout(fn(), READY_TIMEOUT_MS)
+          return 'ok'
+        } catch (e) {
+          req.log.error({ err: { message: (e as Error).message } }, `Bereitschaft: ${what} antwortet nicht`)
+          return 'fail'
+        }
+      }
+      const [database, storage] = await Promise.all([check('Datenbank', () => store.ping()), check('Dateispeicher', async () => blobStore.ping?.())])
+      ready = { at: t, ok: database === 'ok' && storage === 'ok', checks: { database, storage } }
+    }
+    return reply
+      .status(ready.ok ? 200 : 503)
+      .header('cache-control', 'no-store')
+      .send({ status: ready.ok ? 'ok' : 'fail', checks: ready.checks })
+  })
 
   app.setErrorHandler((err: Error & { statusCode?: number; code?: string; validation?: unknown }, req, reply) => {
     if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message, code: err.code } satisfies ErrorWire)
@@ -243,7 +302,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return token
   }
 
+  // Browser-Sitzung der Konto-Seiten: ersetzt den Bearer-Token nur auf einer festen Liste von Routen (routes/account.ts)
+  const webAuth = createWebAuth({ config, store, now })
   async function requireAuth(req: FastifyRequest): Promise<void> {
+    if (!req.headers.authorization && webAuth.accepts(req)) {
+      req.ctx = await webAuth.resolve(req)
+      return
+    }
     const token = bearerToken(req)
     const dev = req.headers['x-device']
     const devHeader = typeof dev === 'string' && dev ? dev : null
@@ -257,6 +322,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const ip = (req: FastifyRequest): string => req.ip
   const rate = (key: string, max: number, windowMs: number): void => {
     if (!limiter.hit(key, max, windowMs)) throw limited()
+  }
+  /** Fehlversuche: blocked() prüft ohne zu zählen, strike() zählt einen Fehlschlag */
+  const strikes = {
+    check(key: string, max: number): void {
+      if (limiter.blocked(key, max)) throw limited()
+    },
+    hit(key: string, max: number, windowMs: number): void {
+      limiter.hit(key, max, windowMs)
+    },
   }
   const opaque = (b: Body, key: string): string => {
     const v = b[key]
@@ -296,7 +370,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // ---------- Info ----------
   const authMethods: ServerInfo['auth'] = config.oidc ? ['email', 'oidc'] : ['email']
-  app.get('/v1/info', async () => ({ name: config.name, protocol: PROTOCOL_VERSION, hosted: config.hosted, auth: authMethods }) satisfies ServerInfo)
+  app.get('/v1/info', async () =>
+    ({ name: config.name, protocol: PROTOCOL_VERSION, protocolMin, minApp: config.minAppVersion, hosted: config.hosted, auth: authMethods }) satisfies ServerInfo,
+  )
 
   // ---------- Anmeldung ----------
   app.post('/v1/auth/email', async (req, reply) => {
@@ -305,6 +381,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!EMAIL.test(email)) throw invalid('Ungültige E-Mail-Adresse')
     rate(`email-ip:${ip(req)}`, 10, 15 * 60_000)
     rate(`email-addr:${email}`, 5, 15 * 60_000)
+    rate(`email-addr-day:${email}`, EMAIL_ADDR_PER_DAY, 24 * 60 * 60_000)
     const code = randomInt(0, 100_000_000).toString().padStart(8, '0')
     const pending = randomBytes(16).toString('base64url')
     const expiresAt = now() + CODE_TTL_MS
@@ -539,6 +616,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Ungültige Schlüssel-Version')
       keyVersion = b.keyVersion as number
     }
+    await checkArtifactWrite(store, o.id, c.accountId, m.role, entries.map((e) => e.id))
     const quota = await limits.storageQuota(o.space_id, config.quotaBytes)
     const seqs = await store.appendLog(o.id, c.deviceId, entries, now(), quota.bytes, keyVersion)
     if (seqs === 'quota' && quota.error) throw quota.error
@@ -571,6 +649,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Ungültige Schlüssel-Version')
       keyVersion = b.keyVersion as number
     }
+    // Momentaufnahme und gelöschte Einträge: nur an Artefakten, an denen das Konto schreiben darf
+    await checkArtifactWrite(store, o.id, c.accountId, m.role, [entryId, ...remove])
     const quota = await limits.storageQuota(o.space_id, config.quotaBytes)
     const r = await store.compactLog(o.id, c.deviceId, { id: entryId, body, size: Buffer.byteLength(body, 'utf8') }, remove, now(), quota.bytes, keyVersion)
     if (r === 'quota' && quota.error) throw quota.error
@@ -600,7 +680,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { entries, objects, last: entries.length ? entries[entries.length - 1].seq : after, more } satisfies FeedPage
   })
 
-  await registerBillingRoutes(app, { config, store, limits, hub, now, requireAuth })
+  await registerBillingRoutes(app, { config, store, limits, hub, now, requireAuth, stripeHttp: deps.stripeHttp })
   // ---------- Teilen, Links, Organisationen ----------
   const rc: RouteContext = {
     config,
@@ -613,6 +693,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     requireAuth,
     ctx,
     rate,
+    strikes,
     ip,
     opaque,
     membership,
@@ -620,11 +701,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     effectiveRole,
   }
   registerShareRoutes(app, rc)
+  registerRightsRoutes(app, rc)
   registerOrgRoutes(app, rc)
   // ---------- Große Dateien (verschlüsselte Anhänge in Teilen) ----------
+  // derselbe Blob-Speicher wie oben (einmal erzeugt)
+  const blobs = blobStore
+  // ---------- Konto-Seiten im Web (/konto) ----------
+  await registerAccountRoutes(app, { config, store, mailer, hub, blobs, now, webDir: rc.webDir, requireAuth, rate, ip }, webAuth)
   const blobRoutes = registerBlobRoutes(app, rc, {
-    blobs: deps.blobs ?? openBlobStore(config.blob),
+    blobs: blobStore,
     storageQuota: (spaceId) => limits.storageQuota(spaceId, config.quotaBytes),
+    fileMax: (spaceId) => limits.fileMax(spaceId),
   })
   app.decorate('sweepBlobs', blobRoutes.sweep)
 
@@ -754,6 +841,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const sweep = setInterval(() => {
     limiter.sweep()
     store.cleanup(now()).catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen fehlgeschlagen'))
+    store.web.cleanup(now()).catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen der Web-Sitzungen fehlgeschlagen'))
     blobRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen der Uploads fehlgeschlagen'))
   }, 60_000)
   sweep.unref()

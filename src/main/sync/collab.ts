@@ -94,11 +94,13 @@ export class CollabSync {
   /**
    * Lokale Änderungen an Docs und Designs eines Projekts ins jeweilige Yjs-Dokument übernehmen; was neu ist, kommt in den
    * Ausgang. onlyKnown: nur Docs, die schon einen Stand haben (vor dem Holen – neue Docs erst nach dem Holen anlegen,
-   * damit ein schon vorhandener Stand vom Server nicht doppelt entsteht).
+   * damit ein schon vorhandener Stand vom Server nicht doppelt entsteht). skip: Docs, an denen dieses Konto nicht schreiben darf.
    */
-  ingestProject(objectId: string, projectId: string, onlyKnown = false): number {
+  ingestProject(objectId: string, projectId: string, onlyKnown = false, skip?: { has(key: DocKey): boolean }): number {
     let n = 0
     for (const l of listLocal(this.deps.repo, this.deps.dataDir, projectId)) {
+      // Nur lesen/kommentieren an diesem Artefakt (Rechte je Artefakt): lokale Änderungen gehen nicht in den Ausgang
+      if (skip?.has(l.key)) continue
       const st = this.db.prepare('SELECT stamp, content_hash FROM sync_crdt WHERE object_id = ? AND doc_key = ?').get(objectId, l.key) as { stamp: string; content_hash: string } | undefined
       if (!st && onlyKnown) continue
       if (st && st.stamp === l.stamp) continue

@@ -135,6 +135,43 @@ postgres[8] = `CREATE TABLE blobs (id TEXT PRIMARY KEY, object_id TEXT NOT NULL 
    CREATE INDEX blobs_incomplete ON blobs(complete, created_at);
    CREATE TABLE blob_parts (blob_id TEXT NOT NULL REFERENCES blobs(id) ON DELETE CASCADE, idx INTEGER NOT NULL, size BIGINT NOT NULL, PRIMARY KEY (blob_id, idx));`
 
+// 10: Rechte je Artefakt (Doc/Design/Whiteboard) im Log eines Objekts – Marke (tag) aus der Yjs-Kennung, Konto oder '*'
+// (alle Schreibberechtigten außer owner/admin), Rolle 'viewer' | 'commenter'. Nur Einschränkungen, nie mehr Rechte.
+const objectRights = `CREATE TABLE object_rights (object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, tag TEXT NOT NULL, account_id TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY (object_id, tag, account_id));
+   CREATE INDEX object_rights_account ON object_rights(account_id);`
+sqlite[9] = objectRights
+postgres[9] = objectRights
+// 11: Bezahlen-Ausbau – Zeitraum, Plätze, Kündigung zum Periodenende, Schonfrist nach fehlgeschlagener Zahlung,
+// Kunde beim Anbieter; Rechnungen (aus Webhooks gespiegelt, je Anbieter und ID genau einmal)
+const billingV2 = (int: string): string => `ALTER TABLE subscriptions ADD COLUMN billing_interval TEXT;
+   ALTER TABLE subscriptions ADD COLUMN seats INTEGER;
+   ALTER TABLE subscriptions ADD COLUMN cancel_at_period_end INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE subscriptions ADD COLUMN grace_until ${int};
+   ALTER TABLE subscriptions ADD COLUMN provider_customer TEXT;
+   CREATE INDEX subscriptions_provider_ref ON subscriptions(provider, provider_ref);
+   CREATE TABLE invoices (provider TEXT NOT NULL, id TEXT NOT NULL, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+     number TEXT, status TEXT NOT NULL, amount_cents ${int} NOT NULL, tax_cents ${int}, currency TEXT NOT NULL,
+     period_start ${int}, period_end ${int}, url TEXT, created_at ${int} NOT NULL, PRIMARY KEY (provider, id));
+   CREATE INDEX invoices_account ON invoices(account_id, created_at);`
+sqlite[10] = billingV2('INTEGER')
+postgres[10] = billingV2('BIGINT')
+// 12: Konto-Seiten im Web (gehosteter Dienst): Browser-Sitzungen (Cookie), einmalige Anmeldelinks (E-Mail und Übergabe
+// aus der App), WebAuthn-Herausforderungen und Passkeys. Alle Geheimnisse nur als Hash; Passkeys speichern nur den
+// öffentlichen Schlüssel (SPKI, base64url).
+const webAccount = (int: string): string => `CREATE TABLE web_sessions (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+     method TEXT NOT NULL, created_at ${int} NOT NULL, last_seen_at ${int} NOT NULL, expires_at ${int} NOT NULL);
+   CREATE INDEX web_sessions_account ON web_sessions(account_id);
+   CREATE INDEX web_sessions_expires ON web_sessions(expires_at);
+   CREATE TABLE web_tokens (token_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT, account_id TEXT, created_at ${int} NOT NULL, expires_at ${int} NOT NULL);
+   CREATE INDEX web_tokens_expires ON web_tokens(expires_at);
+   CREATE TABLE webauthn_challenges (id TEXT PRIMARY KEY, challenge TEXT NOT NULL, kind TEXT NOT NULL, account_id TEXT, created_at ${int} NOT NULL, expires_at ${int} NOT NULL);
+   CREATE INDEX webauthn_challenges_expires ON webauthn_challenges(expires_at);
+   CREATE TABLE passkeys (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, public_key TEXT NOT NULL,
+     alg INTEGER NOT NULL, sign_count ${int} NOT NULL DEFAULT 0, name TEXT NOT NULL, transports TEXT, created_at ${int} NOT NULL, last_used_at ${int});
+   CREATE INDEX passkeys_account ON passkeys(account_id);`
+sqlite[11] = webAccount('INTEGER')
+postgres[11] = webAccount('BIGINT')
+
 /** Ausstehende Migrationen einspielen; jede in eigener Transaktion. upTo begrenzt die Version (nur für Tests alter Stände) */
 export async function migrate(sql: Sql, upTo = Infinity): Promise<number> {
   const list = sql.dialect === 'sqlite' ? sqlite : postgres

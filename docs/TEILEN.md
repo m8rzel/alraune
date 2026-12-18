@@ -14,11 +14,30 @@ Einstellungen → **Speicherort & Schlüssel**:
 | Wahl | Was passiert |
 |---|---|
 | Nur lokal | Nichts verlässt das Gerät. |
+| Nur Speicher | Eigene Geräte über einen Ordner (iCloud Drive, Dropbox, Netzlaufwerk) oder einen S3-Bucket. Kein Server, kein Konto. |
 | Eigener Server | Ein selbst betriebener Sync-Server (Docker, `server/`). Ohne Grenzen, alle Funktionen. |
-| Gehostete Cloud | Dieselbe Technik als Abo-Dienst. Noch nicht verfügbar; der Knopf ist sichtbar, aber gesperrt. |
+| Alraune Cloud | Dieselbe Technik als Abo-Dienst. Adresse zentral in `src/shared/cloud.ts` (`CLOUD_URL_DEFAULT`, noch leer – die Domain gibt es noch nicht); ohne Adresse ist der Knopf sichtbar, aber gesperrt. Mit `LEITSTAND_CLOUD_URL` (Tests, Staging) wählbar: Anmelden wie beim eigenen Server, Stufe unter „Konto“, „Upgrade“/„Konto verwalten“ öffnen die Konto-Seiten des Servers im Browser, schon angemeldet. |
 
 Zurück auf **Nur lokal** trennt die Verbindung und vergisst Konto, Schlüssel und Abgleich-Stand auf diesem Gerät.
 Projekte, Chats und Nachrichten bleiben vollständig erhalten.
+
+### Nur Speicher
+
+1. **Nur Speicher** → **Ordner wählen …** (oder S3: Adresse, Region, Bucket, Zugang). Die App legt darin
+   `alraune-store-v1` an.
+2. Erstes Gerät: **Schlüssel erzeugen**, 24 Wörter, drei zur Kontrolle. Projekte einschalten.
+3. Weiteres Gerät: denselben Ordner wählen, dann **koppeln** (Text oder QR auf dem ersten Gerät einfügen, Code
+   vergleichen) oder die 24 Wörter eingeben.
+
+Kann: eigene Geräte abgleichen – Projekte, Chats, Docs, Designs, Whiteboards, angehängte Dateien –, Ende-zu-Ende
+verschlüsselt. Kann nicht: mit anderen Personen teilen, Rechte, Organisationen, Links, live gleichzeitig bearbeiten.
+Änderungen kommen an, sobald der Cloud-Dienst sie auf das andere Gerät gebracht hat und die App nachsieht (einstellbar
+15 s bis 15 min, sofort beim Öffnen). Technik und Grenzen: KRYPTO.md „Nur Speicher“.
+
+**Umzug**: Beim Wechsel des Speicherorts bleiben die eingeschalteten Projekte gemerkt und werden am neuen Ort wieder
+eingeschaltet, auch über einen Zwischenstopp bei „Nur lokal“. Der alte Speicher bleibt unangetastet; ein Hinweis bietet
+**Alten Speicher leeren** (mit Rückfrage) oder **Behalten** an. Leeren gibt es nur für einen alten Ordner/Bucket, nicht
+für einen alten Server.
 
 ## Ablauf für eine Person (Phase 1)
 
@@ -56,8 +75,30 @@ Größe der Einträge und angehängten Dateien, Zeitpunkte. Keine Titel, keine I
 
 ## Bezahlmodell (Phase 3)
 
-Begrenzt wird nur beim gehosteten Dienst, nie im Code: Selbst betrieben gibt es alles. Stufen Free, Pro, Team, Enterprise;
-Preise stehen in der Konfiguration des Dienstes. Zahlungsanbieter hinter einer Schnittstelle, getestet nur gegen eine Attrappe.
+Begrenzt wird nur beim gehosteten Dienst, nie im Code: Selbst betrieben gibt es alles. Preise stehen in der
+Konfiguration des Dienstes (Werte: `server/README.md`, Abschnitt „Stufen und Bezahlen“).
+
+| Stufe | Preis (Standard) | Umfang |
+|---|---|---|
+| Free | kostenlos | 2 Geräte, 1 GB, Dateien bis 100 MB, Teilen mit 3 Personen je Bereich, 3 Links |
+| Pro | 6 €/Monat, jährlich 2 Monate gratis | Geräte und Teilen unbegrenzt, 50 GB, 50 Links |
+| Team | 10 € je Platz und Monat, jährlich 2 Monate gratis | wie Pro plus Organisationen, Plätze wie gebucht |
+| Enterprise | auf Anfrage | ohne Grenzen |
+
+- **Plätze** (Team): beim Buchen so viele wie die eigene Organisation belegt; Änderung in Einstellungen → Abo,
+  anteilig für den Rest der Periode berechnet (weniger Plätze als Guthaben). Nicht unter die belegten Plätze.
+- **Kündigung** wirkt zum Periodenende; bis dahin gilt die Stufe, die Kündigung lässt sich zurücknehmen.
+- **Fehlgeschlagene Zahlung:** Stufe gilt in einer Schonfrist weiter (Standard 7 Tage, Hinweis mit Datum in der App),
+  danach Free, bis die Zahlung beglichen ist.
+- **Herabstufung ohne Datenverlust:** Über den Grenzen von Free ist das Konto nur lesend – Lesen und Export gehen,
+  Neues schreiben oder hochladen nicht (klare Meldung in der App). Platz freigeben oder wieder buchen hebt das auf.
+- **Rechnungen** in Einstellungen → Abo; EU-Umsatzsteuer über Stripe Tax als Schalter.
+- Zahlungsanbieter hinter einer Schnittstelle: vollständig gegen eine Attrappe; die Stripe-Anbindung ist gebaut und
+  gegen einen lokalen Nachbau getestet, aber nie gegen Stripe selbst gelaufen.
+- **Größte Datei** je Stufe (`limits.fileBytes`, Standard Free 100 MB, sonst nur die Server-Grenze); maßgeblich ist wie
+  beim Speicher die Stufe der Besitzer des Bereichs.
+- **Versionsverträglichkeit** App ↔ Server: zu alte Apps bekommen „Bitte … aktualisieren“, zu alte Server „Der Server ist
+  älter …“ (server/README.md, Abschnitt Betrieb).
 
 ## Lizenzen
 
@@ -69,7 +110,7 @@ App und Protokoll-Paket: Apache 2.0 (`LICENSE`, `packages/protocol/LICENSE`). Se
 |---|---|---|
 | 1 | Schlüssel, Abgleich für eine Person, Server im Docker, Speicherort-Einstellung | gebaut |
 | 2 | Teilen mit Personen und per Link (Schlüssel nach `#`), Sicherheitscode | gebaut |
-| 3 | Gehostete Stufen, Abo-Seite, Zahlungsattrappe (Stripe nur hinter Schnittstelle, ohne Konto) | gebaut |
+| 3 | Gehostete Stufen, Abo-Seite, Zahlungsattrappe; Plätze, Kündigung zum Periodenende, Schonfrist, Nur-Lesen, Rechnungen; Stripe gegen lokalen Nachbau (ohne Konto) | gebaut |
 | 4 | Organisationen: Rollen, Teams, Einladen, Entfernen mit Schlüsselwechsel, Notfall-Zugang, Richtlinien | gebaut |
 
 Nachgezogen: Projekt in eine Organisation verschieben und zurück (Teilen-Dialog, Einstellungen → Organisation),
@@ -104,9 +145,51 @@ Kachel. Übersicht unter Einstellungen → Speicherort & Schlüssel → Übertra
 fertigen). Live über das Ereignis `sync.transfers` (gedrosselt, kein Abfragen). Abo-Seite: „Speicher beim Server“
 gegen die Grenze der Stufe, aufgeteilt in Projekte/Nachrichten und angehängte Dateien.
 
-Offen: Rechte Kommentieren/Weiterbearbeiten an einzelnen Artefakten, Bilder in Designs mitnehmen. Links: Bilder und
-Anhänge gehen nicht mit (nur Texte); „In Alraune öffnen“ wirkt erst mit installierter, gepackter App (ohne sie
+Alraune Cloud lokal betriebsfertig (`server/deploy/compose.cloud.yml`, Start `server/deploy/cloud-up.sh`): Sync-Server
+gehostet, Postgres, MinIO (S3), Mailpit, Caddy mit TLS. Konto-Seiten im Web unter `/konto`: Anmelden per E-Mail-Link
+oder Passkey, Abo ansehen/wechseln (Billing-Routen, Attrappe), Rechnungen,
+Organisation und Sitze, Passkeys verwalten, Server-Daten als ZIP exportieren (Chiffrat), Konto löschen (sofort; Übergabe
+nötig bei Organisationen/Bereichen mit anderen Mitgliedern; ein laufendes Abo erst zum Periodenende kündigen). Die App öffnet die Seiten per
+Einmal-Link (`POST /v1/web/auth/handoff`); Test-Instanzen (`LEITSTAND_TEST=1`) öffnen nie einen Browser, sondern
+schreiben die Adresse ins Log bzw. nach `LEITSTAND_OPEN_LOG` (`src/main/external.ts`). Betrieb in `server/README.md`.
+
+Design-Dateien: Bilder, Schriften und andere Dateien von Designs gehen beim gemeinsamen Bearbeiten mit – Ende-zu-Ende
+verschlüsselt über den Blob-Weg der Anhänge, im Yjs-Inhalt nur Verweise, gleicher Inhalt nur einmal, bis zum Eintreffen
+ein Platzhalter im Board, Übertragungen in der Übersicht (KRYPTO.md „Dateien von Designs“). Lokales Bearbeiten nimmt
+die Dateien jetzt auch in die neue Version mit (vorher gingen sie beim nächsten Speichern verloren).
+
+Lese-Links mit Docs und Designs: Beim Anlegen wählbar „Ganzes Projekt“ (Threads, Docs, Designs), ein Thread, ein Doc
+oder ein Design (`share.linkTargets`, Auswahl `LinkTarget.tsx`; Ziel merkt sich nur das anlegende Gerät). Die
+Momentaufnahme trägt Docs als Markdown und Designs als Manifest-Auszug + Board-HTML (`src/main/sync/link-content.ts`);
+eigene Bilder der Boards bis zu Grenzen eingebettet, sonst Platzhalter (Grenzen in `docs/KRYPTO.md`). Web-Ansicht: Docs
+als Markdown, Designs als Kacheln mit Board-Namen, Klick zeigt das Board verkleinert – nur in `<iframe sandbox>` ohne
+Skripte und ohne gleichen Origin (`server/web/board-frame.js`). „Aus Link übernehmen“ legt Docs (Version von „link“,
+im Verlauf „Aus Link übernommen – fremder Inhalt“) und Designs (Quelle „Link“, Version von „link“) mit an.
+
+Rechte je Artefakt: eigener Abschnitt unten.
+
+Offen (Cloud): Domain und Betrieb (DNS, echter SMTP, S3 mit TLS, Sicherungen, Stripe-Konto), Rechtstexte,
+Konto löschen mit Karenzzeit statt sofort (falls gewünscht), Export über 4 GiB (ZIP64).
+
+Offen (Teilen): Lesen einzelner Artefakte innerhalb eines Projekts einschränken (geht kryptografisch nicht, siehe unten); Kommentare an Docs/Designs abgleichen („Nur kommentieren“ heißt bis dahin: nicht bearbeiten); Entferntes Mitglied: der Hinweis zeigt nicht, wer entfernt hat; im Abgleich gelöschte Design-Dateien bleiben als Blob beim Server; ein offenes Board lädt ein eingetroffenes Bild erst beim nächsten Öffnen neu. Links: Anhänge gehen
+nicht mit; Bilder in Designs nur bis zu den Grenzen (darüber Platzhalter), Bilder in Docs gar nicht; Boards laufen in
+der Web-Ansicht ohne Skripte (interaktive Prototypen sind dort nur ein Standbild); einzelne HTML-Seiten (keine Designs)
+gehen nicht mit; „In Alraune öffnen“ wirkt erst mit installierter, gepackter App (ohne sie
 passiert beim Klick nichts – dann Adresse kopieren); übernommene Threads tragen keine Harness-Sitzung mit.
+
+## Rechte je Artefakt
+
+Im Kopf eines Docs (Docs-Ansicht) und eines Designs oder Whiteboards (Artefakt-Seite) steht in geteilten Projekten
+**Rechte**. Besitzer und Admins legen dort je Mitglied oder für „Alle mit Schreibrecht“ fest: **Wie im Projekt**,
+**Nur kommentieren** oder **Nur lesen**. Besitzer und Admins selbst sind nicht einschränkbar; wer im Projekt ohnehin nur
+liest, braucht nichts. Eingeschränkte sehen im Editor „Nur lesen“/„Nur kommentieren“, der Editor ist schreibgeschützt,
+Speichern (auch durch einen Agenten) wird abgelehnt.
+
+Ehrlich: Eingeschränkt wird nur das **Bearbeiten** – der Server nimmt Änderungen an diesem Artefakt nicht an. **Lesen**
+kann jedes Mitglied des Projekts weiterhin, denn alle haben denselben Schlüssel. Wer nur ein bestimmtes Artefakt sehen
+soll (z. B. ein Gast), bekommt einen Lese-Link oder ein eigenes Projekt, in dem nur dieses Artefakt liegt. Der Dialog
+sagt das so. „Nur kommentieren“ wirkt beim Abgleich wie „Nur lesen“, weil Kommentare bisher auf dem Gerät bleiben.
+Technik und Grenzen: [KRYPTO.md](KRYPTO.md) „Rechte je Artefakt“.
 
 ## Bilder aus Werkzeug-Ergebnissen
 
@@ -146,4 +229,16 @@ Die Kryptografie ist **noch nicht extern geprüft**.
 - Teilen-Dialog eines Organisations-Projekts: Mitglieder der Organisation sind dort nur sichtbar (verwaltet unter
   Einstellungen → Organisation); die Notfall-Identität erscheint nicht als Person.
 - Übernommene Links mit schon vorhandenem Projektnamen heißen „… (Kopie)“.
+- Entfernt aus einem geteilten Projekt oder einer Organisation: Die lokale Kopie bleibt. Oben im Projekt steht ruhig
+  „Nicht mehr geteilt – deine Kopie bleibt auf diesem Gerät, wird aber nicht mehr abgeglichen.“ Erkannt wird das beim
+  Abgleich (Bereich fehlt in `/v1/spaces`, oder 404 beim Senden und der Bereich ist danach wirklich weg); die Kennzeichnung
+  steht in der Einstellung `sync.lostProjects`. „Als eigenes Projekt behalten“ blendet den Hinweis aus und löst die
+  Zuordnung zum alten Bereich (danach gewöhnliches lokales Projekt). Wer wieder aufgenommen wird, gleicht automatisch
+  wieder ab, der Hinweis verschwindet. Wer selbst verlässt, bekommt keinen Hinweis.
+- Projekt-Chat lädt nur noch neu, wenn er betroffen ist (neue Nachricht oder `chat.changed` vom Abgleich bzw. von
+  geholten Anhängen), nicht mehr bei jedem `project.updated` (z. B. jede Design-Version). Gemessen: 20 Design-
+  Speicherungen → vorher 20 `chat.list`, jetzt 0.
+- Board-Editor: Lädt das Board nach dem Zusammenführen oder einer fremden Version neu, bleibt die Auswahl (auch
+  Mehrfachauswahl) erhalten, solange es die Elemente noch gibt (gespeicherte Kennung, sonst Pfad bzw. eindeutiger Text).
+  Während Text im Board getippt wird, wird nicht neu geladen; der fremde Stand kommt nach dem Tippen.
 

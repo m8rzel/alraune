@@ -1,0 +1,17 @@
+# Caddy vor dem Sync-Server der Alraune Cloud. Lokal: eigenes Zertifikat aus Caddys lokaler CA („tls internal“).
+# Im Betrieb: CLOUD_HOST auf die echte Domain setzen und „tls internal“ entfernen (dann holt Caddy ein Zertifikat).
+{
+	admin 127.0.0.1:2019
+	# keine Installation der lokalen CA im Container-Vertrauensspeicher nötig
+	skip_install_trust
+}
+
+{$CLOUD_HOST} {
+	tls internal
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	# Sync-API, Live-WebSocket, Web-Ansicht für Links (/l/…) und Konto-Seiten (/konto)
+	reverse_proxy sync:8787
+}

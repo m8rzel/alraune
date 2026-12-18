@@ -72,10 +72,17 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       tier: 'enterprise',
       status: 'none',
       renewsAt: null,
-      limits: { devices: null, storageBytes: null, shareMembers: null, links: null, orgs: true, seats: null },
+      limits: { devices: null, storageBytes: null, shareMembers: null, links: null, orgs: true, seats: null, fileBytes: null },
       usage: { devices: 4, storageBytes: 0, storageLogBytes: 0, storageFileBytes: 0, links: 0 },
       plans: [],
       provider: 'none',
+      interval: null,
+      seats: null,
+      cancelAtPeriodEnd: false,
+      graceUntil: null,
+      downgraded: null,
+      readOnly: null,
+      yearlyDiscountPercent: (2 / 12) * 100,
     })
     expect((await req(a.s, 'POST', '/v1/billing/checkout', { tier: 'pro', interval: 'month' })).statusCode).toBe(404)
     expect((await req(a.s, 'POST', '/v1/billing/portal')).statusCode).toBe(404)
@@ -143,12 +150,16 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await a.device('Drei')).statusCode).toBe(201)
     // dieselbe Stufe nicht doppelt buchen; eine verbrauchte Testseite ist weg
     expect((await req(a.s, 'POST', '/v1/billing/checkout', { tier: 'pro' })).statusCode).toBe(409)
+    // kein zweites Abo neben dem laufenden
+    expect((await req(a.s, 'POST', '/v1/billing/checkout', { tier: 'team', interval: 'month' })).statusCode).toBe(409)
     // Abbrechen auf der Zahlungsseite ändert nichts
-    const r = await req(a.s, 'POST', '/v1/billing/checkout', { tier: 'team', interval: 'month' })
+    const other = await account('pro-abort@example.org')
+    const r = await req(other.s, 'POST', '/v1/billing/checkout', { tier: 'team', interval: 'month' })
     const path = new URL(r.json().url).pathname
     const cancel = await h!.app.inject({ method: 'POST', url: path, payload: 'action=cancel', headers: { 'content-type': 'application/x-www-form-urlencoded' } })
     expect(cancel.body).toContain('Abgebrochen')
     expect(await tierOf(a.s)).toBe('pro')
+    expect(await tierOf(other.s)).toBe('free')
     expect((await h!.app.inject({ method: 'GET', url: path })).statusCode).toBe(404)
   })
 
@@ -194,7 +205,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await mockWebhook({ ...up, id: 'evt_x', accountId: 'gibt-es-nicht' })).statusCode).toBe(200)
   })
 
-  it('Kündigung → zurück auf free, vorhandene Daten bleiben, nur Neues wird begrenzt', async () => {
+  it('Kündigung zum Periodenende → danach free, vorhandene Daten bleiben, nur Neues wird begrenzt', async () => {
     const tiers = JSON.stringify([
       { tier: 'free', name: 'Free', priceMonthly: 0, priceYearly: 0, currency: 'EUR', limits: { devices: 2, storageBytes: 100, shareMembers: 1, links: 3, orgs: false, seats: null } },
       { tier: 'pro', name: 'Pro', priceMonthly: 8, priceYearly: 80, currency: 'EUR', limits: { devices: null, storageBytes: 1000, shareMembers: null, links: 50, orgs: false, seats: null } },
@@ -213,11 +224,16 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const portal = await req(a.s, 'POST', '/v1/billing/portal')
     expect(portal.statusCode).toBe(200)
     const path = new URL(portal.json().url).pathname
-    expect((await h!.app.inject({ method: 'GET', url: path })).body).toContain('Abo kündigen')
+    expect((await h!.app.inject({ method: 'GET', url: path })).body).toContain('Zum Periodenende kündigen')
     const done = await h!.app.inject({ method: 'POST', url: path, payload: 'action=cancel', headers: { 'content-type': 'application/x-www-form-urlencoded' } })
-    expect(done.body).toContain('Abo gekündigt')
+    expect(done.body).toContain('Abo gekündigt zum Periodenende')
+    // bis zum Periodenende gilt Pro weiter
+    expect((await req(a.s, 'GET', '/v1/billing')).json()).toMatchObject({ tier: 'pro', status: 'active', cancelAtPeriodEnd: true })
+    h!.clock.t += 31 * 24 * 60 * 60_000
+    a.s = await login(h!, 'cancel@example.org') // Anmeldung ist inzwischen abgelaufen
     const b = (await req(a.s, 'GET', '/v1/billing')).json()
-    expect(b).toMatchObject({ tier: 'free', status: 'canceled', renewsAt: null, usage: { devices: 3, storageBytes: 300 } })
+    expect(b).toMatchObject({ tier: 'free', status: 'canceled', renewsAt: null, usage: { devices: 3, storageBytes: 300 }, downgraded: { from: 'pro', reason: 'period_ended' } })
+    expect(b.readOnly).toEqual({ storage: true, message: 'Nur lesen: 300 Byte belegt, Free erlaubt 100 Byte – Lesen und Export gehen weiter. Platz freigeben oder Upgrade unter Abo' })
 
     // Vorhandenes bleibt lesbar
     expect((await req(a.s, 'GET', '/v1/devices')).json()).toHaveLength(3)
@@ -226,12 +242,12 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await a.device('Vier')).json()).toEqual({ code: 'limit', error: 'Free erlaubt 2 Geräte – Upgrade unter Abo' })
     const over = await req(a.s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'e2', body: 'y' }] })
     expect(over.statusCode).toBe(402)
-    expect(over.json()).toEqual({ code: 'limit', error: 'Free erlaubt 100 Byte Speicher – Upgrade unter Abo' })
+    expect(over.json()).toEqual({ code: 'limit', error: 'Nur lesen: 300 Byte belegt, Free erlaubt 100 Byte – Lesen und Export gehen weiter. Platz freigeben oder Upgrade unter Abo' })
     // idempotente Wiederholung eines vorhandenen Eintrags kostet nichts
     expect((await req(a.s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'e1', body: 'x'.repeat(300) }] })).statusCode).toBe(200)
 
     // Grenzen für die Routen anderer Phasen: Teilen, Organisationen, Links (Zähler kommt von dort)
-    const limits = new LimitChecker({ hosted: true, plans: h!.config.billing.plans, store: h!.store })
+    const limits = new LimitChecker({ hosted: true, plans: h!.config.billing.plans, store: h!.store, now: () => h!.clock.t })
     await expect(limits.check(a.s.accountId, 'shareMembers', space)).resolves.toBeUndefined()
     const other = await login(h!, 'other@example.org')
     await h!.store.putMember({ spaceId: space, accountId: other.accountId, role: 'editor', sealedKey: 'a1.k', keyVersion: 1 })
@@ -339,13 +355,27 @@ describe('Stripe-Signaturprüfung (Testvektor)', () => {
     expect(() => verifySignature(secret, body, null, t * 1000)).toThrow(/fehlt/)
   })
   it('StripeProvider: ohne Webhook-Geheimnis abgelehnt; Ereignisse werden abgebildet', async () => {
-    await expect(new StripeProvider({ secretKey: null, webhookSecret: null }, () => t * 1000).parseWebhook(body, { 'stripe-signature': header })).rejects.toThrow(
+    const so = { plans: DEFAULT_PLANS, automaticTax: false, proration: 'always_invoice' as const }
+    await expect(new StripeProvider({ secretKey: null, webhookSecret: null, ...so }, () => t * 1000).parseWebhook(body, { 'stripe-signature': header })).rejects.toThrow(
       /nicht konfiguriert/,
     )
-    await expect(new StripeProvider({ secretKey: null, webhookSecret: secret }, () => t * 1000).parseWebhook(body, { 'stripe-signature': header })).resolves.toBeNull()
+    await expect(new StripeProvider({ secretKey: null, webhookSecret: secret, ...so }, () => t * 1000).parseWebhook(body, { 'stripe-signature': header })).resolves.toBeNull()
     expect(
       mapStripeEvent({ id: 'e1', type: 'checkout.session.completed', data: { object: { client_reference_id: 'acc', subscription: 'sub_1', metadata: { tier: 'pro' } } } }),
-    ).toEqual({ id: 'e1', type: 'checkout.completed', accountId: 'acc', tier: 'pro', status: 'active', providerRef: 'sub_1', renewsAt: null, createdAt: null })
+    ).toEqual({
+      id: 'e1',
+      type: 'checkout.completed',
+      accountId: 'acc',
+      tier: 'pro',
+      status: 'active',
+      providerRef: 'sub_1',
+      customerRef: null,
+      renewsAt: null,
+      createdAt: null,
+      interval: null,
+      seats: null,
+      cancelAtPeriodEnd: false,
+    })
     expect(mapStripeEvent({ id: 'e2', type: 'customer.subscription.deleted', data: { object: { id: 'sub_1', status: 'canceled', metadata: { accountId: 'acc', tier: 'pro' } } } }))
       .toMatchObject({ type: 'subscription.canceled', status: 'canceled' })
   })
@@ -357,7 +387,7 @@ describe('Konfiguration der Stufen', () => {
     expect(c.billing.provider).toBe('mock')
     expect(c.billing.plans).toEqual(DEFAULT_PLANS)
     const free = c.billing.plans.find((p) => p.tier === 'free')!
-    expect(free.limits).toEqual({ devices: 2, storageBytes: 1024 ** 3, shareMembers: 3, links: 3, orgs: false, seats: null })
+    expect(free.limits).toEqual({ devices: 2, storageBytes: 1024 ** 3, shareMembers: 3, links: 3, orgs: false, seats: null, fileBytes: 100 * 1024 ** 2 })
     expect(c.billing.plans.find((p) => p.tier === 'team')).toMatchObject({ perSeat: true, limits: { orgs: true, seats: 10 } })
   })
   it('Produktion: ohne Angabe kein Anbieter, Attrappe nur mit Notausgang', () => {

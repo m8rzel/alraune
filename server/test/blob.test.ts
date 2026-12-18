@@ -174,6 +174,11 @@ describe('Konfiguration BLOB_STORE', () => {
     for (const ok of ['http://localhost:9000', 'http://127.0.0.1:9000', 'http://[::1]:9000', 'https://s3.example.invalid'])
       expect(parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: ok })).kind, ok).toBe('s3')
   })
+  it('http im privaten Netz nur mit ausdrücklichem BLOB_S3_ALLOW_HTTP=true', () => {
+    expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: 'http://minio:9000', BLOB_S3_ALLOW_HTTP: 'false' }))).toThrow(/https/)
+    expect(parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: 'http://minio:9000', BLOB_S3_ALLOW_HTTP: 'true' }))).toMatchObject({ s3: { endpoint: 'http://minio:9000' } })
+    expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: 'ftp://minio:9000', BLOB_S3_ALLOW_HTTP: 'true' }))).toThrow(/https/)
+  })
   it('Präfix: ohne „..“, ohne führenden Schrägstrich, nur erlaubte Zeichen', () => {
     for (const bad of ['../x', 'a/../b', 'a/..', '..', './a', 'a/./b', '/alraune', '//alraune', 'a//b', 'a b', 'a\\b', 'ä', 'a?b', 'a%2e%2e', 'x'.repeat(201)])
       expect(() => parseBlobConfig(s3env({ BLOB_S3_PREFIX: bad })), bad).toThrow(/BLOB_S3_PREFIX/)

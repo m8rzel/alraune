@@ -8,6 +8,7 @@ import { Spinner } from '../../components/ui'
 import { BrandMark } from '../../components/BrandMark'
 import { VirtualList, type VirtualListHandle } from '../../components/VirtualList'
 import { invoke, onUiEvent, run, useApi } from '../../lib/api'
+import { reloadsProjectChat } from './chatReload'
 import { useStickToBottom } from '../../lib/stickToBottom'
 import { useStore } from '../../lib/store'
 import { dayLabel } from '../../lib/format'
@@ -33,8 +34,8 @@ export function ChatPane() {
   const s = useStore()
   const { project, busy } = useProjectData()
   const pid = project.id
-  // project.updated: Abgleich hat Nachrichten eingespielt oder geholte Anhänge vermerkt (kommt ohne message.created)
-  const chat = useApi('chat.list', [pid], (e) => (e.type === 'message.created' && e.projectId === pid && e.threadId === null) || (e.type === 'project.updated' && e.projectId === pid))
+  // chat.changed: Abgleich hat Nachrichten eingespielt oder geholte Anhänge vermerkt (kommt ohne message.created)
+  const chat = useApi('chat.list', [pid], (e) => reloadsProjectChat(pid, e))
   // Live-Text je Nachricht (message.delta) und frisch angekommene Nachrichten, bis die Liste nachgeladen ist
   const [live, setLive] = useState<Record<string, string>>({})
   const [pending, setPending] = useState<Message[]>([])

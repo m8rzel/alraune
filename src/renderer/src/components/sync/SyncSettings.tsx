@@ -1,8 +1,8 @@
-// Einstellungen → Speicherort & Schlüssel: wo Geteiltes liegt (Nur lokal / Eigener Server / gehostete Cloud),
+// Einstellungen → Speicherort & Schlüssel: wo Geteiltes liegt (Nur lokal / Nur Speicher / Eigener Server / gehostete Cloud),
 // Anmeldung, Personen-Schlüssel (Wiederherstellung, Kopplung), Geräte und welche Projekte abgeglichen werden.
 // „Nur lokal“ ist der Standard: dann gibt es hier nichts weiter zu tun und keine Verbindung.
 import { useEffect, useState, type ReactNode } from 'react'
-import { Cloud, Copy, FileDown, HardDrive, KeyRound, Laptop, Link2, RefreshCw, Server, Trash2 } from 'lucide-react'
+import { Cloud, Copy, ExternalLink, FileDown, FolderSync, HardDrive, KeyRound, Laptop, Link2, RefreshCw, Server, Trash2 } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
 import type { StorageMode, SyncStatus } from '@shared/api/sync'
 import { SYNC_FILE_LIMIT_TEXT } from '@shared/transfers'
@@ -14,6 +14,7 @@ import { confirmDialog } from '../controls'
 import { Button, ProjectIcon, Spinner, Switch, inputCls } from '../ui'
 import { WordCheck, WordGrid, WordsInput, cleanWords, wordsReady } from './RecoveryWords'
 import { TransfersOverview } from './Transfers'
+import { MigrationNotice, StoreAccount, StoreTargetForm } from './StorageSettings'
 
 function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -29,6 +30,7 @@ function Row({ label, hint, children }: { label: string; hint?: ReactNode; child
 
 const MODES: { id: StorageMode; label: string; hint: string; icon: ReactNode }[] = [
   { id: 'local', label: 'Nur lokal', hint: 'Alles bleibt auf diesem Gerät. Kein Konto, keine Verbindung.', icon: <HardDrive size={16} /> },
+  { id: 'storage', label: 'Nur Speicher', hint: 'Eigene Geräte über einen Ordner (iCloud, Dropbox) oder S3. Ohne Server, kostenlos.', icon: <FolderSync size={16} /> },
   { id: 'server', label: 'Eigener Server', hint: 'Dein Server, z. B. im Büro oder bei deinem Hoster. Ohne Grenzen.', icon: <Server size={16} /> },
   { id: 'cloud', label: `${PRODUCT_NAME} Cloud`, hint: 'Bei uns gehostet, mit Abo. Ende-zu-Ende verschlüsselt.', icon: <Cloud size={16} /> }
 ]
@@ -41,7 +43,8 @@ function ModePicker({ st, onChange }: { st: SyncStatus; onChange: () => void }) 
 
   const apply = async (mode: StorageMode) => {
     if (mode === 'local' && st.storage.mode !== 'local' && st.phase !== 'signed_out') {
-      const ok = await confirmDialog('Dieses Gerät trennt sich vom Server. Alle Projekte, Chats und Dateien auf diesem Gerät bleiben vollständig erhalten. Auf dem Server und auf deinen anderen Geräten ändert sich nichts.', {
+      const where = st.storage.mode === 'storage' ? 'Speicher' : 'Server'
+      const ok = await confirmDialog(`Dieses Gerät trennt sich vom ${where}. Alle Projekte, Chats und Dateien auf diesem Gerät bleiben vollständig erhalten. Im ${where} und auf deinen anderen Geräten ändert sich nichts.`, {
         title: 'Zurück zu „Nur lokal“?',
         confirmLabel: 'Trennen'
       })
@@ -56,7 +59,7 @@ function ModePicker({ st, onChange }: { st: SyncStatus; onChange: () => void }) 
 
   return (
     <div className="flex flex-col gap-3">
-      <div role="radiogroup" aria-label="Speicherort für Geteiltes" className="grid grid-cols-1 gap-2 @[560px]:grid-cols-3">
+      <div role="radiogroup" aria-label="Speicherort für Geteiltes" className="grid grid-cols-1 gap-2 @[560px]:grid-cols-2 @[860px]:grid-cols-4">
         {MODES.map((m) => {
           const disabled = m.id === 'cloud' && !st.cloudAvailable
           return (
@@ -67,7 +70,7 @@ function ModePicker({ st, onChange }: { st: SyncStatus; onChange: () => void }) 
               disabled={disabled}
               onClick={() => {
                 setPick(m.id)
-                if (m.id !== 'server' && m.id !== st.storage.mode) void apply(m.id)
+                if (m.id !== 'server' && m.id !== 'storage' && m.id !== st.storage.mode) void apply(m.id)
               }}
               className={cx(
                 'flex min-w-0 flex-col gap-1 rounded-xl border-2 p-3 text-left disabled:cursor-default disabled:opacity-55',
@@ -83,6 +86,7 @@ function ModePicker({ st, onChange }: { st: SyncStatus; onChange: () => void }) 
           )
         })}
       </div>
+      {pick === 'storage' && (st.storage.mode !== 'storage' || st.phase === 'signed_out') && <StoreTargetForm st={st} onChange={onChange} />}
       {pick === 'server' && (
         <form
           className="flex flex-col gap-1.5"
@@ -286,7 +290,7 @@ function KeySetup({ onChange }: { onChange: () => void }) {
     <div className="flex flex-col gap-3">
       <WordGrid words={words} />
       <p className="rounded-lg bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-text2">
-        Ohne diese Wörter und ohne ein eingerichtetes Gerät sind deine Daten auf dem Server verloren – niemand kann sie wiederherstellen. Dein Gerät speichert die Wörter nicht.
+        Ohne diese Wörter und ohne ein eingerichtetes Gerät sind deine Daten am Speicherort verloren – niemand kann sie wiederherstellen. Dein Gerät speichert die Wörter nicht.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => void act('sync.saveRecoveryPdf').then((ok) => ok && toast.success('Kit gesichert – am besten ausdrucken und die Datei danach löschen'))}>
@@ -532,7 +536,7 @@ function AddDevice() {
   )
 }
 
-function Devices() {
+function Devices({ storage = false }: { storage?: boolean }) {
   const devs = useApi('sync.devices', [], (e) => e.type === 'sync.updated')
   return (
     <div className="flex flex-col gap-3">
@@ -550,7 +554,12 @@ function Devices() {
                 size="sm"
                 variant="ghost"
                 onClick={async () => {
-                  const ok = await confirmDialog(`„${d.name}“ verliert den Zugang zum Server. Was auf dem Gerät liegt, bleibt dort.`, { title: 'Gerät entfernen?', confirmLabel: 'Entfernen', danger: true })
+                  const ok = await confirmDialog(
+                    storage
+                      ? `Die Daten von „${d.name}“ im Speicher werden gelöscht. Was auf dem Gerät liegt, bleibt dort. Ohne Server kann ein Gerät, das noch läuft, nicht ausgesperrt werden – es trägt sich beim nächsten Abgleich wieder ein.`
+                      : `„${d.name}“ verliert den Zugang zum Server. Was auf dem Gerät liegt, bleibt dort.`,
+                    { title: 'Gerät entfernen?', confirmLabel: 'Entfernen', danger: true }
+                  )
                   if (ok && (await act('sync.removeDevice', d.id))) devs.reload()
                 }}
               >
@@ -565,6 +574,37 @@ function Devices() {
   )
 }
 
+/** Alraune Cloud: Stufe des Kontos und der Weg zu den Konto-Seiten (Abo, Rechnungen, Export, Löschen) im Browser */
+function CloudAccount() {
+  const billing = useApi('billing.get', [], (e) => e.type === 'share.updated')
+  const [busy, setBusy] = useState(false)
+  const b = billing.data
+  const plan = b?.plans.find((p) => p.tier === b.tier)
+  const open = async (section: string) => {
+    setBusy(true)
+    const r = await act('billing.account', section)
+    setBusy(false)
+    if (r) toast.info('Die Konto-Seite öffnet sich im Browser')
+  }
+  return (
+    <span className="flex flex-col gap-1.5">
+      <span className="text-[13px] text-text2">
+        {b ? <>Stufe <span className="font-medium text-ink">{plan?.name ?? b.tier}</span></> : billing.error ? 'Stufe nicht abrufbar' : 'Stufe wird geladen …'}
+      </span>
+      <span className="flex flex-wrap gap-2">
+        {b && b.tier === 'free' && (
+          <Button size="sm" variant="primary" disabled={busy} onClick={() => void open('abo')}>
+            Upgrade
+          </Button>
+        )}
+        <Button size="sm" disabled={busy} onClick={() => void open('abo')}>
+          <ExternalLink size={13} /> Konto verwalten
+        </Button>
+      </span>
+    </span>
+  )
+}
+
 function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   const s = useStore()
   const synced = new Set(st.projects.map((p) => p.id))
@@ -574,9 +614,15 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   const [switching, setSwitching] = useState<string | null>(null)
   return (
     <>
+      {st.storage.mode === 'storage' ? (
+        <Row label="Speicher" hint="Ohne Server: nur deine eigenen Geräte – kein Teilen mit anderen, keine Links, keine Organisationen.">
+          <StoreAccount st={st} onChange={onChange} />
+        </Row>
+      ) : (
       <Row label="Konto" hint="Beim Teilen vergleichst du mit der anderen Person einen Sicherheitscode – den zeigt der Teilen-Dialog.">
         <div className="flex flex-col gap-1 text-[14px]">
           <span>{st.email}</span>
+          {st.storage.mode === 'cloud' && <CloudAccount />}
           <Button
             size="sm"
             variant="ghost"
@@ -593,8 +639,9 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
           </Button>
         </div>
       </Row>
+      )}
       <Row label="Geräte">
-        <Devices />
+        <Devices storage={st.storage.mode === 'storage'} />
       </Row>
       <Row label="Abgleich" hint="Projekte, die du hier einschaltest, erscheinen auf deinen anderen Geräten – verschlüsselt.">
         <div className="flex flex-col gap-2">
@@ -656,7 +703,12 @@ export function SyncSettings() {
       <Row label="Speicherort für Geteiltes" hint="Standard ist „Nur lokal“. Teilen und Abgleichen sind immer eine bewusste Entscheidung.">
         <ModePicker st={d} onChange={reload} />
       </Row>
-      {(d.phase === 'signed_out' || d.phase === 'code_sent') && (
+      {d.migration && (
+        <Row label="Umzug">
+          <MigrationNotice st={d} onChange={reload} />
+        </Row>
+      )}
+      {(d.phase === 'signed_out' || d.phase === 'code_sent') && d.storage.mode !== 'storage' && (
         <Row label="Anmelden">
           <SignIn st={d} onChange={reload} />
         </Row>

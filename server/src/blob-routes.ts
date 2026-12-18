@@ -16,6 +16,8 @@ const BLOB_ID = /^[A-Za-z0-9_-]{16,64}$/
 const MAX_PARTS = 10_000
 /** nicht abgeschlossene Uploads gelten nach so langer Zeit als aufgegeben und werden entfernt */
 export const BLOB_STALE_MS = 24 * 60 * 60_000
+/** hochgeladene Teile je Konto und 10 Minuten (bei 8 MB je Teil gut 23 GB – bremst nur Missbrauch) */
+export const BLOB_PART_MAX = 3000
 
 /** Schlüssel im Blob-Speicher: Kennung und Teilnummer (die Nummer hinter dem letzten „_“ macht ihn eindeutig) */
 export const partKey = (blobId: string, idx: number): string => `${blobId}_${idx}`
@@ -34,6 +36,8 @@ export interface BlobDeps {
   blobs: BlobStore
   /** Speichergrenze für einen Bereich (wie beim Anhängen ans Log): bytes 0 = unbegrenzt, error = Meldung der Stufe */
   storageQuota(spaceId: string): Promise<{ bytes: number; error: Error | null }>
+  /** größte Datei je Stufe der Besitzer des Bereichs (null = nur BLOB_MAX_BYTES); error = Meldung der Stufe */
+  fileMax?(spaceId: string): Promise<{ bytes: number | null; error: Error | null }>
 }
 
 export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps: BlobDeps): BlobRoutes {
@@ -86,6 +90,9 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
     if (!Number.isSafeInteger(size) || (size as number) < 1) throw invalid('„size“ muss eine positive ganze Zahl sein')
     if (!Number.isSafeInteger(parts) || (parts as number) < 1 || (parts as number) > MAX_PARTS) throw invalid(`„parts“ muss zwischen 1 und ${MAX_PARTS} liegen`)
     if ((size as number) > config.blobMaxBytes) throw new HttpError(413, 'limit', `Datei ist zu groß (höchstens ${Math.floor(config.blobMaxBytes / 1024 / 1024)} MB)`)
+    // Grenze der Stufe (gehostet): kleinste Grenze unter den Besitzern des Bereichs, wie beim Speicher
+    const tierMax = deps.fileMax ? await deps.fileMax(o.space_id) : { bytes: null, error: null }
+    if (tierMax.bytes !== null && (size as number) > tierMax.bytes) throw tierMax.error ?? new HttpError(413, 'limit', 'Datei ist zu groß für diese Stufe')
     if ((parts as number) * partMax < (size as number)) throw invalid('Zu wenige Teile für diese Größe')
     if ((parts as number) > (size as number)) throw invalid('Mehr Teile als Bytes')
     const quota = await storageQuota(o.space_id)
@@ -101,6 +108,7 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
     { preHandler: requireAuth, bodyLimit: partMax },
     async (req, reply) => {
       const c = ctx(req)
+      rate(`blob-part:${c.accountId}`, BLOB_PART_MAX, 10 * 60_000)
       const { b, m } = await blobFor(req.params.id, c.accountId)
       if (!WRITE_ROLES.includes(m.role)) throw forbidden('Nur Lesezugriff in diesem Bereich')
       // Teile schreibt nur, wer den Blob angelegt hat: niemand sonst kann einen laufenden Upload verändern

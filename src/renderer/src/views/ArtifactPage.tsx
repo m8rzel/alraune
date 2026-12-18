@@ -18,6 +18,7 @@ import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { HeaderLead } from '../components/HeaderLead'
 import { ShareButton } from '../components/share/ShareDialog'
+import { ArtifactRightsButton } from '../components/share/ArtifactRights'
 import { INBOX_PROJECT_ID } from '@shared/types'
 
 export function ArtifactPage({
@@ -246,6 +247,7 @@ export function ArtifactPage({
         <span className="flex-1" />
         {/* Teilen gilt dem ganzen Projekt des Artefakts; aus dem Thread, in dem es entstand, auch „Als Kopie teilen“ */}
         {project && project.id !== INBOX_PROJECT_ID && <ShareButton projectId={project.id} threadId={artifact.threadId} />}
+        {project && project.id !== INBOX_PROJECT_ID && artifact.isDesign && <ArtifactRightsButton projectId={project.id} artifact={`design:${artifact.id}`} title={artifact.title} />}
         <button
           type="button"
           aria-pressed={commentsOpen}

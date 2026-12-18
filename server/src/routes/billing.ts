@@ -1,15 +1,18 @@
-// Stufen und Bezahlen (Phase 3), Vertrag in packages/protocol/src/wire-share.ts (BillingWire).
+// Stufen und Bezahlen (Phase 3), Vertrag in packages/protocol/src/wire-share.ts (BillingWire, InvoiceWire).
 // Selbst gehostet (HOSTED=false) gibt es kein Abo: GET /v1/billing meldet 'enterprise' ohne Grenzen, alles andere 404.
-import type { BillingWire, Tier } from '@alraune/protocol'
+// Zustandsänderungen kommen nur über den Webhook in die Datenbank – auch die, die der Server selbst anstößt.
+import type { BillingWire, InvoiceWire, Tier } from '@alraune/protocol'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { LimitChecker } from '../billing/limits'
-import { MOCK_SIGNATURE_HEADER, MockProvider } from '../billing/mock-provider'
+import { readOnlyMessage, type EffectiveTier, type LimitChecker } from '../billing/limits'
+import { MOCK_SIGNATURE_HEADER, MockProvider, type MockAction } from '../billing/mock-provider'
 import { planFor, type BillingConfig, type BillingInterval, type Plan } from '../billing/plans'
-import type { BillingProvider } from '../billing/provider'
+import type { BillingProvider, SubscriptionRef } from '../billing/provider'
+import type { FetchLike } from '../billing/stripe-api'
 import { StripeProvider } from '../billing/stripe-provider'
 import type { Config } from '../config'
 import { HttpError } from '../http'
 import type { LiveHub } from '../live'
+import type { InvoiceRow } from '../store/billing-store'
 import type { Store } from '../store/types'
 
 export interface BillingRouteDeps {
@@ -20,13 +23,29 @@ export interface BillingRouteDeps {
   now: () => number
   /** preHandler aus app.ts: setzt req.ctx oder wirft 401 */
   requireAuth: (req: FastifyRequest) => Promise<void>
+  /** nur Tests: Stripe-Aufrufe gegen einen lokalen Nachbau */
+  stripeHttp?: { fetch?: FetchLike; apiBase?: string }
 }
 
+const DAY = 24 * 60 * 60_000
+const MAX_SEATS = 1000
+
 /** Anbieter nur beim gehosteten Dienst; selbst gehostet gibt es keine Abo-Seite */
-export function createProvider(hosted: boolean, billing: BillingConfig, now: () => number): BillingProvider | null {
+export function createProvider(hosted: boolean, billing: BillingConfig, now: () => number, stripeHttp?: BillingRouteDeps['stripeHttp']): BillingProvider | null {
   if (!hosted || billing.provider === 'none') return null
-  if (billing.provider === 'mock') return new MockProvider(billing.mockSecret, now)
-  return new StripeProvider({ secretKey: billing.stripeSecretKey, webhookSecret: billing.stripeWebhookSecret }, now)
+  if (billing.provider === 'mock') return new MockProvider(billing.mockSecret, now, billing.plans)
+  return new StripeProvider(
+    {
+      secretKey: billing.stripeSecretKey,
+      webhookSecret: billing.stripeWebhookSecret,
+      plans: billing.plans,
+      automaticTax: billing.stripeAutomaticTax,
+      proration: billing.proration,
+      fetch: stripeHttp?.fetch,
+      apiBase: stripeHttp?.apiBase,
+    },
+    now,
+  )
 }
 
 const planWire = (p: Plan): BillingWire['plans'][number] => ({
@@ -36,25 +55,41 @@ const planWire = (p: Plan): BillingWire['plans'][number] => ({
   priceYearly: p.priceYearly,
   currency: p.currency,
   limits: { ...p.limits },
+  perSeat: p.perSeat,
+})
+
+const iso = (t: number | null): string | null => (t === null ? null : new Date(t).toISOString())
+const invoiceWire = (r: InvoiceRow): InvoiceWire => ({
+  id: r.id,
+  number: r.number,
+  status: r.status,
+  amount: r.amount_cents,
+  tax: r.tax_cents,
+  currency: r.currency,
+  createdAt: new Date(r.created_at).toISOString(),
+  periodStart: iso(r.period_start),
+  periodEnd: iso(r.period_end),
+  url: r.url,
 })
 
 const noBilling = (): HttpError => new HttpError(404, 'not_found', 'Dieser Server bietet kein Abo an')
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-function page(title: string, body: string): string {
+function page(title: string, body: string, testMode = true): string {
   return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><style>
 body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#1d1d1f}
 .hint{background:#fff4d6;border:1px solid #e8c766;border-radius:8px;padding:.6rem .8rem;margin:1rem 0}
-button{font:inherit;padding:.5rem 1rem;border-radius:6px;border:1px solid #888;background:#fff;cursor:pointer;margin-right:.5rem}
+button{font:inherit;padding:.5rem 1rem;border-radius:6px;border:1px solid #888;background:#fff;cursor:pointer;margin:0 .5rem .5rem 0}
 button.primary{background:#1d1d1f;color:#fff;border-color:#1d1d1f}
-</style></head><body><h1>${esc(title)}</h1><p class="hint">Testzahlung – es fließt kein Geld.</p>${body}</body></html>`
+</style></head><body><h1>${esc(title)}</h1>${testMode ? '<p class="hint">Testzahlung – es fließt kein Geld.</p>' : ''}${body}</body></html>`
 }
 
 export async function registerBillingRoutes(app: FastifyInstance, deps: BillingRouteDeps): Promise<void> {
   const { config, store, limits, hub, now, requireAuth } = deps
-  const provider = createProvider(config.hosted, config.billing, now)
+  const provider = createProvider(config.hosted, config.billing, now, deps.stripeHttp)
   const plans = config.billing.plans
+  const graceMs = config.billing.graceDays * DAY
   const accountOf = (req: FastifyRequest): string => {
     if (!req.ctx) throw new HttpError(401, 'auth', 'Nicht angemeldet')
     return req.ctx.accountId
@@ -62,19 +97,54 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
   // Host-Kopf nur in Entwicklung/selbst gehostet; in Produktion erzwingt loadConfig PUBLIC_URL
   const baseUrl = (req: FastifyRequest): string => config.billing.publicUrl ?? `${req.protocol}://${req.host}`
 
-  app.get('/v1/billing', { preHandler: requireAuth }, async (req) => {
-    const accountId = accountOf(req)
+  async function wire(accountId: string): Promise<BillingWire> {
     const eff = await limits.effective(accountId)
+    const usage = await limits.usage(accountId)
+    const cap = eff.plan.limits.storageBytes
+    const overStorage = config.hosted && cap !== null && usage.storageBytes > cap
     return {
       hosted: config.hosted,
       tier: eff.tier,
       status: eff.status,
-      renewsAt: eff.renewsAt === null ? null : new Date(eff.renewsAt).toISOString(),
+      renewsAt: iso(eff.renewsAt),
       limits: { ...eff.plan.limits },
-      usage: await limits.usage(accountId),
+      usage,
       plans: config.hosted ? plans.map(planWire) : [],
       provider: provider?.name ?? 'none',
-    } satisfies BillingWire
+      interval: eff.interval,
+      seats: eff.seats,
+      cancelAtPeriodEnd: eff.cancelAtPeriodEnd,
+      graceUntil: eff.status === 'past_due' ? iso(eff.graceUntil) : null,
+      downgraded: eff.downgraded,
+      readOnly: overStorage ? { storage: true, message: readOnlyMessage(eff.plan.name, usage.storageBytes, cap) } : null,
+      yearlyDiscountPercent: config.billing.yearlyDiscountPercent,
+    }
+  }
+
+  /** laufendes Abo (nicht gekündigt) oder 409 */
+  async function running(accountId: string): Promise<{ eff: EffectiveTier; ref: SubscriptionRef }> {
+    const eff = await limits.effective(accountId)
+    if (eff.subscribedTier === null || eff.status === 'none' || eff.status === 'canceled') throw new HttpError(409, 'conflict', 'Kein laufendes Abo')
+    return {
+      eff,
+      ref: {
+        accountId,
+        providerRef: eff.providerRef,
+        customerRef: eff.customerRef,
+        tier: eff.subscribedTier,
+        interval: eff.interval ?? 'month',
+        seats: eff.seats ?? 1,
+        periodEnd: eff.renewsAt,
+        cancelAtPeriodEnd: eff.cancelAtPeriodEnd,
+      },
+    }
+  }
+
+  app.get('/v1/billing', { preHandler: requireAuth }, async (req) => wire(accountOf(req)))
+
+  app.get('/v1/billing/invoices', { preHandler: requireAuth }, async (req) => {
+    if (!provider) throw noBilling()
+    return (await store.billing.listInvoices(accountOf(req))).map(invoiceWire)
   })
 
   app.post('/v1/billing/checkout', { preHandler: requireAuth }, async (req) => {
@@ -87,19 +157,76 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
     if (interval !== 'month' && interval !== 'year') throw new HttpError(400, 'invalid', 'Ungültiger Zeitraum (month oder year)')
     if ((interval === 'month' ? plan.priceMonthly : plan.priceYearly) === null)
       throw new HttpError(400, 'invalid', `${plan.name} gibt es nur auf Anfrage`)
+    let seats = 1
+    if (plan.perSeat) {
+      // Standard: so viele Plätze, wie die größte eigene Organisation schon belegt
+      seats = b.seats === undefined ? Math.max(1, await store.billing.maxOwnedOrgMembers(accountId)) : (b.seats as number)
+      if (!Number.isSafeInteger(seats) || seats < 1 || seats > MAX_SEATS) throw new HttpError(400, 'invalid', `Plätze müssen zwischen 1 und ${MAX_SEATS} liegen`)
+      if (plan.limits.seats !== null && seats > plan.limits.seats) throw new HttpError(400, 'invalid', `${plan.name} erlaubt höchstens ${plan.limits.seats} Plätze`)
+    } else if (b.seats !== undefined && b.seats !== 1) throw new HttpError(400, 'invalid', `${plan.name} wird nicht je Platz berechnet`)
     const eff = await limits.effective(accountId)
     if (eff.tier === plan.tier) throw new HttpError(409, 'conflict', `${plan.name} ist schon gebucht`)
+    // kein zweites Abo neben einem laufenden: beim Anbieter würde sonst doppelt abgebucht
+    if (eff.subscribedTier !== null && eff.status !== 'none' && eff.status !== 'canceled' && !eff.downgraded && !eff.cancelAtPeriodEnd)
+      throw new HttpError(409, 'conflict', `Es läuft schon ein Abo (${planFor(plans, eff.subscribedTier)?.name ?? eff.subscribedTier}) – Stufe über „Zahlung verwalten“ wechseln oder erst kündigen`)
     const account = await store.getAccount(accountId)
     if (!account) throw new HttpError(401, 'auth', 'Nicht angemeldet')
-    return provider.createCheckout({ accountId, email: account.email, tier: plan.tier, interval: interval as BillingInterval, baseUrl: baseUrl(req) })
+    return provider.createCheckout({
+      accountId,
+      email: account.email,
+      tier: plan.tier,
+      interval: interval as BillingInterval,
+      seats,
+      customerRef: eff.customerRef,
+      baseUrl: baseUrl(req),
+    })
   })
 
   app.post('/v1/billing/portal', { preHandler: requireAuth }, async (req) => {
     if (!provider) throw noBilling()
+    const { ref } = await running(accountOf(req))
+    return provider.createPortal({ ...ref, baseUrl: baseUrl(req) })
+  })
+
+  app.post('/v1/billing/seats', { preHandler: requireAuth }, async (req) => {
+    if (!provider) throw noBilling()
     const accountId = accountOf(req)
-    const eff = await limits.effective(accountId)
-    if (eff.status === 'none' || eff.status === 'canceled') throw new HttpError(409, 'conflict', 'Kein laufendes Abo')
-    return provider.createPortal({ accountId, providerRef: eff.providerRef, tier: eff.tier, baseUrl: baseUrl(req) })
+    const { eff, ref } = await running(accountId)
+    const plan = planFor(plans, ref.tier)
+    if (!plan?.perSeat) throw new HttpError(409, 'conflict', `${plan?.name ?? ref.tier} wird nicht je Platz berechnet`)
+    if (eff.downgraded) throw new HttpError(409, 'conflict', 'Erst die offene Zahlung begleichen, dann Plätze ändern')
+    const seats = ((req.body ?? {}) as Record<string, unknown>).seats
+    if (!Number.isSafeInteger(seats) || (seats as number) < 1 || (seats as number) > MAX_SEATS)
+      throw new HttpError(400, 'invalid', `Plätze müssen zwischen 1 und ${MAX_SEATS} liegen`)
+    if (plan.limits.seats !== null && (seats as number) > plan.limits.seats) throw new HttpError(400, 'invalid', `${plan.name} erlaubt höchstens ${plan.limits.seats} Plätze`)
+    const used = await store.billing.maxOwnedOrgMembers(accountId)
+    if ((seats as number) < used) throw new HttpError(409, 'conflict', `In deiner Organisation sind ${used} Personen – erst Mitglieder entfernen, dann Plätze reduzieren`)
+    if (seats === ref.seats) return wire(accountId)
+    await provider.updateSeats(ref, seats as number)
+    return wire(accountId)
+  })
+
+  for (const [path, cancel] of [
+    ['/v1/billing/cancel', true],
+    ['/v1/billing/resume', false],
+  ] as const) {
+    app.post(path, { preHandler: requireAuth }, async (req) => {
+      if (!provider) throw noBilling()
+      const accountId = accountOf(req)
+      const { eff, ref } = await running(accountId)
+      if (eff.downgraded?.reason === 'period_ended') throw new HttpError(409, 'conflict', 'Die Periode ist schon vorbei – bitte neu buchen')
+      if (ref.cancelAtPeriodEnd !== cancel) await provider.setCancelAtPeriodEnd(ref, cancel)
+      return wire(accountId)
+    })
+  }
+
+  // Rücksprung von der Zahlungsseite (Stripe success_url/cancel_url/return_url)
+  app.get<{ Querystring: { status?: string } }>('/billing/return', async (req, reply) => {
+    reply.type('text/html; charset=utf-8').header('cache-control', 'no-store')
+    const st = req.query.status
+    const title = st === 'success' ? 'Danke – Zahlung eingegangen' : st === 'cancel' ? 'Abgebrochen' : 'Fertig'
+    const text = st === 'cancel' ? 'Es wurde nichts gebucht.' : 'Die Änderung erscheint in wenigen Sekunden in der App.'
+    return page(title, `<p>${esc(text)} Du kannst das Fenster schließen und zurückkehren.</p>`, false)
   })
 
   // Webhook ohne Anmeldung: die Signatur braucht den unveränderten Rohbody, daher eigener Parser in diesem Teilbereich
@@ -111,8 +238,8 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
       const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
       const event = await provider.parseWebhook(raw, req.headers)
       if (!event) return { received: true, ignored: true }
-      const r = await store.billing.applyEvent(provider.name, event, now())
-      if (r === 'applied') hub.push([event.accountId], { type: 'billing' })
+      const { result: r, accountId } = await store.billing.applyEvent(provider.name, event, now(), { graceMs })
+      if (r === 'applied' && accountId) hub.push([accountId], { type: 'billing' })
       else if (r === 'unknown_account') req.log.warn({ event: event.id }, 'Webhook für unbekanntes Konto')
       else if (r === 'stale') req.log.info({ event: event.id }, 'Webhook älter als der gespeicherte Stand – verworfen')
       return { received: true, duplicate: r === 'duplicate' }
@@ -121,8 +248,18 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
 
   if (!(provider instanceof MockProvider)) return
   const mock = provider
+  // Attrappe stellt ihre Webhooks im Prozess zu – derselbe Weg samt Signaturprüfung wie bei einem echten Anbieter
+  mock.setDeliver(async (body, signature) => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/v1/billing/webhook',
+      headers: { 'content-type': 'application/json', [MOCK_SIGNATURE_HEADER]: signature },
+      payload: body,
+    })
+    if (r.statusCode !== 200) throw new HttpError(502, 'conflict', 'Der Webhook der Attrappe wurde abgelehnt')
+  })
 
-  // Testseite der Attrappe: Bezahlen bzw. Kündigen löst einen signierten Webhook aus (im Prozess, ohne Netz)
+  // Testseite der Attrappe: Bezahlen, Kündigen usw. löst einen signierten Webhook aus (im Prozess, ohne Netz)
   await app.register(async (sub) => {
     sub.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
       done(null, Object.fromEntries(new URLSearchParams(body as string))),
@@ -134,29 +271,36 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
       const plan = planFor(plans, s.tier)
       const name = plan?.name ?? s.tier
       const action = `/billing/mock/${encodeURIComponent(s.id)}`
+      const btn = (value: MockAction, label: string, primary = false): string =>
+        `<button${primary ? ' class="primary"' : ''} name="action" value="${value}">${esc(label)}</button>`
       if (s.kind === 'checkout') {
         const price = plan ? (s.interval === 'year' ? plan.priceYearly : plan.priceMonthly) : null
-        const priceText = price === null ? '' : ` – ${price} ${plan!.currency} je ${s.interval === 'year' ? 'Jahr' : 'Monat'}${plan!.perSeat ? ' und Person' : ''}`
+        const seats = plan?.perSeat ? ` × ${s.seats} ${s.seats === 1 ? 'Platz' : 'Plätze'}` : ''
+        const priceText = price === null ? '' : ` – ${price} ${plan!.currency} je ${s.interval === 'year' ? 'Jahr' : 'Monat'}${plan!.perSeat ? ' und Platz' : ''}${seats}`
         return page(
           `${name} buchen`,
-          `<p>Stufe <b>${esc(name)}</b>${esc(priceText)}</p><form method="post" action="${action}">
-<button class="primary" name="action" value="pay">Bezahlen</button><button name="action" value="cancel">Abbrechen</button></form>`,
+          `<p>Stufe <b>${esc(name)}</b>${esc(priceText)}</p><form method="post" action="${action}">${btn('pay', 'Bezahlen', true)}<button name="action" value="abort">Abbrechen</button></form>`,
         )
       }
+      const end = s.periodEnd === null ? '' : ` bis ${new Date(s.periodEnd).toISOString().slice(0, 10)}`
       return page(
         'Abo verwalten',
-        `<p>Gebucht: <b>${esc(name)}</b></p><form method="post" action="${action}">
-<button class="primary" name="action" value="cancel">Abo kündigen</button></form>`,
+        `<p>Gebucht: <b>${esc(name)}</b>${esc(end)}${s.cancelAtPeriodEnd ? ' (gekündigt zum Periodenende)' : ''}</p><form method="post" action="${action}">
+${s.cancelAtPeriodEnd ? btn('resume', 'Kündigung zurücknehmen', true) : btn('cancel', 'Zum Periodenende kündigen', true)}
+${btn('fail', 'Zahlung scheitern lassen (Test)')}${btn('settle', 'Offene Zahlung begleichen (Test)')}</form>`,
       )
     })
     sub.post<{ Params: { id: string } }>('/billing/mock/:id', async (req, reply) => {
       const b = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
-      const action = b.action === 'pay' ? 'pay' : 'cancel'
+      const actions: MockAction[] = ['pay', 'cancel', 'resume', 'fail', 'settle']
       reply.type('text/html; charset=utf-8').header('cache-control', 'no-store')
       const s = mock.session(req.params.id)
       if (!s) return reply.status(404).send(page('Sitzung abgelaufen', '<p>Bitte in Alraune neu starten.</p>'))
-      const done = mock.complete(s.id, action)
-      if (!done) return page('Abgebrochen', '<p>Nichts geändert. Du kannst das Fenster schließen.</p>')
+      const done = actions.includes(b.action as MockAction) ? mock.complete(s.id, b.action as MockAction) : null
+      if (!done) {
+        if (s.kind === 'checkout') mock.discard(s.id) // Abbrechen auf der Zahlungsseite verbraucht die Sitzung
+        return page('Abgebrochen', '<p>Nichts geändert. Du kannst das Fenster schließen.</p>')
+      }
       const r = await app.inject({
         method: 'POST',
         url: '/v1/billing/webhook',
@@ -164,10 +308,14 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
         payload: done.body,
       })
       if (r.statusCode !== 200) return reply.status(502).send(page('Fehler', '<p>Der Webhook wurde abgelehnt.</p>'))
-      return page(
-        done.event.type === 'subscription.canceled' ? 'Abo gekündigt' : 'Zahlung erfolgreich',
-        '<p>Fertig. Du kannst das Fenster schließen und zu Alraune zurückkehren.</p>',
-      )
+      const titles: Record<MockAction, string> = {
+        pay: 'Zahlung erfolgreich',
+        cancel: 'Abo gekündigt zum Periodenende',
+        resume: 'Kündigung zurückgenommen',
+        fail: 'Zahlung fehlgeschlagen (Test)',
+        settle: 'Zahlung beglichen',
+      }
+      return page(titles[b.action as MockAction], '<p>Fertig. Du kannst das Fenster schließen und zu Alraune zurückkehren.</p>')
     })
   })
 }

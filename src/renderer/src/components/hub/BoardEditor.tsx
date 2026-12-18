@@ -35,6 +35,7 @@ import { toast } from '../../lib/toast'
 import { MenuButton } from '../Menu'
 import { Select } from '../controls'
 import { Button, IconButton } from '../ui'
+import { captureSelection, resolveSelection, type SavedSelection } from './boardSelection'
 
 type Tool = 'select' | 'text' | 'box' | 'comment'
 const MULTI_ID = '*multi'
@@ -49,7 +50,7 @@ const SHAPES: { kind: string; label: string }[] = [
 ]
 type Zoom = 'fit' | 0.5 | 1
 export type EditorSlots = { toolbar: HTMLElement; stage: HTMLElement; layers: HTMLElement; panel: HTMLElement }
-type TreeNode = { id: string; tag: string; text: string; cls: string; depth: number; leaf: boolean; generated: boolean }
+type TreeNode = { id: string; tag: string; text: string; cls: string; depth: number; leaf: boolean; generated: boolean; auto: boolean }
 type Info = {
   id: string
   tag: string
@@ -78,6 +79,7 @@ type Msg =
   | { type: 'pin'; anchor: string | null; target: string | null; x: number; y: number; cx: number; cy: number }
   | { type: 'pinClick'; id: string; cx: number; cy: number }
   | { type: 'multi'; ids: string[] }
+  | { type: 'editing'; on: boolean }
 
 const TOOLS: Tool[] = ['select', 'text', 'box', 'comment']
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
@@ -97,7 +99,7 @@ function cleanMsg(raw: unknown): Msg | null {
         type: 'tree',
         nodes: d.nodes.slice(0, 1500).map((n: any) => ({
           id: str(n?.id, 64), tag: str(n?.tag, 32), text: str(n?.text, 80), cls: str(n?.cls, 64),
-          depth: Math.min(60, Math.max(0, Number(n?.depth) || 0)), leaf: !!n?.leaf, generated: !!n?.generated
+          depth: Math.min(60, Math.max(0, Number(n?.depth) || 0)), leaf: !!n?.leaf, generated: !!n?.generated, auto: !!n?.auto
         }))
       }
     case 'select': {
@@ -135,6 +137,8 @@ function cleanMsg(raw: unknown): Msg | null {
       return { type: 'pinClick', id: str(d.id, 64), cx: num(d.cx), cy: num(d.cy) }
     case 'multi':
       return Array.isArray(d.ids) ? { type: 'multi', ids: d.ids.slice(0, 200).map((x) => str(x, 64)).filter(Boolean) } : null
+    case 'editing':
+      return { type: 'editing', on: !!d.on }
   }
   return null
 }
@@ -244,6 +248,23 @@ export function BoardEditor({
   const nonce = useRef<string | null>(null)
   const stateRef = useRef(state)
   stateRef.current = state
+  /** Text wird gerade im Board getippt (noch nicht übernommen): solange nicht neu laden, sonst ginge die Eingabe verloren */
+  const editingText = useRef(false)
+  /** Auswahl, die nach dem nächsten Neuladen wiederhergestellt wird */
+  const restoreSel = useRef<SavedSelection | null>(null)
+  /** Zuletzt aus dem Board gemeldete Ebenen-Liste (sofort, nicht erst nach dem nächsten Rendern) */
+  const treeRef = useRef<TreeNode[]>([])
+  const selRef = useRef<string | null>(null)
+  selRef.current = sel?.id ?? null
+  const multiNow = useRef<string[]>([])
+  multiNow.current = multi
+  /** Board neu laden (fremder oder zusammengeführter Stand); die Auswahl kommt danach wieder, wenn es sie noch gibt */
+  const reload = () => {
+    restoreSel.current = captureSelection(treeRef.current, selRef.current, multiNow.current)
+    setSession((s) => s + 1)
+  }
+  const versionRef = useRef(view.version)
+  versionRef.current = view.version
 
   // Feste Quelle je Sitzung: eigene Speicherungen laden das Board nicht neu (Auswahl und Rückgängig bleiben)
   const src = useMemo(
@@ -258,14 +279,20 @@ export function BoardEditor({
     setSel(null)
     setMulti([])
     setTree([])
+    treeRef.current = []
+    editingText.current = false
     setState('saved')
   }, [board.id, session])
+  // Anderes Board: eine gemerkte Auswahl gehört zum vorigen
+  useEffect(() => {
+    restoreSel.current = null
+  }, [board.id])
 
   // Fremde Version (Abgleich, Harness): ohne eigene offene Änderung neu laden. Mit offener Änderung bleibt der Stand
   // im Editor; beim Speichern führt main beide Fassungen zusammen (baseVersion) und der Editor lädt danach neu
   useEffect(() => {
     if (readOnly || view.version === base.current || own.current.has(view.version)) return
-    if (stateRef.current === 'saved') setSession((s) => s + 1)
+    if (stateRef.current === 'saved' && !editingText.current) reload()
   }, [view.version])
   /** Text, von dem der Inhalt im Editor ausgeht, solange ein zusammengeführter Stand noch nicht neu geladen ist */
   const baseHtml = useRef<string | null>(null)
@@ -283,9 +310,10 @@ export function BoardEditor({
       baseHtml.current = null
       return
     }
-    // Inzwischen weitergearbeitet: nicht neu laden (das verlöre die Eingabe), beim nächsten Speichern vom Gesendeten aus
-    if (stateRef.current === 'dirty') baseHtml.current = sent
-    else setSession((s) => s + 1)
+    // Inzwischen weitergearbeitet (auch: Text wird gerade getippt): nicht neu laden (das verlöre die Eingabe), beim
+    // nächsten Speichern vom Gesendeten aus
+    if (stateRef.current === 'dirty' || editingText.current) baseHtml.current = sent
+    else reload()
   }
 
   const startRef = useRef(startAt ?? null)
@@ -399,7 +427,13 @@ export function BoardEditor({
       if (!d) return
       switch (d.type) {
         case 'tree':
-          setTree(Array.isArray(d.nodes) ? d.nodes : [])
+          treeRef.current = Array.isArray(d.nodes) ? d.nodes : []
+          setTree(treeRef.current)
+          break
+        case 'editing':
+          editingText.current = d.on
+          // Tippen beendet ohne Änderung: eine inzwischen eingetroffene fremde Version jetzt laden
+          if (!d.on && !readOnly && stateRef.current === 'saved' && versionRef.current !== base.current && !own.current.has(versionRef.current)) reload()
           break
         case 'select':
           setSel(d.info)
@@ -446,6 +480,12 @@ export function BoardEditor({
           toast.error(String(d.message))
           break
         case 'ready':
+          // Frisch geladen (die Ebenen-Liste kam direkt davor): gemerkte Auswahl wiederherstellen, soweit es sie noch gibt
+          if (restoreSel.current) {
+            const ids = resolveSelection(treeRef.current, restoreSel.current)
+            restoreSel.current = null
+            if (ids.length) send({ cmd: 'selectMany', ids })
+          }
           if (panelRef.current === 'vars') send({ cmd: 'getVars' })
           if (startRef.current) {
             send({ cmd: 'selectAt', x: startRef.current.x, y: startRef.current.y })

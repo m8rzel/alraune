@@ -3,7 +3,7 @@
 import { protocol } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
-import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path'
+import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path'
 import { getCtx, getRepo } from './context'
 import { withEditor } from './hub/design-editor'
 import { withPagePins } from './hub/page-pins'
@@ -11,6 +11,7 @@ import { isBoardPath, withPlayLinks } from './hub/design-play'
 import { printPageHtml } from './hub/design-print'
 import { parseManifest } from './hub/design'
 import { designDirOf } from './hub/library'
+import { assetPlaceholder, expectedAsset } from './sync/design-assets'
 import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID } from '@shared/api/hub'
 
 export const ARTIFACT_SCHEME = 'leitstand-artifact'
@@ -73,6 +74,22 @@ export function isEditableBoard(pathname: string, file: string): boolean {
   return !!m && DESIGN_BOARD_ID_RE.test(m[1]) && file.endsWith('.html')
 }
 
+/**
+ * Bild eines Designs, das der Abgleich erwartet, aber noch holt: Platzhalter statt „nicht gefunden“ (nur aktuelle
+ * Version; null: kein erwartetes Bild).
+ */
+export function pendingAssetPlaceholder(url: string, file: string): string | null {
+  const u = new URL(url)
+  if (/^\/@v\d/.test(u.pathname)) return null
+  const a = getRepo().getArtifact(u.hostname)
+  const dir = a ? designDirOf(a.kind, a.path) : null
+  if (!a || !dir) return null
+  const rel = relative(dir, file)
+  if (!rel || rel.startsWith('..') || rel.includes('\0')) return null
+  const path = rel.split(sep).join('/')
+  return expectedAsset(getRepo(), a.id, path) ? assetPlaceholder(path) : null
+}
+
 export function handleArtifactProtocol(): void {
   protocol.handle(ARTIFACT_SCHEME, async (req) => {
     const file = resolveArtifactFile(req.url, join(getCtx().dataDir, 'artifacts'), (id, version) => {
@@ -87,7 +104,11 @@ export function handleArtifactProtocol(): void {
     })
     if (!file) return new Response('Nicht gefunden', { status: 404 })
     let body: Buffer | string | null = await readFile(file).catch(() => null)
-    if (!body) return new Response('Nicht gefunden', { status: 404 })
+    if (!body) {
+      const ph = pendingAssetPlaceholder(req.url, file)
+      if (ph) return new Response(ph, { status: 200, headers: { 'Content-Type': 'image/svg+xml', 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } })
+      return new Response('Nicht gefunden', { status: 404 })
+    }
     // Board-Editor: nur aktuelle Boards eines Designs, nur auf Wunsch der Oberfläche
     const u = new URL(req.url)
     if (u.searchParams.get('ls-edit') === '1' && isEditableBoard(u.pathname, file)) body = withEditor(body.toString('utf8'))

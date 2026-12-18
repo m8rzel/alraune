@@ -1,7 +1,8 @@
 // Schmale Speicher-Schnittstelle. Zwei Umsetzungen (SQLite, Postgres) teilen dieselbe Logik in sql-store.ts,
 // unterscheiden sich nur im Treiber (Sql) und in den Migrationen.
-import type { ObjectKind, OrgRole, SpaceKind, SpaceRole } from '@alraune/protocol'
+import type { ArtifactRole, ObjectKind, OrgRole, SpaceKind, SpaceRole } from '@alraune/protocol'
 import type { BillingStore } from './billing-store'
+import type { WebStore } from './web-store'
 
 export interface AccountRow { id: string; email: string; identity_id: string | null; box_public: string | null; sign_public: string | null; created_at: number }
 export interface PendingRow { id: string; email: string; code_hash: string; expires_at: number; attempts: number }
@@ -47,6 +48,7 @@ export interface MemberRow {
   sign_public: string | null
 }
 export interface ObjectKeyRow { object_id: string; key_version: number; wrapped_key: string }
+export interface ObjectRightRow { object_id: string; tag: string; account_id: string; role: ArtifactRole }
 export interface LinkRow { id: string; account_id: string; object_id: string; body: string; size: number; created_at: number; updated_at: number; expires_at: number | null }
 export interface OrgRow { id: string; meta: string; space_id: string; policies: string; recovery_account: string | null; recovery_endorsement?: string | null; created_at: number }
 /** Organisation aus Sicht eines Mitglieds */
@@ -126,7 +128,11 @@ export interface Store {
   readonly kind: 'sqlite' | 'postgres'
   /** Abos und Webhook-Ereignisse (Phase 3) */
   readonly billing: BillingStore
+  /** Konto-Seiten im Web: Browser-Sitzungen, Passkeys, Löschen, Export (Migration 12) */
+  readonly web: WebStore
   close(): Promise<void>
+  /** Datenbank antwortet (für /readyz) */
+  ping(): Promise<void>
 
   // Anmeldung
   createPending(p: Omit<PendingRow, 'attempts'>): Promise<void>
@@ -259,6 +265,10 @@ export interface Store {
   getObjectKeys(objectId: string): Promise<ObjectKeyRow[]>
   /** Objekt in einen anderen Bereich: 'version' (keyVersion ≠ Ziel), 'history' (Einträge unter älteren Schlüsseln) */
   moveObject(m: { objectId: string; toSpace: string; wrappedKey: string; keyVersion: number; purgeLog?: { accountId: string } }): Promise<'ok' | 'version' | 'history' | 'not_found'>
+  /** Rechte je Artefakt eines Objekts (Einschränkungen; account '*' = alle Schreibberechtigten außer owner/admin) */
+  listObjectRights(objectId: string): Promise<ObjectRightRow[]>
+  /** setzen (role) oder aufheben (null) */
+  setObjectRight(objectId: string, tag: string, accountId: string, role: ArtifactRole | null): Promise<void>
 
   // Links
   createLink(l: LinkRow): Promise<'created' | 'conflict'>

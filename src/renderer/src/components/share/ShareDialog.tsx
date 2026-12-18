@@ -15,7 +15,8 @@ import { MoveProject } from './MoveProject'
 import { NeedsSetup, SafetyCode, SafetyStatus } from './parts'
 import { ScopeNote, ThreadCopy } from './ShareScope'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
-import { ASSIGNABLE_ROLES, EXPIRY_OPTIONS, ROLE_HINTS, ROLE_LABELS, canCreateLinks, canEditMember, canManage, dateText, expiryDays, expiryText, linkScopeText, type ExpiryChoice } from './shareModel'
+import { ASSIGNABLE_ROLES, EXPIRY_OPTIONS, ROLE_HINTS, ROLE_LABELS, canCreateLinks, canEditMember, canManage, dateText, expiryDays, expiryText, linkScopeText, linkTargetOf, type ExpiryChoice, type LinkTargetValue } from './shareModel'
+import { LinkTargetPicker } from './LinkTarget'
 
 const roleOptions = ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], description: ROLE_HINTS[r] }))
 /** Besitzer können die Rolle Besitzer weitergeben (sonst kommt ein alleiniger Besitzer nie aus dem Projekt) */
@@ -318,6 +319,7 @@ function Links({ share, onChange }: { share: ProjectShare; onChange: () => void 
   const call = useShareAct()
   const [expiry, setExpiry] = useState<ExpiryChoice>('7')
   const [password, setPassword] = useState('')
+  const [target, setTarget] = useState<LinkTargetValue>('project')
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState<Record<string, ShareLink>>({})
   const passwordTooShort = password.length > 0 && password.length < 8
@@ -341,6 +343,7 @@ function Links({ share, onChange }: { share: ProjectShare; onChange: () => void 
         </div>
       )}
       {links.length > 0 && <span className="pt-1 text-[13px] font-medium text-text2">Weiteren Link anlegen</span>}
+      <LinkTargetPicker projectId={share.projectId} value={target} onChange={setTarget} />
       <div className="flex flex-col gap-1">
         <input
           type="password"
@@ -364,7 +367,7 @@ function Links({ share, onChange }: { share: ProjectShare; onChange: () => void 
           className="self-start @[480px]:self-auto"
           onClick={async () => {
             setBusy(true)
-            const r = await call('share.linkCreate', share.projectId, expiryDays(expiry), null, password || null)
+            const r = await call('share.linkCreate', share.projectId, expiryDays(expiry), linkTargetOf(target), password || null)
             setBusy(false)
             if (r) {
               setPassword('')
@@ -389,7 +392,7 @@ function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l:
     <div className="flex flex-col gap-1.5 rounded-xl border border-line2 p-3">
       <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px]">
         <span className="text-text2">Stand vom {dateText(l.updatedAt)}</span>
-        {l.threadId && <span className="text-muted">{linkScopeText(l)}</span>}
+        {(l.threadId || l.target) && <span className="text-muted">{linkScopeText(l)}</span>}
         <span className={cx(expired ? 'text-danger' : 'text-muted')}>{expiryText(l.expiresAt)}</span>
         {l.hasPassword && <span className="text-muted">Mit Passwort</span>}
       </span>

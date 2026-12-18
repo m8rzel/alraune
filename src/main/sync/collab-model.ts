@@ -7,7 +7,9 @@
 //   html   Y.Map   Design: Board-ID → Y.Text mit dem HTML des Boards (zeichengenau zusammengeführt)
 //   notes  Y.Map   Design: Element-ID → JSON des Elements (je Element gewinnt eine Fassung)
 //   order  Y.Map   Design: 'boards' | 'notes' → Y.Array der IDs (Reihenfolge, Ebenen)
+//   assets Y.Map   Design: Pfad im Versionsordner → JSON des Verweises auf die verschlüsselte Datei (src/shared/design-assets.ts)
 import * as Y from 'yjs'
+import { cleanAssetRefs, type DesignAssetRef } from '@shared/design-assets'
 
 export interface DocContent {
   kind: 'doc'
@@ -29,6 +31,8 @@ export interface DesignContent {
   notes: DesignItem[]
   /** Board-ID → HTML */
   html: Record<string, string>
+  /** Pfad → Verweis auf eine Datei des Designs (Bild, Schrift …); fehlt, wenn das Design keine hat */
+  assets?: Record<string, DesignAssetRef>
 }
 
 export type CollabContent = DocContent | DesignContent
@@ -197,6 +201,12 @@ export function ingest(doc: Y.Doc, c: CollabContent, origin: unknown): void {
   if (c.kind !== 'design') return
   syncItems(doc, 'boards', c.boards, origin)
   syncItems(doc, 'notes', c.notes, origin)
+  const assets = doc.getMap<string>('assets')
+  const want = c.assets ?? {}
+  doc.transact(() => {
+    for (const p of [...assets.keys()]) if (!(p in want)) assets.delete(p)
+    for (const [p, ref] of Object.entries(want)) setIfChanged(assets as Y.Map<unknown>, p, canonical(ref))
+  }, origin)
   const html = doc.getMap<Y.Text>('html')
   for (const [id, text] of Object.entries(c.html)) {
     doc.transact(() => {
@@ -235,7 +245,19 @@ export function render(doc: Y.Doc): CollabContent | null {
     if (t instanceof Y.Text) html[id] = t.toString()
   })
   const mode = meta.get('mode')
-  return { kind: 'design', title, mode: typeof mode === 'string' ? mode : null, boards: parse('boards'), notes: parse('notes'), html }
+  const out: DesignContent = { kind: 'design', title, mode: typeof mode === 'string' ? mode : null, boards: parse('boards'), notes: parse('notes'), html }
+  // Verweise aus fremder Hand: nur gültige Pfade und Felder (Pfade werden zu Dateien im Versionsordner)
+  const raw: Record<string, unknown> = {}
+  doc.getMap<string>('assets').forEach((v, p) => {
+    try {
+      raw[p] = JSON.parse(v)
+    } catch {
+      /* kaputter Eintrag: weglassen */
+    }
+  })
+  const assets = cleanAssetRefs(raw)
+  if (Object.keys(assets).length) out.assets = assets
+  return out
 }
 
 /**

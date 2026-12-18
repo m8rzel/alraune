@@ -1,12 +1,16 @@
 // „In Alraune übernehmen“: Ein Lese-Link (Momentaufnahme, ganz oder „Als Kopie teilen“) wird zu einem eigenen,
 // unabhängigen Projekt auf diesem Gerät – ohne Konto, ohne Verbindung zum Original. Geholt wird nur der verschlossene
 // Rumpf vom Server der Adresse; entschlüsselt wird hier mit dem Schlüssel aus dem Fragment (wie in der Web-Ansicht).
+// Docs und Designs aus dem Link kommen mit, gekennzeichnet als fremd: Docs mit Version von „link“, Designs mit Quelle „Link“
+// (hub_artifact_meta) und Version von „link“. Design-Manifeste laufen durch dieselbe Prüfung wie eigene (parseManifest).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { LinkPasswordError, isPasswordLink, openLink, type LinkSnapshot } from '@protocol'
+import { LinkPasswordError, isPasswordLink, openLink, type LinkDesign, type LinkSnapshot } from '@protocol'
 import type { LinkImportResult } from '@shared/api/share'
 import { withoutLocalPaths } from '@shared/attachments'
+import { newId } from '../db/db'
 import type { Repo } from '../db/repo'
+import { parseManifest, writeDesignFiles } from '../hub/design'
 
 /** Obergrenze für den Rumpf (eine Momentaufnahme besteht nur aus Texten) */
 const MAX_BODY = 32 * 1024 * 1024
@@ -85,11 +89,51 @@ const isoOr = (v: string, fallback: string): string => {
   return Number.isFinite(t) ? new Date(t).toISOString() : fallback
 }
 
-/** Momentaufnahme als neues, nur lokales Projekt anlegen. dataDir: Ordner für den Projektpfad (<dataDir>/imports/<id>). */
-export function importSnapshot(repo: Repo, dataDir: string, snap: LinkSnapshot): { projectId: string; name: string; threads: number; messages: number } {
+/** Kennzeichen übernommener Docs und Designs (Autor der Version) */
+export const LINK_AUTHOR = 'link'
+/** Grenzen beim Übernehmen (der Rumpf kommt von einem beliebigen Server): wie bei eigenen Designs */
+const MAX_IMPORT_BOARDS = 60
+const MAX_IMPORT_BOARD_BYTES = 2 * 1024 * 1024
+const MAX_IMPORT_DOC_CHARS = 2_000_000
+
+/** Design aus dem Link als Ordner + Manifest; null, wenn es die Prüfung nicht besteht (wird dann ausgelassen) */
+function designFromLink(d: LinkDesign): { manifest: ReturnType<typeof parseManifest>; html: Map<string, string> } | null {
+  if (d.boards.length > MAX_IMPORT_BOARDS) return null
+  const html = new Map<string, string>()
+  for (const b of d.boards) {
+    if (Buffer.byteLength(b.html, 'utf8') > MAX_IMPORT_BOARD_BYTES) return null
+    html.set(b.id, b.html)
+  }
+  try {
+    const manifest = parseManifest(
+      JSON.stringify({
+        format: 'leitstand-design',
+        version: 1,
+        title: d.title,
+        ...(d.mode ? { mode: d.mode } : {}),
+        boards: d.boards.map(({ html: _h, ...b }) => b),
+        ...(d.notes ? { notes: d.notes } : {})
+      })
+    )
+    if (!manifest.boards.length && manifest.mode !== 'whiteboard') return null
+    return { manifest, html }
+  } catch {
+    return null
+  }
+}
+
+/** Momentaufnahme als neues, nur lokales Projekt anlegen. dataDir: Ordner für den Projektpfad (<dataDir>/imports/<id>). origin: Adresse ohne Schlüssel (Herkunft der Designs) */
+export function importSnapshot(
+  repo: Repo,
+  dataDir: string,
+  snap: LinkSnapshot,
+  origin: string | null = null
+): { projectId: string; name: string; threads: number; messages: number; docs: number; designs: number } {
   const name = copyName((snap.title || 'Übernommener Link').slice(0, 200), new Set(repo.listProjects(true).map((p) => p.name)))
   let projectId = ''
   let count = 0
+  let docCount = 0
+  let designCount = 0
   const tx = repo.db.transaction(() => {
     const dir = join(dataDir, 'imports')
     const p = repo.createProject({ name, path: dir })
@@ -122,10 +166,37 @@ export function importSnapshot(repo: Repo, dataDir: string, snap: LinkSnapshot):
       }
       if (first) threadAt.run(first, last, th.id)
     }
+    // Docs: neue Docs mit erster Version von „link“ (fremd)
+    const addDoc = repo.db.prepare('INSERT INTO hub_docs (id, project_id, title, content, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
+    const addDocVersion = repo.db.prepare('INSERT INTO hub_doc_versions (id, doc_id, version, title, content, author, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)')
+    for (const d of snap.docs ?? []) {
+      const id = newId('doc')
+      const title = (d.title || 'Doc').slice(0, 200)
+      const content = d.markdown.slice(0, MAX_IMPORT_DOC_CHARS)
+      const at = isoOr(d.updatedAt, now)
+      addDoc.run(id, p.id, title, content, at, at)
+      addDocVersion.run(newId('dv'), id, title, content, LINK_AUTHOR, at)
+      docCount++
+    }
+    // Designs: Ordner wie beim Anlegen (artifacts/<projekt>/<artefakt>/v1), Quelle „Link“, Version von „link“
+    const addMeta = repo.db.prepare('INSERT INTO hub_artifact_meta (artifact_id, source, origin_url) VALUES (?, ?, ?)')
+    const addArtVersion = repo.db.prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, author, created_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?)')
+    for (const d of snap.designs ?? []) {
+      const files = designFromLink(d)
+      if (!files) continue
+      const artId = newId('art')
+      const rel = join(p.id, artId, 'v1')
+      writeDesignFiles(join(dataDir, 'artifacts', rel), files.manifest, files.html)
+      const path = join(rel, 'index.html')
+      repo.addArtifact({ id: artId, projectId: p.id, threadId: null, title: (d.title || 'Design').slice(0, 200), kind: 'html', path })
+      addMeta.run(artId, 'link', origin)
+      addArtVersion.run(newId('arv'), artId, 'html', path, 'Aus Link übernommen (fremder Inhalt)', LINK_AUTHOR, now)
+      designCount++
+    }
     repo.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(now, p.id)
   })
   tx()
-  return { projectId, name, threads: snap.threads.length, messages: count }
+  return { projectId, name, threads: snap.threads.length, messages: count, docs: docCount, designs: designCount }
 }
 
 /** Gibt es den Namen schon (z. B. das Original, wenn es auch geteilt ist), bekommt die Kopie „(Kopie)“, „(Kopie 2)“ … */
@@ -158,6 +229,6 @@ export async function importLink(
     if (e instanceof LinkPasswordError) return { status: 'password', wrong: e.reason === 'wrong' }
     throw new Error('Entschlüsseln fehlgeschlagen – ist der Link vollständig und unverändert?')
   }
-  const r = importSnapshot(repo, dataDir, snap)
-  return { status: 'imported', projectId: r.projectId, title: r.name, threads: r.threads, messages: r.messages }
+  const r = importSnapshot(repo, dataDir, snap, `${link.origin}/l/${link.id}`)
+  return { status: 'imported', projectId: r.projectId, title: r.name, threads: r.threads, messages: r.messages, docs: r.docs, designs: r.designs }
 }

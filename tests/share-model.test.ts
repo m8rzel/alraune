@@ -97,8 +97,11 @@ describe('Füllstand', () => {
 
   it('Bytes lesbar', () => {
     expect(formatBytes(512)).toBe('512 Byte')
-    expect(formatBytes(1_500_000_000)).toBe('1,5 GB')
-    expect(formatBytes(50_000_000_000)).toBe('50 GB')
+    expect(formatBytes(1.5 * 1024 ** 3)).toBe('1,5 GB')
+    // Stufen-Grenzen wie in server/src/billing/plans.ts
+    expect(formatBytes(1024 ** 3)).toBe('1 GB')
+    expect(formatBytes(50 * 1024 ** 3)).toBe('50 GB')
+    expect(formatBytes(50_000_000_000)).toBe('47 GB')
   })
 })
 

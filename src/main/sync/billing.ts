@@ -1,10 +1,31 @@
 // Abo und Stufen (Phase 3). Preise und Grenzen kommen vom Server, nie aus der App. Die Zahlungsseite öffnet sich im
 // Browser – aber nur für Adressen des eingestellten Servers oder der Zahlungsseiten von Stripe.
-import type { BillingWire } from '@protocol'
-import type { BillingInfo, Tier } from '@shared/api/share'
+import type { BillingWire, InvoiceWire } from '@protocol'
+import type { BillingInfo, BillingInvoice, Tier } from '@shared/api/share'
+import { CLOUD_ACCOUNT_PATH } from '@shared/cloud'
 import type { SyncEngine } from './engine'
 
-const PAYMENT_HOSTS = new Set(['checkout.stripe.com', 'billing.stripe.com'])
+const PAYMENT_HOSTS = new Set(['checkout.stripe.com', 'billing.stripe.com', 'invoice.stripe.com', 'pay.stripe.com'])
+
+export function toBillingInfo(b: BillingWire): BillingInfo {
+  return {
+    hosted: b.hosted,
+    tier: b.tier,
+    status: b.status,
+    renewsAt: b.renewsAt,
+    limits: b.limits,
+    usage: b.usage,
+    plans: b.plans,
+    provider: b.provider,
+    interval: b.interval ?? null,
+    seats: b.seats ?? null,
+    cancelAtPeriodEnd: b.cancelAtPeriodEnd ?? false,
+    graceUntil: b.graceUntil ?? null,
+    downgraded: b.downgraded ?? null,
+    readOnly: b.readOnly ?? null,
+    yearlyDiscountPercent: b.yearlyDiscountPercent ?? null,
+  }
+}
 
 /** Vom Server gelieferte Adresse prüfen und absolut machen; null = nicht öffnen */
 export function allowedPaymentUrl(raw: string, server: string): string | null {
@@ -22,12 +43,24 @@ export function allowedPaymentUrl(raw: string, server: string): string | null {
   return null
 }
 
+/** Einmal-Link zu den Konto-Seiten: nur gleiche Herkunft wie der Server und genau /konto/anmelden */
+export function accountUrl(raw: string, server: string): string | null {
+  try {
+    const base = new URL(server)
+    const u = new URL(raw)
+    if (u.origin !== base.origin || u.username || u.password) return null
+    if (u.pathname !== `${CLOUD_ACCOUNT_PATH}/anmelden` || u.search) return null
+    return u.toString()
+  } catch {
+    return null
+  }
+}
+
 export class BillingService {
   constructor(private engine: SyncEngine, private openExternal: (url: string) => Promise<void>) {}
 
   async get(): Promise<BillingInfo> {
-    const b = await this.engine.http().req<BillingWire>('GET', '/v1/billing')
-    return { hosted: b.hosted, tier: b.tier, status: b.status, renewsAt: b.renewsAt, limits: b.limits, usage: b.usage, plans: b.plans, provider: b.provider }
+    return toBillingInfo(await this.engine.http().req<BillingWire>('GET', '/v1/billing'))
   }
 
   private async openFrom(path: string, body: unknown): Promise<{ url: string }> {
@@ -39,12 +72,46 @@ export class BillingService {
     return { url }
   }
 
-  checkout(tier: Tier, interval: 'month' | 'year'): Promise<{ url: string }> {
+  checkout(tier: Tier, interval: 'month' | 'year', seats?: number): Promise<{ url: string }> {
     if (interval !== 'month' && interval !== 'year') throw new Error('Ungültiger Zeitraum')
-    return this.openFrom('/v1/billing/checkout', { tier, interval })
+    if (seats !== undefined && (!Number.isSafeInteger(seats) || seats < 1)) throw new Error('Ungültige Anzahl Plätze')
+    return this.openFrom('/v1/billing/checkout', seats === undefined ? { tier, interval } : { tier, interval, seats })
+  }
+
+  async invoices(): Promise<BillingInvoice[]> {
+    return this.engine.http().req<InvoiceWire[]>('GET', '/v1/billing/invoices')
+  }
+
+  async setSeats(seats: number): Promise<BillingInfo> {
+    if (!Number.isSafeInteger(seats) || seats < 1) throw new Error('Ungültige Anzahl Plätze')
+    return toBillingInfo(await this.engine.http().req<BillingWire>('POST', '/v1/billing/seats', { seats }))
+  }
+
+  async cancelAtPeriodEnd(cancel: boolean): Promise<BillingInfo> {
+    return toBillingInfo(await this.engine.http().req<BillingWire>('POST', cancel ? '/v1/billing/cancel' : '/v1/billing/resume', {}))
+  }
+
+  /** Rechnungs-Link nur öffnen, wenn er zum Server oder zu Stripe gehört */
+  async openInvoice(raw: string): Promise<void> {
+    const server = this.engine.serverUrl()
+    const url = server && typeof raw === 'string' ? allowedPaymentUrl(raw, server) : null
+    if (!url) throw new Error('Unbekannte Rechnungsadresse – sie wird nicht geöffnet')
+    await this.openExternal(url)
   }
 
   portal(): Promise<{ url: string }> {
     return this.openFrom('/v1/billing/portal', {})
+  }
+
+  /** Konto-Seiten des Servers (/konto) im Browser, per Einmal-Link schon angemeldet. Nur der eingestellte Server. */
+  async account(section: string | null): Promise<{ url: string }> {
+    const server = this.engine.serverUrl()
+    if (!server) throw new Error('Kein Server eingestellt')
+    const s = section && /^[a-z]{1,20}$/.test(section) ? section : null
+    const r = await this.engine.http().req<{ url: string }>('POST', '/v1/web/auth/handoff', s ? { section: s } : {})
+    const url = typeof r?.url === 'string' ? accountUrl(r.url, server) : null
+    if (!url) throw new Error('Die Konto-Seite des Servers passt nicht zur eingestellten Adresse (PUBLIC_URL prüfen)')
+    await this.openExternal(url)
+    return { url }
   }
 }

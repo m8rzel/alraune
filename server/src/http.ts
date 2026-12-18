@@ -104,6 +104,8 @@ export interface RouteContext {
   requireAuth: (req: FastifyRequest) => Promise<void>
   ctx: (req: FastifyRequest) => Ctx
   rate: (key: string, max: number, windowMs: number) => void
+  /** Fehlversuche zählen (hit) und bei zu vielen ablehnen (check, 429) – ohne erfolgreiche Anfragen mitzuzählen */
+  strikes: { check(key: string, max: number): void; hit(key: string, max: number, windowMs: number): void }
   ip: (req: FastifyRequest) => string
   opaque: (b: Body, key: string) => string
   membership: (spaceId: string, accountId: string) => Promise<MembershipRow>

@@ -1,6 +1,36 @@
 // HTTP-Zugriff auf den Sync-Server (Vertrag: packages/protocol/src/wire.ts). Fehler kommen als Klartext für Menschen.
 import { PRODUCT_NAME } from '@shared/brand'
-import { PROTOCOL_VERSION, type ErrorWire, type ServerInfo } from '@protocol'
+import {
+  CLIENT_PROTOCOL_HEADER,
+  CLIENT_VERSION_HEADER,
+  PROTOCOL_VERSION,
+  appOutdatedMessage,
+  checkCompatibility,
+  type ErrorWire,
+  type ServerInfo,
+} from '@protocol'
+
+/** App-Version für den Server (x.y.z); der Hauptprozess setzt sie beim Start (app.getVersion()) */
+let appVersion: string | null = null
+export function setSyncAppVersion(v: string | null): void {
+  appVersion = v
+}
+
+/** Köpfe, mit denen jede Anfrage Protokoll- und App-Version nennt (wire.ts, CLIENT_PROTOCOL_HEADER) */
+function versionHeaders(): Record<string, string> {
+  const h: Record<string, string> = { [CLIENT_PROTOCOL_HEADER]: String(PROTOCOL_VERSION) }
+  if (appVersion) h[CLIENT_VERSION_HEADER] = appVersion
+  return h
+}
+
+/** 426 = der Server nimmt diese App-Version nicht mehr an: eigene, klare Meldung mit Produktnamen */
+function httpError(status: number, e: ErrorWire): SyncHttpError {
+  if (status === 426 || e.code === 'upgrade') {
+    const detail = /mindestens Version ([0-9][0-9A-Za-z.+-]*)/.exec(e.error ?? '')?.[1]
+    return new SyncHttpError(appOutdatedMessage(PRODUCT_NAME, detail ? `der Server verlangt mindestens Version ${detail}` : undefined), status, 'upgrade')
+  }
+  return new SyncHttpError(e.error || `Server antwortet mit Fehler ${status}`, status, e.code)
+}
 
 export class SyncHttpError extends Error {
   constructor(message: string, readonly status: number, readonly code?: ErrorWire['code']) {
@@ -34,7 +64,7 @@ export class SyncClient {
   }
 
   async req<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = {}
+    const headers: Record<string, string> = versionHeaders()
     if (body !== undefined) headers['content-type'] = 'application/json'
     if (this.token) headers.authorization = `Bearer ${this.token}`
     if (this.deviceId) headers['x-device'] = this.deviceId
@@ -51,10 +81,7 @@ export class SyncClient {
     } catch {
       /* kein JSON */
     }
-    if (!res.ok) {
-      const e = (data ?? {}) as ErrorWire
-      throw new SyncHttpError(e.error || `Server antwortet mit Fehler ${res.status}`, res.status, e.code)
-    }
+    if (!res.ok) throw httpError(res.status, (data ?? {}) as ErrorWire)
     return data as T
   }
 
@@ -71,7 +98,7 @@ export class SyncClient {
   }
 
   private async raw(method: string, path: string, body: Uint8Array | undefined, signal?: AbortSignal): Promise<Response> {
-    const headers: Record<string, string> = {}
+    const headers: Record<string, string> = versionHeaders()
     if (body) headers['content-type'] = 'application/octet-stream'
     if (this.token) headers.authorization = `Bearer ${this.token}`
     if (this.deviceId) headers['x-device'] = this.deviceId
@@ -91,7 +118,7 @@ export class SyncClient {
       } catch {
         /* kein JSON */
       }
-      throw new SyncHttpError(e.error || `Server antwortet mit Fehler ${res.status}`, res.status, e.code)
+      throw httpError(res.status, e)
     }
     return res
   }
@@ -99,7 +126,9 @@ export class SyncClient {
   async info(): Promise<ServerInfo> {
     const i = await this.req<ServerInfo>('GET', '/v1/info')
     if (!i || typeof i.protocol !== 'number') throw new Error(`Unter dieser Adresse läuft kein ${PRODUCT_NAME}-Server`)
-    if (i.protocol !== PROTOCOL_VERSION) throw new Error('Server und App sprechen verschiedene Versionen – bitte beide aktualisieren')
+    // Bereiche [protocolMin, protocol] beider Seiten müssen sich überschneiden; dazu die Mindest-App-Version des Servers
+    const c = checkCompatibility(i, { appVersion, product: PRODUCT_NAME })
+    if (!c.ok) throw new SyncHttpError(c.message, 426, c.reason === 'app_outdated' ? 'upgrade' : undefined)
     return i
   }
 }

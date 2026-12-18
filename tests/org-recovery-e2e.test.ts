@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { deriveIdentity, endorseRecovery, entropyToWords, publicIdentity } from '@protocol'
+import { deriveIdentity, endorseRecovery, entropyToWords, publicIdentity, recoveryToEntropy } from '@protocol'
 import { SyncEngine } from '../src/main/sync/engine'
 import { OrgService, RECOVERY_BAD_SIG, RECOVERY_REVOKED, RECOVERY_UNTRUSTED } from '../src/main/sync/orgs'
 import { ShareService } from '../src/main/sync/share'
@@ -222,8 +222,18 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     owner.e.stop()
 
     // Tippfehler (Prüfsumme) → abgelehnt
+    // ein vertauschtes Wort, das die Prüfsumme wirklich verletzt (zufällig passt sie in etwa 1 von 256 Fällen)
     const typo = [...words]
-    typo[5] = typo[5] === 'abandon' ? 'ability' : 'abandon'
+    for (const w of ['abandon', 'ability', 'able', 'about', 'above', 'absent', 'absorb', 'abstract']) {
+      if (w === words[5]) continue
+      typo[5] = w
+      try {
+        recoveryToEntropy(typo.join(' '))
+      } catch {
+        break
+      }
+    }
+    expect(() => recoveryToEntropy(typo.join(' '))).toThrow()
     await expect(admin.orgs.restoreRecoveryWords(orgId, typo.join(' '))).rejects.toThrow(/Tippfehler/)
     // Gültige 24 Wörter, aber andere (z. B. alte Abschrift) → abgelehnt, nichts übernommen
     await expect(admin.orgs.restoreRecoveryWords(orgId, entropyToWords(randomBytes(32)))).rejects.toThrow(/gehören nicht zum Notfall-Zugang/)

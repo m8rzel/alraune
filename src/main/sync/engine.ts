@@ -8,20 +8,23 @@ import {
   type Account, type AuthPending, type AuthSession, type DeviceWire, type FeedPage, type Identity, type LiveMessage, type ObjectWire,
   type PairingAnswer, type PairingNonce, type PairingOffer, type PairingSecret, type SpaceWire,
   type LiveShareMessage, type MemberWire, type ObjectKeyWire, type SpaceShareInfo,
-  type OidcBegin, type OidcPollResult, type ServerInfo, COMPACTABLE_PREFIX, COMPACT_MAX_REMOVE
+  type OidcBegin, type OidcPollResult, type ServerInfo, COMPACT_MAX_REMOVE,
+  ARTIFACT_ALL, ROLE_RANK, artifactEntryId, artifactTag, artifactTagOf, COMPACTABLE_PREFIX, type ArtifactRightWire, type ArtifactRole
 } from '@protocol'
 import { PRODUCT_NAME } from '@shared/brand'
 import { sharedContent } from '@shared/attachments'
 import type { Repo } from '../db/repo'
-import type { StorageSetting, SyncDevice, SyncPhase, SyncStatus, SyncTransfer } from '@shared/api/sync'
+import type { StorageMode, StorageSetting, StoreTargetInput, SyncDevice, SyncPhase, SyncStatus, SyncTransfer } from '@shared/api/sync'
 import { SyncClient, SyncHttpError, normalizeServerUrl } from './client'
 import { authorSigner, verifyAuthorSig, type AuthorSigner } from './author-sig'
 import { acceptGrant, canWrite, unwrapContentKey } from './keyring'
 import { FileSync } from './files'
+import { DesignAssetSync } from './design-assets'
 import { applyRecord, collectProject, localHash, recordHash, recordId, recordKey, stampAuthors, type SyncRecord, checkOwnAuthor, markUnknownAuthor } from './records'
 import { vaultGet, vaultSet } from './vault'
 import { CollabSync, isCrdtRecord, MAX_UPDATE_BYTES, type Activity, type CrdtRecord, type PendingUpdate } from './collab'
-import type { DocKey } from './collab-local'
+import { listLocal, type DocKey } from './collab-local'
+import { StoreSync, migrationView, readMigration, writeMigration } from './storage/sync'
 
 const STORAGE_KEY = 'sync.storage'
 export const ACCOUNT_KEY = 'sync.account'
@@ -48,7 +51,8 @@ export interface SyncEngineDeps {
   /** Fortschritt von Anhang-Übertragungen (häufig, eigenes Ereignis); fehlt es, geht es über emitStatus */
   emitTransfers?(): void
   /** Daten eines Projekts kamen an */
-  emitApplied(projectId: string, threadIds: string[], newProject: boolean): void
+  /** chat: Nachrichten des Projekt-Chats (ohne Thread) sind dabei */
+  emitApplied(projectId: string, threadIds: string[], newProject: boolean, chat?: boolean): void
   /** Adresse der gehosteten Cloud, falls es den Dienst schon gibt */
   cloudUrl?: string | null
   /** Adresse im System-Browser öffnen (Electron: shell.openExternal); fehlt sie, öffnet die Oberfläche selbst */
@@ -65,7 +69,9 @@ function normalizeAt(at: unknown): string {
 
 /** Je Bereich festgehaltene Aussteller von Freigaben (öffentliche Signatur-Schlüssel, kein Geheimnis) */
 const GRANT_PINS_KEY = 'sync.grantPins'
-type Touched = Map<string, { threads: Set<string>; created: boolean }>
+/** Projekte, aus deren geteiltem Bereich dieses Konto entfernt wurde: Projekt-ID → Zeitpunkt der Erkennung */
+const LOST_KEY = 'sync.lostProjects'
+type Touched = Map<string, { threads: Set<string>; created: boolean; chat?: boolean }>
 
 /** Fehler beim Abholen der Firmenkonto-Anmeldung, nach denen weiter gewartet wird: Netz weg (0) oder Server/Proxy 5xx */
 export function oidcPollTransient(status: number): boolean {
@@ -90,6 +96,12 @@ export class SyncEngine {
   /** Inhalts-Schlüssel je Objekt und Version */
   private keys = new Map<string, Map<number, Uint8Array>>()
   private keyMisses = new Set<string>()
+  /** Rechte je Artefakt laut Server (je Objekt; Nicht-Verwaltende sehen nur eigene und '*') */
+  private rights = new Map<string, ArtifactRightWire[]>()
+  /** Artefakt-Marken (`<objekt>|<doc>` → Marke), fest je Objekt und Doc */
+  private tags = new Map<string, string>()
+  /** Docs/Designs, an denen dieses Konto nur lesen/kommentieren darf: Projekt → Doc → Rolle (für Oberfläche und Speichern, synchron) */
+  private readOnly = new Map<string, Map<DocKey, ArtifactRole>>()
   private liveListeners: ((m: LiveShareMessage) => void)[] = []
   private syncListeners: (() => Promise<void>)[] = []
   private error: string | null = null
@@ -102,19 +114,57 @@ export class SyncEngine {
 
   /** Anhänge: verschlüsselt in Teilen hoch- und herunterladen */
   private readonly files: FileSync
+  /** Dateien von Designs (Bilder, Schriften …): über denselben verschlüsselten Weg */
+  private readonly designAssets: DesignAssetSync
 
   /** Gleichzeitiges Bearbeiten von Docs und Designs (Yjs) */
   readonly collab: CollabSync
+
+  /** „Nur Speicher“: Abgleich der eigenen Geräte über Ordner oder Bucket, ohne Server */
+  readonly store: StoreSync
+  private lastFocusSync = 0
 
   constructor(private deps: SyncEngineDeps) {
     this.collab = new CollabSync({ repo: deps.repo, dataDir: deps.dataDir, overview: deps.designOverview })
     this.files = new FileSync({
       repo: deps.repo,
       dataDir: deps.dataDir,
-      api: () => this.api(),
+      api: () => (this.storage().mode === 'storage' ? this.store.blobApi() : this.api()),
       emit: () => (deps.emitTransfers ? deps.emitTransfers() : this.changed()),
-      emitMessage: (projectId, threadId) => deps.emitApplied(projectId, threadId ? [threadId] : [], false)
+      emitMessage: (projectId, threadId) => deps.emitApplied(projectId, threadId ? [threadId] : [], false, !threadId)
     })
+    this.designAssets = new DesignAssetSync({ repo: deps.repo, dataDir: deps.dataDir, files: this.files, emitApplied: (projectId) => deps.emitApplied(projectId, [], false) })
+    this.store = new StoreSync({
+      repo: deps.repo,
+      deviceName: deps.deviceName,
+      collab: this.collab,
+      loadIdentity: () => this.loadIdentity(),
+      storeIdentity: async (id) => this.storeIdentity(id, await identityId(id.signPublic)),
+      privateSpaceId: () => this.privateSpaceId(),
+      currentContentKey: (row) => this.currentContentKey(row),
+      sealRecord: async (o, r, key) => {
+        const id = await this.entryId(r, key)
+        return { id, body: await sealJson(key, r, `${o.object_id}/${id}`) }
+      },
+      sealCrdt: (o, rec, update, key) => this.sealCrdt(o, rec, update, key),
+      adoptObject: (ob) => this.adoptObject(ob),
+      applyEntry: (e, own, touched) => this.applyEntry(e, own, touched),
+      materializeCrdt: (touched) => this.materializeCrdt(touched),
+      emitTouched: (touched) => this.emitTouched(touched),
+      markKnown: (objectId, r) => this.markKnown(objectId, r),
+      // Anhänge und Dateien von Designs – vor den Yjs-Einträgen, damit deren Verweise beim Lesen schon da sind
+      uploadFiles: async (objectId, projectId) => {
+        await this.files.uploadFor(objectId, projectId)
+        await this.designAssets
+          .prepare(projectId)
+          .then(() => this.designAssets.upload(objectId, projectId))
+          .catch((e) => console.warn('[sync] Dateien von Designs nicht abgelegt:', e instanceof Error ? e.message : e))
+      }
+    })
+  }
+
+  private storeMode(): boolean {
+    return this.storage().mode === 'storage'
   }
 
   /** Übertragungen von Anhängen (Fortschritt, Abbruch, Wiederholen) */
@@ -152,6 +202,7 @@ export class SyncEngine {
   }
 
   phase(): SyncPhase {
+    if (this.storeMode()) return this.store.phase()
     const url = this.serverUrl()
     if (!url) return 'off'
     const a = this.account()
@@ -167,17 +218,20 @@ export class SyncEngine {
       .prepare("SELECT o.local_id AS id, p.name AS name, o.created_at AS since FROM sync_objects o JOIN projects p ON p.id = o.local_id WHERE o.local_kind = 'project' AND o.active = 1 ORDER BY p.name")
       .all() as { id: string; name: string; since: string }[]
     const phase = this.phase()
+    const store = this.storeMode()
     return {
       storage: this.storage(),
       phase,
       cloudAvailable: !!this.deps.cloudUrl,
-      email: phase === 'off' ? null : (a?.email ?? this.pending?.email ?? null),
-      identityId: phase === 'ready' ? (a?.identityId ?? null) : null,
+      email: phase === 'off' || store ? null : (a?.email ?? this.pending?.email ?? null),
+      identityId: phase === 'ready' && !store ? (a?.identityId ?? null) : null,
       deviceName: this.deps.deviceName,
       online: phase === 'ready' && this.online,
-      lastSyncAt: a?.lastSyncAt ?? null,
+      lastSyncAt: store ? this.store.lastSyncAt() : (a?.lastSyncAt ?? null),
       error: this.error,
-      projects: phase === 'ready' ? projects : []
+      projects: phase === 'ready' ? projects : [],
+      store: store ? this.store.status() : null,
+      migration: migrationView(readMigration(this.deps.repo), this.store.hasOld())
     }
   }
 
@@ -218,21 +272,93 @@ export class SyncEngine {
   }
 
   async setStorage(next: StorageSetting): Promise<SyncStatus> {
-    const s: StorageSetting = next.mode === 'server' ? { mode: 'server', url: next.url ? normalizeServerUrl(next.url) : null } : { mode: next.mode, url: null }
+    const mode: StorageMode = (['local', 'storage', 'server', 'cloud'] as const).includes(next.mode) ? next.mode : 'local'
+    const s: StorageSetting = mode === 'server' ? { mode: 'server', url: next.url ? normalizeServerUrl(next.url) : null } : { mode, url: null }
     if (s.mode === 'server' && !s.url) throw new Error('Bitte die Adresse des Servers eintragen')
     if (s.mode === 'cloud' && !this.deps.cloudUrl) throw new Error(`${PRODUCT_NAME} Cloud ist noch nicht verfügbar`)
     if (s.mode === 'server') await new SyncClient(s.url!, null, null, 8000).info().catch((e) => this.fail(e))
     const before = this.serverUrl()
+    const prevMode = this.storage().mode
     const nextUrl = s.mode === 'server' ? s.url : s.mode === 'cloud' ? (this.deps.cloudUrl ?? null) : null
     // Wechsel weg vom bisherigen Server: dort die Anmeldung beenden (nur bei dieser bewussten Aktion, nie beim Start)
     if (before && nextUrl !== before) await this.endSession()
+    // Umzug: was bisher abgeglichen wurde, schaltet sich am neuen Ort von selbst wieder ein; der alte Ort bleibt unverändert
+    if (prevMode !== s.mode) this.noteMigration(prevMode, s.mode)
     this.deps.repo.setSetting(STORAGE_KEY, s)
-    // Anderer Server: Anmeldung gilt nicht mehr (Daten auf diesem Gerät bleiben vollständig)
-    if (this.serverUrl() !== before) this.disconnect()
+    // Anderer Server oder anderer Speicherort: Anmeldung gilt nicht mehr (Daten auf diesem Gerät bleiben vollständig)
+    if (this.serverUrl() !== before || prevMode !== s.mode) this.disconnect()
     this.error = null
     this.start()
     this.changed()
     return this.status()
+  }
+
+  /** Vor einem Wechsel des Speicherorts festhalten, welche Projekte bisher abgeglichen wurden (und welcher Speicher der alte war) */
+  private noteMigration(from: StorageMode, to: StorageMode): void {
+    const ids = (this.deps.repo.db.prepare("SELECT local_id FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as { local_id: string }[]).map((r) => r.local_id)
+    const prev = readMigration(this.deps.repo)
+    const projects = [...new Set([...(prev && !prev.enabled ? prev.projects : []), ...ids])]
+    const old = from === 'storage' ? this.store.rememberOld() : (prev?.old ?? null)
+    if (!projects.length && !old) return writeMigration(this.deps.repo, null)
+    // Auch über „Nur lokal“ hinweg: die Liste wartet, bis ein neuer Ort bereit ist
+    writeMigration(this.deps.repo, { from: prev && !prev.enabled ? prev.from : from, projects, old, enabled: false, at: new Date().toISOString() })
+  }
+
+  /** Neuer Ort bereit: die mitgebrachten Projekte dort einschalten (einmal; lokal ist ohnehin alles da) */
+  private async adoptMigration(): Promise<void> {
+    const m = readMigration(this.deps.repo)
+    if (!m || m.enabled || this.phase() !== 'ready') return
+    writeMigration(this.deps.repo, { ...m, enabled: true })
+    for (const id of m.projects) {
+      if (!this.deps.repo.db.prepare('SELECT 1 FROM projects WHERE id = ?').get(id)) continue
+      await this.setProject(id, true).catch((e) => console.warn('[sync] Umzug: Projekt nicht eingeschaltet:', e instanceof Error ? e.message : e))
+    }
+  }
+
+  /** Umzug: alten Speicher leeren („Nur Speicher“, nur auf ausdrücklichen Wunsch) */
+  async migrationClearOld(): Promise<SyncStatus> {
+    await this.store.clearOld(this.storage().mode)
+    const m = readMigration(this.deps.repo)
+    if (m) writeMigration(this.deps.repo, m.enabled || !m.projects.length ? null : { ...m, old: null })
+    this.changed()
+    return this.status()
+  }
+
+  /** Umzug: Hinweis schließen; der alte Ort bleibt, wie er ist */
+  migrationDismiss(): SyncStatus {
+    writeMigration(this.deps.repo, null)
+    this.store.dropOld()
+    this.changed()
+    return this.status()
+  }
+
+  // ---------- Nur Speicher ----------
+
+  /** Ordner oder Bucket verbinden (stellt dabei auf „Nur Speicher“ um) */
+  async storeConnect(t: StoreTargetInput): Promise<SyncStatus> {
+    if (this.storeMode() && this.store.phase() === 'ready') throw new Error('Dieses Gerät ist schon mit einem Speicher verbunden – erst trennen')
+    if (!this.storeMode()) await this.setStorage({ mode: 'storage', url: null })
+    await this.store.connect(t)
+    this.error = null
+    this.changed()
+    return this.status()
+  }
+
+  storeInterval(sec: number): SyncStatus {
+    this.store.setInterval(sec)
+    if (this.timer && this.storeMode()) {
+      clearInterval(this.timer)
+      this.timer = setInterval(() => void this.syncNow(), this.store.intervalMs())
+    }
+    this.changed()
+    return this.status()
+  }
+
+  /** App kommt in den Vordergrund: bei „Nur Speicher“ gleich lesen (höchstens alle 5 s) */
+  focused(): void {
+    if (!this.storeMode() || this.phase() !== 'ready' || this.stopped || Date.now() - this.lastFocusSync < 5000) return
+    this.lastFocusSync = Date.now()
+    void this.syncNow()
   }
 
   // ---------- Anmeldung ----------
@@ -377,6 +503,13 @@ export class SyncEngine {
     return this.serial(async () => {
       try {
         const id = await deriveIdentity(r.entropy)
+        // Nur Speicher: Speicher anlegen und dieses Gerät eintragen – kein Server, kein Konto
+        if (this.storeMode()) {
+          await this.store.create(id)
+          this.changed()
+          this.start()
+          return this.status()
+        }
         const pub = { id: await identityId(id.signPublic), boxPublic: b64(id.boxPublic), signPublic: b64(id.signPublic) }
         await this.api().req('PUT', '/v1/me/identity', pub).catch((x) => this.fail(x))
         this.storeIdentity(id, pub.id)
@@ -400,6 +533,12 @@ export class SyncEngine {
     return this.serial(async () => {
       const id = await deriveIdentity(entropy)
       wipe(entropy)
+      if (this.storeMode()) {
+        await this.store.restore(id)
+        this.changed()
+        this.start()
+        return this.status()
+      }
       const pid = await identityId(id.signPublic)
       const me = await this.api().req<Account>('GET', '/v1/me').catch((x) => this.fail(x))
       if (!me.identity || me.identity.id !== pid) throw new Error('Diese Wörter gehören nicht zu diesem Konto')
@@ -464,6 +603,7 @@ export class SyncEngine {
 
   async pairStart(): Promise<{ text: string }> {
     if (this.phase() !== 'needs_key') throw new Error('Dieses Gerät ist schon eingerichtet')
+    if (this.storeMode()) return { text: await this.store.pairStart() }
     const p = await startPairing(this.serverUrl()!)
     await this.api().req('POST', '/v1/pairing', { pairingId: p.offer.pairingId }).catch((x) => this.fail(x))
     this.pairCancel()
@@ -473,6 +613,7 @@ export class SyncEngine {
 
   /** Neues Gerät: Mensch hat den Code auf beiden Geräten verglichen */
   pairConfirm(): boolean {
+    if (this.storeMode()) return this.store.pairConfirm()
     if (!this.pairing?.code) throw new Error('Noch kein Code zum Vergleichen')
     this.pairing.confirmed = true
     return true
@@ -481,10 +622,19 @@ export class SyncEngine {
   pairCancel(): void {
     if (this.pairing) wipe(this.pairing.secret.secretKey, this.pairing.secret.nonce)
     this.pairing = null
+    this.store.pairCancel()
   }
 
   /** Neues Gerät: erst Zufallszahl des alten Geräts abwarten und eigene aufdecken (→ Code), dann die Antwort */
   async pairPoll(): Promise<{ done: boolean; code: string | null }> {
+    if (this.storeMode()) {
+      const r = await this.serial(() => this.store.pairPoll())
+      if (r.done) {
+        this.changed()
+        this.start()
+      }
+      return r
+    }
     const p = this.pairing
     if (!p) return { done: false, code: null }
     const notYet = (e: unknown): boolean => e instanceof SyncHttpError && e.status === 404
@@ -529,6 +679,7 @@ export class SyncEngine {
   /** Altes Gerät: Zufallszahl schicken, dann auf das Aufdecken warten; Code erst danach (null = noch nicht) */
   async pairInspect(text: string): Promise<{ code: string | null; server: string }> {
     if (this.phase() !== 'ready') throw new Error('Dieses Gerät ist noch nicht eingerichtet')
+    if (this.storeMode()) return this.store.pairInspect(text)
     const o = decodeOffer(text)
     if (o.server !== this.serverUrl()) throw new Error('Das andere Gerät nutzt einen anderen Server')
     let ins = this.inspecting
@@ -557,6 +708,7 @@ export class SyncEngine {
 
   async pairApprove(text: string): Promise<boolean> {
     if (this.phase() !== 'ready') throw new Error('Dieses Gerät ist noch nicht eingerichtet')
+    if (this.storeMode()) return this.store.pairApprove(text)
     const o = decodeOffer(text)
     if (o.server !== this.serverUrl()) throw new Error('Das andere Gerät nutzt einen anderen Server')
     const ins = this.inspecting
@@ -572,12 +724,18 @@ export class SyncEngine {
   // ---------- Geräte ----------
 
   async devices(): Promise<SyncDevice[]> {
+    if (this.storeMode()) return this.store.devices().catch((x) => this.fail(x))
     const list = await this.api().req<DeviceWire[]>('GET', '/v1/devices').catch((x) => this.fail(x))
     const own = this.account()?.deviceId
     return list.map((d) => ({ id: d.id, name: d.name, createdAt: d.createdAt, lastSeenAt: d.lastSeenAt, current: d.id === own }))
   }
 
   async removeDevice(id: string): Promise<boolean> {
+    if (this.storeMode()) {
+      await this.store.removeDevice(id).catch((x) => this.fail(x))
+      this.changed()
+      return true
+    }
     if (id === this.account()?.deviceId) throw new Error('Dieses Gerät meldest du über „Abmelden“ ab')
     await this.api().req('DELETE', `/v1/devices/${encodeURIComponent(id)}`).catch((x) => this.fail(x))
     this.changed()
@@ -585,6 +743,12 @@ export class SyncEngine {
   }
 
   async signOut(): Promise<SyncStatus> {
+    // Nur Speicher: nur dieses Gerät löst sich; der Speicher und die anderen Geräte bleiben unverändert
+    if (this.storeMode()) {
+      this.disconnect()
+      this.changed()
+      return this.status()
+    }
     const own = this.account()?.deviceId
     if (own && this.phase() === 'ready') await this.api().req('DELETE', `/v1/devices/${encodeURIComponent(own)}`).catch(() => undefined)
     await this.endSession()
@@ -608,6 +772,7 @@ export class SyncEngine {
     this.deps.repo.db.prepare('DELETE FROM sync_objects').run()
     this.deps.repo.db.prepare('DELETE FROM sync_pushed').run()
     this.collab.forget()
+    this.store.forget()
     this.pending = null
     this.oidc = null
     this.cancelKey()
@@ -634,6 +799,8 @@ export class SyncEngine {
     if (this.spaceCache) return this.spaceCache
     const id = await this.loadIdentity()
     const own = await privateSpaceOf(id)
+    // Nur Speicher: kein Server, der Bereich ist rein abgeleitet
+    if (this.storeMode()) return (this.spaceCache = own)
     // Was der Server als Schlüssel liefert, zählt nicht: nur ob der abgeleitete Bereich dort schon angelegt ist
     const spaces = await this.refreshSpaces()
     if (!spaces.some((x) => x.id === own.id && x.kind === 'private')) {
@@ -706,6 +873,8 @@ export class SyncEngine {
   async spaceKey(spaceId: string, version?: number): Promise<Uint8Array> {
     const p = await this.privateSpace()
     if (p.id === spaceId) return p.key
+    // Nur Speicher kennt nur den eigenen privaten Bereich (Teilen gibt es dort nicht)
+    if (this.storeMode()) throw new Error('Unbekannter Bereich')
     let st = this.spaceStates.get(spaceId)
     if (!st) st = (await this.refreshSpaces()).find((x) => x.id === spaceId)
     const v = version ?? st?.keyVersion
@@ -781,7 +950,7 @@ export class SyncEngine {
       }
     }
     const miss = `${row.object_id}:${want ?? cur}:${cur}`
-    if (((want !== undefined && !m.has(want)) || !m.has(cur)) && !this.keyMisses.has(miss)) {
+    if (((want !== undefined && !m.has(want)) || !m.has(cur)) && !this.keyMisses.has(miss) && !this.storeMode()) {
       // Je Objekt und Version höchstens einmal nachfragen (sonst eine Anfrage je unlesbarem Eintrag)
       this.keyMisses.add(miss)
       const list = await this.api()
@@ -824,6 +993,40 @@ export class SyncEngine {
   /** Objekt ist in einen anderen Bereich gewandert bzw. hat eine neue Hülle */
   moveObjectRow(objectId: string, spaceId: string, wrappedKey: string): void {
     this.deps.repo.db.prepare('UPDATE sync_objects SET space_id = ?, wrapped_key = ?, active = 1 WHERE object_id = ?').run(spaceId, wrappedKey, objectId)
+  }
+
+  /** Seit wann dieses Projekt nicht mehr geteilt ist (Konto aus dem Bereich entfernt); null = nicht betroffen */
+  lostAccess(projectId: string): string | null {
+    return this.deps.repo.getSetting<Record<string, string>>(LOST_KEY, {})[projectId] ?? null
+  }
+
+  private setLost(projectId: string, at: string | null): void {
+    const all = { ...this.deps.repo.getSetting<Record<string, string>>(LOST_KEY, {}) }
+    if (at) all[projectId] = at
+    else delete all[projectId]
+    this.deps.repo.setSetting(LOST_KEY, all)
+  }
+
+  /** Geteilter Bereich nicht mehr erreichbar: Projekt bleibt lokal, wird nicht mehr abgeglichen und gekennzeichnet */
+  private markLost(o: Pick<ObjectRow, 'object_id' | 'local_kind' | 'local_id'>): void {
+    this.deps.repo.db.prepare('UPDATE sync_objects SET active = 0 WHERE object_id = ?').run(o.object_id)
+    this.dropContentKeys(o.object_id)
+    if (o.local_kind === 'project' && !this.lostAccess(o.local_id)) this.setLost(o.local_id, new Date().toISOString())
+  }
+
+  /**
+   * „Als eigenes Projekt behalten“: Kennzeichnung weg und Zuordnung zum alten Bereich lösen. Danach ist es ein
+   * gewöhnliches lokales Projekt (wieder abgleichen legt es neu im eigenen Bereich an).
+   */
+  async keepLocal(projectId: string): Promise<boolean> {
+    if (!this.lostAccess(projectId)) return false
+    await this.serial(async () => {
+      const row = this.objectRow(projectId)
+      if (row && !row.active) this.forgetObject(row.object_id)
+      this.setLost(projectId, null)
+    })
+    this.changed()
+    return true
   }
 
   /** Zuordnung lösen (Verlassen): Projekt bleibt lokal als Kopie, wird nicht mehr abgeglichen */
@@ -896,7 +1099,8 @@ export class SyncEngine {
         const key = await newKey()
         const wrappedKey = await seal(space.key, key, `${objectId}/key`)
         const meta = await sealJson(key, { kind: 'project', localId: projectId, name: p.name } satisfies ObjectMeta, `${objectId}/meta`)
-        await this.api().req('POST', `/v1/spaces/${space.id}/objects`, { id: objectId, kind: 'project', wrappedKey, meta }).catch((x) => this.fail(x))
+        // Nur Speicher: angekündigt wird mit dem nächsten eigenen Segment
+        if (!this.storeMode()) await this.api().req('POST', `/v1/spaces/${space.id}/objects`, { id: objectId, kind: 'project', wrappedKey, meta }).catch((x) => this.fail(x))
         this.setContentKey(objectId, this.spaceVersion(space.id), key)
         db.prepare("INSERT INTO sync_objects (object_id, space_id, local_kind, local_id, wrapped_key, active, created_at) VALUES (?, ?, 'project', ?, ?, 1, ?)").run(
           objectId, space.id, projectId, wrappedKey, new Date().toISOString()
@@ -907,8 +1111,11 @@ export class SyncEngine {
     // Wieder eingeschaltet: was in der Zwischenzeit kam, wurde übersprungen – Geschichte nachladen, bevor Docs und
     // Designs neu angelegt werden (sonst entstünde ein zweiter, unabhängiger Yjs-Stand)
     if (reactivated && row) {
-      const own = this.account()?.deviceId ?? null
-      await this.serial(() => this.backfillObject(row.object_id, own)).catch(() => undefined)
+      if (this.storeMode()) this.store.rereadAll()
+      else {
+        const own = this.account()?.deviceId ?? null
+        await this.serial(() => this.backfillObject(row.object_id, own)).catch(() => undefined)
+      }
     }
     await this.syncNow().catch(() => undefined)
     return this.status()
@@ -920,10 +1127,18 @@ export class SyncEngine {
     if (this.phase() !== 'ready') return this.status()
     await this.serial(async () => {
       try {
+        if (this.storeMode()) {
+          await this.store.sync()
+          await this.downloadFiles()
+          this.error = null
+          this.online = true
+          return
+        }
         // Bereiche (Rollen, Schlüssel-Versionen) frisch; wessen Bereich nicht mehr erreichbar ist, wird nicht mehr abgeglichen
         await this.refreshSpaces()
         const priv = await this.privateSpace()
         this.deactivateLost(priv.id)
+        await this.refreshRights(priv.id)
         // Erst holen, dann senden: eine Änderung vom anderen Gerät kommt an, bevor die eigene (ältere) Fassung sie überholt
         await this.pull()
         await this.push()
@@ -937,14 +1152,19 @@ export class SyncEngine {
         this.online = false
         // Nur Meldungen des Servers zeigen; Rohtexte aus Krypto oder Datenbank gehen ins Log
         if (e instanceof SyncHttpError) this.error = e.status === 401 ? 'Anmeldung abgelaufen – bitte neu anmelden' : e.message
-        else {
+        else if (this.storeMode()) {
+          console.warn('[sync] Abgleich über den Speicher fehlgeschlagen:', e instanceof Error ? e.message : e)
+          this.error = `Abgleich fehlgeschlagen – der Speicher ist gerade nicht erreichbar${e instanceof Error && /Zugriff|Bucket|Zugangsdaten|Ordner/.test(e.message) ? ` (${e.message})` : ''}`
+        } else {
           console.warn('[sync] Abgleich fehlgeschlagen:', e instanceof Error ? e.message : e)
           this.error = 'Abgleich fehlgeschlagen – der Server ist nicht erreichbar oder die Daten passen nicht'
         }
       }
     })
+    // Umzug: mitgebrachte Projekte am neuen Ort einschalten
+    if (!this.error) await this.adoptMigration()
     // Wartung für Teilen/Organisationen (Schlüsselwechsel, Freigaben) – Fehler dort stören den Abgleich nicht
-    if (!this.error) {
+    if (!this.error && !this.storeMode()) {
       for (const fn of this.syncListeners) {
         await fn().catch((e) => console.warn('[sync] Wartung fehlgeschlagen:', e instanceof Error ? e.message : e))
       }
@@ -955,13 +1175,20 @@ export class SyncEngine {
 
   /** Bereiche, in denen dieses Konto nicht mehr Mitglied ist: Projekte bleiben lokal, werden aber nicht mehr abgeglichen */
   private deactivateLost(privateId: string): void {
-    const db = this.deps.repo.db
-    const rows = db.prepare('SELECT object_id, space_id FROM sync_objects WHERE active = 1').all() as { object_id: string; space_id: string }[]
+    const rows = this.deps.repo.db.prepare('SELECT object_id, space_id, local_kind, local_id FROM sync_objects WHERE active = 1').all() as ObjectRow[]
     for (const r of rows) {
       if (r.space_id === privateId || this.spaceStates.has(r.space_id)) continue
-      db.prepare('UPDATE sync_objects SET active = 0 WHERE object_id = ?').run(r.object_id)
-      this.dropContentKeys(r.object_id)
+      this.markLost(r)
     }
+  }
+
+  /** 404 beim Abgleich eines geteilten Objekts: ist der Bereich wirklich weg (Bereiche frisch geholt), gilt es als entfernt */
+  private async lostDuringSync(o: ObjectRow, e: unknown): Promise<boolean> {
+    if (!(e instanceof SyncHttpError) || e.status !== 404) return false
+    await this.refreshSpaces()
+    if (this.spaceStates.has(o.space_id)) return false
+    this.markLost(o)
+    return true
   }
 
   private async downloadFiles(): Promise<void> {
@@ -970,6 +1197,10 @@ export class SyncEngine {
       await this.files.downloadFor(r.local_id).catch((e) => {
         if (e instanceof SyncHttpError && e.status === 401) throw e
         console.warn('[sync] Anhänge nicht geholt:', e instanceof Error ? e.message : e)
+      })
+      await this.designAssets.download(r.local_id).catch((e) => {
+        if (e instanceof SyncHttpError && e.status === 401) throw e
+        console.warn('[sync] Dateien von Designs nicht geholt:', e instanceof Error ? e.message : e)
       })
     }
   }
@@ -1014,34 +1245,55 @@ export class SyncEngine {
       // Zeitpunkt dieser Fassung: bei konkurrierenden Änderungen gewinnt überall die zuletzt hochgeladene
       const at = new Date().toISOString()
       for (const r of records) r.at = at
-      for (let i = 0; i < records.length; i += PUSH_CHUNK) {
-        const part = records.slice(i, i + PUSH_CHUNK)
-        await this.appendLog(o, part)
-        for (const r of part) this.markKnown(o.object_id, r)
+      try {
+        for (let i = 0; i < records.length; i += PUSH_CHUNK) {
+          const part = records.slice(i, i + PUSH_CHUNK)
+          await this.appendLog(o, part)
+          for (const r of part) this.markKnown(o.object_id, r)
+        }
+        // Dateien der Designs erfassen und hochladen: erst danach kennt der Yjs-Inhalt ihre Verweise (holt ein anderes Gerät
+        // früher, wartet es auf den Abschluss beim Server)
+        await this.designAssets
+          .prepare(o.local_id)
+          .then(() => this.designAssets.upload(o.object_id, o.local_id))
+          .catch((e) => {
+            if (e instanceof SyncHttpError && e.status === 401) throw e
+            console.warn('[sync] Dateien von Designs nicht hochgeladen:', e instanceof Error ? e.message : e)
+          })
+        // Docs und Designs: neue lokale Änderungen als Yjs-Updates, danach ggf. verdichten
+        this.collab.ingestProject(o.object_id, o.local_id, false, this.lockedDocs(o.local_id))
+        await this.pushCrdt(o, a?.email ?? null)
+        await this.compactCrdt(o)
+      } catch (e) {
+        // Seit dem Holen der Bereiche entfernt: dieses Projekt nicht mehr abgleichen, die übrigen weiter
+        if (o.space_id !== priv && (await this.lostDuringSync(o, e))) continue
+        throw e
       }
-      // Docs und Designs: neue lokale Änderungen als Yjs-Updates, danach ggf. verdichten
-      this.collab.ingestProject(o.object_id, o.local_id)
-      await this.pushCrdt(o, a?.email ?? null)
-      await this.compactCrdt(o)
     }
   }
 
-  /** Eintrags-Kennung für Yjs-Einträge: verdichtbar (Präfix), sonst wie bei Datensätzen verschlüsselt gehasht */
-  private async crdtEntryId(doc: DocKey, update: Uint8Array, key: Uint8Array): Promise<string> {
+  /**
+   * Eintrags-Kennung für Yjs-Einträge: verdichtbar (Präfix), mit Artefakt-Marke (Rechte je Artefakt, wire-share.ts), der
+   * Rest wie bei Datensätzen verschlüsselt gehasht
+   */
+  private async crdtEntryId(objectId: string, doc: DocKey, update: Uint8Array, key: Uint8Array): Promise<string> {
     const s = await sodium()
     const input = new Uint8Array([...new TextEncoder().encode(`${doc}\n`), ...update])
-    return COMPACTABLE_PREFIX + b64(s.crypto_generichash(16, input, key))
+    return artifactEntryId(await this.tagFor(objectId, doc), b64(s.crypto_generichash(16, input, key)))
   }
 
   private async sealCrdt(o: ObjectRow, rec: CrdtRecord, update: Uint8Array, key: Uint8Array): Promise<{ id: string; body: string }> {
-    const id = await this.crdtEntryId(rec.v.doc, update, key)
+    const id = await this.crdtEntryId(o.object_id, rec.v.doc, update, key)
     return { id, body: await sealJson(key, rec, `${o.object_id}/${id}`) }
   }
 
   /** Ausgang der Yjs-Änderungen hochladen (in Teilen nach Größe) */
   private async pushCrdt(o: ObjectRow, by: string | null): Promise<void> {
     const items: PendingUpdate[] = []
+    const locked = this.lockedDocs(o.local_id)
     for (const p of this.collab.outbox(o.object_id)) {
+      // Nur lesen/kommentieren an diesem Artefakt: bleibt im Ausgang (der Server nähme es nicht an), bis die Einschränkung fällt
+      if (locked.has(p.doc)) continue
       if (p.update.length <= MAX_UPDATE_BYTES) items.push(p)
       else {
         console.warn(`[sync] Änderung an ${p.doc} ist zu groß für einen Eintrag (${p.update.length} Byte) – nicht hochgeladen`)
@@ -1065,8 +1317,12 @@ export class SyncEngine {
 
   /** Viele Einträge eines Docs: Momentaufnahme anhängen und die enthaltenen Einträge löschen lassen */
   private async compactCrdt(o: ObjectRow): Promise<void> {
+    const locked = this.lockedDocs(o.local_id)
     for (const c of this.collab.compactable(o.object_id, COMPACT_MAX_REMOVE)) {
-      if (c.snapshot.length > MAX_UPDATE_BYTES) continue
+      if (c.snapshot.length > MAX_UPDATE_BYTES || locked.has(c.doc)) continue
+      // Eingeschränkt in diesem Projekt: Verlauf von vor den Artefakt-Marken lehnt der Server beim Verdichten ab
+      // (rights.ts) – solche Docs überlässt dieses Gerät Besitzern/Admins, statt jede Runde ein 403 zu holen
+      if (locked.size > 0 && c.remove.some((id) => id.startsWith(COMPACTABLE_PREFIX) && artifactTagOf(id) === null)) continue
       const rec: CrdtRecord = { t: 'crdt', v: { project_id: o.local_id, doc: c.doc, u: b64(c.snapshot), snap: true } }
       try {
         for (let attempt = 0; ; attempt++) {
@@ -1152,7 +1408,7 @@ export class SyncEngine {
     // Eigene, noch nicht übernommene Änderungen an Docs/Designs zuerst ins Yjs-Dokument: eintreffende Änderungen werden
     // dann mit ihnen zusammengeführt statt sie beim Schreiben der neuen Version zu überdecken
     const active = this.deps.repo.db.prepare("SELECT * FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as ObjectRow[]
-    for (const o of active) this.collab.ingestProject(o.object_id, o.local_id, true)
+    for (const o of active) this.collab.ingestProject(o.object_id, o.local_id, true, this.lockedDocs(o.local_id))
     for (let guard = 0; guard < 1000; guard++) {
       const after = this.deps.repo.getSetting<number>(CURSOR_KEY, 0)
       const page = await this.api().req<FeedPage>('GET', `/v1/feed?after=${after}&limit=500`)
@@ -1193,7 +1449,7 @@ export class SyncEngine {
   }
 
   private emitTouched(touched: Touched): void {
-    for (const [pid, t] of touched) this.deps.emitApplied(pid, [...t.threads], t.created)
+    for (const [pid, t] of touched) this.deps.emitApplied(pid, [...t.threads], t.created, !!t.chat)
   }
 
   private async applyEntry(e: FeedPage['entries'][number], own: string | null, touched: Touched): Promise<void> {
@@ -1204,6 +1460,11 @@ export class SyncEngine {
     if (!rec) return // verändert, fremd oder ohne Schlüssel: überspringen statt anwenden
     // Docs und Designs: Yjs-Änderung zusammenführen (geschrieben wird nach der Seite, siehe materializeCrdt)
     if (isCrdtRecord(rec)) {
+      // Die Marke muss zum Artefakt im Inhalt passen: sonst schriebe ein eingeschränktes Mitglied unter der Marke eines
+      // freien Artefakts in ein gesperrtes. Einträge ohne Marke (ältere Clients, ältere Geschichte) nimmt der Server von
+      // eingeschränkten Konten nicht an – sie bleiben gültig, damit Nachladen nach einer Einschränkung nichts verliert.
+      const tag = artifactTagOf(e.id)
+      if (tag !== null && tag !== (await this.tagFor(row.object_id, (rec as unknown as CrdtRecord).v.doc))) return
       this.collab.receive(row.object_id, row.local_id, e, rec, true)
       return
     }
@@ -1234,6 +1495,7 @@ export class SyncEngine {
     }
     const t = touched.get(res.projectId) ?? { threads: new Set<string>(), created: false }
     if (res.threadId) t.threads.add(res.threadId)
+    else if (rec.t === 'message') t.chat = true
     if (rec.t === 'project') t.created = true
     touched.set(res.projectId, t)
   }
@@ -1264,6 +1526,18 @@ export class SyncEngine {
     if (ob.deleted || ob.kind !== 'project') return false
     const existing = db.prepare('SELECT * FROM sync_objects WHERE object_id = ?').get(ob.id) as ObjectRow | undefined
     if (existing) {
+      // Nach dem Entfernen wieder aufgenommen: derselbe Bereich ist erreichbar und sein Schlüssel passt → wieder abgleichen
+      if (!existing.active && existing.space_id === ob.space && this.lostAccess(existing.local_id)) {
+        try {
+          wipe((await unwrapContentKey(await this.spaceKey(ob.space), ob.id, ob.wrappedKey)).key)
+        } catch {
+          return false
+        }
+        db.prepare('UPDATE sync_objects SET wrapped_key = ?, active = 1 WHERE object_id = ?').run(ob.wrappedKey, ob.id)
+        this.dropContentKeys(ob.id)
+        this.setLost(existing.local_id, null)
+        return true
+      }
       // Verschoben (privat → geteilt, in eine Organisation) oder neu gewickelt: Zuordnung nachführen, wenn der Bereich geprüft ist
       if (existing.space_id !== ob.space || existing.wrapped_key !== ob.wrappedKey) {
         let incoming: Uint8Array
@@ -1309,6 +1583,71 @@ export class SyncEngine {
     return true
   }
 
+  // ---------- Rechte je Artefakt ----------
+
+  /** Marke eines Docs/Designs in einem Objekt (wire-share.ts, artifactTag) */
+  async tagFor(objectId: string, doc: DocKey): Promise<string> {
+    const k = `${objectId}|${doc}`
+    let t = this.tags.get(k)
+    if (!t) {
+      t = await artifactTag(objectId, doc)
+      this.tags.set(k, t)
+    }
+    return t
+  }
+
+  /** Rechte je Artefakt eines Objekts frisch vom Server (ältere Server ohne die Route: keine) */
+  async fetchRights(objectId: string): Promise<ArtifactRightWire[]> {
+    try {
+      const list = await this.api().req<ArtifactRightWire[]>('GET', `/v1/objects/${encodeURIComponent(objectId)}/rights`)
+      this.rights.set(objectId, list)
+      return list
+    } catch (e) {
+      if (e instanceof SyncHttpError && e.status === 404) {
+        this.rights.set(objectId, [])
+        return []
+      }
+      throw e
+    }
+  }
+
+  /** Einschränkung dieses Kontos an einer Marke (null = Rolle des Bereichs gilt); owner/admin sind nie eingeschränkt */
+  restrictionFor(objectId: string, spaceRole: string | undefined, tag: string): ArtifactRole | null {
+    if (!spaceRole || ROLE_RANK[spaceRole as keyof typeof ROLE_RANK] >= ROLE_RANK.admin) return null
+    const me = this.account()?.id
+    const hits = (this.rights.get(objectId) ?? []).filter((r) => r.tag === tag && (r.account === me || r.account === ARTIFACT_ALL))
+    if (!hits.length) return null
+    return hits.some((r) => r.role === 'viewer') ? 'viewer' : 'commenter'
+  }
+
+  /** Rechte aller geteilten Objekte holen und die schreibgeschützten Docs/Designs neu bestimmen */
+  private async refreshRights(privateId: string): Promise<void> {
+    const rows = this.deps.repo.db.prepare("SELECT * FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as ObjectRow[]
+    const next = new Map<string, Map<DocKey, ArtifactRole>>()
+    for (const o of rows) {
+      if (o.space_id === privateId) continue
+      const role = this.spaceStates.get(o.space_id)?.role
+      await this.fetchRights(o.object_id).catch((e) => {
+        if (e instanceof SyncHttpError && e.status === 401) throw e
+        // nicht erreichbar: bisherigen Stand behalten
+      })
+      // Leserollen im ganzen Bereich senden ohnehin nichts (push) – hier geht es nur um Einschränkungen einzelner Artefakte
+      if (!canWrite(role)) continue
+      const locked = new Map<DocKey, ArtifactRole>()
+      for (const l of listLocal(this.deps.repo, this.deps.dataDir, o.local_id)) {
+        const r = this.restrictionFor(o.object_id, role, await this.tagFor(o.object_id, l.key))
+        if (r) locked.set(l.key, r)
+      }
+      if (locked.size) next.set(o.local_id, locked)
+    }
+    this.readOnly = next
+  }
+
+  /** Docs/Designs eines Projekts, die dieses Konto nicht ändern darf (Stand des letzten Abgleichs) */
+  lockedDocs(projectId: string): Map<DocKey, ArtifactRole> {
+    return this.readOnly.get(projectId) ?? new Map()
+  }
+
   // ---------- Hintergrund ----------
 
   /** Ein lokales Ereignis betrifft ein Projekt: bald hochladen, wenn es abgeglichen wird */
@@ -1324,8 +1663,9 @@ export class SyncEngine {
   start(): void {
     this.stopped = false
     if (this.phase() !== 'ready') return
-    if (!this.timer) this.timer = setInterval(() => void this.syncNow(), 60_000)
-    this.connectLive()
+    // Nur Speicher: kein Live-Kanal – regelmäßig lesen (Abstand einstellbar), dazu bei App-Fokus und nach eigenen Änderungen
+    if (!this.timer) this.timer = setInterval(() => void this.syncNow(), this.storeMode() ? this.store.intervalMs() : 60_000)
+    if (!this.storeMode()) this.connectLive()
     void this.syncNow()
   }
 

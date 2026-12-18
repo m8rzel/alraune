@@ -2,7 +2,8 @@
 // Ceph, R2 …). Noch nicht an Endpunkte angeschlossen. S3 spricht AWS Signature V4 direkt über fetch – ohne SDK.
 // Die Blobs sind wie alle Inhalte vom Client verschlüsselt; der Speicher sieht nur undurchsichtige Bytes.
 import { createHash, createHmac } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { constants as fsConstants } from 'node:fs'
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export interface BlobStore {
@@ -10,7 +11,12 @@ export interface BlobStore {
   put(key: string, data: Uint8Array): Promise<void>
   get(key: string): Promise<Uint8Array | null>
   delete(key: string): Promise<void>
+  /** Speicher erreichbar und beschreibbar bzw. Zugang gültig (für /readyz); wirft sonst */
+  ping?(): Promise<void>
 }
+
+/** Schlüssel für die Bereitschaftsprüfung (existiert nie; 404 heißt „Zugang gültig“) */
+const PROBE_KEY = '_readyz-probe'
 
 const KEY = /^[A-Za-z0-9_-]{1,128}$/
 
@@ -29,6 +35,10 @@ export function dirBlobStore(dir: string): BlobStore {
       const p = path(key)
       await mkdir(join(dir, key.slice(0, 2)), { recursive: true })
       await writeFile(p, data)
+    },
+    async ping() {
+      await mkdir(dir, { recursive: true })
+      await access(dir, fsConstants.W_OK)
     },
     async get(key) {
       try {
@@ -163,6 +173,11 @@ export function s3BlobStore(cfg: S3Config, opts: { fetch?: typeof fetch; now?: (
       if (!res.ok) return fail('GET', res)
       return new Uint8Array(await res.arrayBuffer())
     },
+    async ping() {
+      const res = await send('GET', PROBE_KEY)
+      await res.arrayBuffer().catch(() => undefined)
+      if (res.status !== 404 && !res.ok) throw new Error(`S3 Bereitschaft: HTTP ${res.status}`)
+    },
     async delete(key) {
       const res = await send('DELETE', key)
       // S3 meldet beim Löschen auch für fehlende Objekte 204; manche Nachbauten 404 – beides ist „weg“
@@ -211,8 +226,11 @@ export function parseBlobConfig(env: NodeJS.ProcessEnv): BlobConfig {
   }
   // Zugangsdaten und Signaturen gehen über diese Verbindung: nur https; http allein für einen Dienst auf demselben Rechner
   const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]'
-  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local))
-    throw new Error('BLOB_S3_ENDPOINT muss https:// verwenden (http:// nur für localhost, 127.0.0.1 oder [::1])')
+  // BLOB_S3_ALLOW_HTTP=true: ausdrücklich für einen Dienst im selben privaten Docker-Netz (z. B. MinIO im Cloud-Profil),
+  // nie über fremde Netze – die Inhalte sind zwar Chiffrat, die Signaturen aber wiederholbar
+  const allowHttp = /^(1|true|yes|ja)$/i.test(env.BLOB_S3_ALLOW_HTTP?.trim() ?? '')
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && (local || allowHttp)))
+    throw new Error('BLOB_S3_ENDPOINT muss https:// verwenden (http:// nur für localhost, 127.0.0.1, [::1] oder mit BLOB_S3_ALLOW_HTTP=true im privaten Netz)')
   if (u.username || u.password) throw new Error('BLOB_S3_ENDPOINT darf keine Zugangsdaten enthalten (dafür BLOB_S3_ACCESS_KEY_ID/…_SECRET_ACCESS_KEY)')
   if (u.search || u.hash) throw new Error('BLOB_S3_ENDPOINT darf keine Abfrage (?…) oder Anker (#…) enthalten')
   const bucket = need('BLOB_S3_BUCKET')

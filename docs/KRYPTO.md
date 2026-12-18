@@ -99,8 +99,10 @@ jeder andere, AAD `<objekt-id>/<eintrag-id>`):
 { t: 'crdt', v: { project_id, doc: 'doc:<id>' | 'design:<id>', u: base64url(Yjs-Update), snap?: true, by?: <E-Mail> } }
 ```
 
-Eintrags-Kennung: `yjs-` + base64url(BLAKE2b-128(`<doc>\n` ‖ Update, Schlüssel = Inhalts-Schlüssel)). Am Präfix erkennt
-der Server verdichtbare Einträge – und damit, dass es sich um eine Änderung an einem Doc/Design handelt (nicht an welchem).
+Eintrags-Kennung: `yjs-a` + Artefakt-Marke + base64url(BLAKE2b-128(`<doc>\n` ‖ Update, Schlüssel = Inhalts-Schlüssel)).
+Am Präfix erkennt der Server verdichtbare Einträge – und damit, dass es sich um eine Änderung an einem Doc/Design handelt.
+Die Marke (Abschnitt „Rechte je Artefakt“) zeigt ihm, welche Einträge zum selben Doc/Design gehören, nicht zu welchem.
+Ältere Fassungen ohne Marke (`yjs-` + Hash) bleiben gültig.
 
 **Ablauf.** Vor dem Holen übernimmt das Gerät eigene Änderungen ins Yjs-Dokument (Unterschied zum zuletzt übernommenen
 Stand; Text als kleinste zusammenhängende Änderung). Eintreffende Updates werden angewendet, der zusammengeführte Stand
@@ -155,7 +157,51 @@ Was nie mitgeht:
 
 Ein Projekt, das von einem anderen Gerät kommt, bekommt hier einen leeren Ordner unter `<Datenordner>/geteilt/<id>`.
 
-Angehängte Dateien gehen getrennt als verschlüsselte Blobs mit (Abschnitt „Angehängte Dateien“).
+Angehängte Dateien gehen getrennt als verschlüsselte Blobs mit (Abschnitt „Angehängte Dateien“), ebenso Bilder und
+andere Dateien von Designs (Abschnitt „Dateien von Designs“).
+
+## Rechte je Artefakt (Docs, Designs, Whiteboards)
+
+Code: `server/src/rights.ts`, `src/main/sync/engine.ts` (Abschnitt „Rechte je Artefakt“), `src/main/sync/artifact-guard.ts`,
+Oberfläche `src/renderer/src/components/share/ArtifactRights.tsx`. Vertrag: `packages/protocol/src/wire-share.ts`.
+
+Was sich ehrlich durchsetzen lässt – und was nicht:
+
+| Wunsch | Wie | Wer setzt es durch |
+|---|---|---|
+| Mitglied darf ein Doc/Design nur lesen oder kommentieren | Einschränkung je Artefakt-Marke und Konto (oder `*`) | **Server** (lehnt das Schreiben ab) + Empfänger prüfen die Marke |
+| Mitglied soll ein Doc gar nicht sehen | geht im selben Projekt **nicht** | – (alle Mitglieder haben den Inhalts-Schlüssel des Projekts) |
+| Gast sieht nur ein bestimmtes Artefakt | Lese-Link dieses Artefakts oder ein eigenes Projekt mit nur diesem Artefakt teilen | Kryptografie (eigener Schlüssel) |
+
+- **Artefakt-Marke** = base64url(BLAKE2b-128(`alraune-artifact-v1\n` + Objekt-ID + `\n` + `doc:<id>`/`design:<id>`)), ohne
+  Schlüssel, damit sie Schlüsselwechsel übersteht. Die IDs sind zufällig (`newId`, 12 Zeichen aus 62, ~71 Bit), der Server
+  kann die Marke also nicht auf ein bekanntes Doc zurückführen. Sie steht in der Eintrags-Kennung, die in der AAD liegt
+  (`<objekt-id>/<eintrag-id>`): der Server kann sie nicht unbemerkt austauschen.
+- **Server**: `object_rights (object_id, tag, account_id, role)`; owner/admin legen fest, sind selbst nie eingeschränkt,
+  nur Einschränkungen nach unten (`viewer`, `commenter`). Beim Anhängen und Verdichten: Kennung mit gesperrter Marke →
+  403; Yjs-Kennung **ohne** Marke von einem Konto, das irgendwo im Projekt eingeschränkt ist → 403 (sonst ließe sich die
+  Sperre mit dem alten Format umgehen). Verdichten prüft Momentaufnahme **und** jede zu löschende Kennung.
+- **Empfänger** (`applyEntry`): Eine Marke muss zum Doc im entschlüsselten Inhalt passen, sonst wird der Eintrag verworfen –
+  so kann ein eingeschränktes Mitglied nicht unter der Marke eines freien Artefakts in ein gesperrtes schreiben (der
+  Server sieht den Inhalt nicht). Einträge ohne Marke bleiben gültig (ältere Geschichte, ältere Apps).
+- **Eigenes Gerät**: Die Engine holt die Rechte bei jedem Abgleich (`GET /v1/objects/:id/rights`), übernimmt lokale
+  Änderungen gesperrter Docs nicht ins Yjs-Dokument, sendet nichts davon und verdichtet sie nicht. Doc-Editor, Design-Editor
+  und Whiteboard zeigen „Nur lesen“/„Nur kommentieren“ und sind schreibgeschützt; Speichern sperrt auch der Hauptprozess
+  (`saveDoc`, `changeDesign`, Version hochladen/wiederherstellen, Umbenennen – also auch Agenten über MCP).
+
+Grenzen:
+
+- Nur das Bearbeiten wird eingeschränkt. Wer das Projekt hat, kann jedes Doc darin lesen.
+- „Nur kommentieren“ unterscheidet sich beim Abgleich nicht von „nur lesen“: Kommentare an Docs und Designs gehen bisher
+  gar nicht mit (sie bleiben auf dem Gerät).
+- Der Server erfährt, welche Einträge zum selben Artefakt gehören (Anzahl und Zeitpunkte der Änderungen je Artefakt).
+- Durchsetzung beim Server: Ein Betreiber, der mit einem eingeschränkten Mitglied zusammenarbeitet, kann die Sperre
+  übergehen (Einträge ohne Marke werden von Empfängern angenommen). Gegen ein Mitglied allein hilft die Sperre.
+- Prüfung und Schreiben sind nicht in einer Transaktion: Ein Eintrag, der gleichzeitig mit dem Setzen der Einschränkung
+  eintrifft, kann noch durchgehen.
+- Wirksam auf einem Gerät nach dessen nächstem Abgleich; bis dahin gemachte lokale Änderungen bleiben im Ausgang (gehen
+  hinaus, sobald die Einschränkung aufgehoben ist) bzw. werden vom nächsten eintreffenden Stand als neue Version
+  überdeckt (Verlauf bleibt).
 
 ## Neues Gerät
 
@@ -223,6 +269,39 @@ Grenzen:
 - Der Schlüssel jeder Datei liegt auf den Geräten in der lokalen Datenbank (wie die Datei selbst im Klartext daneben).
 - Ein abgebrochener Anhang geht nicht mit; die Nachricht trägt dann nur die übrigen Dateien.
 
+## Dateien von Designs
+
+Bilder, Schriften, Stile und andere Dateien, die Boards per relativem Pfad nutzen (`<img src="hero.png">`,
+`../assets/logo.svg`) und im Versionsordner des Designs liegen, gehen beim gemeinsamen Bearbeiten mit
+(`src/main/sync/design-assets.ts`, Regeln `src/shared/design-assets.ts`). Verschlüsselung, Teile, Zusatzdaten,
+Hochladen, Holen, Wiederaufnahme und Kontingent genau wie bei angehängten Dateien (derselbe Blob-Weg, FileSync).
+
+- Erfassen (vor dem Senden eines Projekts): alle Dateien im Versionsordner außer `design.json`, `index.html` und HTML
+  (Boards gehen über den Yjs-Text); keine symbolischen Links, nichts Verstecktes. Neue/geänderte Dateien (Größe und
+  Änderungszeit) werden in den Zwischenspeicher `<Datenordner>/design-assets/<projekt>/<sha256>` kopiert, dort gehasht
+  und – wenn der Inhalt im Projekt noch keinen Blob hat – mit frischem Schlüssel und **zufälliger** Blob-Kennung
+  hochgeladen. Die SHA-256 ist nur lokal die Kennung (gleicher Inhalt unter mehreren Pfaden oder in mehreren Designs
+  desselben Projekts → ein Blob, ein Upload; Geholtes wird nie erneut hochgeladen). Der Server kann so keine Vermutung
+  „Objekt X enthält Datei Y“ bestätigen.
+- Im Yjs-Inhalt des Designs (Map `assets`, verschlossen wie jeder Yjs-Eintrag) steht je Pfad nur der Verweis
+  `{b, k, s, h, p}`: Blob, Schlüssel, Größe, Prüfsumme, Teilgröße. Ein Löschen der Datei geht als Löschen des Verweises mit.
+- Empfang: Verweise aus fremder Hand werden beim Lesen geprüft (`cleanAssetRefs`): Pfad relativ, höchstens 6 Teile und
+  240 Zeichen, jeder Teil beginnt mit Buchstabe/Ziffer (also kein `.`, `..`, nichts Verstecktes), kein `/` am Anfang,
+  kein `\`, `:` oder Steuerzeichen, NFC-normalisiert, nur erlaubte Endungen (Bilder, Schriften, css/js/json/csv/txt/md/
+  pdf, Audio/Video; nie HTML, nie `design.json`/`index.html`), Pfade, die sich nur in Groß-/Kleinschreibung
+  unterscheiden, nur einmal. Beim Ablegen zusätzlich: Ziel muss im Versionsordner liegen, kein vorhandener Teil des
+  Wegs darf ein symbolischer Link sein (`safeAssetTarget`). Erst daneben schreiben, dann umbenennen.
+- Holen: in den Zwischenspeicher (Prüfsumme wie bei Anhängen), dann an die erwartete Stelle im aktuellen
+  Versionsordner. Bis dahin liefert die Vorschau (`leitstand-artifact://`) für erwartete Bilder einen Platzhalter
+  („Bild wird übertragen …“) statt 404. Neue Versionen (lokal bearbeitet oder aus dem Abgleich) nehmen die Dateien
+  der bisherigen Version mit.
+- Grenzen: 30 MB je Datei, 200 Dateien und 200 MB je Design (beim Senden wie beim Empfang, in fester Reihenfolge nach
+  Pfad). Größeres bleibt auf dem Gerät und steht als „Bleibt auf diesem Gerät“ in der Übersicht der Übertragungen.
+- Lokal: Prüfsummen und Verweise samt Datei-Schlüssel in `sync_design_assets` (wie `sync_files`); nicht in der
+  Übergabe an ein neues Gerät, nicht im Versionsordner (ein ZIP-Export enthält keine Schlüssel).
+- Grenzen: Eine im Abgleich gelöschte Datei bleibt als Blob beim Server (zählt weiter zum Kontingent, kein Aufräumen).
+  Ein Mitglied mit Schreibrecht kann jede Datei eines geteilten Designs ersetzen (wie Board-HTML).
+
 ## Was der Server sieht
 
 - Konto: E-Mail-Adresse, öffentliche Schlüssel, Zeitpunkt der Anlage
@@ -231,8 +310,16 @@ Grenzen:
 - Objekte: Art (Projekt …), Zeitpunkte, Größen, Anzahl der Einträge
 - Angehängte Dateien: Größe des Chiffrats, Teilzahl, Projekt und hochladendes Konto (nicht Name oder Inhalt)
 - Wer wann wie viel geschrieben hat
+- Welche Yjs-Einträge zum selben Doc/Design gehören (Artefakt-Marke, nicht welches) und Einschränkungen je Marke und Konto
 
 Nicht sichtbar für ihn: Namen und Titel, Inhalte, Nachrichten, Dateinamen und Schlüssel.
+
+Konto-Seiten im Web (`/konto`, gehosteter Dienst): Passkeys speichert der Server nur als öffentlichen Schlüssel
+(SPKI) samt Signaturzähler; sie melden ausschließlich auf den Konto-Seiten an und berühren den Personen-Schlüssel
+(24 Wörter) nicht – wer nur einen Passkey hat, kommt an Abo, Export und Löschen, aber an keinen Klartext. Der Export
+dort enthält deshalb nur Chiffrat (Log-Einträge, verschlossene Namen, verpackte Schlüssel, Blobs); lesbar macht ihn
+nur die App mit den Schlüsseln. Konto löschen entfernt die Server-Daten; Kopien auf den Geräten und bei Personen, mit
+denen geteilt wurde, bleiben – das liegt außerhalb dessen, was ein Server löschen kann.
 
 ## Bedrohungsmodell (Phase 1)
 
@@ -330,6 +417,28 @@ Bausteine bleiben libsodium; nichts selbst erfunden.
   den Inhalt neu. Links ohne Passwort (`a1.`) bleiben lesbar.
 - **Thread-Kopie** als Lese-Link: dieselbe Hülle, die Momentaufnahme enthält nur den gewählten Thread (Merkmal
   `copy: true`); lokale Pfade werden aus Lese-Links entfernt.
+- **Docs und Designs im Lese-Link** (`src/main/sync/link-content.ts`): dieselbe Hülle; `scope: 'doc' | 'design'` für einen
+  Link nur mit einem Doc bzw. Design, beim ganzen Projekt kommen `docs` und `designs` neben die Threads. Docs als
+  Markdown (lokale Pfade gekürzt), Designs als Manifest-Auszug (Name, Gruppe, Maße, Lage; bei Whiteboards die Elemente
+  und eine fertige skriptfreie Seite) plus Board-HTML. Grenzen: die Momentaufnahme höchstens **3 000 000 Byte** JSON
+  (verschlossen base64 knapp 4 MB, unter `MAX_ENTRY_BYTES` des Servers); eigene Bilder eines Boards (relative Adresse,
+  nur innerhalb des Versionsordners, keine Verknüpfungen, nur png/jpg/gif/webp/avif/svg) werden als `data:` eingebettet,
+  je Bild höchstens **256 KiB**, alle Bilder eines Links zusammen höchstens **1 MiB**; darüber, bei fehlenden Dateien und
+  sobald die Momentaufnahme mit Bildern zu groß wäre (zweiter Versuch ganz ohne Bilder), ein Platzhalter „Bild nicht im
+  Link“ (Zahl in `imagesOmitted`). Passt auch das nicht, lehnt die App das Anlegen mit Hinweis ab („nur einen Thread,
+  ein Doc oder ein Design teilen“). Bilder von fremden Adressen bleiben im HTML stehen, lädt die Web-Ansicht aber nie
+  (CSP). `openLink` prüft die Form von `docs`/`designs` wie die der Threads.
+- **Board-HTML in der Web-Ansicht** ist fremder Inhalt im Origin des Servers. Es läuft nur in `<iframe sandbox="">`
+  (leere Liste: keine Skripte, undurchsichtiger eigener Origin, keine Formulare, Pop-ups oder Navigation nach oben) mit
+  `srcdoc` (nichts wird nachgeladen; `server/web/board-frame.js`). Der Rahmen erbt die CSP der Seite: Inline-Skripte und
+  Event-Handler sind auch dadurch gesperrt, `frame-src 'none'` verhindert weitere eingebettete Seiten. Damit Boards
+  aussehen wie gestaltet, erlaubt die CSP Inline-Stile (`style-src 'unsafe-inline'`) und `data:` für Bilder und Schriften
+  – nie für Skripte, nie fremde Adressen. Rest-Risiko: CSS-Tricks im Board können das Aussehen der Vorschau verfälschen,
+  aber nichts ausführen oder nach außen senden. Interaktive Prototypen sind in der Web-Ansicht nur ein Standbild.
+- **Docs und Designs übernehmen**: Design-Manifeste laufen durch dieselbe Prüfung wie eigene (`parseManifest`: IDs,
+  Maße, Elemente), höchstens 60 Boards zu je 2 MB; was sie nicht besteht, wird ausgelassen. Übernommene Docs tragen als
+  Autor der Version `link`, übernommene Designs die Quelle „Link“ (Adresse ohne Schlüssel) – fremder Inhalt, nicht vom
+  Nutzer dieses Geräts.
 - **Link übernehmen** (`src/main/sync/link-import.ts`): Die App holt nur den verschlossenen Rumpf vom Server der Adresse
   (ohne Anmeldung, ohne Cookies, keine Umleitungen) und entschlüsselt lokal mit dem Fragment-Schlüssel – gleiche Prüfung wie
   die Web-Ansicht (`openLink`, Passwort-Parameter begrenzt). Ergebnis ist ein neues, nur lokales Projekt ohne Bezug zum
@@ -419,8 +528,108 @@ Bekannte Grenzen von Phase 2–4:
 - OIDC: Konten hängen an der E-Mail, nicht an (Aussteller, sub). Vergibt der Anbieter eine E-Mail neu, landet die neue
   Person im alten Konto – an die verschlüsselten Inhalte kommt sie ohne Schlüssel trotzdem nicht.
 
+## Nur Speicher (ohne Server)
+
+Eigene Geräte gleichen über einen Ordner (iCloud Drive, Dropbox, Netzlaufwerk) oder einen S3-kompatiblen Bucket ab.
+Es gibt keine Instanz, die prüft oder ordnet; alles hier muss gegen einen beliebig manipulierenden Speicher halten.
+
+Code: `src/main/sync/storage/` – `backend.ts` (Ordner: Temp-Datei + fsync + rename), `s3.ts` (eigene SigV4, kein SDK),
+`format.ts` (Dateiformat), `store.ts` (Lesen/Schreiben/Verdichten), `sync.ts` (Anbindung an die Engine), `pairing.ts`.
+
+### Schlüssel
+
+- Speicher-Schlüssel = `generichash("alraune-store-key-v1\n" + storeId, privater Bereichsschlüssel)`. Der private
+  Bereichsschlüssel kommt aus der Identität, also aus den 24 Wörtern: dieselben Wörter öffnen denselben Speicher.
+  `store.json` enthält nur `storeId` und einen Prüfwert (`storeCheckOf`), damit falsche Wörter sofort auffallen.
+- Jedes Gerät hat ein eigenes Ed25519-Paar. Geräte-ID = `"d" + b64(generichash(12, signPublic, "alraune-store-device-v1"))`.
+  Das Zertifikat (Gerät von der Person signiert) liegt mit dem Speicher-Schlüssel verschlüsselt in `device.json`;
+  geprüft werden Signatur, dass der Signierer die eigene Identität ist, und dass die ID zum Schlüssel passt.
+- Datensätze bleiben mit dem Inhalts-Schlüssel ihres Objekts versiegelt wie beim Server; das Segment ist eine zweite
+  Hülle darum.
+
+### Layout
+
+```
+alraune-store-v1/
+  store.json                       storeId, Prüfwert
+  devices/<geräte-id>/
+    device.json                    Zertifikat (verschlüsselt)
+    manifest.json                  head, Kettenwert, letzter Snapshot – signiert
+    read.json                      Lesestand je anderem Gerät – signiert
+    seg/000000000001.seg …         Segmente
+    snap/000000000040.snap         Snapshot
+    blobs/<zufalls-id>/<i>.part    angehängte Dateien (wie beim Server verschlüsselt), done.json
+  pairing/<zufalls-id>/…           Kopplung, nach Abschluss oder 1 h gelöscht
+```
+
+Jedes Gerät schreibt nur in seinen Ordner. Keine Titel, Namen oder Pfade in Datei- oder Ordnernamen; der Test
+„Namen und Inhalte verraten nichts“ prüft alle Namen gegen eine Liste erlaubter Muster und alle Bytes auf Klartext.
+
+### Segment
+
+Kopf `alraune-store-seg-v1\n<t>\n<gerät>\n<seq>\n<prev>\n<hash des Chiffrats>`, Ed25519-signiert, Inhalt
+XChaCha20-Poly1305 mit AAD `alraune-store/<t>/<gerät>/<seq>`. Kettenwert = `generichash(kopf)`, `prev` des ersten
+Segments ist `genesis`. Ein Snapshot (`t = snap`) hat dieselbe Hülle; sein `prev` ist der Kettenwert am Kopf, an den er
+anschließt. Leser prüfen der Reihe nach Signatur des Geräts, Stelle (seq und Dateiname), `prev` gegen den eigenen
+Lesestand und vor dem Anwenden des letzten Segments den Kettenwert im Manifest.
+
+### Lesen
+
+Ausgelöst im eingestellten Abstand (Standard 60 s), sofort bei Fokus der App (höchstens alle 5 s) und nach eigenem
+Schreiben. Je Gerät:
+
+| Fall | Verhalten |
+|---|---|
+| Segment fehlt, Snapshot deckt es ab | Snapshot lesen, danach weiter |
+| Segment fehlt oder ist halb geschrieben, iCloud-Platzhalter (`.name.icloud`) | „noch nicht da“, später erneut; Hinweis erst nach 15 min |
+| Signatur, Stelle oder Kette falsch | Gerät wird übersprungen, Warnung |
+| Manifest-Kopf kleiner als der eigene Lesestand | Rücksetzung erkannt, nichts angewendet, Warnung |
+| Gleicher Kopf, anderer Kettenwert | Gabelung erkannt, Warnung |
+| Konfliktkopien (`… (1).seg`, `conflicted copy`) | ignoriert; im eigenen Ordner gelöscht |
+
+Zusammengeführt wird mit derselben Maschinerie wie beim Server: Datensätze nach `at` + Hash (Zukunft wird auf
+„jetzt“ gekappt), Docs/Designs/Whiteboards über Yjs.
+
+### Verdichten
+
+Nach 100 eigenen Segmenten schreibt ein Gerät einen Snapshot seines ganzen Stands. Eigene Segmente werden erst gelöscht,
+wenn der Snapshot sie abdeckt **und** jedes andere bekannte Gerät sie laut seiner `read.json` gelesen hat. Ein Gerät,
+das monatelang offline war, liest danach den Snapshot und den Rest.
+
+### Ehrliche Grenzen ohne Server
+
+- **Rücksetzung** fällt nur einem Leser auf, der den neueren Stand schon gesehen hat. Ein neues Gerät, dem ein alter
+  (gültig signierter) Stand vorgelegt wird, merkt es nicht.
+- **Gelöschte Segmente** sehen aus wie „noch nicht angekommen“. Wer Schreibzugriff auf den Ordner hat, kann Abgleich
+  verhindern, aber nichts unterschieben.
+- **Zwillingskette**: Schreibt jemand mit dem Geräteschlüssel zwei Ketten, können Zwischenstände der zweiten angewendet
+  werden, bevor der Kettenwert im Manifest die Abweichung zeigt. Ohne den Geräteschlüssel geht das nicht.
+- **Kein Widerruf**: „Entfernen“ löscht den Ordner eines Geräts. Ein verlorenes Gerät mit Schlüssel kann sich neu
+  eintragen. Abhilfe nur über neue Wörter und einen neuen Speicher.
+- **Angehängte Dateien** werden im Speicher nie aufgeräumt. Ihre IDs sind zufällig; die Integrität kommt aus der
+  sha256 im versiegelten Verweis, nicht aus dem Speicher.
+- **Reihenfolge** über `at` hängt an den Uhren der Geräte (wie beim Server, aber ohne Server-Zeit als Gegenprobe).
+- **Sichtbar** bleiben: Anzahl der Geräte, Anzahl und Größe der Segmente und Dateien, Zeitpunkte der Dateien.
+
+### Kopplung ohne Server
+
+Dasselbe Protokoll wie beim Server (Angebot, Challenge, Code-Vergleich, versiegelte Antwort); statt eines Postfachs am
+Server dienen `pairing/<id>/{challenge,reveal,answer}.json`. Im Angebot steht `store:<storeId>` statt einer
+Server-Adresse. Der sechsstellige Code bindet beide Seiten; wer nur den Ordner hat, kann die Antwort nicht öffnen.
+
+### Zugangsdaten
+
+Das S3-Geheimnis und der Geräteschlüssel liegen im Tresor (`safeStorage`, Schlüssel `store`). In Testinstanzen
+(`LEITSTAND_TEST=1`) gilt der Datei-Ersatz im Test-Datenordner; der Schlüsselbund wird dort nie angefasst.
+
 ## Tests
 
+- `tests/store-format.test.ts`: Segmentformat und Manipulation (Signatur, Stelle, Kette, Zwilling, Rücksetzung, fremdes
+  Manifest), halbe Dateien, Platzhalter, Konfliktkopien, Verdichten mit Lesestand, fremde Person liest nichts, SigV4
+  gleich der Server-Fassung
+- `tests/storage-e2e.test.ts`: drei Engines über einen gemeinsamen Ordner und – mit `ALRAUNE_TEST_S3` – über MinIO:
+  Kopplung, 24 Wörter, gleichzeitige Änderungen, Yjs, Anhang, lange offline + Verdichten, neues Gerät über Snapshot,
+  abgebrochenes Schreiben, Konfliktkopie, Platzhalter, Namen ohne Inhalt, Umzug Speicher → lokal → neuer Ordner
 - `tests/protocol.test.ts`: Testvektor, Rundläufe, Tippfehler, Manipulation, falsche Person, Geräte-Zertifikat,
   Kopplungs-Code und Sicherheitscode
 - `tests/sync-records.test.ts`: was mitgeht, ohne Pfade; Ankunft ohne Doppel; Neueres gewinnt
@@ -436,8 +645,22 @@ Bekannte Grenzen von Phase 2–4:
   Verweise und Dateinamen, was überhaupt hochgeladen würde (keine Links aus dem Anhang-Ordner)
 - `tests/file-sync-e2e.test.ts`: zwei Personen, mehrere MB hin und zurück gegen einen echten Server mit Ordner-Speicher
   und – mit `ALRAUNE_TEST_MINIO*` – gegen MinIO; im Speicher nur Chiffrat, Wiederaufnahme, Abbrechen, verändertes Teil
+- `tests/design-assets.test.ts`: Pfadregeln gegen bösartige Verweise (`..`, absolut, Links, HTML, Dubletten …),
+  Erfassen im Versionsordner, Yjs-Abbildung, Ablage beim Empfänger, Platzhalter, ein Blob je Inhalt
+- `tests/design-assets-e2e.test.ts`: Bild im Design bei Alice → bei Bob an derselben Stelle (echter Server), im
+  Speicher nur Chiffrat, gleicher Inhalt einmal, Bob lädt nichts erneut hoch, Löschen geht mit
 - `tests/author-sig.test.ts`: Autorensignatur (Rundlauf, Manipulation, fremder Schlüssel, Neu-Signieren, Empfang) und
   Anzeige-Logik der Autorenzeile
 - `tests/share-unit.test.ts`: Freigaben (fremd, manipuliert, falsche Version/Konto, erster Kontakt), Wechsel, Links
+- `server/test/rights.test.ts`: Rechte je Artefakt (SQLite/Postgres) – Sperre für Konto und `*`, Stapel ganz abgelehnt,
+  Umgehung ohne Marke, Verdichten (Momentaufnahme und Löschen), Verwaltung nur owner/admin, Entfernen räumt ab
+- `tests/artifact-rights-e2e.test.ts`: zwei Personen gegen einen echten Server – „Nur lesen“ an einem Doc: nichts gesendet,
+  Server 403 (mit und ohne Marke), Fälschung unter fremder Marke verworfen, Design daneben frei, Aufheben, `*`
 - `tests/share-e2e.test.ts`: zwei Personen gegen einen echten Server – Code-Bindung, Teilen, Nachladen der Geschichte,
   Autoren, Link, Leserolle, Entfernen mit Wechsel, Organisation mit Code-Pflicht
+- `tests/link-content.test.ts`: Momentaufnahme mit Doc/Design/Projekt, Bildgrenzen, Pfad-Ausbruch und Verknüpfungen,
+  Größenlimit, Formprüfung, Übernehmen (fremd)
+- `tests/link-docs-e2e.test.ts`: Link mit Doc und Design gegen den echten Server; mit `ALRAUNE_PLAYWRIGHT=<pfad zu
+  playwright-core>` zusätzlich in Chromium: Inhalte sichtbar, kein Board-Skript läuft (inline, Event-Handler, Skript aus
+  demselben Origin), Gegenprobe ohne `sandbox` führt das Skript aus
+- `server/test/web-board-frame.test.ts`: leere sandbox-Liste vor `srcdoc`, keine `allow-*` im Code, CSP-Direktiven

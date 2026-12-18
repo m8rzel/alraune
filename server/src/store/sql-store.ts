@@ -4,7 +4,8 @@ import { migrate } from './migrations'
 import { openPostgres } from './postgres'
 import { one, type Sql } from './sql'
 import { openSqlite } from './sqlite'
-import { COMPACTABLE_PREFIX, type OrgRole, type SpaceRole } from '@alraune/protocol'
+import { WebStore } from './web-store'
+import { COMPACTABLE_PREFIX, type ArtifactRole, type OrgRole, type SpaceRole } from '@alraune/protocol'
 import type {
   AccountRow,
   BlobCreateResult,
@@ -20,6 +21,7 @@ import type {
   MemberRow,
   MembershipRow,
   ObjectKeyRow,
+  ObjectRightRow,
   ObjectRow,
   OrgMemberRow,
   OrgMembershipRow,
@@ -57,6 +59,7 @@ async function dropMember(t: Sql, spaceId: string, accountId: string): Promise<v
   await t.run('DELETE FROM space_members WHERE space_id = ? AND account_id = ?', [spaceId, accountId])
   await t.run('UPDATE spaces SET rotation_due = 1 WHERE id = ? AND EXISTS (SELECT 1 FROM space_members WHERE space_id = ?)', [spaceId, spaceId])
   await t.run('DELETE FROM links WHERE account_id = ? AND object_id IN (SELECT id FROM objects WHERE space_id = ?)', [accountId, spaceId])
+  await t.run('DELETE FROM object_rights WHERE account_id = ? AND object_id IN (SELECT id FROM objects WHERE space_id = ?)', [accountId, spaceId])
 }
 
 const OIDC_LOOKUP = { id: 'id', poll_hash: 'poll_hash', state_hash: 'state_hash' } as const
@@ -65,13 +68,19 @@ const OIDC_PATCHABLE = new Set(['binding_hash', 'state_hash', 'nonce', 'verifier
 export class SqlStore implements Store {
   readonly kind: 'sqlite' | 'postgres'
   readonly billing: BillingStore
+  readonly web: WebStore
   constructor(private readonly sql: Sql) {
     this.kind = sql.dialect
     this.billing = new BillingStore(sql)
+    this.web = new WebStore(sql)
   }
 
   close(): Promise<void> {
     return this.sql.close()
+  }
+
+  async ping(): Promise<void> {
+    await this.sql.all('SELECT 1')
   }
 
   // ---------- Anmeldung ----------
@@ -296,8 +305,21 @@ export class SqlStore implements Store {
       if (!cur) throw new Error('Objekt fehlt beim Verdichten')
       const version = Number(cur.key_version)
       if (keyVersion !== null && keyVersion !== version) return 'version'
-      // Kontingent wie beim Anhängen (vor dem Löschen gezählt): Verdichten ist kein Weg an der Grenze vorbei
-      if (quotaBytes > 0 && !(await one(t, 'SELECT 1 AS x FROM log WHERE object_id = ? AND entry_id = ?', [objectId, entry.id]))) {
+      // Kontingent wie beim Anhängen (vor dem Löschen gezählt): Verdichten ist kein Weg an der Grenze vorbei.
+      // Ausnahme: die Momentaufnahme ist nicht größer als das, was sie ersetzt – das gibt Platz frei und muss auch
+      // über der Grenze (nur lesend nach Herabstufung) gehen.
+      const ids = [...new Set(remove)].filter((x) => x !== entry.id && x.startsWith(COMPACTABLE_PREFIX))
+      let freed = 0
+      for (let i = 0; i < ids.length && freed < entry.size; i += 500) {
+        const part = ids.slice(i, i + 500)
+        const r = await one<{ n: number | string | null }>(
+          t,
+          `SELECT SUM(size) AS n FROM log WHERE object_id = ? AND entry_id IN (${part.map(() => '?').join(', ')})`,
+          [objectId, ...part],
+        )
+        freed += Number(r?.n ?? 0)
+      }
+      if (quotaBytes > 0 && entry.size > freed && !(await one(t, 'SELECT 1 AS x FROM log WHERE object_id = ? AND entry_id = ?', [objectId, entry.id]))) {
         const owners = await t.all<{ account_id: string }>(
           "SELECT m.account_id FROM objects o JOIN space_members m ON m.space_id = o.space_id AND m.role = 'owner' WHERE o.id = ?",
           [objectId],
@@ -311,8 +333,7 @@ export class SqlStore implements Store {
       )
       const seq = r ?? (await one<{ seq: number }>(t, 'SELECT seq FROM log WHERE object_id = ? AND entry_id = ?', [objectId, entry.id]))
       if (!seq) throw new Error('Momentaufnahme fehlt nach dem Anhängen')
-      // Nur verdichtbare Einträge (Präfix), nie die eben angehängte Momentaufnahme
-      const ids = [...new Set(remove)].filter((x) => x !== entry.id && x.startsWith(COMPACTABLE_PREFIX))
+      // Nur verdichtbare Einträge (Präfix), nie die eben angehängte Momentaufnahme (ids oben gefiltert)
       let removed = 0
       for (let i = 0; i < ids.length; i += 500) {
         const part = ids.slice(i, i + 500)
@@ -603,6 +624,20 @@ export class SqlStore implements Store {
       await t.run('UPDATE log SET key_version = ? WHERE object_id = ?', [m.keyVersion, m.objectId])
       return 'ok'
     })
+  }
+
+  listObjectRights(objectId: string): Promise<ObjectRightRow[]> {
+    return this.sql.all<ObjectRightRow>('SELECT object_id, tag, account_id, role FROM object_rights WHERE object_id = ? ORDER BY tag, account_id', [objectId])
+  }
+  async setObjectRight(objectId: string, tag: string, accountId: string, role: ArtifactRole | null): Promise<void> {
+    if (role === null) {
+      await this.sql.run('DELETE FROM object_rights WHERE object_id = ? AND tag = ? AND account_id = ?', [objectId, tag, accountId])
+      return
+    }
+    await this.sql.run(
+      'INSERT INTO object_rights (object_id, tag, account_id, role) VALUES (?, ?, ?, ?) ON CONFLICT (object_id, tag, account_id) DO UPDATE SET role = excluded.role',
+      [objectId, tag, accountId, role],
+    )
   }
 
   // ---------- Links ----------

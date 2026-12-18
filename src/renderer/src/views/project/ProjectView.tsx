@@ -18,6 +18,7 @@ import { ThreadsTab } from './ThreadsTab'
 import { ThreadView } from './ThreadView'
 import { ContentPanel, ShowContentButton } from './ContentPanel'
 import { ShareButton } from '../../components/share/ShareDialog'
+import { LostShareBanner } from '../../components/share/LostShareBanner'
 import { CHAT_COLUMN_DEFAULT, CHAT_COLUMN_MIN, CHAT_COLUMN_PREF, ContentScope, contentVisible, setContentExpanded, setContentHidden, useContent } from '../../lib/contentTabs'
 import { INBOX_PROJECT_ID } from '@shared/types'
 
@@ -262,6 +263,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <main className={cx('relative flex min-w-0 flex-col', visible ? 'flex-none' : 'flex-1')} style={visible ? { width: Math.max(CHAT_COLUMN_MIN, chatW) } : undefined}>
           <ProjectHeader />
           <LockedBanner />
+          {projectId !== INBOX_PROJECT_ID && <LostShareBanner projectId={projectId} />}
           <ErrorBoundary label="Der Projekt-Chat">{conversation}</ErrorBoundary>
           {visible && (
             <ResizeHandle

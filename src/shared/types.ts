@@ -334,6 +334,8 @@ export interface AppEventRecord {
  */
 export type UiEvent =
   | { type: 'project.updated'; projectId: string }
+  /** Projekt-Chat ohne message.created geändert (Abgleich hat Nachrichten eingespielt, Anhänge geholt) */
+  | { type: 'chat.changed'; projectId: string }
   | { type: 'projects.changed' }
   | { type: 'message.created'; projectId: string; threadId: string | null; message: Message }
   | { type: 'message.delta'; projectId: string; threadId: string | null; messageId: string; text: string }

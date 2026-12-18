@@ -29,8 +29,8 @@ export interface SyncedFileLocal {
 
 export const SYNCED_FILES_MAX = 20
 export const BLOB_ID_RE = /^[A-Za-z0-9_-]{16,64}$/
-const KEY_RE = /^[A-Za-z0-9_-]{43}$/
-const SHA_RE = /^[0-9a-f]{64}$/
+export const FILE_KEY_RE = /^[A-Za-z0-9_-]{43}$/
+export const SHA256_RE = /^[0-9a-f]{64}$/
 /** Grenzen für die Teilgröße, die ein Empfänger annimmt */
 export const PART_MIN = 64 * 1024
 export const PART_MAX = 8 * 1024 * 1024
@@ -56,10 +56,10 @@ export function cleanFileRefs(v: unknown): SyncedFileRef[] {
     if (!x || typeof x !== 'object') continue
     const r = x as Record<string, unknown>
     if (typeof r.b !== 'string' || !BLOB_ID_RE.test(r.b) || seen.has(r.b)) continue
-    if (typeof r.k !== 'string' || !KEY_RE.test(r.k)) continue
+    if (typeof r.k !== 'string' || !FILE_KEY_RE.test(r.k)) continue
     if (typeof r.n !== 'string' || !r.n) continue
     if (!Number.isSafeInteger(r.s) || (r.s as number) < 0 || (r.s as number) > SYNCED_FILE_MAX_BYTES) continue
-    if (typeof r.h !== 'string' || !SHA_RE.test(r.h)) continue
+    if (typeof r.h !== 'string' || !SHA256_RE.test(r.h)) continue
     if (!Number.isSafeInteger(r.p) || (r.p as number) < PART_MIN || (r.p as number) > PART_MAX) continue
     seen.add(r.b)
     out.push({ b: r.b, k: r.k, n: safeFileName(r.n), s: r.s as number, h: r.h, p: r.p as number })

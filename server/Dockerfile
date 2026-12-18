@@ -20,6 +20,8 @@ WORKDIR /app
 COPY --from=build /repo/server/dist/ ./dist/
 # Web-Ansicht für Links (/l/:id): HTML, CSS und das gebündelte Skript
 COPY --from=build /repo/server/web/link.html /repo/server/web/link.css ./web/
+# Konto-Seiten (/konto): ohne Build, eigene Skripte unter strenger CSP
+COPY --from=build /repo/server/web/account.html /repo/server/web/account.css /repo/server/web/account.js ./web/
 COPY --from=build /repo/server/web/dist/ ./web/dist/
 COPY server/LICENSE server/README.md ./
 RUN mkdir -p /data && chown node:node /data
@@ -27,5 +29,5 @@ USER node
 VOLUME ["/data"]
 EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -q -O /dev/null http://127.0.0.1:8787/v1/info || exit 1
+  CMD wget -q -O /dev/null http://127.0.0.1:8787/healthz || exit 1
 CMD ["node", "--enable-source-maps", "dist/server.js"]

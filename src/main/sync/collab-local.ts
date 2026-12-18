@@ -3,9 +3,11 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DESIGN_BOARD_ID_RE } from '@shared/api/hub'
+import { cleanAssetRefs } from '@shared/design-assets'
 import { newId, nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import type { CollabContent, DesignContent, DesignItem, DocContent } from './collab-model'
+import { assetRefsFor, assetStamp, designVersionDir, recordAssets, stageAssets } from './design-assets'
 
 /** doc:<hub_docs.id> oder design:<artifacts.id> */
 export type DocKey = `doc:${string}` | `design:${string}`
@@ -28,9 +30,7 @@ const artifactsRoot = (dataDir: string) => join(dataDir, 'artifacts')
 interface ArtifactRow { id: string; project_id: string; title: string; kind: string; path: string; version: number }
 
 function designDir(dataDir: string, a: Pick<ArtifactRow, 'kind' | 'path'>): string | null {
-  if (a.kind !== 'html') return null
-  const dir = join(artifactsRoot(dataDir), dirname(a.path))
-  return existsSync(join(dir, DESIGN_FILE)) ? dir : null
+  return designVersionDir(dataDir, a.kind, a.path)
 }
 
 const statKey = (p: string): string => {
@@ -57,7 +57,8 @@ export function listLocal(repo: Repo, dataDir: string, projectId: string): Local
     } catch {
       /* noch keine Boards (Whiteboard) */
     }
-    out.push({ key: `design:${a.id}`, projectId, stamp: `${a.version}|${a.path}|${a.title}|${statKey(join(dir, DESIGN_FILE))}|${boards}` })
+    // Dateien (Bilder, Schriften …): hinzugekommen, verändert, gehasht oder noch erwartet → neuer Fingerabdruck
+    out.push({ key: `design:${a.id}`, projectId, stamp: `${a.version}|${a.path}|${a.title}|${statKey(join(dir, DESIGN_FILE))}|${boards}|${assetStamp(repo, a.id, dir)}` })
   }
   return out
 }
@@ -89,14 +90,17 @@ export function readLocal(repo: Repo, dataDir: string, key: DocKey, projectId: s
       html[b.id] = ''
     }
   }
-  return {
+  const out: DesignContent = {
     kind: 'design',
     title: typeof m.title === 'string' && m.title ? m.title : a.title,
     mode: typeof m.mode === 'string' ? m.mode : null,
     boards,
     notes: items(m.notes),
     html
-  } satisfies DesignContent
+  }
+  const assets = assetRefsFor(repo, a.id, dir)
+  if (assets) out.assets = assets
+  return out
 }
 
 /** Eingetroffenen Stand bereinigen: nur gültige, eindeutige IDs (sie werden zu Dateinamen), Größen begrenzt */
@@ -115,7 +119,12 @@ export function cleanDesign(c: DesignContent): DesignContent {
   }
   const noteIds = new Set<string>()
   const notes = c.notes.filter((n) => DESIGN_BOARD_ID_RE.test(n.id) && !noteIds.has(n.id) && noteIds.add(n.id) && noteIds.size <= MAX_NOTES)
-  return { ...c, title: c.title.slice(0, MAX_TITLE), boards, notes, html }
+  const out: DesignContent = { ...c, title: c.title.slice(0, MAX_TITLE), boards, notes, html }
+  // Verweise auf Dateien: Pfade werden zu Dateien im Versionsordner – nur, was die Pfadregeln erlauben
+  const assets = cleanAssetRefs(c.assets)
+  if (Object.keys(assets).length) out.assets = assets
+  else delete out.assets
+  return out
 }
 
 export interface WriteOpts {
@@ -176,6 +185,8 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
           .map((b) => `<li><a href="boards/${b.id}.html">${escapeHtml(typeof b.name === 'string' ? b.name : b.id)}</a></li>`)
           .join('')}</ul></body></html>\n`
     writeFileSync(join(staged, 'index.html'), overview)
+    // Bilder, Schriften …: aus dem Zwischenspeicher bzw. der bisherigen Version; Fehlendes wird danach geholt
+    stageAssets(repo, dataDir, projectId, id, cur ? designDir(dataDir, cur) : null, staged, d.assets ?? {})
     // Ein vorhandener (verwaister) Ordner dieser Nummer weicht; Verknüpfungen werden nie verfolgt
     if (existsSync(target)) {
       if (lstatSync(target).isSymbolicLink()) throw new Error('Versionsordner ist eine Verknüpfung')
@@ -186,6 +197,7 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
     rmSync(staged, { recursive: true, force: true })
     throw e
   }
+  recordAssets(repo, dataDir, projectId, id, target, d.assets ?? {})
   const path = join(rel, 'index.html')
   const now = nowIso()
   db.transaction(() => {

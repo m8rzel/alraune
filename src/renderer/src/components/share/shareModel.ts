@@ -1,5 +1,5 @@
 // Reine Helfer für Teilen, Links, Abo und Organisation (ohne React, getestet in tests/share-model.test.ts).
-import type { LocalFilesInfo, OrgRole, PlanLimits, ShareLink, ShareRole, ShareWaiting, Tier } from '@shared/api/share'
+import type { LinkImportResult, LinkTargetOption, LocalFilesInfo, OrgRole, PlanLimits, ShareLink, ShareRole, ShareWaiting, Tier } from '@shared/api/share'
 
 export const ROLE_LABELS: Record<ShareRole, string> = {
   viewer: 'Lesen',
@@ -80,9 +80,40 @@ export function dateText(iso: string): string {
 }
 
 /** Was ein Link zeigt: ganzes Projekt oder nur ein Thread als Kopie */
-export function linkScopeText(l: Pick<ShareLink, 'threadId' | 'threadTitle'>): string {
+export function linkScopeText(l: Pick<ShareLink, 'threadId' | 'threadTitle'> & Partial<Pick<ShareLink, 'target'>>): string {
+  const t = l.target
+  if (t && t.kind !== 'thread') {
+    const what = t.kind === 'doc' ? 'Doc' : 'Design'
+    return t.title ? `Nur ${what} „${t.title}“` : `Nur ein ${what} (inzwischen gelöscht)`
+  }
   if (!l.threadId) return 'Ganzes Projekt'
   return l.threadTitle ? `Nur Thread „${l.threadTitle}“` : 'Nur ein Thread (inzwischen gelöscht)'
+}
+
+/** Auswahl „Inhalt des Links“: Wert 'project' oder '<art>:<id>' */
+export type LinkTargetValue = 'project' | `${LinkTargetOption['kind']}:${string}`
+const TARGET_KIND_LABEL: Record<LinkTargetOption['kind'], string> = { thread: 'Thread', doc: 'Doc', design: 'Design' }
+
+export function linkTargetSelectOptions(options: LinkTargetOption[]): { value: LinkTargetValue; label: string; description?: string }[] {
+  return [
+    { value: 'project', label: 'Ganzes Projekt', description: 'Alle Threads, Docs und Designs' },
+    ...options.map((o) => ({ value: `${o.kind}:${o.id}` as LinkTargetValue, label: `${TARGET_KIND_LABEL[o.kind]} · ${o.title}` }))
+  ]
+}
+
+/** Wert der Auswahl → Ziel für share.linkCreate (null = ganzes Projekt) */
+export function linkTargetOf(v: LinkTargetValue): { kind: LinkTargetOption['kind']; id: string } | null {
+  if (v === 'project') return null
+  const i = v.indexOf(':')
+  return { kind: v.slice(0, i) as LinkTargetOption['kind'], id: v.slice(i + 1) }
+}
+
+/** „ – mit 2 Threads, einem Doc und einem Design“ für die Meldung nach „Aus Link übernehmen“ */
+export function importedParts(r: Pick<Extract<LinkImportResult, { status: 'imported' }>, 'threads' | 'docs' | 'designs'>): string {
+  const n = (k: number, one: string, many: string): string | null => (k === 0 ? null : k === 1 ? `einem ${one}` : `${k} ${many}`)
+  const parts = [n(r.threads, 'Thread', 'Threads'), n(r.docs ?? 0, 'Doc', 'Docs'), n(r.designs ?? 0, 'Design', 'Designs')].filter((x): x is string => x !== null)
+  if (!parts.length) return ''
+  return ` – mit ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} und ${parts[parts.length - 1]}`}`
 }
 
 // ---- Wartet auf Freigabe ----
@@ -153,12 +184,13 @@ export function usageTone(pct: number | null): 'ok' | 'warn' | 'full' {
   return pct >= 100 ? 'full' : 'warn'
 }
 
+/** Wie der Server rechnet (1 GB = 1024³ Byte, plans.ts) – sonst stünde bei „1 GB“ Free „1,1 GB“ */
 export function formatBytes(n: number): string {
   const units = ['Byte', 'KB', 'MB', 'GB', 'TB']
   let v = n
   let i = 0
-  while (v >= 1000 && i < units.length - 1) {
-    v /= 1000
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
     i++
   }
   const num = i === 0 ? String(Math.round(v)) : v.toLocaleString('de-DE', { maximumFractionDigits: v < 10 ? 1 : 0 })

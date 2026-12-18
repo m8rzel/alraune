@@ -75,12 +75,14 @@ ${PIN_JS}
     for (var i = 0; i < e.children.length; i++) if (!e.children[i].matches(SKIP)) out.push(e.children[i])
     return out
   }
+  // Erst hier vergebene Kennungen (noch nicht gespeichert): nach einem Neuladen können sie anders ausfallen
+  var autoIds = {}
   // Quelle: fehlende oder doppelte Kennungen vergeben
   function idSource(e, used) {
     var ks = kids(e)
     for (var i = 0; i < ks.length; i++) {
       var id = ks[i].getAttribute('data-ls-id')
-      if (!id || id === 'body' || used[id]) { id = freshId(); ks[i].setAttribute('data-ls-id', id) }
+      if (!id || id === 'body' || used[id]) { id = freshId(); ks[i].setAttribute('data-ls-id', id); autoIds[id] = 1 }
       used[id] = 1
       idSource(ks[i], used)
     }
@@ -195,7 +197,7 @@ ${PIN_JS}
         var c = e.children[i]
         if (c.matches(SKIP) || !c.getAttribute('data-ls-id')) continue
         var leaf = isLeaf(c)
-        out.push({ id: c.getAttribute('data-ls-id'), tag: c.tagName.toLowerCase(), text: leaf ? (c.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '', cls: c.classList.length ? c.classList[0] : '', depth: depth, leaf: leaf, generated: generated.has(c) })
+        out.push({ id: c.getAttribute('data-ls-id'), tag: c.tagName.toLowerCase(), text: leaf ? (c.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '', cls: c.classList.length ? c.classList[0] : '', depth: depth, leaf: leaf, generated: generated.has(c), auto: generated.has(c) || !!autoIds[c.getAttribute('data-ls-id')] })
         walk(c, depth + 1)
       }
     }
@@ -251,6 +253,7 @@ ${PIN_JS}
   /** Gespeicherter Quelltext (ohne Editor-Zusätze) */
   function source() { return (hadDoctype ? '<!DOCTYPE html>\n' : '') + srcDoc.documentElement.outerHTML + '\n' }
   function changed() {
+    autoIds = {} // der Quelltext mit allen Kennungen geht jetzt zum Speichern
     refresh()
     tree()
     history()
@@ -268,6 +271,7 @@ ${PIN_JS}
     if (!editing) return
     var e = editing
     editing = null
+    post({ type: 'editing', on: false })
     e.removeAttribute('contenteditable')
     var s = srcOf(e)
     if (s && e.innerHTML !== e.__lsBefore) {
@@ -355,6 +359,7 @@ ${PIN_JS}
     checkpoint()
     e.__lsBefore = e.innerHTML
     editing = e
+    post({ type: 'editing', on: true })
     select(e)
     e.setAttribute('contenteditable', 'true')
     e.focus()
@@ -436,6 +441,14 @@ ${PIN_JS}
     switch (m.cmd) {
       case 'tool': setTool(m.tool); break
       case 'select': select(e); break
+      // Auswahl nach dem Neuladen wiederherstellen: erstes Element ist das Hauptelement, die übrigen die Mehrfachauswahl
+      case 'selectMany':
+        if (!Array.isArray(m.ids)) break
+        var picked = m.ids.map(function (x) { return byId(String(x)) }).filter(function (x) { return !!x })
+        select(picked[0] || null)
+        extra = picked.slice(1).filter(function (x) { return x !== document.body && srcOf(x) })
+        multi()
+        break
       // Doppelklick auf der Leinwand: das Element an dieser Stelle des Boards wählen
       case 'selectAt': if (Number.isFinite(m.x) && Number.isFinite(m.y)) select(selectable(document.elementFromPoint(m.x, m.y))); break
       case 'hover': place(hoverBox, e); break

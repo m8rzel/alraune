@@ -787,7 +787,7 @@ export function DesignCanvas({
       {icon}
     </button>
   )
-  const zoomBtn = 'flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted tabular-nums hover:bg-hover hover:text-ink'
+  const zoomBtn = 'flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[12.5px] whitespace-nowrap text-muted tabular-nums hover:bg-hover hover:text-ink'
   const cursor = panning ? 'cursor-grab active:cursor-grabbing' : tool !== 'select' ? 'cursor-crosshair' : 'cursor-default'
   const nextNumber = numbers.size + 1
 

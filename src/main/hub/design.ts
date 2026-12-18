@@ -10,6 +10,8 @@ import { FRAME_DEFAULT, whiteboardHtml } from '@shared/whiteboard'
 import { READ_MAX_ITEMS, whiteboardReadText } from '@shared/whiteboard-ops'
 import { getCtx, getRepo } from '../context'
 import { mergeDesign, mergeText, type DesignContent, type DesignItem, type MergeConflict } from '../sync/collab-model'
+import { carryAssets } from '../sync/design-assets'
+import { assertArtifactWritable } from '../sync/artifact-guard'
 import { renameArtifact } from './library-browse'
 import { buildZip } from './zip'
 import { MD_BLOCK_ANCHOR, PDF_PAGE_ANCHOR, addComment, addPageComment, addVersionRow, listComments, listVersions, resendComment, sendDrafts, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
@@ -315,6 +317,7 @@ export function convertToDesign(artifactId: string, author: string | null = null
 /** Wendet Änderungen auf den aktuellen Stand an und speichert sie als neue Version. */
 export function changeDesign(artifactId: string, change: DesignChange, note?: string, author: string | null = null): { view: DesignView; added: string[] } {
   const { a, dir } = requireDesign(artifactId)
+  assertArtifactWritable(a.projectId, `design:${a.id}`)
   ensureVersions(a)
   let m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
   // Board-Editor mit dem Text, von dem seine Fassung ausging: direkt gegen den jetzigen Stand zusammenführen
@@ -382,6 +385,8 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   let moved = false
   try {
     writeDesignDir(staged, m, html)
+    // Bilder, Schriften und andere Dateien der bisherigen Version gehen mit (relative Verweise der Boards gelten weiter)
+    carryAssets(dir, staged)
     if (existsSync(target)) {
       renameSync(target, old)
       moved = true

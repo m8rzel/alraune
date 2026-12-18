@@ -1,7 +1,9 @@
 // IPC für Speicherort, Schlüssel und Sync (sync.*). Startet den Abgleich nur, wenn ein Server eingerichtet ist.
-import { app, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, safeStorage, shell } from 'electron'
 import QRCode from 'qrcode'
 import { emitUi, internal } from '../bus'
+import { resolveCloudUrl } from '@shared/cloud'
+import { openExternal } from '../external'
 import { getCtx, getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import type { UiEvent } from '@shared/types'
@@ -67,8 +69,8 @@ export function registerSyncIpc(): void {
     repo: getRepo(),
     dataDir: ctx.dataDir,
     deviceName: ctx.deviceName,
-    cloudUrl: process.env.LEITSTAND_CLOUD_URL || null,
-    openExternal: (u) => shell.openExternal(u),
+    cloudUrl: resolveCloudUrl(process.env),
+    openExternal: (u) => openExternal(u),
     designOverview: (m) => {
       try {
         return overviewHtml(parseManifest(JSON.stringify(m)))
@@ -78,9 +80,11 @@ export function registerSyncIpc(): void {
     },
     emitStatus: () => emitUi({ type: 'sync.updated' }),
     emitTransfers: () => emitUi({ type: 'sync.transfers' }),
-    emitApplied: (projectId, threadIds, newProject) => {
+    emitApplied: (projectId, threadIds, newProject, chat) => {
       if (newProject) emitUi({ type: 'projects.changed' })
       emitUi({ type: 'project.updated', projectId })
+      // Gezielt für den Projekt-Chat: project.updated kommt auch bei jeder Design-Version, Rechte-Änderung usw.
+      if (chat) emitUi({ type: 'chat.changed', projectId })
       for (const threadId of threadIds) emitUi({ type: 'thread.updated', projectId, threadId })
     }
   })
@@ -160,6 +164,24 @@ export function registerSyncIpc(): void {
     memberCache.clear()
     return e.signOut()
   })
+  // Nur Speicher: Ordner wählen (Test-Instanzen: nie ein Dialog, nur LEITSTAND_TEST_STORE_DIR), verbinden, Lese-Abstand
+  handle('sync.storeChooseFolder', async () => {
+    if (process.env.LEITSTAND_TEST === '1') {
+      const dir = process.env.LEITSTAND_TEST_STORE_DIR
+      if (!dir) throw new Error('Test-Instanz: Ordner bitte als Pfad eintragen (oder LEITSTAND_TEST_STORE_DIR setzen)')
+      return dir
+    }
+    const win = BrowserWindow.getFocusedWindow()
+    const opts: Electron.OpenDialogOptions = { title: 'Ordner für den Speicher wählen', properties: ['openDirectory', 'createDirectory'] }
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]
+  })
+  handle('sync.storeConnect', async (t) => e.storeConnect(t))
+  handle('sync.storeInterval', async (sec) => e.storeInterval(Number(sec)))
+  handle('sync.migrationClearOld', async () => e.migrationClearOld())
+  handle('sync.migrationDismiss', async () => e.migrationDismiss())
+  // Nur Speicher hat keinen Live-Kanal: kommt die App nach vorn, gleich lesen
+  app.on('browser-window-focus', () => e.focused())
   // Teilen, Links, Abo, Organisationen (Phase 2–4)
   registerShareIpc(e)
   // Nur wenn eingerichtet: bei „Nur lokal“ bleibt alles still

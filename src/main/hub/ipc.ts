@@ -52,6 +52,7 @@ import {
 } from './plugins'
 import { installSourceConnector, installSourceSkill, listSourceConnectors, listSourceSkills } from './sources'
 import { deleteSkill, getSkill, importSkills, listSkills, saveSkill, scanSkillSources, setSkillEnabled, setSkillInPick, setSkillOffHarnesses, skillsForPick } from './skills'
+import { artifactRestriction } from '../sync/artifact-guard'
 import { addDocComment, createDoc, deleteDoc, moveDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
   addComment,
@@ -142,7 +143,12 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.discardDraft', (id) => discardDraft(id))
   handle('hub.artifacts.resolveComment', (id, resolved) => resolveComment(id, resolved))
   handle('hub.artifacts.resendComment', (id) => resendDesignComment(id))
-  handle('hub.design.get', (id, version, asDraft) => getDesignOrNull(id, version, !!asDraft))
+  handle('hub.design.get', (id, version, asDraft) => {
+    const v = getDesignOrNull(id, version, !!asDraft)
+    // Rechte je Artefakt: nur lesen/kommentieren → wie eine ältere Version zeigen (keine Bearbeitungsfläche)
+    const locked = v?.current ? artifactRestriction(v.projectId, `design:${id}`) : null
+    return v && locked ? { ...v, current: false, locked } : v
+  })
   handle('hub.design.change', (id, change, note) => changeDesignFromApp(id, change, note, 'Du'))
   handle('hub.design.convert', (id) => {
     convertToDesign(id, 'Du')

@@ -1,6 +1,7 @@
 // Konfiguration ausschließlich aus Umgebungsvariablen.
 import { randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
+import { parseVersion } from '@alraune/protocol'
 import { loadBillingConfig, type BillingConfig } from './billing/plans'
 import { parseBlobConfig, type BlobConfig } from './blob'
 
@@ -48,6 +49,8 @@ export interface Config {
   oidc: OidcConfig | null
   /** Stufen, Preise und Zahlungsanbieter (nur wirksam mit HOSTED=true) */
   billing: BillingConfig
+  /** älteste App-Version (x.y.z), die angenommen wird (MIN_APP_VERSION); null = jede */
+  minAppVersion: string | null
 }
 
 export interface OidcConfig {
@@ -97,6 +100,14 @@ export function parseTrustProxy(raw: string | undefined): false | number | strin
   }
   if (list.length === 0) return false
   return list
+}
+
+/** MIN_APP_VERSION: x.y.z oder leer */
+export function parseMinAppVersion(raw: string | undefined): string | null {
+  const v = (raw ?? '').trim()
+  if (!v) return null
+  if (!parseVersion(v)) throw new Error(`MIN_APP_VERSION muss die Form x.y.z haben, nicht „${v}“`)
+  return v
 }
 
 /** ALLOWED_EMAILS: kommagetrennt, Einträge `name@domain` oder `@domain` */
@@ -202,5 +213,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     blobPartMaxBytes: int(env.BLOB_PART_MAX_BYTES, 8 * 1024 * 1024),
     oidc: parseOidcConfig(env, billing.publicUrl),
     billing,
+    minAppVersion: parseMinAppVersion(env.MIN_APP_VERSION),
   }
 }

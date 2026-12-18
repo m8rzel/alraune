@@ -18,6 +18,7 @@ import { DesignPlayer } from './DesignPlayer'
 import { BoardCode, BoardTweaks, LayerSearch, layerName, matches, NoteLayers, ShapeProps, SideTabs, type SideTab } from './DesignSidePanel'
 import { DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
 import { CollabPresence } from './CollabPresence'
+import { ArtifactLockChip, useArtifactLock } from '../share/ArtifactRights'
 
 /**
  * Hinweis nach dem Zusammenführen mit einer gleichzeitigen Änderung: still, solange nichts kollidiert; sonst, welches
@@ -121,6 +122,11 @@ export function DesignViewer({
     deferred.current = false
     setRefetch((n) => n + 1)
   }
+  // Rechte je Artefakt geändert (nach dem Abgleich): neu holen, damit Bearbeiten frei- bzw. gesperrt wird
+  const lock = useArtifactLock(atVersion === undefined ? view?.projectId : null, `design:${artifactId}`)
+  useEffect(() => {
+    if (view && atVersion === undefined && (view.locked ?? null) !== lock) setRefetch((n) => n + 1)
+  }, [lock]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true
     invoke('hub.design.get', artifactId, atVersion, asDraft)
@@ -627,6 +633,7 @@ export function DesignViewer({
   const trailing = (
     <>
     {view.current && <CollabPresence projectId={view.projectId} docKey={`design:${artifactId}`} />}
+    {view.locked && <ArtifactLockChip role={view.locked} kind="design" />}
     {!slides && !whiteboard && (
       <IconButton label="Abspielen (⌘↩)" onClick={playFrom}>
         <Play size={15} />
