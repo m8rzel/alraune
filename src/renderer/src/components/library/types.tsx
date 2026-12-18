@@ -28,17 +28,71 @@ export interface CreateTile {
   color: string
   icon: ComponentType<LucideProps>
   beta?: boolean
-  prompt: string
+  /** Anweisung an die Harness; leer = keine Pille (freier Entwurf). */
+  instruction: string
+  /** Kurz und ohne Werkzeugnamen: was die Pille bewirkt (Hover-Karte). */
+  hint: string
+  /** Platzhalter im Eingabefeld, solange die Pille steht. */
+  placeholder: string
 }
 
 export const CREATE_TILES: CreateTile[] = [
-  { id: 'document', label: 'Dokumente', color: TYPE_STYLE.document.color, icon: FileText, prompt: 'Erstelle ein Dokument (Markdown) zu folgendem Thema: ' },
-  { id: 'slides', label: 'Folien', color: TYPE_STYLE.slides.color, icon: Presentation, prompt: 'Erstelle eine Folien-Präsentation als Design mit design_create mit mode „slides“ (ein Board je Folie, 1920 × 1080, einheitlicher Stil) zu: ' },
-  { id: 'table', label: 'Tabelle', color: TYPE_STYLE.table.color, icon: Sheet, prompt: 'Erstelle eine Tabelle (CSV und als HTML-Ansicht) zu: ' },
-  { id: 'design', label: 'Design', color: TYPE_STYLE.design.color, icon: Palette, prompt: 'Entwirf ein Oberflächen-Design mit mehreren Seiten mit design_create (ein Board je Seite, z. B. Startseite, Login, Unterseiten; Gruppen für Themenbereiche) für: ' },
-  { id: 'data', label: 'Daten', color: TYPE_STYLE.data.color, icon: ChartColumn, prompt: 'Werte folgende Daten aus und erstelle ein Dashboard als HTML-Seite: ' },
-  { id: 'whiteboard', label: 'Whiteboard', color: '#A23B5E', icon: Shapes, beta: true, prompt: 'Erstelle ein Whiteboard als HTML-Seite (verschiebbare Karten, Pfeile zwischen Karten) zu: ' },
-  { id: 'custom', label: 'Eigenes erstellen', color: '#6E6C66', icon: Plus, prompt: '' }
+  {
+    id: 'document',
+    label: 'Dokumente',
+    color: TYPE_STYLE.document.color,
+    icon: FileText,
+    instruction: 'Erstelle ein Dokument (Markdown) zu dem Thema in der Nachricht.',
+    hint: 'Schreibt ein Dokument als Markdown, das du in der Bibliothek öffnen und weiter bearbeiten kannst.',
+    placeholder: 'Worüber soll das Dokument sein?'
+  },
+  {
+    id: 'slides',
+    label: 'Folien',
+    color: TYPE_STYLE.slides.color,
+    icon: Presentation,
+    instruction: 'Erstelle eine Folien-Präsentation als Design mit design_create mit mode „slides“ (ein Board je Folie, 1920 × 1080, einheitlicher Stil) zu dem Thema in der Nachricht.',
+    hint: 'Baut eine Präsentation: eine Folie je Board im Format 16:9, alle im selben Stil.',
+    placeholder: 'Worum geht es in der Präsentation?'
+  },
+  {
+    id: 'table',
+    label: 'Tabelle',
+    color: TYPE_STYLE.table.color,
+    icon: Sheet,
+    instruction: 'Erstelle eine Tabelle (CSV und als HTML-Ansicht) zu dem Thema in der Nachricht.',
+    hint: 'Legt eine Tabelle an: als CSV-Datei und als Ansicht zum Durchsehen.',
+    placeholder: 'Was soll in die Tabelle?'
+  },
+  {
+    id: 'design',
+    label: 'Design',
+    color: TYPE_STYLE.design.color,
+    icon: Palette,
+    instruction: 'Entwirf ein Oberflächen-Design mit mehreren Seiten mit design_create (ein Board je Seite, z. B. Startseite, Login, Unterseiten; Gruppen für Themenbereiche) für das, was in der Nachricht steht.',
+    hint: 'Entwirft eine Oberfläche auf einer Leinwand: ein Board je Seite, z. B. Start, Login und Unterseiten, gruppiert nach Bereichen.',
+    placeholder: 'Was soll entworfen werden?'
+  },
+  {
+    id: 'data',
+    label: 'Daten',
+    color: TYPE_STYLE.data.color,
+    icon: ChartColumn,
+    instruction: 'Werte die Daten aus der Nachricht (oder den Anhängen) aus und erstelle ein Dashboard als HTML-Seite.',
+    hint: 'Wertet Daten aus und baut daraus ein Dashboard mit Diagrammen.',
+    placeholder: 'Welche Daten sollen ausgewertet werden?'
+  },
+  {
+    id: 'whiteboard',
+    label: 'Whiteboard',
+    color: '#A23B5E',
+    icon: Shapes,
+    beta: true,
+    instruction: 'Erstelle ein Whiteboard als HTML-Seite (verschiebbare Karten, Pfeile zwischen Karten) zu dem Thema in der Nachricht.',
+    hint: 'Legt ein Whiteboard an: Karten zum Verschieben, mit Pfeilen verbunden.',
+    placeholder: 'Was soll aufs Whiteboard?'
+  },
+  { id: 'custom', label: 'Eigenes erstellen', color: '#6E6C66', icon: Plus, instruction: '', hint: '', placeholder: '' }
 ]
 
 /** Kleines Typ-Symbol in Typfarbe (Listen, Seitenleiste, Menüs). */

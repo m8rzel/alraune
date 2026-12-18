@@ -15,6 +15,7 @@ import { Select } from '../components/controls'
 import type { ConnectorPick } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { BrandMark } from '../components/BrandMark'
+import { createTag, TAG_TILES } from '../components/composer/Tags'
 
 function greeting(): string {
   const h = new Date().getHours()
@@ -35,9 +36,14 @@ export function HomeView() {
   const [model, setModel] = useState<string | null>(null)
   // Einmaliger Entwurf (z. B. Kachel „Etwas Neues erstellen“ der Bibliothek): übernehmen und sofort verwerfen
   const [draft] = useState(() => getPref<string | null>(PREF.homeDraft, null))
+  const [draftTags] = useState(() => {
+    const tile = TAG_TILES.find((t) => t.id === getPref<string | null>(PREF.homeDraftTag, null))
+    return tile ? [createTag(tile)] : undefined
+  })
   useEffect(() => {
     if (draft !== null) setPref(PREF.homeDraft, null)
-  }, [draft])
+    if (draftTags) setPref(PREF.homeDraftTag, null)
+  }, [draft, draftTags])
   // Ohne Projekt gibt es keinen Koordinator → automatisch
   const target: HomeTarget = !savedTarget ? (project ? 'coordinator' : 'auto') : !project && savedTarget === 'coordinator' ? 'auto' : savedTarget
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
@@ -121,6 +127,7 @@ export function HomeView() {
             size="lg"
             autoFocus
             initial={draft ?? undefined}
+            initialTags={draftTags}
             placeholder={placeholder}
             onSend={send}
             onFocus={prewarm}

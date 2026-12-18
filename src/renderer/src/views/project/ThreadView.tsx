@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { toolLabel } from '@shared/tool-labels'
 import { HarnessLogo } from '../../components/HarnessLogo'
 import { splitAttachments } from '@shared/attachments'
+import { splitTags } from '@shared/tags'
 import { MessageAttachments } from '../../components/Attachments'
+import { MessageTags } from '../../components/composer/Tags'
 import {
   ArrowRightLeft,
   Bell,
@@ -386,9 +388,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
     }
     if (m.role === 'user') {
       // Anhänge als Kacheln über der Blase, nie als Pfad-Text
-      const parts = splitAttachments(content)
+      // Anhänge als Kacheln, Aufträge (z. B. „Design“) als Pillen – beides nie als Rohtext
+      const withTags = splitAttachments(content)
+      const tagged = splitTags(withTags.text)
+      const parts = { text: tagged.text, attachments: withTags.attachments }
       return (
         <MessageShell key={m.id} id={m.id} text={parts.text} align="end" reactions>
+          <MessageTags list={tagged.tags} />
           <MessageAttachments list={parts.attachments} />
           {parts.text.trim() && <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap">{parts.text}</div>}
           {idx === firstUserIdx && (m.meta.forwarded || m.meta.source === 'chat') ? (

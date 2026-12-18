@@ -277,7 +277,8 @@ export function LibraryView() {
   const targetProject: Project | undefined = projects.find((p) => p.id === f.projectId) ?? projects.find((p) => p.id === s.projectId) ?? projects[0]
   const noProject = projects.length === 0 ? 'Erst ein Projekt anlegen' : undefined
   const startDraft = (tile: CreateTile) => {
-    setPref(PREF.homeDraft, tile.prompt || null)
+    // Kachel als Pille im Eingabefeld der Startseite (ohne Rohtext); „Eigenes erstellen“ = leeres Feld
+    setPref(PREF.homeDraftTag, tile.instruction ? tile.id : null)
     s.go('home')
   }
   const templateItems = (): MenuEntry[] =>

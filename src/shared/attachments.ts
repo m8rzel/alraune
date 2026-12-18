@@ -2,6 +2,8 @@
 // damit jede Harness sie liest; die Oberfläche trennt den Block wieder ab und zeigt Kacheln statt Rohtext.
 // Das Format gilt auch für ältere Nachrichten, die schon so gespeichert sind.
 
+import { splitTags } from './tags'
+
 export const ATTACHMENTS_HEADER = 'Anhänge (lokale Pfade):'
 const IMAGE_MARK = ' (Bild)'
 const CONTEXT_RE = /\n\n---\nKontext aus „([^“\n]*)“:\n\n/
@@ -74,7 +76,9 @@ export function splitAttachments(content: string): { text: string; attachments: 
       rest = atStart && at < 0 ? '' : rest.slice(0, at)
     }
   }
-  const text = rest.trim() === 'Siehe Anhänge.' && (files.length || docs.length) ? '' : rest
+  // Platzhalter „Siehe Anhänge.“ (nur Anhänge gesendet) verschwinden lassen – auch hinter Auftragsblöcken (Pillen)
+  const visible = splitTags(rest).text
+  const text = visible.trim() === 'Siehe Anhänge.' && (files.length || docs.length) ? rest.slice(0, rest.length - visible.length) : rest
   return { text, attachments: [...files, ...docs] }
 }
 

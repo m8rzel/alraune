@@ -7,6 +7,7 @@
 // Live-Text: Teil-Text erzeugt einmal message.created (leere Nachricht) und danach message.delta mit dem
 // jeweils NEUEN Textstück (anhängen). Der fertige Text steht anschließend in der DB, dazu kommt thread.updated.
 import { splitAttachments } from '@shared/attachments'
+import { splitTags } from '@shared/tags'
 import { mark, startClock, takeTiming, timingLine } from './timing'
 import type { SendToThreadOptions, StartThreadInput } from '@shared/ipc'
 import type { ChecklistState, HarnessId, Message, MessageKind, MessageRole, RoutingResolution, Thread, ThreadStatus } from '@shared/types'
@@ -895,7 +896,7 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
     ...(reuse ? { id: pend!.id } : {}),
     projectId: opts.projectId,
     // Titel aus dem sichtbaren Text, nie aus dem Anhang-Block mit Pfaden
-    title: opts.title.trim() || clip(splitAttachments(opts.prompt).text.trim(), 60) || 'Neuer Thread',
+    title: opts.title.trim() || clip(splitTags(splitAttachments(opts.prompt).text).text.trim(), 60) || 'Neuer Thread',
     harness: routing.harness,
     model: routing.model ?? opts.model ?? null,
     // Ausdrücklich gewählter Aufwand vor dem der Routing-Regel, sofern die Harness ihn kennt

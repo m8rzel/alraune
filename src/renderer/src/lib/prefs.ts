@@ -68,6 +68,8 @@ export const PREF = {
   libraryFolders: 'libraryFolders',
   /** Einmaliger Entwurf für das Eingabefeld der Startseite (z. B. aus „Etwas Neues erstellen“). */
   homeDraft: 'homeDraft',
+  /** Einmalige Pille für die Startseite (ID einer Kachel aus „Etwas Neues erstellen“). */
+  homeDraftTag: 'homeDraftTag',
   /** Breite der Seitenleiste in px (ziehbar). */
   sidebarWidth: 'sidebarWidth',
   /** Breiten des rechten Panels je Ansicht in px; fehlt ein Wert, gilt die Standardbreite. */

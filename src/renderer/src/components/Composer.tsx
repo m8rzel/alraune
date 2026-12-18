@@ -1,9 +1,10 @@
 // Eingabefeld nach claude.ai: Textfeld oben, darunter links „+“ (Dateien, Bilder, Kontext), rechts die Fußzeile
 // (Harness/Modell/Aufwand, Nutzungsring), Diktieren und Senden bzw. Stopp. Enter sendet, Shift+Enter bricht um.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUp, BookOpen, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus, Puzzle } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { ArrowUp, BookOpen, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus, Puzzle, Sparkles } from 'lucide-react'
 import type { DictationAvailability, DictationEvent } from '@shared/api/dictation'
 import { ATTACHMENT_MAX_BYTES, isImagePath, joinAttachments, type MessageAttachment } from '@shared/attachments'
+import { joinTags, type MessageTag } from '@shared/tags'
 import { act, friendlyError, invoke, onUiEvent, pathForFile } from '../lib/api'
 import { chatKey, onChatContext, takeChatContext } from '../lib/chatContext'
 import { useStore } from '../lib/store'
@@ -12,6 +13,8 @@ import { AttachmentTile } from './Attachments'
 import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, type MenuEntry } from './Menu'
+import { TypeSwatch } from './library/types'
+import { connectorTag, createTag, skillTag, TAG_TILES, TagPill, tagLook } from './composer/Tags'
 
 /** Anhang im Eingabefeld: Datei/Bild (schon in den Anhang-Ordner kopiert) oder Kontext-Dokument. */
 type Attachment = MessageAttachment & { id: string; size?: number; pages?: number | null }
@@ -27,6 +30,8 @@ interface Props {
   footer?: ReactNode
   autoFocus?: boolean
   initial?: string
+  /** Pillen beim Öffnen (z. B. „Design“ aus „Etwas Neues erstellen“). */
+  initialTags?: MessageTag[]
   /** Projekt für „Kontext“ im Plus-Menü. */
   projectId?: string | null
   /** Eingabefeld bekommt den Fokus (z. B. Harness vorwärmen). */
@@ -191,7 +196,7 @@ function useDictation(onText: (t: string) => void) {
   return { listening, broken, hint, interim, start, stop }
 }
 
-export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, projectId, onFocus, connectorPick }: Props) {
+export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, initialTags, projectId, onFocus, connectorPick }: Props) {
   const store = useStore()
   const [pickConnectors, setPickConnectors] = useState<ThreadConnector[] | null>(null)
   const [pickSkills, setPickSkills] = useState<SkillPickItem[] | null>(null)
@@ -222,6 +227,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   }, [pickKey])
   const [text, setText] = useState(initial ?? '')
   const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [tags, setTags] = useState<MessageTag[]>(initialTags ?? [])
   const ref = useRef<HTMLTextAreaElement>(null)
   const dictation = useDictation((t) => setText((prev) => (prev ? prev.replace(/\s*$/, ' ') : '') + t.trim()))
 
@@ -237,6 +243,9 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   useEffect(() => {
     if (initial !== undefined) setText(initial)
   }, [initial])
+  useEffect(() => {
+    if (initialTags) setTags(initialTags)
+  }, [initialTags])
   // Kontext aus einem Artefakt (z. B. Auswahl im Board-Editor) als Anhang übernehmen
   const ctxKey = chatKey(connectorPick)
   useEffect(() => {
@@ -254,15 +263,62 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   const send = async () => {
     const t = text.trim()
     if ((!t && !attachments.length) || disabled) return
-    const full = joinAttachments(t || 'Siehe Anhänge.', attachments)
+    const full = joinAttachments(joinTags(t || 'Siehe Anhänge.', tags), attachments)
     const keep = attachments
+    const keepTags = tags
     setText('')
     setAttachments([])
+    setTags([])
     const res = await onSend(full)
     if (res === false) {
       setText(t)
       setAttachments(keep)
+      setTags(keepTags)
     }
+  }
+
+  // ---------- Pillen ----------
+  /** Eine Pille je Art und Name; eine neue Erstellen-Pille ersetzt die vorige (es gibt nur einen Auftrag zum Erstellen). */
+  const addTag = (tag: MessageTag) => {
+    setTags((list) => [...list.filter((x) => !(x.kind === tag.kind && (x.id === tag.id || tag.kind === 'create'))), tag])
+    requestAnimationFrame(() => ref.current?.focus())
+  }
+  const removeTag = (i: number) => {
+    setTags((list) => list.filter((_, j) => j !== i))
+    requestAnimationFrame(() => ref.current?.focus())
+  }
+  const skillDescriptions = new Map((pickSkills ?? []).map((s) => [`skill:${s.name}`, s.description] as const))
+  /** Skill oder Connector per Pille: für diesen Thread/Entwurf auch einschalten, sonst kennt die Harness ihn nicht. */
+  const enableFor = (kind: 'skill' | 'connector', key: string) => {
+    if (!connectorPick) return
+    if (kind === 'skill') void act('hub.skills.setForPick', connectorPick, key, true).then((r) => r && setPickSkills(r))
+    else void act('hub.connectors.setForPick', connectorPick, key, true).then((r) => r && setPickConnectors(r))
+  }
+  type SlashItem = { key: string; label: string; sub: string; swatch: ReactNode; pick: () => void }
+  const slashQuery = /^\/(\S*)$/.exec(text)?.[1]
+  const [slashIndex, setSlashIndex] = useState(0)
+  const [slashClosed, setSlashClosed] = useState(false)
+  useEffect(() => {
+    setSlashIndex(0)
+    setSlashClosed(false)
+  }, [slashQuery])
+  const slashItems: SlashItem[] =
+    slashQuery === undefined
+      ? []
+      : [
+          ...TAG_TILES.map<SlashItem>((t) => ({ key: `create:${t.id}`, label: t.label, sub: 'Erstellen', swatch: <TypeSwatch color={t.color} icon={t.icon} size={18} />, pick: () => addTag(createTag(t)) })),
+          ...(pickSkills ?? [])
+            .filter((s) => !s.unavailable)
+            .map<SlashItem>((s) => ({ key: `skill:${s.name}`, label: s.name, sub: 'Skill', swatch: <BookOpen size={15} className="text-text2" />, pick: () => (s.on || enableFor('skill', s.name), addTag(skillTag(s.name))) })),
+          ...(pickConnectors ?? [])
+            .filter((c) => !c.unavailable)
+            .map<SlashItem>((c) => ({ key: `connector:${c.id}`, label: c.name, sub: 'Connector', swatch: <Plug size={15} className="text-text2" />, pick: () => (c.on || enableFor('connector', c.id), addTag(connectorTag(c.name))) }))
+        ].filter((x) => !slashQuery || x.label.toLowerCase().includes(slashQuery.toLowerCase()) || x.sub.toLowerCase().startsWith(slashQuery.toLowerCase()))
+  const slashOpen = slashItems.length > 0 && !slashClosed && !disabled
+  const slashListId = `slash-${useId().replace(/:/g, '')}`
+  const pickSlash = (item: SlashItem) => {
+    setText('')
+    item.pick()
   }
 
   /** Kopiert Dateien in den Anhang-Ordner (bleiben erhalten, auch wenn das Original verschwindet) und zeigt sie als Kacheln. */
@@ -309,6 +365,14 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
 
   // Oben: was der Harness zusätzlich zur Verfügung steht (Connectors; Skills und Plugins folgen hier), darunter Anhänge
   const plusItems = (): MenuEntry[] => [
+    {
+      label: 'Etwas erstellen',
+      icon: <Sparkles size={15} />,
+      submenu: [
+        { kind: 'label', label: 'Als Auftrag für diese Nachricht' },
+        ...TAG_TILES.map((t): MenuEntry => ({ id: `create-${t.id}`, label: t.label, icon: <TypeSwatch color={t.color} icon={t.icon} size={18} />, checked: tags.some((x) => x.kind === 'create' && x.id === t.id), onSelect: () => addTag(createTag(t)) }))
+      ]
+    },
     ...extensionItems(),
     { label: 'Dateien hinzufügen', icon: <Paperclip size={15} />, onSelect: () => void addFiles('files') },
     { label: 'Bilder hinzufügen', icon: <ImageIcon size={15} />, onSelect: () => void addFiles('images') },
@@ -408,11 +472,14 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   const canSend = (!!text.trim() || attachments.length > 0) && !disabled
   const lg = size === 'lg'
   const sm = size === 'sm'
+  // Steht eine Erstellen-Pille, fragt das Feld nach dem Thema („Was soll entworfen werden?“)
+  const createPlaceholder = tags.map((x) => tagLook(x).placeholder).find(Boolean)
+  const shownPlaceholder = createPlaceholder ?? placeholder
 
   return (
     <div
       className={cx(
-        'flex flex-col border border-line2 bg-surface transition-shadow focus-within:border-line3',
+        'relative flex flex-col border border-line2 bg-surface transition-shadow focus-within:border-line3',
         lg ? 'gap-3 rounded-[20px] px-4 pt-4 pb-3 shadow-[0_4px_20px_rgba(0,0,0,0.05)]' : sm ? 'gap-2 rounded-[16px] px-3 pt-2.5 pb-2' : 'gap-2.5 rounded-[18px] px-3.5 pt-3 pb-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.04)]',
         'focus-within:shadow-[0_4px_22px_rgba(0,0,0,0.08)]',
         dragOver && 'border-accent! bg-hover'
@@ -446,16 +513,81 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           ))}
         </div>
       )}
+      {tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" aria-label="Aufträge">
+          {tags.map((tag, i) => (
+            <TagPill
+              key={`${tag.kind}:${tag.id}`}
+              tag={tag}
+              size={size}
+              descriptions={skillDescriptions}
+              onRemove={() => removeTag(i)}
+              onReplace={(next) => setTags((list) => list.map((x, j) => (j === i ? next : x)))}
+            />
+          ))}
+        </div>
+      )}
+      {slashOpen && (
+        <div id={slashListId} role="listbox" aria-label="Aufträge und Werkzeuge" className="absolute right-2 bottom-[calc(100%+6px)] left-2 z-30 flex max-h-[300px] flex-col overflow-y-auto rounded-xl border border-line bg-pop p-1 shadow-pop">
+          {slashItems.map((item, i) => (
+            <button
+              key={item.key}
+              id={`${slashListId}-${i}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={i === slashIndex}
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setSlashIndex(i)}
+              onClick={() => pickSlash(item)}
+              className={cx('flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-[14px] text-ink', i === slashIndex && 'bg-hover')}
+            >
+              <span className="flex w-[18px] flex-none justify-center">{item.swatch}</span>
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              <span className="flex-none text-xs text-muted">{item.sub}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <textarea
         ref={ref}
         rows={1}
         value={text}
         disabled={disabled}
-        aria-label={placeholder}
-        placeholder={placeholder}
+        aria-label={shownPlaceholder}
+        placeholder={shownPlaceholder}
+        role="combobox"
+        aria-multiline
+        aria-autocomplete="list"
+        aria-expanded={slashOpen}
+        aria-controls={slashOpen ? slashListId : undefined}
+        aria-activedescendant={slashOpen ? `${slashListId}-${Math.min(slashIndex, slashItems.length - 1)}` : undefined}
         onChange={(e) => setText(e.target.value)}
         onFocus={onFocus}
         onKeyDown={(e) => {
+          if (slashOpen && !e.nativeEvent.isComposing) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              const d = e.key === 'ArrowDown' ? 1 : -1
+              setSlashIndex((i) => (i + d + slashItems.length) % slashItems.length)
+              return
+            }
+            if (e.key === 'Enter' || e.key === 'Tab') {
+              e.preventDefault()
+              pickSlash(slashItems[Math.min(slashIndex, slashItems.length - 1)])
+              return
+            }
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              setSlashClosed(true)
+              return
+            }
+          }
+          // Rücktaste mit dem Cursor ganz vorn entfernt die letzte Pille (wie bei Empfängern in Mail)
+          if (e.key === 'Backspace' && tags.length && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
+            e.preventDefault()
+            removeTag(tags.length - 1)
+            return
+          }
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
             void send()

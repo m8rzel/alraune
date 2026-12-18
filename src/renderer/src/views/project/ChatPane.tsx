@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { MessageTag } from '@shared/tags'
 import { ChevronDown } from 'lucide-react'
 import type { Message } from '@shared/types'
 import { Composer } from '../../components/Composer'
@@ -40,7 +41,8 @@ export function ChatPane() {
   const scroller = useRef<HTMLDivElement>(null)
   const { stick, showJump, scrollProps, jumpToEnd } = useStickToBottom(scroller, pid)
   const list = useRef<VirtualListHandle>(null)
-  const [draft, setDraft] = useState<string | undefined>(undefined)
+  // Bearbeiten: Text und Pillen der Nachricht zurück ins Eingabefeld (einmalig, dann wieder frei)
+  const [draft, setDraft] = useState<{ text: string; tags: MessageTag[] } | undefined>(undefined)
   useEffect(() => {
     if (draft === undefined) return
     const t = setTimeout(() => setDraft(undefined), 0)
@@ -163,7 +165,7 @@ export function ChatPane() {
                     <ChatMessage
                       m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m}
                       streaming={live[m.id] !== undefined}
-                      onEdit={locked ? undefined : setDraft}
+                      onEdit={locked ? undefined : (text, tags) => setDraft({ text, tags })}
                       onRetry={
                         locked || m.role !== 'coordinator'
                           ? undefined
@@ -206,7 +208,8 @@ export function ChatPane() {
           onFocus={() => void invoke('chat.prewarm', pid).catch(() => {})}
           disabled={locked}
           autoFocus
-          initial={draft}
+          initial={draft?.text}
+          initialTags={draft?.tags}
           projectId={pid}
           connectorPick={{ kind: 'coordinator', projectId: pid }}
           footer={<CoordinatorFooter project={project} disabled={locked} />}
