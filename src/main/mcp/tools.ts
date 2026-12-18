@@ -538,6 +538,20 @@ export async function replyDesignCommentForTool(projectId: string, artifactId: s
 export function changeDesignForTool(scope: { projectId: string; threadId: string | null }, artifactId: string, change: DesignChange, note?: string): { text: string } {
   artifactOfProject(scope.projectId, artifactId)
   return asTool(() => {
+    // Gesperrte Boards gehören dem Nutzer: Inhalt, Eigenschaften und Löschen bleiben der App vorbehalten
+    const locked = new Set(readDesign(artifactId).manifest.boards.filter((b) => b.locked).map((b) => b.id))
+    const lockedCover = readDesign(artifactId).manifest.boards.find((b) => b.locked && b.cover)
+    const touched = [
+      ...(change.setHtml ?? []).map((x) => x.id),
+      ...(change.update ?? []).map((x) => x.id),
+      ...(change.remove ?? []),
+      // ein neues Vorschaubild nähme es dem gesperrten Board weg
+      ...(lockedCover && (change.update ?? []).some((x) => x.cover === true) ? [lockedCover.id] : [])
+    ].filter((id) => locked.has(id))
+    if (touched.length)
+      throw new ToolError(
+        `Board ${[...new Set(touched)].join(', ')} ist gesperrt: der Nutzer hat es in der App gesperrt, damit es so bleibt. Nicht ändern, nicht löschen – bei Bedarf eine Kopie anlegen (duplicate) oder den Nutzer bitten, es zu entsperren.`
+      )
     const { view, added } = changeDesign(artifactId, change, note, authorOf(scope))
     const a = getRepo().getArtifact(artifactId)!
     artifactCard(scope, a, `${a.title} · Version ${view.version}`)

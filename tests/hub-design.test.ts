@@ -94,6 +94,12 @@ describe('Designs', () => {
     const bs = readDesign(a.id).manifest.boards
     expect(bs.filter((b) => b.cover).map((b) => b.id)).toEqual(['startseite'])
     expect(bs.find((b) => b.id === 'login')?.locked).toBe(true)
+    // Harnesses dürfen gesperrte Boards nicht ändern oder löschen, wohl aber kopieren
+    expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { setHtml: [{ id: 'login', html: page('X') }] })).toThrow(/gesperrt/)
+    expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { update: [{ id: 'login', locked: false }] })).toThrow(/gesperrt/)
+    expect(() => changeDesignForTool({ projectId, threadId: null }, a.id, { remove: ['login'] })).toThrow(/gesperrt/)
+    changeDesignForTool({ projectId, threadId: null }, a.id, { duplicate: [{ id: 'login' }] })
+    expect(readDesign(a.id).manifest.boards.filter((b) => b.locked).map((b) => b.id)).toEqual(['login'])
     const draft = publishArtifact({ projectId, threadId: null }, { title: 'Alter Entwurf', html: '<!DOCTYPE html><html><body><h1>ENTWURF</h1><img src="logo.png"></body></html>' })
     const dir = dirname(join(getCtx().dataDir, 'artifacts', getHubArtifact(draft.id).path))
     writeFileSync(join(dir, 'logo.png'), 'PNG')

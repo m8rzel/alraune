@@ -56,7 +56,7 @@ tests/                     vitest (läuft unter Electron-Node: `npm test`)
   (`{ name, sql }`, Name eindeutig und dauerhaft; gemerkt in der Tabelle `applied_migrations`). `schema.ts` nicht mehr erweitern.
 - **Neue Tabellen und der Gerätewechsel:** jede Tabelle muss in `handoff/types.ts` entweder exportiert werden oder in der
   Ausschlussliste mit Begründung stehen – ein Test schlägt sonst fehl. Kann ein älteres Ziel den neuen Stand nicht mehr
-  vollständig speichern, `HANDOFF_PROTOCOL` erhöhen: die Quelle bricht dann vor dem Anhalten ab („zu alt“), und das Ziel lehnt
+  vollständig speichern, `HANDOFF_PROTOCOL` erhöhen: die Quelle bricht dann vor dem Anhalten ab („hat eine ältere Version“), und das Ziel lehnt
   Angebote mit unbekannten Tabellen/Feldern ab (`schemaGaps`), statt sie still zu verwerfen. Vor dem Empfang prüft das Ziel
   den freien Platz (Zwischenlager + Einspielen + 256 MB Reserve; `LEITSTAND_HANDOFF_FREE_BYTES` simuliert eine volle Platte).
 - Vertragsdateien (`threads/manager.ts`, `routing/service.ts`, `handoff/service.ts`, `mcp/endpoint.ts`): Signaturen stabil halten,

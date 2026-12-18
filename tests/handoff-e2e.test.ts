@@ -254,7 +254,7 @@ describe('Gerätewechsel end-to-end', () => {
           baseUrl: peerUrl('127.0.0.1', port),
           name: 'Mac mini'
         })
-      ).rejects.toThrow(/zu alt.*v2.*v3/)
+      ).rejects.toThrow(/ältere Version.*v2, nötig v5/)
     } finally {
       await new Promise<void>((r) => old.close(() => r()))
     }
@@ -280,7 +280,7 @@ describe('Gerätewechsel end-to-end', () => {
           baseUrl: peerUrl('127.0.0.1', port),
           name: 'Mac mini'
         })
-      ).rejects.toThrow(/zu alt.*v1.*v3/)
+      ).rejects.toThrow(/ältere Version.*v1, nötig v5/)
     } finally {
       await new Promise<void>((r) => old.close(() => r()))
     }

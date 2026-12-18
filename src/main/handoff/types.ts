@@ -16,10 +16,12 @@ export function peerPort(): number {
  *     Rechte-Stufe des Projekts und „Immer erlauben“ je Thread.
  * v4: Chats ohne Projekt einzeln (BundleData.threadScope) mit Sperre je Thread. Ein reiner Projektwechsel braucht
  *     am Ziel weiter nur v3 (PROJECT_HANDOFF_MIN_PROTOCOL).
+ * v5: Designs mit Formen, Zeichnungen, Sperre und Vorschaubild (design.json). Ein älteres Ziel läse Formen als leere
+ *     Notizen und verlöre sie beim nächsten Speichern – darum brauchen jetzt auch Projektwechsel v5.
  */
-export const HANDOFF_PROTOCOL = 4
-/** Mindestversion des Ziels für einen Projektwechsel (unverändert seit v3). */
-export const PROJECT_HANDOFF_MIN_PROTOCOL = 3
+export const HANDOFF_PROTOCOL = 5
+/** Mindestversion des Ziels für einen Projektwechsel (seit v5 wegen der Design-Felder gleich HANDOFF_PROTOCOL). */
+export const PROJECT_HANDOFF_MIN_PROTOCOL = 5
 
 /** Reserve, die am Ziel nach dem Einspielen frei bleiben muss. */
 export const FREE_SPACE_RESERVE = 256 * 1024 * 1024

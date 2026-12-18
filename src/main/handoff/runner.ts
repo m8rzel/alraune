@@ -67,11 +67,10 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
     throw explainNetworkError(e, target.name)
   })
   const remoteProtocol = Number(hello.protocol ?? hello.version ?? 0)
-  // Ein Projektwechsel geht weiter zu v3-Geräten; Chats ohne Projekt brauchen dort v4
   const needed = scope ? HANDOFF_PROTOCOL : PROJECT_HANDOFF_MIN_PROTOCOL
   if (!(remoteProtocol >= needed))
     throw new Error(
-      `${PRODUCT_NAME} auf ${target.name} ist zu alt für diesen Gerätewechsel (Protokoll v${remoteProtocol || '?'}, nötig v${needed}${scope ? ' für Chats ohne Projekt' : ''}). Bitte ${PRODUCT_NAME} dort zuerst aktualisieren – hier bleibt alles unverändert.`
+      `${target.name} hat eine ältere Version von ${PRODUCT_NAME}. Aktualisiere es, dann klappt die Übergabe – hier bleibt alles unverändert. (Protokoll dort v${remoteProtocol || '?'}, nötig v${needed})`
     )
 
   // Vorab: Hat das Ziel das Projekt aktiv und neuer? (Das Ziel prüft beim Angebot noch einmal; Chats ohne Projekt je Thread.)
