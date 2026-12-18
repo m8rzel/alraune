@@ -2,10 +2,12 @@
 // Marktplätze (.claude-plugin/marketplace.json). Leitstand hält eigene Kopien unter <dataDir>/marketplaces und
 // <dataDir>/plugins und gibt aktive Plugins jedem Claude-Lauf per --plugin-dir mit. Skills aus Plugins bekommen auch die
 // übrigen Harnesses (über die Skill-Übersicht). Die Konfiguration von Claude Code wird nur gelesen, nie geschrieben.
-import { execFile, execFileSync } from 'node:child_process'
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { execFile, execFileSync, spawn } from 'node:child_process'
+import { createReadStream, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { createHash } from 'node:crypto'
+import { createGunzip } from 'node:zlib'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import {
   pluginCommandKinds,
   pluginRunsCommands,
@@ -24,6 +26,7 @@ import { INBOX_PROJECT_ID } from '@shared/types'
 import { getCtx, getRepo } from '../context'
 import { nowIso } from '../db/db'
 import { emitUi } from '../bus'
+import { childPathEnv, findBinary } from '../harness/util'
 import { parseSkillMd, type SkillRef } from './skills'
 
 const db = () => getRepo().db
@@ -58,6 +61,13 @@ type Source =
   | { source: 'url'; url: string; ref?: string; sha?: string }
   | { source: 'git-subdir'; url: string; path: string; ref?: string; sha?: string }
   | { source: 'local'; path: string }
+
+/** Weitere Quellarten, die nur Plugins (nicht Marktplätze) haben können. */
+type ExtraSource =
+  | { source: 'npm'; package: string; version?: string; registry?: string }
+  | { source: 'archive'; url: string; sha256?: string }
+  | { source: 'command'; command: string; path?: string }
+type PluginSource = Source | ExtraSource
 
 const marketsRoot = () => join(getCtx().dataDir, 'marketplaces')
 const pluginsRoot = () => join(getCtx().dataDir, 'plugins')
@@ -170,6 +180,175 @@ async function fetchSource(src: Source, auth = false): Promise<string> {
       })
     }
     return dest
+  } catch (e) {
+    rmSync(tmp, { recursive: true, force: true })
+    throw e
+  }
+}
+
+// ---------- Weitere Plugin-Quellen: npm, Archiv, Befehl ----------
+
+export const NPM_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
+const NPM_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/
+const ARCHIVE_MAX_BYTES = 100 * 1024 * 1024
+const COMMAND_TIMEOUT_MS = 5 * 60_000
+
+function run(file: string, args: string[], cwd: string, timeout: number, extraEnv: Record<string, string> = {}): Promise<string> {
+  return new Promise((ok, fail) => {
+    execFile(file, args, { cwd, timeout, env: { ...process.env, PATH: childPathEnv(), ...extraEnv }, maxBuffer: 8 * 1024 * 1024 }, (err, out, errOut) => {
+      if (err) return fail(new Error(`${basename(file)}: ${String(errOut || err.message).trim().split('\n').slice(-2).join(' ')}`))
+      ok(String(out))
+    })
+  })
+}
+
+/**
+ * Entpackt .tgz/.tar.gz/.zip mit bsdtar (lehnt Pfade mit „..“ und absolute Pfade ab). Vorher wird die ausgepackte
+ * Größe ermittelt (tar.gz: gzip-Strom gezählt, Zip: zentrales Verzeichnis) – über 200 MB wird nicht entpackt.
+ */
+async function extract(file: string, into: string): Promise<void> {
+  mkdirSync(into, { recursive: true })
+  const head = readFileSync(file).subarray(0, 2)
+  if (head[0] === 0x1f && head[1] === 0x8b) {
+    // tar.gz: der ausgepackte Tar-Strom ist eine obere Grenze für alles, was entsteht – zählen, ohne zu schreiben
+    await gunzipWithin(file, MAX_PLUGIN_BYTES)
+  } else {
+    // Zip: Größen aus dem zentralen Verzeichnis; jede Zeile muss streng passen, sonst wird nicht entpackt
+    const listing = await run('/usr/bin/tar', ['-tvf', file], into, 120_000)
+    let total = 0
+    for (const line of listing.split('\n').filter((l) => l.trim())) {
+      const m = LISTING_RE.exec(line)
+      if (!m) throw new Error('Inhaltsverzeichnis des Archivs nicht lesbar – nicht entpackt')
+      total += Number(m[1])
+    }
+    if (total > MAX_PLUGIN_BYTES) throw new Error('Ausgepackt wäre das Paket größer als 200 MB')
+  }
+  await run('/usr/bin/tar', ['-xf', file, '-C', into], into, 120_000)
+}
+
+const LISTING_RE = /^[-dlhbcps][rwxsStT-]{9}[@+]?\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{1,2}:\d{2}|\d{4})\s/
+
+/** Zählt die ausgepackten Bytes eines gzip-Stroms und bricht über der Grenze ab. */
+function gunzipWithin(file: string, limit: number): Promise<void> {
+  return new Promise((ok, fail) => {
+    let n = 0
+    const input = createReadStream(file)
+    const gz = createGunzip()
+    const stop = (e: Error) => {
+      input.destroy()
+      gz.destroy()
+      fail(e)
+    }
+    gz.on('data', (c: Buffer) => {
+      n += c.length
+      if (n > limit) stop(new Error('Ausgepackt wäre das Paket größer als 200 MB'))
+    })
+    gz.on('end', () => ok())
+    gz.on('error', stop)
+    input.on('error', stop)
+    input.pipe(gz)
+  })
+}
+
+/** https-Abruf, bei dem jede Weiterleitung https bleiben muss (höchstens 5). */
+async function fetchHttps(url: string): Promise<Response> {
+  let next = url
+  for (let hop = 0; hop < 6; hop++) {
+    if (!/^https:\/\/[^\s@]+$/.test(next)) throw new Error('Weiterleitung auf eine unsichere Adresse')
+    const res = await fetch(next, { signal: AbortSignal.timeout(GIT_TIMEOUT_MS), redirect: 'manual' })
+    const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null
+    if (!loc) return res
+    await res.body?.cancel().catch(() => undefined)
+    next = new URL(loc, next).toString()
+  }
+  throw new Error('Zu viele Weiterleitungen')
+}
+
+/** Befehl in eigener Prozessgruppe: beim Zeitlimit endet auch alles, was er gestartet hat. */
+function runGroup(command: string, cwd: string, timeout: number): Promise<void> {
+  return new Promise((ok, fail) => {
+    const child = spawn('/bin/sh', ['-c', command], { cwd, detached: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PATH: childPathEnv() } })
+    let errOut = ''
+    child.stderr?.on('data', (d: Buffer) => {
+      if (errOut.length < 8000) errOut += d.toString()
+    })
+    const timer = setTimeout(() => {
+      try {
+        if (child.pid) process.kill(-child.pid, 'SIGKILL')
+      } catch {
+        /* schon beendet */
+      }
+      fail(new Error('Der Befehl hat länger als 5 Minuten gebraucht und wurde beendet'))
+    }, timeout)
+    child.on('error', (e) => {
+      clearTimeout(timer)
+      fail(e)
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (code === 0) ok()
+      else fail(new Error(`Befehl endete mit Code ${code}: ${errOut.trim().split('\n').slice(-2).join(' ')}`))
+    })
+  })
+}
+
+/** Ein einzelner Ordner ohne eigenes Manifest daneben: der ist das Plugin (übliche Archiv-Form). */
+function unwrapSingle(dir: string): string {
+  const entries = readdirSync(dir).filter((n) => n !== '__MACOSX' && n !== '.DS_Store')
+  if (entries.length === 1 && statSync(join(dir, entries[0])).isDirectory()) return join(dir, entries[0])
+  return dir
+}
+
+/** Holt eine Nicht-Git-Quelle in einen frischen temporären Ordner. Gibt Wurzel und den aufzuräumenden Ordner zurück. */
+async function fetchExtra(src: ExtraSource, confirmedCommand?: string): Promise<{ root: string; tmp: string }> {
+  const tmp = mkdtempSync(join(tmpdir(), 'leitstand-quelle-'))
+  try {
+    if (src.source === 'npm') {
+      if (!NPM_NAME_RE.test(src.package)) throw new Error('Ungültiger npm-Paketname')
+      if (src.version && !NPM_VERSION_RE.test(src.version)) throw new Error('Ungültige npm-Version')
+      if (src.registry && !/^https:\/\/[^\s@]+$/.test(src.registry)) throw new Error('npm-Registry muss eine https-Adresse ohne Zugangsdaten sein')
+      const npm = findBinary('npm')
+      if (!npm) throw new Error('npm ist auf diesem Mac nicht installiert')
+      // nur das Paket-Archiv holen, keine Skripte ausführen, keine Abhängigkeiten installieren
+      const out = await run(
+        npm,
+        ['pack', src.version ? `${src.package}@${src.version}` : src.package, '--ignore-scripts', '--silent', '--pack-destination', tmp, ...(src.registry ? ['--registry', src.registry] : [])],
+        tmp,
+        GIT_TIMEOUT_MS,
+        { npm_config_userconfig: '/dev/null', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false' }
+      )
+      const tgz = out.trim().split('\n').pop()?.trim()
+      if (!tgz || !/\.tgz$/.test(tgz) || tgz.includes('/')) throw new Error('npm hat kein Paket geliefert')
+      if (statSync(join(tmp, tgz)).size > ARCHIVE_MAX_BYTES) throw new Error('Paket ist größer als 100 MB')
+      await extract(join(tmp, tgz), join(tmp, 'x'))
+      return { root: join(tmp, 'x', 'package'), tmp }
+    }
+    if (src.source === 'archive') {
+      if (!/^https:\/\/[^\s@]+$/.test(src.url)) throw new Error('Archive nur über https-Adressen ohne Zugangsdaten')
+      const want = src.sha256?.toLowerCase()
+      if (want && !/^[0-9a-f]{64}$/.test(want)) throw new Error('Angegebene Prüfsumme (sha256) ist ungültig')
+      const res = await fetchHttps(src.url)
+      if (!res.ok) throw new Error(`Archiv nicht abrufbar (HTTP ${res.status})`)
+      if (Number(res.headers.get('content-length') ?? 0) > ARCHIVE_MAX_BYTES) throw new Error('Archiv ist größer als 100 MB')
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length > ARCHIVE_MAX_BYTES) throw new Error('Archiv ist größer als 100 MB')
+      if (want && createHash('sha256').update(buf).digest('hex') !== want) throw new Error('Prüfsumme des Archivs stimmt nicht – nicht installiert')
+      const zip = buf[0] === 0x50 && buf[1] === 0x4b
+      const gz = buf[0] === 0x1f && buf[1] === 0x8b
+      if (!zip && !gz) throw new Error('Nur .zip- und .tar.gz-Archive werden unterstützt')
+      const file = join(tmp, zip ? 'a.zip' : 'a.tgz')
+      writeFileSync(file, buf)
+      await extract(file, join(tmp, 'x'))
+      return { root: unwrapSingle(join(tmp, 'x')), tmp }
+    }
+    // Befehl aus dem Katalog: nur, wenn du genau diesen Befehl vorher bestätigt hast
+    if (confirmedCommand !== src.command) throw new Error('Dieser Eintrag führt einen Befehl aus – bitte vorher bestätigen')
+    const work = join(tmp, 'x')
+    mkdirSync(work)
+    await runGroup(src.command, work, COMMAND_TIMEOUT_MS)
+    const root = src.path ? resolve(work, src.path) : work
+    if (!inside(work, root)) throw new Error('Ausgabeordner liegt außerhalb des Arbeitsordners')
+    return { root, tmp }
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true })
     throw e
@@ -531,7 +710,10 @@ export function importClaudeMarketplaces(names: string[], home = homedir()): { i
 
 // ---------- Katalog und Installation ----------
 
-function entrySource(e: Record<string, unknown>): { kind: string; src: Source | null; rel: string | null } {
+/** git-subdir: „besitzer/repo“ als Kurzform wie bei Claude Code wird zur GitHub-Adresse. */
+export const gitSubdirUrl = (u: string) => (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(u) ? `https://github.com/${u}.git` : u)
+
+function entrySource(e: Record<string, unknown>): { kind: string; src: PluginSource | null; rel: string | null } {
   const s = e.source
   if (typeof s === 'string') return { kind: 'Marktplatz', src: null, rel: s }
   if (s && typeof s === 'object') {
@@ -540,10 +722,27 @@ function entrySource(e: Record<string, unknown>): { kind: string; src: Source | 
     const sha = str(o.sha)
     if (o.source === 'github' && str(o.repo)) return { kind: 'GitHub', src: { source: 'github', repo: str(o.repo)!, ref, sha }, rel: null }
     if (o.source === 'url' && str(o.url)) return { kind: 'Git', src: { source: 'url', url: str(o.url)!, ref, sha }, rel: null }
-    if (o.source === 'git-subdir' && str(o.url) && str(o.path)) return { kind: 'Git', src: { source: 'git-subdir', url: str(o.url)!, path: str(o.path)!, ref, sha }, rel: null }
+    if (o.source === 'git-subdir' && str(o.url) && str(o.path)) {
+      const url = gitSubdirUrl(str(o.url)!)
+      return { kind: 'Git', src: { source: 'git-subdir', url, path: str(o.path)!, ref, sha }, rel: null }
+    }
+    if (o.source === 'npm' && str(o.package) && NPM_NAME_RE.test(str(o.package)!))
+      return { kind: 'npm', src: { source: 'npm', package: str(o.package)!, version: str(o.version), registry: str(o.registry) }, rel: null }
+    if (o.source === 'archive' && str(o.url)) return { kind: 'Archiv', src: { source: 'archive', url: str(o.url)!, sha256: str(o.sha256) }, rel: null }
+    if (o.source === 'command' && str(o.command)) return { kind: 'Befehl', src: { source: 'command', command: str(o.command)!, path: str(o.path) }, rel: null }
     return { kind: String(o.source ?? 'unbekannt'), src: null, rel: null }
   }
   return { kind: 'unbekannt', src: null, rel: null }
+}
+
+/** Festgelegter Stand einer Quelle zur Anzeige (Tag/Zweig, Commit, npm-Version, Prüfsumme). */
+function pinOf(src: PluginSource | null): string | null {
+  if (!src) return null
+  if (src.source === 'npm') return src.version ? `Version ${src.version}` : null
+  if (src.source === 'archive') return src.sha256 ? `SHA-256 ${src.sha256.slice(0, 12)}` : null
+  if (src.source === 'command' || src.source === 'local') return null
+  if (src.sha) return `Commit ${src.sha.slice(0, 7)}`
+  return src.ref ? `Stand ${src.ref}` : null
 }
 
 export function marketplaceCatalog(name: string): MarketplaceEntry[] {
@@ -586,6 +785,8 @@ export function marketplaceCatalog(name: string): MarketplaceEntry[] {
         author: author ?? null,
         homepage: str(e.homepage) ?? null,
         sourceKind: kind,
+        pin: pinOf(src),
+        command: src?.source === 'command' ? src.command : null,
         supported: PLUGIN_NAME_RE.test(pn) && ((rel !== null && inside(marketDir(name), resolve(marketDir(name), rel))) || src !== null),
         installed: installed.has(pn),
         updateAvailable: installed.has(pn) && newer(pn, e) ? { from: installedVersion.get(pn) ?? null, to: str(e.version) ?? null } : null,
@@ -667,23 +868,30 @@ function moveIn(staged: string, marketplace: string, name: string): string {
 async function buildPlugin(
   marketplace: string,
   name: string,
-  stage: string
+  stage: string,
+  confirmedCommand?: string
 ): Promise<{ staged: string; source: unknown; entry: Record<string, unknown>; warning: string | null; cleanup: () => void }> {
   const m = readMarketplace(marketDir(marketplace))
   const entry = m?.plugins.find((p) => p.name === name)
   if (!entry) throw new Error('Plugin nicht im Marktplatz gefunden')
   const { src, rel } = entrySource(entry)
-  let got: string | null = null
+  let tmpDir: string | null = null
   const cleanup = () => {
-    if (got) rmSync(dirname(got), { recursive: true, force: true })
+    if (tmpDir) rmSync(tmpDir, { recursive: true, force: true })
   }
   try {
     let root: string
     if (rel !== null) {
       root = resolve(marketDir(marketplace), rel)
       if (!inside(marketDir(marketplace), root) || !existsSync(root)) throw new Error('Quellpfad liegt außerhalb des Marktplatzes oder fehlt')
+    } else if (src && (src.source === 'npm' || src.source === 'archive' || src.source === 'command')) {
+      const x = await fetchExtra(src, confirmedCommand)
+      tmpDir = x.tmp
+      root = x.root
+      if (!inside(x.tmp, root) || !existsSync(root)) throw new Error('Im Paket fehlt der Plugin-Ordner')
     } else if (src) {
-      got = await fetchSource(src)
+      const got = await fetchSource(src)
+      tmpDir = dirname(got)
       root = src.source === 'git-subdir' ? resolve(got, src.path) : got
       if (!inside(got, root) || !existsSync(root)) throw new Error('Unterordner im Repo nicht gefunden')
     } else throw new Error('Diese Quellart wird nicht unterstützt')
@@ -696,13 +904,13 @@ async function buildPlugin(
   }
 }
 
-export async function installPlugin(marketplace: string, name: string): Promise<PluginView> {
+export async function installPlugin(marketplace: string, name: string, confirmedCommand?: string): Promise<PluginView> {
   checkName(marketplace, 'Marktplatz')
   checkName(name, 'Plugin')
   if (db().prepare('SELECT 1 FROM hub_plugins WHERE id = ?').get(`${name}@${marketplace}`)) throw new Error(`„${name}“ ist schon installiert`)
   const stage = mkdtempSync(join(tmpdir(), 'leitstand-plugin-'))
   try {
-    const b = await buildPlugin(marketplace, name, stage)
+    const b = await buildPlugin(marketplace, name, stage, confirmedCommand)
     try {
       const dir = moveIn(b.staged, marketplace, name)
       const view = insertPlugin(name, marketplace, dir, b.source, 'Marktplatz', b.entry)
@@ -719,7 +927,7 @@ export async function installPlugin(marketplace: string, name: string): Promise<
  * Bringt ein installiertes Plugin auf den Stand des Katalogs (nur auf Klick). Der alte Stand wandert in den Papierkorb.
  * Startet die neue Fassung Befehle, die die alte nicht startete, wird es ausgeschaltet – Einschalten bestätigst du neu.
  */
-export async function updatePlugin(id: string): Promise<PluginView> {
+export async function updatePlugin(id: string, confirmedCommand?: string): Promise<PluginView> {
   const r = row(id)
   checkName(r.marketplace, 'Marktplatz')
   checkName(r.name, 'Plugin')
@@ -727,7 +935,7 @@ export async function updatePlugin(id: string): Promise<PluginView> {
   const before = existsSync(dir) ? componentsOf(dir) : null
   const stage = mkdtempSync(join(tmpdir(), 'leitstand-plugin-'))
   try {
-    const b = await buildPlugin(r.marketplace, r.name, stage)
+    const b = await buildPlugin(r.marketplace, r.name, stage, confirmedCommand)
     try {
       if (treeSize(b.staged) > MAX_PLUGIN_BYTES) throw new Error(`„${r.name}“ ist größer als 200 MB`)
       // alten Stand erst beiseitelegen, wenn der neue bereitliegt; scheitert das Einsetzen, kommt der alte zurück

@@ -599,6 +599,10 @@ export interface MarketplaceEntry {
   author: string | null
   homepage: string | null
   sourceKind: string
+  /** festgelegter Stand (Tag/Zweig, Commit, npm-Version, Prüfsumme) */
+  pin: string | null
+  /** Eintrag führt beim Installieren diesen Befehl aus (nur nach Bestätigung) */
+  command: string | null
   supported: boolean
   installed: boolean
   /** installiert, aber der Katalog nennt eine andere Version */
@@ -937,7 +941,8 @@ export interface HubApi {
   'hub.plugins.setOffHarnesses': (id: string, harnesses: string[]) => PluginView
   /** Entfernen: Ordner wandert nach <Datenordner>/plugins-entfernt. */
   'hub.plugins.uninstall': (id: string) => void
-  'hub.plugins.install': (marketplace: string, name: string) => PluginView
+  /** confirmedCommand: bei Einträgen, die einen Befehl ausführen, genau der angezeigte und bestätigte Befehl. */
+  'hub.plugins.install': (marketplace: string, name: string, confirmedCommand?: string) => PluginView
   /** In Claude Code installierte Plugins (nur lesend). */
   'hub.plugins.scanClaude': () => PluginCandidate[]
   'hub.plugins.importClaude': (ids: string[]) => { imported: PluginView[]; failed: { name: string; reason: string }[] }
@@ -953,7 +958,7 @@ export interface HubApi {
   /** Was beim Entfernen verschwindet: Einträge im Katalog und installierte Plugins (die bleiben, bekommen aber keine Aktualisierung mehr). */
   'hub.marketplaces.removalInfo': (name: string) => { entries: number; installed: string[] }
   /** Installiertes Plugin auf den Stand des Katalogs bringen (nur auf Klick). */
-  'hub.plugins.update': (id: string) => PluginView
+  'hub.plugins.update': (id: string, confirmedCommand?: string) => PluginView
   'hub.marketplaces.catalog': (name: string) => MarketplaceEntry[]
   'hub.marketplaces.scanClaude': () => MarketplaceCandidate[]
   'hub.marketplaces.importClaude': (names: string[]) => { imported: MarketplaceView[]; failed: { name: string; reason: string }[] }

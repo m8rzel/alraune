@@ -1,8 +1,10 @@
 // Plugins und Marktplätze: Übernahme aus Claude Code (nur lesend), Installation aus dem Katalog, Auswahl, Weitergabe.
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { getRepo, initContext } from '../src/main/context'
 import { claudePluginArgs } from '../src/main/harness/claude-code'
 import { pluginRunsCommands } from '../src/shared/api/hub'
@@ -11,6 +13,7 @@ import {
   checkMarketName,
   componentsOf,
   diffCatalog,
+  gitSubdirUrl,
   gitUrlOf,
   listMarketplaces,
   marketplaceRemovalInfo,
@@ -39,7 +42,24 @@ const w = (p: string, s: string) => {
 }
 const skill = (name: string, word: string) => `---\nname: ${name}\ndescription: Liefert ${word}\n---\n${word}\n`
 
+// Archiv-Quelle: ein kleines tar.gz mit einem Plugin-Ordner, über ein gestelltes fetch ausgeliefert
+let ARCHIVE_SHA = ''
+let archiveBytes: Buffer
+let zipBytes: Buffer
+function buildArchive(): void {
+  const d = mkdtempSync(join(tmpdir(), 'leitstand-archiv-'))
+  w(join(d, 'archiv-1.0', '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'archiv', version: '1.0' }))
+  w(join(d, 'archiv-1.0', 'skills', 'a', 'SKILL.md'), skill('a', 'ARCHIV-6'))
+  execFileSync('/usr/bin/tar', ['-czf', join(d, 'a.tgz'), '-C', d, 'archiv-1.0'])
+  archiveBytes = readFileSync(join(d, 'a.tgz'))
+  // dasselbe als Zip im Stil von GitHub (ein Ordner „repo-main/“)
+  execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', join(d, 'archiv-1.0'), join(d, 'a.zip')])
+  zipBytes = readFileSync(join(d, 'a.zip'))
+  ARCHIVE_SHA = createHash('sha256').update(archiveBytes).digest('hex')
+}
+
 beforeAll(() => {
+  buildArchive()
   dataDir = mkdtempSync(join(tmpdir(), 'leitstand-plugins-'))
   initContext({ dataDir, deviceName: 'Test' })
   const projectId = getRepo().createProject({ name: 'Demo', path: '/tmp' }).id
@@ -54,9 +74,13 @@ beforeAll(() => {
         { name: 'alpha', description: 'Mit Hooks', source: './plugins/alpha' },
         { name: 'beta', description: 'Nur ein Skill', source: './', strict: false, skills: ['./skills/beta'] },
         { name: 'gamma', source: { source: 'github', repo: 'beispiel/gamma' } },
-        { name: 'delta', source: { source: 'npm', package: 'x' } },
+        { name: 'delta', source: { source: 'svn', url: 'x' } },
         { name: 'flucht', source: '../../..' },
-        { name: 'anders', source: './plugins/anders' }
+        { name: 'anders', source: './plugins/anders' },
+        { name: 'befehl', source: { source: 'command', command: 'mkdir -p out/.claude-plugin out/skills/b && printf \'{"name":"befehl"}\' > out/.claude-plugin/plugin.json', path: 'out' } },
+        { name: 'archiv', source: { source: 'archive', url: 'https://example.invalid/archiv.tgz', sha256: ARCHIVE_SHA } },
+        { name: 'paket', source: { source: 'npm', package: '@firma/plugin', version: '1.2.3' } },
+        { name: 'fest', source: { source: 'github', repo: 'beispiel/fest', sha: 'a'.repeat(40) } }
       ]
     })
   )
@@ -108,7 +132,7 @@ describe('Plugins', () => {
   })
 
   it('Marktplatz aus Claude übernehmen, Katalog lesen', () => {
-    expect(scanClaudeMarketplaces(home)).toMatchObject([{ name: 'testmarkt', plugins: 6, exists: false, problem: null }])
+    expect(scanClaudeMarketplaces(home)).toMatchObject([{ name: 'testmarkt', plugins: 10, exists: false, problem: null }])
     importClaudeMarketplaces(['testmarkt'], home)
     const cat = marketplaceCatalog('testmarkt')
     expect(cat.map((e) => [e.name, e.supported])).toEqual([
@@ -117,8 +141,15 @@ describe('Plugins', () => {
       ['gamma', true],
       ['delta', false],
       ['flucht', false],
-      ['anders', true]
+      ['anders', true],
+      ['befehl', true],
+      ['archiv', true],
+      ['paket', true],
+      ['fest', true]
     ])
+    const by = (n: string) => cat.find((e) => e.name === n)!
+    expect([by('befehl').command, by('befehl').sourceKind]).toEqual([expect.stringContaining('mkdir -p out'), 'Befehl'])
+    expect([by('archiv').pin, by('paket').pin, by('fest').pin, by('alpha').pin]).toEqual([`SHA-256 ${ARCHIVE_SHA.slice(0, 12)}`, 'Version 1.2.3', 'Commit aaaaaaa', null])
     expect(cat.find((e) => e.name === 'anders')?.nameWarning).toMatch(/„ganz-anders“/)
     expect(cat.find((e) => e.name === 'alpha')?.nameWarning).toBeNull()
   })
@@ -151,6 +182,42 @@ describe('Plugins', () => {
     expect(JSON.parse(readFileSync(join(bdir, '.claude-plugin', 'plugin.json'), 'utf8'))).toMatchObject({ name: 'beta', skills: ['./skills/beta'] })
     await expect(installPlugin('testmarkt', 'flucht')).rejects.toThrow(/außerhalb/)
     await expect(installPlugin('testmarkt', 'delta')).rejects.toThrow(/nicht unterstützt/)
+    // Befehl nur nach Bestätigung genau dieses Befehls
+    await expect(installPlugin('testmarkt', 'befehl')).rejects.toThrow(/bestätigen/)
+    await expect(installPlugin('testmarkt', 'befehl', 'rm -rf /')).rejects.toThrow(/bestätigen/)
+    const cmd = marketplaceCatalog('testmarkt').find((e) => e.name === 'befehl')!.command!
+    expect((await installPlugin('testmarkt', 'befehl', cmd)).id).toBe('befehl@testmarkt')
+    uninstallPlugin('befehl@testmarkt')
+    // Archiv: Prüfsumme muss stimmen, ein einzelner Ordner im Archiv ist das Plugin
+    const fake = (bytes: Buffer) =>
+      vi.fn(async () => ({ ok: true, status: 200, url: 'https://example.invalid/archiv.tgz', headers: new Headers(), arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) }))
+    vi.stubGlobal('fetch', fake(Buffer.concat([archiveBytes, Buffer.from('x')])))
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    await expect(installPlugin('testmarkt', 'archiv')).rejects.toThrow(/Prüfsumme/)
+    vi.stubGlobal('fetch', fake(archiveBytes))
+    const ar = await installPlugin('testmarkt', 'archiv')
+    expect([ar.components.skills, existsSync(join(dataDir, 'plugins', 'testmarkt', 'archiv', 'skills', 'a', 'SKILL.md'))]).toEqual([1, true])
+    uninstallPlugin('archiv@testmarkt')
+    // Zip (ohne Prüfsumme im Eintrag geht nicht: hier ist eine angegeben – also eigener Eintrag ohne)
+    const mj = join(dataDir, 'marketplaces', 'testmarkt', '.claude-plugin', 'marketplace.json')
+    const m = JSON.parse(readFileSync(mj, 'utf8'))
+    m.plugins.push({ name: 'zipper', source: { source: 'archive', url: 'https://example.invalid/main.zip' } }, { name: 'kurz', source: { source: 'git-subdir', url: 'o/r', path: 'p' } })
+    writeFileSync(mj, JSON.stringify(m))
+    vi.stubGlobal('fetch', fake(zipBytes))
+    const z = await installPlugin('testmarkt', 'zipper')
+    expect(z.components.skills).toBe(1)
+    vi.unstubAllGlobals()
+    uninstallPlugin('zipper@testmarkt')
+    expect(marketplaceCatalog('testmarkt').find((e) => e.name === 'kurz')).toMatchObject({ sourceKind: 'Git', supported: true })
+    expect([gitSubdirUrl('o/r'), gitSubdirUrl('https://x.example/r.git')]).toEqual(['https://github.com/o/r.git', 'https://x.example/r.git'])
+    // Weiterleitung auf http wird abgelehnt
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 302, url: '', headers: new Headers({ location: 'http://example.invalid/a.zip' }), body: null })))
+    await expect(installPlugin('testmarkt', 'zipper')).rejects.toThrow(/unsichere Adresse/)
+    vi.unstubAllGlobals()
+    m.plugins = m.plugins.filter((e: { name: string }) => e.name !== 'zipper' && e.name !== 'kurz')
+    writeFileSync(mj, JSON.stringify(m))
     expect(marketplaceCatalog('testmarkt').find((e) => e.name === 'beta')?.installed).toBe(true)
     expect(b.warning).toBeUndefined()
     expect((await installPlugin('testmarkt', 'anders')).warning).toMatch(/„ganz-anders“.*„anders“/)
@@ -228,7 +295,7 @@ describe('Plugins', () => {
     expect([a2.version, a2.enabled]).toEqual(['1.1.0', true]) // eingeschaltet, gleiche Befehlsarten: bleibt an (die Oberfläche fragt vorher)
     expect(marketplaceCatalog('testmarkt').find((e) => e.name === 'alpha')?.updateAvailable).toBeNull()
     // Entfernen zeigt vorher, was verschwindet
-    expect(marketplaceRemovalInfo('testmarkt')).toEqual({ entries: 6, installed: ['alpha', 'beta', 'omega'] })
+    expect(marketplaceRemovalInfo('testmarkt')).toEqual({ entries: 10, installed: ['alpha', 'beta', 'omega'] })
   })
 
   it('Aus Claude Code mit SSH-Adresse: als Git-Quelle übernommen und aktualisierbar', () => {

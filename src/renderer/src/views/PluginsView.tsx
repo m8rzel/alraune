@@ -2,7 +2,7 @@
 // Claude Code lädt Plugins vollständig; Codex, Gemini, OpenCode und Grok bekommen die Skills daraus.
 import { useMemo, useState } from 'react'
 import { ChevronDown, Download, Plus, Puzzle, RefreshCw, Search, Store, TriangleAlert, X } from 'lucide-react'
-import { pluginCommandKinds, pluginRunsCommands, type MarketplaceChanges, type MarketplaceCheck, type MarketplaceView, type PluginView as Plugin } from '@shared/api/hub'
+import { pluginCommandKinds, pluginRunsCommands, type MarketplaceChanges, type MarketplaceCheck, type MarketplaceEntry, type MarketplaceView, type PluginView as Plugin } from '@shared/api/hub'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { HarnessLogo } from '../components/HarnessLogo'
@@ -184,12 +184,27 @@ function Discover({
         </span>
       </Empty>
     )
+  /** Einträge mit Befehl: den Befehl zeigen und ausdrücklich bestätigen lassen; gibt den bestätigten Befehl zurück. */
+  const confirmCommand = async (e: MarketplaceEntry | undefined, verb: string): Promise<string | undefined | null> => {
+    if (!e?.command) return undefined
+    const ok = await confirmDialog(
+      <span className="flex flex-col gap-2">
+        <span>„{e.name}“ wird nicht heruntergeladen, sondern von diesem Befehl gebaut. Er läuft mit deinen Rechten auf diesem Mac:</span>
+        <code className="max-h-[160px] overflow-auto rounded-md bg-hover px-2 py-1.5 font-mono text-[12px] break-all whitespace-pre-wrap">{e.command}</code>
+        <span>Nur ausführen, wenn du der Quelle vertraust.</span>
+      </span>,
+      { title: `Befehl für „${e.name}“ ausführen?`, confirmLabel: `Ausführen und ${verb}`, danger: true }
+    )
+    return ok ? e.command : null
+  }
   const updatePlugin = async (name: string) => {
     const p = installedPlugins.find((x) => x.id === `${name}@${market}`)
     // eingeschaltet und startet Befehle (oder Liste noch nicht geladen): neuen Code nur nach Rückfrage
     if ((!p || (runsCommands(p) && p.enabled)) && !(await confirmDialog(UPDATE_WARNING, { title: `„${name}“ aktualisieren`, confirmLabel: 'Aktualisieren' }))) return
+    const cmd = await confirmCommand(cat.data?.find((x) => x.name === name), 'aktualisieren')
+    if (cmd === null) return
     setBusy(name)
-    const r = await act('hub.plugins.update', `${name}@${market}`)
+    const r = await act('hub.plugins.update', `${name}@${market}`, cmd)
     setBusy(null)
     if (!r) return
     cat.reload()
@@ -199,8 +214,10 @@ function Discover({
     if (r.warning) toast.info(r.warning)
   }
   const install = async (name: string) => {
+    const cmd = await confirmCommand(cat.data?.find((x) => x.name === name), 'installieren')
+    if (cmd === null) return
     setBusy(name)
-    const r = await act('hub.plugins.install', market, name)
+    const r = await act('hub.plugins.install', market, name, cmd)
     setBusy(null)
     if (!r) return
     cat.reload()
@@ -229,6 +246,13 @@ function Discover({
                 <span className="text-[14px] font-medium">{e.name}</span>
                 {e.category && <span className={chip}>{e.category}</span>}
                 {e.author && <span className="text-xs text-muted">{e.author}</span>}
+                {e.command ? (
+                  <span className="rounded-md bg-hover px-1.5 text-[11px] font-medium text-warn" title={e.command}>
+                    führt Befehl aus
+                  </span>
+                ) : (
+                  e.sourceKind !== 'Marktplatz' && e.supported && <span className="text-[11px] text-faint">{[e.sourceKind, e.pin].filter(Boolean).join(' · ')}</span>
+                )}
               </div>
               {e.description && <span className="line-clamp-2 text-xs text-muted">{e.description}</span>}
               {e.nameWarning && (
