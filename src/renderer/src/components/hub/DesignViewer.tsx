@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { downloadMenuEntry } from './downloadMenu'
 import { overlayOpen } from '../../lib/keys'
 import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Trash2, ClipboardCopy, ClipboardPaste, Lock, Image as ImageIcon } from 'lucide-react'
@@ -10,7 +10,7 @@ import { useStore } from '../../lib/store'
 import { MenuButton, type MenuEntry } from '../Menu'
 import { Combobox, confirmDialog } from '../controls'
 import { Button, Field, IconButton, Modal, Spinner, inputCls, textareaCls } from '../ui'
-import { BoardEditor } from './BoardEditor'
+import { BoardEditor, type EditorSlots } from './BoardEditor'
 import { DesignCanvas, type CanvasSel } from './DesignCanvas'
 import { DesignSlides } from './DesignSlides'
 import { DesignPlayer } from './DesignPlayer'
@@ -49,6 +49,18 @@ export function DesignViewer({
   const [sel, setSel] = useState<CanvasSel>(null)
   const [current, setCurrent] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
+  /** Stelle des Doppelklicks im Board: dort wählt der Editor gleich das Element */
+  const openRef = useRef(open)
+  openRef.current = open
+  const [openAt, setOpenAt] = useState<{ x: number; y: number } | null>(null)
+  // Stellen, in die sich der Editor auf der Leinwand einhängt (Leiste, Board, Ebenen, Seitenleiste)
+  const [slotEls, setSlotEls] = useState<Partial<Record<keyof EditorSlots, HTMLElement>>>({})
+  const slotRef = useMemo(() => {
+    const make = (k: keyof EditorSlots) => (el: HTMLElement | null) => setSlotEls((m) => (m[k] === (el ?? undefined) ? m : { ...m, [k]: el ?? undefined }))
+    return { toolbar: make('toolbar'), stage: make('stage'), layers: make('layers'), panel: make('panel') }
+  }, [])
+  // Ebenen und Seitenleiste fehlen, solange die Seitenleiste zu ist: dann landen sie unsichtbar hier
+  const spare = useMemo(() => ({ layers: document.createElement('div'), panel: document.createElement('div') }), [])
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
   const [sidebar, setSidebar] = useState(true)
   const [sideTab, setSideTab] = useState<SideTab>('layers')
@@ -109,11 +121,40 @@ export function DesignViewer({
       const next = flat[i + step]
       if (!next) return
       e.preventDefault()
-      leaveEditor(() => setOpen(next.id))
+      leaveEditor(() => {
+        if (!slides) setPage(pageKey(next.group))
+        setOpenAt(null)
+        setOpen(next.id)
+      })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+
+  // Leinwand gewechselt, während ein Board darauf bearbeitet wurde: Bearbeiten beenden (der Editor sichert beim Abbau)
+  const editOffPage = !!open && !slides && !!view?.current && boards.some((b) => b.id === open) && !pageBoards.some((b) => b.id === open)
+  useEffect(() => {
+    if (editOffPage) {
+      setOpen(null)
+      setOpenAt(null)
+    }
+  }, [editOffPage])
+
+  // Esc beendet das Bearbeiten an Ort und Stelle, egal wo der Fokus liegt (nicht in Feldern und offenen Menüs)
+  const stopEditRef = useRef<() => void>(() => undefined)
+  const editingInPlace = !!open && !slides && !!view?.current
+  useEffect(() => {
+    if (!editingInPlace) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || overlayOpen() || document.querySelector('[role="dialog"], [role="menu"], [data-popover-layer]')) return
+      const t = e.target as HTMLElement | null
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+      e.preventDefault()
+      stopEditRef.current()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [editingInPlace])
 
   // Abspielen wie in Claude: ⌘↩ ab dem geöffneten bzw. gewählten Board
   const [playing, setPlaying] = useState<number | null>(null)
@@ -358,6 +399,20 @@ export function DesignViewer({
       </div>
     )
 
+  // Leinwand: das Board wird an Ort und Stelle bearbeitet; Folien und alte Versionen öffnen die eigene Ansicht
+  const inPlace = !!openBoard && !slides && view.current
+  // Das bearbeitete Board liegt auf der gezeigten Leinwand; sonst (Leinwand gewechselt) endet das Bearbeiten
+  const onPage = !!openBoard && pageBoards.some((b) => b.id === openBoard.id)
+  const stopEdit = () => {
+    const id = open
+    leaveEditor(() => {
+      if (openRef.current !== id) return // inzwischen ein anderes Board geöffnet
+      if (id) setSel({ kind: 'board', id })
+      setOpen(null)
+      setOpenAt(null)
+    })
+  }
+  stopEditRef.current = stopEdit
   const activeId = openBoard?.id ?? (slides ? currentBoard?.id : sel?.kind === 'board' ? sel.id : null)
   const activeBoard = boards.find((b) => b.id === activeId) ?? null
   const srcOf = (b: DesignBoard) => `leitstand-artifact://${artifactId}/${view.current ? '' : `@v${view.version}/`}boards/${b.id}.html?v=${view.version}`
@@ -384,7 +439,8 @@ export function DesignViewer({
         <div key={pageKey(g.group)} className="mb-1.5">
           {g.group && <div className="truncate px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-faint uppercase">{g.group}</div>}
           {g.boards.map((b) => (
-            <div key={b.id} className={`group/board flex h-8 items-center rounded-md pr-1 pl-2 ${b.id === activeId ? 'bg-hover text-ink' : 'text-text2 hover:bg-hover'}`}>
+            <Fragment key={b.id}>
+            <div className={`group/board flex h-8 items-center rounded-md pr-1 pl-2 ${b.id === activeId ? 'bg-hover text-ink' : 'text-text2 hover:bg-hover'}`}>
               {renaming === b.id ? (
                 <input
                   autoFocus
@@ -405,7 +461,11 @@ export function DesignViewer({
                 <button
                   type="button"
                   className="min-w-0 flex-1 truncate text-left text-[13px]"
-                  onClick={() => (open ? open !== b.id && leaveEditor(() => setOpen(b.id)) : showBoard(b))}
+                  onClick={() =>
+                    inPlace
+                      ? open !== b.id && leaveEditor(() => { setOpen(null); setOpenAt(null); showBoard(b) })
+                      : open ? open !== b.id && leaveEditor(() => setOpen(b.id)) : showBoard(b)
+                  }
                   onDoubleClick={() => !open && setOpen(b.id)}
                   aria-current={b.id === activeId ? 'page' : undefined}
                 >
@@ -422,6 +482,9 @@ export function DesignViewer({
                 <MoreHorizontal size={14} />
               </MenuButton>
             </div>
+            {/* Elemente des bearbeiteten Boards: der Editor hängt seinen Baum hier ein */}
+            {inPlace && b.id === open && <div ref={slotRef.layers} className="mb-1 ml-3 border-l border-line-soft pl-0.5" />}
+            </Fragment>
           ))}
           <NoteLayers notes={g.notes} query={q} onPick={pickNote} />
         </div>
@@ -435,6 +498,9 @@ export function DesignViewer({
     </>
   )
 
+  const boardTweaks = (
+    <BoardTweaks board={activeBoard} editable={view.current} onChange={(update, note) => activeBoard && void change({ update: [{ id: activeBoard.id, ...update }] }, note)} />
+  )
   const sidebarToggle = (
     <IconButton label={sidebar ? 'Seitenleiste ausblenden' : 'Seitenleiste einblenden'} onClick={() => setSidebar((s) => !s)}>
       <PanelLeft size={15} />
@@ -492,32 +558,39 @@ export function DesignViewer({
           <DraftsBar artifactId={artifactId} count={comments.drafts} sendTo={SEND_TO} onSent={comments.reload} />
         </div>
       )}
-      {sidebar && !openBoard && (
-        <aside className="flex w-[232px] flex-none flex-col border-r border-line-soft" aria-label="Boards">
+      {sidebar && (!openBoard || inPlace) && (
+        <aside className="flex w-[288px] flex-none flex-col border-r border-line-soft" aria-label="Boards">
           <SideTabs
             tab={sideTab}
             onTab={setSideTab}
-            trailing={
-              view.current ? (
-                <IconButton label="Board hinzufügen" onClick={() => setDialog({ kind: 'add' })}>
-                  <Plus size={15} />
-                </IconButton>
-              ) : null
-            }
           />
-          <div className="flex h-7 flex-none items-center px-3 text-[11.5px] text-faint">
-            {slides ? 'Folien' : 'Boards'} · {boards.length}
-            {busy && ' · speichert …'}
-            {!view.current && ` · v${view.version}, nur ansehen`}
+          <div className="flex h-8 flex-none items-center pr-1.5 pl-3 text-[11.5px] text-faint">
+            <span className="flex-1 truncate">
+              {slides ? 'Folien' : 'Boards'} · {boards.length}
+              {busy && ' · speichert …'}
+              {!view.current && ` · v${view.version}, nur ansehen`}
+            </span>
+            {view.current && (
+              <IconButton label="Board hinzufügen" onClick={() => setDialog({ kind: 'add' })}>
+                <Plus size={14} />
+              </IconButton>
+            )}
           </div>
           {sideTab === 'layers' && layersPanel}
-          {sideTab === 'code' && <BoardCode key={`${activeBoard?.id}@${view.version}`} artifactId={artifactId} board={activeBoard} version={view.current ? undefined : view.version} />}
-          {sideTab === 'tweaks' && (
-            <BoardTweaks board={activeBoard} editable={view.current} onChange={(update, note) => activeBoard && void change({ update: [{ id: activeBoard.id, ...update }] }, note)} />
+          {inPlace ? (
+            <div ref={slotRef.panel} className={sideTab === 'layers' ? 'hidden' : 'flex min-h-0 flex-1 flex-col overflow-y-auto'} />
+          ) : (
+            <>
+              {sideTab === 'props' && boardTweaks}
+              {sideTab === 'code' && <BoardCode key={`${activeBoard?.id}@${view.version}`} artifactId={artifactId} board={activeBoard} version={view.current ? undefined : view.version} />}
+              {sideTab === 'tweaks' && (
+                <p className="m-0 px-3 py-3 text-[12.5px] text-muted">Doppelklicke ein Board, um seine Anpassungen (Farben, Abstände und Schriften als Variablen) zu ändern.</p>
+              )}
+            </>
           )}
         </aside>
       )}
-      {openBoard ? (
+      {openBoard && !inPlace ? (
         <BoardEditor
           key={openBoard.id}
           artifactId={artifactId}
@@ -527,6 +600,7 @@ export function DesignViewer({
           leading={sidebarToggle}
           trailing={trailing}
           backLabel={slides ? 'Folien' : pageName(openBoard.group)}
+          allBoards={boards}
           guard={leaveGuard}
           comments={comments.all}
           numbers={comments.numbers}
@@ -564,7 +638,18 @@ export function DesignViewer({
             setSel(s)
             if (s?.kind === 'board') setCurrent(s.id)
           }}
-          onOpen={setOpen}
+          onOpen={(id, at) =>
+            leaveEditor(() => {
+              setOpenAt(at ?? null)
+              setOpen(id)
+            // zum Bearbeiten auf das Board zoomen
+              setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
+            })
+          }
+          editBoard={inPlace && onPage ? open : null}
+          toolbarSlot={slotRef.toolbar}
+          stageSlot={slotRef.stage}
+          onStopEdit={stopEdit}
           boardMenu={(b) => boardMenuFor(b)}
           onMove={place}
           onNotes={setNotes}
@@ -574,6 +659,42 @@ export function DesignViewer({
           sendTo={SEND_TO}
           onCommentsChanged={comments.reload}
           onComment={(board, x, y, text, draft) => onComment(board, x, y, text, null, null, draft)}
+        />
+      )}
+      {inPlace && onPage && openBoard && slotEls.toolbar?.isConnected && slotEls.stage?.isConnected && (
+        <BoardEditor
+          key={openBoard.id}
+          artifactId={artifactId}
+          view={view}
+          board={openBoard}
+          boardsPanel={null}
+          leading={null}
+          trailing={null}
+          backLabel=""
+          guard={leaveGuard}
+          comments={comments.all}
+          numbers={comments.numbers}
+          showResolved={showResolved}
+          sendTo={SEND_TO}
+          onCommentsChanged={comments.reload}
+          onAskChat={(el) => askElement(openBoard, el)}
+          onComment={(x, y, text, anchor, target, draft) => onComment(openBoard.id, x, y, text, anchor, target, draft)}
+          onBack={() => {
+            setSel({ kind: 'board', id: openBoard.id })
+            setOpen(null)
+            setOpenAt(null)
+          }}
+          onSaved={setView}
+          slots={{
+            toolbar: slotEls.toolbar,
+            stage: slotEls.stage,
+            layers: sidebar && sideTab === 'layers' && slotEls.layers?.isConnected ? slotEls.layers : spare.layers,
+            panel: sidebar && slotEls.panel?.isConnected ? slotEls.panel : spare.panel
+          }}
+          panelTab={sideTab === 'code' ? 'code' : sideTab === 'tweaks' ? 'vars' : 'props'}
+          boardProps={boardTweaks}
+          startAt={openAt}
+          allBoards={boards}
         />
       )}
       {playing !== null && (

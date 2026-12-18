@@ -44,7 +44,11 @@ export function DesignCanvas({
   showResolved,
   sendTo,
   onComment,
-  onCommentsChanged
+  onCommentsChanged,
+  editBoard,
+  toolbarSlot,
+  stageSlot,
+  onStopEdit
 }: {
   artifactId: string
   version: number
@@ -58,7 +62,8 @@ export function DesignCanvas({
   leading: ReactNode
   trailing: ReactNode
   onSelect: (s: CanvasSel) => void
-  onOpen: (boardId: string) => void
+  /** Doppelklick: Board an Ort und Stelle bearbeiten; at = Stelle im Board */
+  onOpen: (boardId: string, at?: { x: number; y: number }) => void
   /** Werkzeug „Zeichenfläche“: neues Board anlegen (fehlt in älteren Versionen) */
   onAddBoard?: () => void
   /** Rechtsklick auf ein Board; „Kommentieren“ ergänzt die Leinwand selbst */
@@ -73,6 +78,12 @@ export function DesignCanvas({
   sendTo: string
   onComment: (board: string, x: number, y: number, text: string, draft: boolean) => Promise<boolean>
   onCommentsChanged: () => void
+  /** Board, das gerade an Ort und Stelle bearbeitet wird: der Editor hängt sich in stageSlot und toolbarSlot */
+  editBoard?: string | null
+  toolbarSlot?: (el: HTMLDivElement | null) => void
+  stageSlot?: (el: HTMLDivElement | null) => void
+  /** Klick neben das bearbeitete Board oder Esc auf der Leinwand */
+  onStopEdit?: () => void
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -334,6 +345,13 @@ export function DesignCanvas({
   })
 
   const onKey = (e: React.KeyboardEvent) => {
+    if (editBoard) {
+      if (e.key === 'Escape') {
+        e.preventDefault() // nicht auch noch die Artefakt-Seite schließen
+        onStopEdit?.()
+      }
+      return
+    }
     if (editing || (e.target as HTMLElement).tagName === 'TEXTAREA') return
     const k = e.key.toLowerCase()
     if (e.key === ' ') {
@@ -404,6 +422,8 @@ export function DesignCanvas({
       <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-2">
         {leading}
         <div className="mx-1 h-4 w-px bg-line-soft" />
+        {editBoard && <div ref={toolbarSlot} className="flex min-w-0 items-center" />}
+        <div className={editBoard ? 'hidden' : 'contents'}>
         {toolBtn('select', 'Auswählen', <MousePointer2 size={14} />, 'V')}
         {toolBtn('hand', 'Verschieben', <Hand size={14} />, 'H')}
         <div className="mx-1 h-4 w-px bg-line-soft" />
@@ -442,6 +462,7 @@ export function DesignCanvas({
         </MenuButton>
         <div className="mx-1 h-4 w-px bg-line-soft" />
         {toolBtn('comment', 'Kommentar', <MessageSquarePlus size={14} />, 'C')}
+        </div>
         <span className="ml-auto" />
         <MenuButton
           label="Zoom"
@@ -476,6 +497,10 @@ export function DesignCanvas({
         className={`relative min-h-0 flex-1 overflow-hidden bg-raised outline-none ${cursor}`}
         style={{ backgroundImage: 'radial-gradient(var(--c-line) 1px, transparent 1px)', backgroundSize: `${Math.max(8, 24 * cam.z)}px ${Math.max(8, 24 * cam.z)}px`, backgroundPosition: `${cam.x}px ${cam.y}px` }}
         onPointerDown={onBackground}
+        onPointerDownCapture={(e) => {
+          // Klick neben das bearbeitete Board beendet das Bearbeiten (wie in Claude)
+          if (editBoard && !(e.target as Element).closest('[data-edit-stage]')) onStopEdit?.()
+        }}
         onKeyDown={onKey}
         onKeyUp={(e) => e.key === ' ' && setSpace(false)}
         onBlur={() => setSpace(false)}
@@ -517,16 +542,29 @@ export function DesignCanvas({
                   className={`h-full w-full overflow-hidden bg-white shadow-[0_1px_4px_rgba(0,0,0,0.12)] ${sel ? 'outline-2 outline-info' : 'hover:outline-1 hover:outline-info/60'}`}
                   style={{ outlineWidth: sel ? 2 / cam.z : 1 / cam.z }}
                   onPointerDown={(e) => startDrag(e, 'board', b.id)}
-                  onDoubleClick={() => onOpen(b.id)}
+                  onDoubleClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect()
+                    onOpen(b.id, { x: Math.round((e.clientX - r.left) / cam.z), y: Math.round((e.clientY - r.top) / cam.z) })
+                  }}
                   onContextMenu={(e) => boardContext(e, b)}
                 >
-                  {visible(x, y, b.width, b.height) && (
+                  {editBoard === b.id ? (
+                    <div
+                      ref={stageSlot}
+                      data-edit-stage=""
+                      className="h-full w-full"
+                      style={{ outline: `${2 / cam.z}px solid var(--c-info)` }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                      onContextMenu={(e) => e.stopPropagation()}
+                    />
+                  ) : visible(x, y, b.width, b.height) && (
                     <iframe key={src} title={b.name} src={src} sandbox="allow-scripts" tabIndex={-1} loading="lazy" className="pointer-events-none h-full w-full border-0 bg-white" />
                   )}
                 </div>
                 {/* Kommentar-Pins in fester Bildschirmgröße, Spitze auf der Stelle */}
                 {comments.map((c) =>
-                  c.pin?.board === b.id && (showResolved || !c.resolvedAt) ? (
+                  c.pin?.board === b.id && editBoard !== b.id && (showResolved || !c.resolvedAt) ? (
                     <div key={c.id} className="absolute" style={{ left: Math.min(c.pin.x, b.width), top: Math.min(c.pin.y, b.height), transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
                       <PinDot
                         n={numbers.get(c.id) ?? 0}

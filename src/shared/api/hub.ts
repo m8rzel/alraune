@@ -101,6 +101,10 @@ export interface DesignNote {
   shape?: DesignShape
   /** Zeichnungen: Punkte x0,y0,x1,y1,… relativ zu x/y; Pfeil: genau Anfang und Spitze */
   points?: number[]
+  /** Formen: Füllfarbe (#rrggbb); fehlt = durchsichtig */
+  fill?: string
+  /** Formen und Zeichnungen: Linienfarbe (#rrggbb); fehlt = Textfarbe */
+  stroke?: string
 }
 
 /** canvas: Boards nebeneinander auf Leinwänden (App-Designs); slides: eins nach dem anderen (Folien) */
@@ -171,8 +175,8 @@ export interface DesignBoardInput {
 export interface DesignChange {
   /** Board-Inhalte ersetzen */
   setHtml?: { id: string; html: string }[]
-  /** Neue Boards; after = Board-ID, hinter der sie eingefügt werden (sonst ans Ende) */
-  add?: (DesignBoardInput & { after?: string })[]
+  /** Neue Boards; after = Board-ID, hinter der sie eingefügt werden (sonst ans Ende); x/y = Lage auf der Leinwand */
+  add?: (DesignBoardInput & { after?: string; x?: number; y?: number })[]
   /** Umbenennen, Gruppe, Größe, Lage auf der Leinwand */
   update?: { id: string; name?: string; group?: string | null; width?: number; height?: number; x?: number; y?: number; fill?: boolean; interactive?: boolean; locked?: boolean; cover?: boolean }[]
   /** Alle Notizen und Überschriften ersetzen (Breite optional) */

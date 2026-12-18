@@ -209,10 +209,12 @@ ${PIN_JS}
       id: e.getAttribute('data-ls-id'), tag: e.tagName.toLowerCase(), label: name(e), isBody: e === document.body, generated: !srcOf(e),
       text: isLeaf(e) && e !== document.body ? e.textContent : null,
       src: e.tagName === 'IMG' ? e.getAttribute('src') : null,
+      href: e.tagName === 'A' ? e.getAttribute('href') || '' : null,
       styles: {
         color: cs.color, backgroundColor: cs.backgroundColor, fontSize: cs.fontSize, fontWeight: cs.fontWeight, textAlign: cs.textAlign,
         width: cs.width, height: cs.height, padding: cs.padding, margin: cs.margin, borderRadius: cs.borderRadius, opacity: cs.opacity,
-        display: cs.display, gap: cs.gap
+        display: cs.display, gap: cs.gap, flexDirection: cs.flexDirection, justifyContent: cs.justifyContent, alignItems: cs.alignItems,
+        borderWidth: cs.borderTopWidth, borderColor: cs.borderTopColor, borderStyle: cs.borderTopStyle, fontFamily: cs.fontFamily
       },
       inline: e.getAttribute('style') || ''
     }
@@ -429,11 +431,13 @@ ${PIN_JS}
   function cmd(m) {
     var e = m.id ? byId(m.id) : null
     var s = srcOf(e)
-    var edits = { style: 1, text: 1, src: 1, delete: 1, duplicate: 1, order: 1, setCode: 1 }
+    var edits = { style: 1, text: 1, src: 1, href: 1, delete: 1, duplicate: 1, order: 1, setCode: 1 }
     if (edits[m.cmd] && (!e || !s)) return // Von einem Skript erzeugt: nicht bearbeitbar
     switch (m.cmd) {
       case 'tool': setTool(m.tool); break
       case 'select': select(e); break
+      // Doppelklick auf der Leinwand: das Element an dieser Stelle des Boards wählen
+      case 'selectAt': if (Number.isFinite(m.x) && Number.isFinite(m.y)) select(selectable(document.elementFromPoint(m.x, m.y))); break
       case 'hover': place(hoverBox, e); break
       case 'style':
         if (!m.styles) break
@@ -447,6 +451,13 @@ ${PIN_JS}
           }
           if (!t.getAttribute('style')) t.removeAttribute('style')
         })
+        changed()
+        break
+      // Link-Ziel: anderes Board (boards/<id>.html) oder eine Adresse; nur Links, nur ohne Skript-Schema
+      case 'href':
+        if (!e || !s || e.tagName !== 'A' || typeof m.value !== 'string' || /^\s*(javascript|data|vbscript):/i.test(m.value)) break
+        checkpoint()
+        ;[e, s].forEach(function (t) { if (m.value) t.setAttribute('href', m.value); else t.removeAttribute('href') })
         changed()
         break
       case 'text':

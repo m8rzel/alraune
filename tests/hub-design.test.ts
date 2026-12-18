@@ -133,6 +133,18 @@ describe('Designs', () => {
     expect(text).toContain('"points":[0,0,11,10,30,30]')
   })
 
+  it('Leinwand: Formfarben nur als #rrggbb, neue Zeichenfläche an der aufgezogenen Stelle', () => {
+    const a = make()
+    changeDesign(a.id, { notes: [{ id: 'r1', group: null, kind: 'shape', shape: 'rect', text: '', x: 0, y: 0, width: 50, height: 50, fill: '#FFAA00', stroke: '#112233' }] })
+    expect(readDesign(a.id).manifest.notes![0]).toMatchObject({ fill: '#ffaa00', stroke: '#112233' })
+    expect(() => changeDesign(a.id, { notes: [{ id: 'r2', group: null, kind: 'shape', text: '', x: 0, y: 0, fill: 'red" onload="x' }] })).toThrow(/#rrggbb/)
+    expect(() => changeDesign(a.id, { notes: [{ id: 'n1', group: null, kind: 'note', text: 'x', x: 0, y: 0, fill: '#ffffff' }] })).toThrow(/nur bei Formen/)
+    const r = changeDesign(a.id, { add: [{ name: 'Zeichenfläche', html: page('Z'), width: 400, height: 300, x: 2000.4, y: -50 }] })
+    const b = readDesign(a.id).manifest.boards.find((x) => x.id === r.added[0])!
+    expect([b.x, b.y, b.width, b.height]).toEqual([2000, -50, 400, 300])
+    expect(() => changeDesign(a.id, { add: [{ name: 'Halb', html: page('H'), x: 5 }] })).toThrow(/x und y nur zusammen/)
+  })
+
   it('Ändern: Board ersetzen, hinzufügen, umbenennen, verschieben – je eine Version, IDs bleiben', () => {
     const a = make()
     changeDesignForTool({ projectId, threadId: null }, a.id, { setHtml: [{ id: 'login', html: page('LOGIN-NEU') }] }, 'Login neu')

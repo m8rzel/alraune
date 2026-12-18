@@ -1,6 +1,7 @@
-// Seitenleiste der Bearbeitungsfläche wie in Claude: Reiter Ebenen, Code und Anpassungen.
+// Seitenleiste der Bearbeitungsfläche wie in Claude: Reiter Ebenen, Eigenschaften, Code und Anpassungen.
 // Ebenen: Leinwände → Boards → Notizen, mit Suche; Klick zoomt hin. Code: Quelltext des gewählten Boards (nur lesen).
-// Anpassungen: Name, Größe, Leinwand und die Schalter fürs Abspielen des gewählten Boards.
+// Eigenschaften: Name, Größe und die Schalter fürs Abspielen des gewählten Boards. Im bearbeiteten Board zeigen
+// Eigenschaften, Code und Anpassungen das gewählte Element (der Board-Editor hängt sich dort ein).
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Circle, Copy, Pencil, Search, Square, StickyNote, Type } from 'lucide-react'
 import type { DesignBoard, DesignNote } from '@shared/api/hub'
@@ -10,23 +11,24 @@ import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Switch, inputCls } from '../ui'
 
-export type SideTab = 'layers' | 'code' | 'tweaks'
+export type SideTab = 'layers' | 'props' | 'code' | 'tweaks'
 
 export function SideTabs({ tab, onTab, trailing }: { tab: SideTab; onTab: (t: SideTab) => void; trailing?: ReactNode }) {
   const tabs: [SideTab, string][] = [
     ['layers', 'Ebenen'],
+    ['props', 'Eigenschaften'],
     ['code', 'Code'],
     ['tweaks', 'Anpassungen']
   ]
   return (
-    <div role="tablist" aria-label="Seitenleiste" className="flex h-9 flex-none items-center gap-0.5 border-b border-line-soft pr-1.5 pl-1.5">
+    <div role="tablist" aria-label="Seitenleiste" className="flex h-9 flex-none items-center gap-0.5 border-b border-line-soft px-1">
       {tabs.map(([id, label]) => (
         <button
           key={id}
           role="tab"
           aria-selected={tab === id}
           onClick={() => onTab(id)}
-          className={cx('h-7 rounded-md px-2 text-[12.5px]', tab === id ? 'bg-active font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink')}
+          className={cx('h-7 rounded-md px-[5px] text-[12px] whitespace-nowrap', tab === id ? 'bg-active font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink')}
         >
           {label}
         </button>
@@ -157,7 +159,7 @@ export function BoardTweaks({
     setW(String(board?.width ?? ''))
     setH(String(board?.height ?? ''))
   }, [board?.id, board?.name, board?.width, board?.height])
-  if (!board) return <p className="m-0 px-3 py-3 text-[12.5px] text-muted">Wähle ein Board, um es anzupassen.</p>
+  if (!board) return <p className="m-0 px-3 py-3 text-[12.5px] text-muted">Nichts ausgewählt</p>
   const applySize = () => {
     const nw = Math.round(Number(w))
     const nh = Math.round(Number(h))

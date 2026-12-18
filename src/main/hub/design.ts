@@ -50,6 +50,8 @@ const MAX_DRAWING_POINTS = 2000
 /** Bis zu dieser Länge geht die Elementliste als JSON an die Harness */
 const MAX_NOTES_JSON = 30_000
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/i
+
 function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
   if (!Array.isArray(raw)) {
     if (strict && raw !== undefined) throw new Error('notes muss eine Liste sein')
@@ -87,6 +89,15 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
         continue
       }
       note.points = pts.map((v: number) => Math.round(v))
+    }
+    // Farben nur als #rrggbb: landen als Attribut im SVG der Leinwand
+    for (const k of ['fill', 'stroke'] as const) {
+      if (n[k] === undefined || n[k] === null) continue
+      if (!free || (k === 'fill' && kind !== 'shape') || typeof n[k] !== 'string' || !HEX_COLOR.test(n[k])) {
+        if (strict) throw new Error(`${k} nur bei Formen${k === 'stroke' ? ' und Zeichnungen' : ''}, als #rrggbb`)
+        continue
+      }
+      note[k] = n[k].toLowerCase()
     }
     out.push(note)
   }
@@ -332,6 +343,11 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   for (const n of change.add ?? []) {
     const built = buildBoards([n], taken)
     const b = built.boards[0]
+    if ((n.x === undefined) !== (n.y === undefined)) throw new Error('x und y nur zusammen angeben')
+    if (n.x !== undefined && n.y !== undefined) {
+      b.x = cleanCoord(n.x)
+      b.y = cleanCoord(n.y)
+    }
     const at = n.after ? m.boards.indexOf(byId(n.after)) + 1 : m.boards.length
     m.boards.splice(at, 0, b)
     html.set(b.id, built.html.get(b.id)!)

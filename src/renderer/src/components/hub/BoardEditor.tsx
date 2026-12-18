@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AlignCenter,
   AlignJustify,
@@ -13,6 +14,9 @@ import {
   MousePointer2,
   Redo2,
   Square,
+  Rows3,
+  Columns3,
+  LayoutGrid,
   Trash2,
   Type,
   Undo2,
@@ -44,6 +48,7 @@ const SHAPES: { kind: string; label: string }[] = [
   { kind: 'note', label: 'Notiz' }
 ]
 type Zoom = 'fit' | 0.5 | 1
+export type EditorSlots = { toolbar: HTMLElement; stage: HTMLElement; layers: HTMLElement; panel: HTMLElement }
 type TreeNode = { id: string; tag: string; text: string; cls: string; depth: number; leaf: boolean; generated: boolean }
 type Info = {
   id: string
@@ -53,6 +58,8 @@ type Info = {
   generated: boolean
   text: string | null
   src: string | null
+  /** Nur bei Links: Ziel (leer = keins) */
+  href: string | null
   styles: Record<string, string>
   inline: string
 }
@@ -103,6 +110,7 @@ function cleanMsg(raw: unknown): Msg | null {
         info: {
           id: str(i.id, 64), tag: str(i.tag, 32), label: str(i.label, 120), isBody: !!i.isBody, generated: !!i.generated,
           text: typeof i.text === 'string' ? i.text.slice(0, 20000) : null, src: typeof i.src === 'string' ? i.src.slice(0, 4000) : null,
+          href: typeof i.href === 'string' ? i.href.slice(0, 2000) : null,
           styles, inline: str(i.inline)
         }
       }
@@ -171,7 +179,12 @@ export function BoardEditor({
   sendTo,
   onComment,
   onCommentsChanged,
-  onAskChat
+  onAskChat,
+  slots,
+  panelTab,
+  boardProps,
+  startAt,
+  allBoards
 }: {
   artifactId: string
   view: DesignView
@@ -193,6 +206,16 @@ export function BoardEditor({
   onCommentsChanged: () => void
   /** Auswahl als Kontext in den Chat (Thread des Designs bzw. Projekt-Chat) */
   onAskChat: (el: { id: string; label: string; html: string | null }) => void
+  /** Bearbeitungsebene auf der Leinwand: Leiste, Board, Ebenen und Seitenleiste kommen in diese Stellen */
+  slots?: EditorSlots | null
+  /** Reiter der Seitenleiste der Leinwand (nur mit slots) */
+  panelTab?: 'props' | 'code' | 'vars'
+  /** Eigenschaften des Boards, solange kein Element gewählt ist (nur mit slots) */
+  boardProps?: ReactNode
+  /** Stelle des Doppelklicks im Board: das Element dort gleich wählen */
+  startAt?: { x: number; y: number } | null
+  /** Alle Boards des Designs (Link-Ziele) */
+  allBoards?: { id: string; name: string }[]
 }) {
   const readOnly = !view.current
   const frame = useRef<HTMLIFrameElement>(null)
@@ -245,6 +268,7 @@ export function BoardEditor({
     else setState('conflict')
   }, [view.version])
 
+  const startRef = useRef(startAt ?? null)
   const send = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ __ls: 1, ...m }, '*')
 
   // Laufendes Speichern: das Sichern beim Abbau hängt sich dahinter, damit es auf dem neuen Stand aufsetzt
@@ -317,15 +341,24 @@ export function BoardEditor({
   }, [])
   // Verlassen: ausstehende Änderungen erst holen und speichern, dann weiter (höchstens 3 s warten)
   const afterSave = useRef<(() => void) | null>(null)
+  // Läuft schon ein Verlassen (z. B. mehrere Klicks neben das Board), gilt nur das zuletzt gewünschte Ziel
+  const leaving = useRef<(() => void) | null>(null)
   const leave = (then: () => void) => {
+    if (leaving.current) {
+      leaving.current = then
+      return
+    }
     if (stateRef.current === 'conflict') toast.error('Letzte Änderungen wegen eines Konflikts nicht gespeichert')
     if (readOnly || (stateRef.current !== 'dirty' && stateRef.current !== 'saving')) return then()
+    leaving.current = then
     let done = false
     const go = () => {
       if (done) return
       done = true
       afterSave.current = null
-      then()
+      const next = leaving.current
+      leaving.current = null
+      next?.()
     }
     afterSave.current = go
     if (stateRef.current === 'dirty') flush()
@@ -396,6 +429,10 @@ export function BoardEditor({
           break
         case 'ready':
           if (panelRef.current === 'vars') send({ cmd: 'getVars' })
+          if (startRef.current) {
+            send({ cmd: 'selectAt', x: startRef.current.x, y: startRef.current.y })
+            startRef.current = null
+          }
           sendPins()
           break
         case 'pin': {
@@ -448,12 +485,13 @@ export function BoardEditor({
     send({ cmd: 'getCode', id: sel.id })
   }
 
-  const panelRef = useRef(panel)
-  panelRef.current = panel
+  const panelNow = slots ? (panelTab ?? 'props') : panel
+  const panelRef = useRef(panelNow)
+  panelRef.current = panelNow
   useEffect(() => {
-    if (panel === 'code' && sel) send({ cmd: 'getCode', id: sel.id })
-    if (panel === 'vars') send({ cmd: 'getVars' })
-  }, [panel, sel?.id])
+    if (panelNow === 'code' && sel) send({ cmd: 'getCode', id: sel.id })
+    if (panelNow === 'vars') send({ cmd: 'getVars' })
+  }, [panelNow, sel?.id])
 
   const pickTool = (t: Tool) => {
     setTool(t)
@@ -492,22 +530,158 @@ export function BoardEditor({
     `flex h-7 w-7 items-center justify-center rounded-md disabled:opacity-40 ${active ? 'bg-hover text-ink' : 'text-muted hover:bg-hover hover:text-ink'}`
   const status = { saved: 'Gespeichert', dirty: 'Ungespeichert', saving: 'Speichert …', conflict: 'Konflikt' }[state]
 
+  const onRootKey = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).closest('input,textarea,select,[role=listbox],[contenteditable=true]')) return
+    if (e.key === 'Escape') {
+      e.preventDefault() // zurück zur Leinwand statt die Seite zu schließen (offene Kommentar-Felder zuerst)
+      e.stopPropagation()
+      onKey('Escape')
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault()
+      send({ cmd: e.shiftKey ? 'redo' : 'undo' })
+    } else if (!e.metaKey && !e.ctrlKey && !e.altKey && !slots) onKey(e.key)
+  }
+
+  const tools = !readOnly && (
+    <>
+      <button type="button" aria-label="Auswählen" aria-pressed={tool === 'select'} data-tip="Auswählen (V)" className={tbtn(tool === 'select')} onClick={() => pickTool('select')}>
+        <MousePointer2 size={14} />
+      </button>
+      <button type="button" aria-label="Text einfügen" aria-pressed={tool === 'text'} data-tip="Text (T) – ins angeklickte Element" className={tbtn(tool === 'text')} onClick={() => pickTool('text')}>
+        <Type size={14} />
+      </button>
+      <button type="button" aria-label="Rechteck einfügen" aria-pressed={tool === 'box'} data-tip="Rechteck (R) – ins angeklickte Element" className={tbtn(tool === 'box')} onClick={() => pickTool('box')}>
+        <Square size={14} />
+      </button>
+      <MenuButton
+        label="Weitere Formen"
+        width={200}
+        className={tbtn(false)}
+        items={SHAPES.map((x) => ({ id: x.kind, label: x.label, onSelect: () => send({ cmd: 'insert', kind: x.kind, id: sel && !sel.generated ? sel.id : undefined }) }))}
+      >
+        <Shapes size={14} />
+      </MenuButton>
+      <button type="button" aria-label="Kommentar" aria-pressed={tool === 'comment'} data-tip="Kommentar (C) – ans angeklickte Element" className={tbtn(tool === 'comment')} onClick={() => pickTool('comment')}>
+        <MessageSquarePlus size={14} />
+      </button>
+      <div className="mx-1 h-4 w-px bg-line-soft" />
+      <button type="button" aria-label="Rückgängig" data-tip="Rückgängig (⌘Z)" disabled={!hist.canUndo} className={tbtn(false)} onClick={() => send({ cmd: 'undo' })}>
+        <Undo2 size={14} />
+      </button>
+      <button type="button" aria-label="Wiederholen" data-tip="Wiederholen (⇧⌘Z)" disabled={!hist.canRedo} className={tbtn(false)} onClick={() => send({ cmd: 'redo' })}>
+        <Redo2 size={14} />
+      </button>
+    </>
+  )
+  const statusEl = <span className={`text-[12px] ${state === 'conflict' ? 'text-danger' : 'text-faint'}`}>{readOnly ? `v${view.version}, nur ansehen` : status}</span>
+  const conflictBar = state === 'conflict' && (
+    <div className="flex flex-none items-center gap-3 border-b border-line-soft bg-danger-bg px-3 py-2 text-[12.5px] text-danger">
+      <span className="flex-1">Das Board wurde inzwischen anders geändert (z. B. von einer Harness). Deine letzten Änderungen sind nicht gespeichert.</span>
+      <Button size="sm" onClick={() => setSession((s) => s + 1)}>
+        Neu laden
+      </Button>
+    </div>
+  )
+  /** Abgeschottet: eigenes Schema, ohne allow-same-origin; der Editor spricht nur per postMessage */
+  const iframe = (w: number, h: number, k: number) => (
+    <iframe ref={frame} key={src} title={board.name} src={src} sandbox="allow-scripts" className="origin-top-left border-0 bg-white" style={{ width: w, height: h, transform: k === 1 ? undefined : `scale(${k})` }} />
+  )
+  const overlays = (
+    <>
+      {composer && (
+        <CommentComposer
+          x={composer.sx}
+          y={composer.sy}
+          target={composer.target ? `${board.name} · ${composer.target}` : board.name}
+          sendTo={sendTo}
+          onSend={(text, draft) => onComment(composer.x, composer.y, text, composer.anchor, composer.target, draft)}
+          onClose={() => {
+            setComposer(null)
+            refocus()
+          }}
+        />
+      )}
+      {card && comments.find((c) => c.id === card.id) && (
+        <CommentCard x={card.sx} y={card.sy} n={numbers.get(card.id) ?? 0} comment={comments.find((c) => c.id === card.id)!} thread={comments.filter((c) => c.parentId === card.id)} boardName={board.name} onChanged={onCommentsChanged} onClose={() => { setCard(null); refocus() }} />
+      )}
+    </>
+  )
+  const layers = <Layers tree={tree} selected={sel?.id ?? null} hover={hover} readOnly={readOnly} onHover={(id) => { setHover(id); send({ cmd: 'hover', id }) }} onSelect={(id) => send({ cmd: 'select', id })} />
+  const elementChosen = multi.length > 1 || (!!sel && !sel.isBody && !sel.generated)
+  const panelBody = (
+    <>
+      {panelNow === 'props' && !readOnly && elementChosen && (
+        <AlignRow
+          count={multi.length > 1 ? multi.length : 1}
+          onAlign={(how) => send({ cmd: 'align', how, ids: multi.length > 1 ? multi : [sel!.id] })}
+          onDelete={multi.length > 1 ? () => send({ cmd: 'deleteMany', ids: multi }) : undefined}
+        />
+      )}
+      {panelNow === 'props' && slots && !elementChosen && boardProps}
+      {panelNow === 'props' && multi.length <= 1 && (!slots || elementChosen) && (
+        <Properties
+          key={sel?.id ?? ''}
+          info={sel}
+          onStyle={(styles) => sel && send({ cmd: 'style', id: sel.id, styles })}
+          onText={(value) => sel && send({ cmd: 'text', id: sel.id, value })}
+          onSrc={(value) => sel && send({ cmd: 'src', id: sel.id, value })}
+          onHref={(value) => sel && send({ cmd: 'href', id: sel.id, value })}
+          boards={(allBoards ?? []).filter((b) => b.id !== board.id)}
+          prototype={!!board.interactive}
+          onAction={(cmd, extra) => sel && send({ cmd, id: sel.id, ...extra })}
+        />
+      )}
+      {panelNow === 'code' && (
+        <CodePanel
+          key={`${sel?.id ?? ''}:${code?.html ?? ''}`}
+          info={sel}
+          code={code && sel && code.id === sel.id ? code.html : undefined}
+          onApply={(html) => sel && send({ cmd: 'setCode', id: sel.id, html })}
+        />
+      )}
+      {panelNow === 'vars' && <VarsPanel vars={vars} onSet={(name, value) => send({ cmd: 'setVar', name, value })} />}
+      {sel && !sel.isBody && (
+        <div className="mt-auto flex-none border-t border-line-soft p-2">
+          <Button size="sm" className="w-full justify-center" onClick={askChat} title="Hängt das Element mit seinem HTML an den Chat an">
+            <MessagesSquare size={14} /> Im Chat besprechen
+          </Button>
+        </div>
+      )}
+    </>
+  )
+
+  // Bearbeitungsebene auf der Leinwand: dieselben Teile, verteilt auf Leiste, Board, Ebenen und Seitenleiste
+  if (slots)
+    return (
+      <>
+        {createPortal(
+          <div className="flex items-center gap-1" onKeyDown={onRootKey}>
+            <span className="max-w-[160px] truncate px-1 text-[12.5px] font-medium text-ink" title={board.name}>
+              {board.name}
+            </span>
+            {tools}
+            <span className="ml-1">{statusEl}</span>
+            <Button size="sm" variant="ghost" onClick={() => leave(onBack)} title="Bearbeiten beenden (Esc)">
+              Fertig
+            </Button>
+            {overlays}
+          </div>,
+          slots.toolbar
+        )}
+        {createPortal(
+          <div ref={rootEl} tabIndex={-1} className="relative h-full w-full outline-none" onKeyDown={onRootKey}>
+            {iframe(board.width, board.height, 1)}
+            {conflictBar && <div className="absolute inset-x-0 top-0">{conflictBar}</div>}
+          </div>,
+          slots.stage
+        )}
+        {createPortal(<div onKeyDown={onRootKey}>{layers}</div>, slots.layers)}
+        {createPortal(<div className="flex min-h-0 flex-1 flex-col" onKeyDown={onRootKey}>{panelBody}</div>, slots.panel)}
+      </>
+    )
+
   return (
-    <div
-      ref={rootEl}
-      tabIndex={-1}
-      className="flex min-h-0 min-w-0 flex-1 outline-none"
-      onKeyDown={(e) => {
-        if ((e.target as HTMLElement).closest('input,textarea,[role=listbox]')) return
-        if (e.key === 'Escape') {
-          e.preventDefault() // zurück zur Leinwand statt die Seite zu schließen (offene Kommentar-Felder zuerst)
-          onKey('Escape')
-        } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-          e.preventDefault()
-          send({ cmd: e.shiftKey ? 'redo' : 'undo' })
-        } else if (!e.metaKey && !e.ctrlKey && !e.altKey) onKey(e.key)
-      }}
-    >
+    <div ref={rootEl} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none" onKeyDown={onRootKey}>
       <aside className="flex w-[216px] flex-none flex-col border-r border-line-soft" aria-label="Ebenen und Boards">
         <div className="flex h-9 flex-none items-center gap-1 px-2" role="tablist">
           {(['layers', 'boards'] as const).map((t) => (
@@ -523,11 +697,7 @@ export function BoardEditor({
             </button>
           ))}
         </div>
-        {tab === 'boards' ? (
-          boardsPanel
-        ) : (
-          <Layers tree={tree} selected={sel?.id ?? null} hover={hover} readOnly={readOnly} onHover={(id) => { setHover(id); send({ cmd: 'hover', id }) }} onSelect={(id) => send({ cmd: 'select', id })} />
-        )}
+        {tab === 'boards' ? boardsPanel : layers}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-2">
@@ -536,39 +706,13 @@ export function BoardEditor({
             <ArrowLeft size={13} /> {backLabel}
           </button>
           <span className="truncate px-1 text-[13px] font-medium text-ink">{board.name}</span>
-          {!readOnly && (
+          {tools && (
             <>
               <div className="mx-1 h-4 w-px bg-line-soft" />
-              <button type="button" aria-label="Auswählen" aria-pressed={tool === 'select'} data-tip="Auswählen (V)" className={tbtn(tool === 'select')} onClick={() => pickTool('select')}>
-                <MousePointer2 size={14} />
-              </button>
-              <button type="button" aria-label="Text einfügen" aria-pressed={tool === 'text'} data-tip="Text (T) – ins angeklickte Element" className={tbtn(tool === 'text')} onClick={() => pickTool('text')}>
-                <Type size={14} />
-              </button>
-              <button type="button" aria-label="Rechteck einfügen" aria-pressed={tool === 'box'} data-tip="Rechteck (R) – ins angeklickte Element" className={tbtn(tool === 'box')} onClick={() => pickTool('box')}>
-                <Square size={14} />
-              </button>
-              <MenuButton
-                label="Weitere Formen"
-                width={200}
-                className={tbtn(false)}
-                items={SHAPES.map((x) => ({ id: x.kind, label: x.label, onSelect: () => send({ cmd: 'insert', kind: x.kind, id: sel && !sel.generated ? sel.id : undefined }) }))}
-              >
-                <Shapes size={14} />
-              </MenuButton>
-              <button type="button" aria-label="Kommentar" aria-pressed={tool === 'comment'} data-tip="Kommentar (C) – ans angeklickte Element" className={tbtn(tool === 'comment')} onClick={() => pickTool('comment')}>
-                <MessageSquarePlus size={14} />
-              </button>
-              <div className="mx-1 h-4 w-px bg-line-soft" />
-              <button type="button" aria-label="Rückgängig" data-tip="Rückgängig (⌘Z)" disabled={!hist.canUndo} className={tbtn(false)} onClick={() => send({ cmd: 'undo' })}>
-                <Undo2 size={14} />
-              </button>
-              <button type="button" aria-label="Wiederholen" data-tip="Wiederholen (⇧⌘Z)" disabled={!hist.canRedo} className={tbtn(false)} onClick={() => send({ cmd: 'redo' })}>
-                <Redo2 size={14} />
-              </button>
+              {tools}
             </>
           )}
-          <span className={`ml-auto text-[12px] ${state === 'conflict' ? 'text-danger' : 'text-faint'}`}>{readOnly ? `v${view.version}, nur ansehen` : status}</span>
+          <span className="ml-auto">{statusEl}</span>
           <MenuButton
             label="Zoom"
             placement="bottom-end"
@@ -584,44 +728,13 @@ export function BoardEditor({
           </MenuButton>
           {trailing}
         </div>
-        {state === 'conflict' && (
-          <div className="flex flex-none items-center gap-3 border-b border-line-soft bg-danger-bg px-3 py-2 text-[12.5px] text-danger">
-            <span className="flex-1">Das Board wurde inzwischen anders geändert (z. B. von einer Harness). Deine letzten Änderungen sind nicht gespeichert.</span>
-            <Button size="sm" onClick={() => setSession((s) => s + 1)}>
-              Neu laden
-            </Button>
-          </div>
-        )}
+        {conflictBar}
         <div ref={stage} className="min-h-0 flex-1 overflow-auto bg-raised p-6">
           <div className="mx-auto overflow-hidden rounded-md bg-white shadow-[0_1px_6px_rgba(0,0,0,0.12)]" style={{ width: board.width * scale, height: board.height * scale }}>
-            {/* Abgeschottet: eigenes Schema, ohne allow-same-origin; der Editor spricht nur per postMessage */}
-            <iframe
-              ref={frame}
-              key={src}
-              title={board.name}
-              src={src}
-              sandbox="allow-scripts"
-              className="origin-top-left border-0 bg-white"
-              style={{ width: board.width, height: board.height, transform: `scale(${scale})` }}
-            />
+            {iframe(board.width, board.height, scale)}
           </div>
         </div>
-        {composer && (
-          <CommentComposer
-            x={composer.sx}
-            y={composer.sy}
-            target={composer.target ? `${board.name} · ${composer.target}` : board.name}
-            sendTo={sendTo}
-            onSend={(text, draft) => onComment(composer.x, composer.y, text, composer.anchor, composer.target, draft)}
-            onClose={() => {
-              setComposer(null)
-              refocus()
-            }}
-          />
-        )}
-        {card && comments.find((c) => c.id === card.id) && (
-          <CommentCard x={card.sx} y={card.sy} n={numbers.get(card.id) ?? 0} comment={comments.find((c) => c.id === card.id)!} thread={comments.filter((c) => c.parentId === card.id)} boardName={board.name} onChanged={onCommentsChanged} onClose={() => { setCard(null); refocus() }} />
-        )}
+        {overlays}
       </div>
       {!readOnly && (
         <aside className="flex w-[264px] flex-none flex-col border-l border-line-soft" aria-label="Eigenschaften">
@@ -645,39 +758,7 @@ export function BoardEditor({
               </button>
             ))}
           </div>
-          {panel === 'props' && !readOnly && (multi.length > 1 || (sel && !sel.isBody && !sel.generated)) && (
-            <AlignRow
-              count={multi.length > 1 ? multi.length : 1}
-              onAlign={(how) => send({ cmd: 'align', how, ids: multi.length > 1 ? multi : [sel!.id] })}
-              onDelete={multi.length > 1 ? () => send({ cmd: 'deleteMany', ids: multi }) : undefined}
-            />
-          )}
-          {panel === 'props' && multi.length <= 1 && (
-            <Properties
-              key={sel?.id ?? ''}
-              info={sel}
-              onStyle={(styles) => sel && send({ cmd: 'style', id: sel.id, styles })}
-              onText={(value) => sel && send({ cmd: 'text', id: sel.id, value })}
-              onSrc={(value) => sel && send({ cmd: 'src', id: sel.id, value })}
-              onAction={(cmd, extra) => sel && send({ cmd, id: sel.id, ...extra })}
-            />
-          )}
-          {panel === 'code' && (
-            <CodePanel
-              key={`${sel?.id ?? ''}:${code?.html ?? ''}`}
-              info={sel}
-              code={code && sel && code.id === sel.id ? code.html : undefined}
-              onApply={(html) => sel && send({ cmd: 'setCode', id: sel.id, html })}
-            />
-          )}
-          {panel === 'vars' && <VarsPanel vars={vars} onSet={(name, value) => send({ cmd: 'setVar', name, value })} />}
-          {sel && (
-            <div className="mt-auto flex-none border-t border-line-soft p-2">
-              <Button size="sm" className="w-full justify-center" onClick={askChat} title="Hängt das Element mit seinem HTML an den Chat an">
-                <MessagesSquare size={14} /> Im Chat besprechen
-              </Button>
-            </div>
-          )}
+          {panelBody}
         </aside>
       )}
     </div>
@@ -758,15 +839,23 @@ const SWATCHES = ['#1f1e1d', '#55534e', '#8b8983', '#d4d2cc', '#ffffff', '#c96a4
 
 function Properties({
   info,
+  boards,
+  prototype,
   onStyle,
   onText,
   onSrc,
+  onHref,
   onAction
 }: {
   info: Info | null
+  /** Andere Boards des Designs: Ziel für Links (beim Abspielen springt der Prototyp dorthin) */
+  boards: { id: string; name: string }[]
+  /** Board ist „Prototyp“: nur dann springen Links beim Abspielen */
+  prototype: boolean
   onStyle: (s: Record<string, string>) => void
   onText: (v: string) => void
   onSrc: (v: string) => void
+  onHref: (v: string) => void
   onAction: (cmd: 'duplicate' | 'delete' | 'order', extra?: Record<string, unknown>) => void
 }) {
   const textTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -812,6 +901,25 @@ function Properties({
                   />
                 </Section>
               )}
+              {info.href !== null && (
+                <Section title="Link">
+                  <Select
+                    label="Ziel"
+                    size="sm"
+                    value={boardOfHref(info.href, boards) ?? (info.href ? '*url' : '')}
+                    onChange={(v) => v !== '*url' && onHref(v ? `${v}.html` : '')}
+                    options={[
+                      { value: '', label: 'Kein Ziel' },
+                      ...boards.map((b) => ({ value: b.id, label: `Board „${b.name}“` })),
+                      ...(info.href && !boardOfHref(info.href, boards) ? [{ value: '*url', label: 'Adresse (unten)' }] : [])
+                    ]}
+                  />
+                  <TextProp label="Adresse" value={info.href} onCommit={onHref} hint="Board-Datei (z. B. kasse.html) oder https://…" />
+                  {!prototype && boardOfHref(info.href, boards) && (
+                    <p className="m-0 text-[11.5px] leading-snug text-muted">Beim Abspielen springt der Link nur, wenn dieses Board ein Prototyp ist: Schalter „Prototyp (klickbar)“ in den Eigenschaften des Boards (Board ohne gewähltes Element).</p>
+                  )}
+                </Section>
+              )}
               {info.src !== null && (
                 <Section title="Bild">
                   <TextProp label="Adresse" value={info.src} onCommit={onSrc} />
@@ -843,13 +951,60 @@ function Properties({
                   <ColorProp label="Farbe" value={cssColorToHex(s.color)} onCommit={(v) => onStyle({ color: v })} />
                 </Section>
               )}
-              <Section title="Fläche">
+              {!info.isBody && !info.text && (
+                <Section title="Layout">
+                  <Segmented
+                    label="Anordnung"
+                    value={s.display === 'flex' || s.display === 'inline-flex' ? (s.flexDirection?.startsWith('column') ? 'column' : 'row') : s.display === 'grid' ? 'grid' : 'block'}
+                    onChange={(v) => onStyle(v === 'block' ? { display: 'block', flexDirection: '' } : v === 'grid' ? { display: 'grid', flexDirection: '' } : { display: 'flex', flexDirection: v })}
+                    options={[
+                      { value: 'block', label: 'Untereinander (Block)', icon: <Square size={13} /> },
+                      { value: 'column', label: 'Spalte', icon: <Rows3 size={13} /> },
+                      { value: 'row', label: 'Zeile', icon: <Columns3 size={13} /> },
+                      { value: 'grid', label: 'Raster', icon: <LayoutGrid size={13} /> }
+                    ]}
+                  />
+                  {(s.display === 'flex' || s.display === 'inline-flex' || s.display === 'grid') && (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Select
+                          label="Verteilen"
+                          size="sm"
+                          value={s.justifyContent === 'normal' ? 'flex-start' : s.justifyContent}
+                          onChange={(v) => onStyle({ justifyContent: v })}
+                          options={JUSTIFY}
+                        />
+                        <Select
+                          label="Ausrichten"
+                          size="sm"
+                          value={s.alignItems === 'normal' ? 'stretch' : s.alignItems}
+                          onChange={(v) => onStyle({ alignItems: v })}
+                          options={ALIGN_ITEMS}
+                        />
+                      </div>
+                      <NumProp label="Abstand zwischen" unit="px" value={px(s.gap)} onCommit={(v) => onStyle({ gap: v ? `${v}px` : '' })} />
+                    </>
+                  )}
+                </Section>
+              )}
+              <Section title="Aussehen">
                 <ColorProp label="Hintergrund" value={cssColorToHex(s.backgroundColor)} onCommit={(v) => onStyle({ backgroundColor: v })} allowEmpty />
                 {!info.isBody && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <NumProp label="Radius" unit="px" value={px(s.borderRadius)} onCommit={(v) => onStyle({ borderRadius: v ? `${v}px` : '' })} />
-                    <NumProp label="Deckkraft" unit="%" value={String(Math.round(Number(s.opacity ?? 1) * 100))} max={100} onCommit={(v) => onStyle({ opacity: v === '' || v === '100' ? '' : String(Number(v) / 100) })} />
-                  </div>
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <NumProp label="Radius" unit="px" value={px(s.borderRadius)} onCommit={(v) => onStyle({ borderRadius: v ? `${v}px` : '' })} />
+                      <NumProp label="Deckkraft" unit="%" value={String(Math.round(Number(s.opacity ?? 1) * 100))} max={100} onCommit={(v) => onStyle({ opacity: v === '' || v === '100' ? '' : String(Number(v) / 100) })} />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <NumProp
+                        label="Rahmen"
+                        unit="px"
+                        value={s.borderStyle && s.borderStyle !== 'none' ? px(s.borderWidth) : '0'}
+                        onCommit={(v) => onStyle(v && v !== '0' ? { borderWidth: `${v}px`, borderStyle: 'solid' } : { borderWidth: '', borderStyle: '' })}
+                      />
+                      <ColorProp label="Rahmenfarbe" value={cssColorToHex(s.borderColor)} onCommit={(v) => onStyle({ borderColor: v })} allowEmpty />
+                    </div>
+                  </>
                 )}
               </Section>
               {!info.isBody && (
@@ -884,6 +1039,25 @@ function Properties({
       )}
     </div>
   )
+}
+
+const JUSTIFY = [
+  { value: 'flex-start', label: 'Am Anfang' },
+  { value: 'center', label: 'Mittig' },
+  { value: 'flex-end', label: 'Am Ende' },
+  { value: 'space-between', label: 'Verteilt' }
+]
+const ALIGN_ITEMS = [
+  { value: 'stretch', label: 'Gestreckt' },
+  { value: 'flex-start', label: 'Oben/links' },
+  { value: 'center', label: 'Mittig' },
+  { value: 'flex-end', label: 'Unten/rechts' }
+]
+/** Link auf ein Board dieses Designs → Board-ID; dieselben Formen wie beim Abspielen (kasse.html, ./kasse.html, boards/kasse.html, #board-kasse) */
+function boardOfHref(href: string, boards: { id: string }[]): string | null {
+  const h = href.trim()
+  const m = /^#board-([a-z0-9][a-z0-9-]*)$/.exec(h) ?? /^(?:\.{0,2}\/)*(?:boards\/)?([a-z0-9][a-z0-9-]*)\.html(?:[#?].*)?$/.exec(h)
+  return m && boards.some((b) => b.id === m[1]) ? m[1] : null
 }
 
 function CodePanel({ info, code, onApply }: { info: Info | null; code: string | null | undefined; onApply: (html: string) => void }) {

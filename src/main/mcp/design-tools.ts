@@ -101,7 +101,9 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
               width: z.number().optional(),
               height: z.number().optional().describe('Formen und Zeichnungen'),
               shape: z.enum(['rect', 'ellipse', 'arrow']).optional(),
-              points: z.array(z.number()).optional().describe('Zeichnung: x0,y0,x1,y1,… relativ zu x/y; Pfeil: Anfang und Spitze')
+              points: z.array(z.number()).optional().describe('Zeichnung: x0,y0,x1,y1,… relativ zu x/y; Pfeil: Anfang und Spitze'),
+              fill: z.string().optional().describe('Form: Füllfarbe #rrggbb (fehlt = durchsichtig)'),
+              stroke: z.string().optional().describe('Form oder Zeichnung: Linienfarbe #rrggbb')
             })
           )
           .optional()
