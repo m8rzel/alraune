@@ -5,7 +5,7 @@ import { Box, ChevronLeft, ChevronRight, ExternalLink, File, FileArchive, FileAu
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ResultFileEntry, ResultFileInfo } from '@shared/api/files'
 import { displayPath, formatSize, isOpenable, type ResultFile, type ResultFileKind } from '@shared/result-files'
-import { invoke, useApi } from '../lib/api'
+import { invoke, onUiEvent, useApi } from '../lib/api'
 import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Select } from './controls'
@@ -177,12 +177,25 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
   // Große Dateien auf einem SSH-Ziel kommen erst auf Klick; danach neue Vorschau (Zähler im Schlüssel)
   const [fetched, setFetched] = useState<Record<string, 'loading' | 'done' | 'failed'>>({})
   const state = fetched[f.path]
+  const [progress, setProgress] = useState<Record<string, number>>({})
+  useEffect(
+    () => onUiEvent((e) => e.type === 'files.progress' && files.some((x) => x.path === e.path) && setProgress((p) => ({ ...p, [e.path]: e.total ? e.received / e.total : 0 }))),
+    [files]
+  )
+  const pct = progress[f.path]
   const big = useThumb(f.path, f.kind, exists, (info?.mtime ?? f.mtime) + (state === 'done' ? 1 : 0), 1600)
-  const fetchRemote = async () => {
+  const fetchRemote = async (): Promise<boolean> => {
+    setProgress((p) => ({ ...p, [f.path]: 0 }))
     setFetched((s) => ({ ...s, [f.path]: 'loading' }))
     const ok = await invoke('files.fetch', f.path).catch(() => false)
     setFetched((s) => ({ ...s, [f.path]: ok ? 'done' : 'failed' }))
     if (!ok) toast.error(`${nameOf(f.path)} ließ sich nicht von ${info?.remote ?? 'dem Ziel'} holen`)
+    return ok
+  }
+  // Öffnen und Zeigen holen eine entfernte Datei erst sichtbar her (mit Fortschritt), statt still zu warten
+  const afterFetch = (run: (p: string) => Promise<void>) => async () => {
+    if (info?.remote && !info.cached && state !== 'done' && !(await fetchRemote())) return
+    await run(f.path)
   }
   const head = useTextHead(f.path, exists && f.kind === 'text')
   const Icon = KIND_ICON[f.kind]
@@ -217,12 +230,12 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
           )}
           <span className="flex-1" />
           {exists && (
-            <button type="button" onClick={() => void reveal(f.path)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover">
+            <button type="button" onClick={() => void afterFetch(reveal)()} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover">
               <FolderOpen size={14} /> Im Finder zeigen
             </button>
           )}
           {exists && isOpenable(f.path) && (
-            <button type="button" onClick={() => void openFile(f.path)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover">
+            <button type="button" onClick={() => void afterFetch(openFile)()} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover">
               <ExternalLink size={14} /> Mit Standard-App öffnen
             </button>
           )}
@@ -240,6 +253,13 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
           <img src={big} alt={nameOf(f.path)} className="max-h-full max-w-full object-contain" />
         ) : head !== null && f.kind === 'text' ? (
           <pre className="selectable m-0 h-full w-full overflow-auto p-4 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap text-ink2">{head}</pre>
+        ) : state === 'loading' && pct !== undefined ? (
+          <div className="flex w-[240px] flex-col items-center gap-2 text-[13px] text-muted">
+            <span>Wird von {info?.remote ?? 'dem Ziel'} geholt … {Math.round(pct * 100)} %</span>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-line2" role="progressbar" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${Math.round(pct * 100)}%` }} />
+            </div>
+          </div>
         ) : big === undefined || state === 'loading' ? (
           <Spinner />
         ) : info?.remote && !info.cached && state !== 'done' ? (

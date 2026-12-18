@@ -5,10 +5,11 @@
 // Docker braucht das nicht: der Arbeitsordner ist per Bind-Mount derselbe Pfad auf diesem Mac.
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { isResultCandidate, kindOf, showAsResult, type ResultFile, type ResultFilesMeta } from '@shared/result-files'
 import type { ResultFileInfo } from '@shared/api/files'
+import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { HOST_RE } from '../harness/types'
 import { childPathEnv } from '../harness/util'
@@ -145,10 +146,65 @@ function cachePathOf(url: string): string {
 function cachedCopy(url: string, size: number): string | null {
   const p = cachePathOf(url)
   try {
-    return statSync(p).size === size ? p : null
+    const st = statSync(p)
+    if (st.size !== size) return null
+    // Benutzt: Zugriffszeit für das Aufräumen; mtime bleibt (Schlüssel des Vorschaubild-Caches)
+    utimesSync(p, new Date(), st.mtime)
+    return p
   } catch {
     return null
   }
+}
+
+/** Grenzen des Zwischenspeichers: älteste Kopien zuerst weg, Ältere als maxAgeDays immer */
+export const REMOTE_CACHE_LIMITS = { maxBytes: 2 * 1024 ** 3, maxAgeDays: 14 }
+const CACHE_ENTRY_RE = /^[0-9a-f]{16}$/
+
+/**
+ * Räumt nur den eigenen Ordner remote-files auf (Unterordner mit 16 Hex-Zeichen, darin die Kopie). Läuft gerade eine
+ * Übertragung, bleibt ihr Ordner stehen. Liefert, wie viele Kopien entfernt wurden.
+ */
+export function pruneRemoteCache(limits = REMOTE_CACHE_LIMITS, dir = remoteCacheDir(), now = Date.now()): number {
+  let entries: { dir: string; size: number; used: number; busy: boolean }[] = []
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!CACHE_ENTRY_RE.test(name)) continue
+      const d = join(dir, name)
+      // Nur echte Ordner (kein Link nach draußen)
+      if (!lstatSync(d).isDirectory()) continue
+      let size = 0
+      let used = 0
+      let busy = false
+      for (const f of readdirSync(d)) {
+        const st = lstatSync(join(d, f))
+        if (!st.isFile()) continue
+        size += st.size
+        used = Math.max(used, st.atimeMs, st.mtimeMs)
+        // Halbe Datei einer laufenden Übertragung (jünger als eine Stunde) nicht anfassen
+        if (f.endsWith('.part') && now - st.mtimeMs < 3600_000) busy = true
+      }
+      entries.push({ dir: d, size, used, busy })
+    }
+  } catch {
+    return 0
+  }
+  const inflightDirs = new Set([...inflight.keys()].map((u) => join(cachePathOf(u), '..')))
+  entries = entries.filter((e) => !e.busy && !inflightDirs.has(e.dir)).sort((a, b) => a.used - b.used)
+  let total = entries.reduce((s, e) => s + e.size, 0)
+  let removed = 0
+  for (const e of entries) {
+    const old = now - e.used > limits.maxAgeDays * 86400_000
+    if (!old && total <= limits.maxBytes) continue
+    try {
+      for (const f of readdirSync(e.dir)) if (lstatSync(join(e.dir, f)).isFile()) rmSync(join(e.dir, f), { force: true })
+      rmdirSync(e.dir)
+      total -= e.size
+      removed++
+    } catch {
+      /* nächstes Mal */
+    }
+  }
+  return removed
 }
 
 export function remoteInfo(url: string): ResultFileInfo {
@@ -187,13 +243,26 @@ export function ensureLocalCopy(url: string, max = REMOTE_FETCH_MAX): Promise<st
   if (f.size > max) return Promise.resolve(null)
   const running = inflight.get(url)
   if (running) return running
-  const p = slot(() => fetchRemoteFile({ kind: 'ssh', host: target.host }, target.path, cachePathOf(url), f.size)).finally(() => inflight.delete(url))
+  // Fortschritt an die Oberfläche, höchstens alle 250 ms
+  let last = 0
+  const progress = (received: number) => {
+    const now = Date.now()
+    if (now - last < 250 && received !== f.size) return
+    last = now
+    emitUi({ type: 'files.progress', path: url, received, total: f.size })
+  }
+  const p = slot(() => fetchRemoteFile({ kind: 'ssh', host: target.host }, target.path, cachePathOf(url), f.size, progress))
+    .finally(() => inflight.delete(url))
+    .then((r) => {
+      if (r) setTimeout(() => pruneRemoteCache(), 1000).unref?.()
+      return r
+    })
   inflight.set(url, p)
   return p
 }
 
 /** Holt eine Datei über den Kanal (ssh bzw. docker exec) nach dest; nur reguläre Dateien, Größe muss stimmen */
-export function fetchRemoteFile(t: RemoteTarget, remotePath: string, dest: string, size: number): Promise<string | null> {
+export function fetchRemoteFile(t: RemoteTarget, remotePath: string, dest: string, size: number, onProgress?: (received: number) => void): Promise<string | null> {
   mkdirSync(join(dest, '..'), { recursive: true })
   const part = `${dest}.part`
   // Kein Link, nur reguläre Datei – sonst nichts senden
@@ -204,6 +273,13 @@ export function fetchRemoteFile(t: RemoteTarget, remotePath: string, dest: strin
     // Großzügig: 1 MB/s plus Verbindungsaufbau
     const timer = setTimeout(() => child.kill('SIGTERM'), 20_000 + Math.ceil(size / (1024 * 1024)) * 1000)
     child.stdout.pipe(out)
+    let got = 0
+    child.stdout.on('data', (b: Buffer) => {
+      got += b.length
+      // Datei ist inzwischen größer als verzeichnet: abbrechen statt endlos weiterzulesen
+      if (got > size) return child.kill('SIGTERM')
+      onProgress?.(got)
+    })
     // Fertig erst, wenn der Prozess beendet UND die Datei geschrieben ist (Reihenfolge beider Ereignisse beliebig)
     let code: number | null | undefined
     let written = false

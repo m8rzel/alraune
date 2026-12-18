@@ -5,7 +5,7 @@ import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { isLocal } from '@shared/result-files'
 import { copyInto, fileInfos, filesInText, filesOfProject, filesOfThread, mayAccess, openTarget, realTarget, textHead, thumbnail } from './result-files'
-import { REMOTE_PREVIEW_MAX, ensureLocalCopy, isRemoteUrl, remoteCachedPath, remoteInfo, remoteTextHead } from './remote-result-files'
+import { REMOTE_PREVIEW_MAX, ensureLocalCopy, isRemoteUrl, pruneRemoteCache, remoteCachedPath, remoteInfo, remoteTextHead } from './remote-result-files'
 
 /**
  * Ergebnisse von SSH-Zielen (ssh://host/…) werden für die Oberfläche durch ihre lokale Kopie ersetzt; max begrenzt, was
@@ -20,6 +20,8 @@ async function localAll(paths: string[]): Promise<string[]> {
 }
 
 export function registerFilesIpc(): void {
+  // Zwischenspeicher für Dateien von SSH-Zielen kurz nach dem Start aufräumen (Größe, Alter)
+  setTimeout(() => pruneRemoteCache(), 30_000).unref?.()
   handle('files.info', (paths, root) => {
     const remote = paths.filter(isRemoteUrl)
     if (!remote.length) return fileInfos(paths, root)

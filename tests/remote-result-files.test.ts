@@ -1,11 +1,11 @@
 // Ergebnis-Dateien von SSH-Zielen: Adressen, Ausgabe des Sammelskripts, Zugriff nur auf Verzeichnetes.
 // Der echte Kanal (Skript am Ziel, Holen der Datei) steht in tests/locations-live.test.ts (Docker live).
-import { mkdtempSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, test } from 'vitest'
 import { getRepo, initContext } from '../src/main/context'
-import { ensureLocalCopy, parseRemoteList, parseRemoteUrl, remoteInfo, remoteResultFilesMeta, remoteUrl } from '../src/main/threads/remote-result-files'
+import { REMOTE_CACHE_LIMITS, ensureLocalCopy, parseRemoteList, pruneRemoteCache, parseRemoteUrl, remoteInfo, remoteResultFilesMeta, remoteUrl } from '../src/main/threads/remote-result-files'
 
 describe('Ergebnis-Dateien am SSH-Ziel', () => {
   it('Adressen ssh://host/pfad: hin und zurück, keine Pfadtricks, keine fremden Hosts', () => {
@@ -43,5 +43,48 @@ describe('Ergebnis-Dateien am SSH-Ziel', () => {
     expect(await ensureLocalCopy(remoteUrl('mini', '/etc/hosts'))).toBeNull()
     // Größer als erlaubt: wird nicht von selbst geholt (kein Verbindungsversuch)
     expect(await ensureLocalCopy(url, 1024)).toBeNull()
+  })
+})
+
+describe('Zwischenspeicher aufräumen', () => {
+  const mk = (dir: string, name: string, bytes: number, ageDays: number, file = 'bild.png') => {
+    const d = join(dir, name)
+    mkdirSync(d, { recursive: true })
+    const p = join(d, file)
+    writeFileSync(p, Buffer.alloc(bytes))
+    const t = new Date(Date.now() - ageDays * 86400_000)
+    utimesSync(p, t, t)
+    return d
+  }
+
+  test('nur eigene Einträge, Alter und Größe, laufende Übertragung bleibt', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ls-cache-'))
+    const alt = mk(dir, 'aaaaaaaaaaaaaaaa', 10, 30)
+    const a = mk(dir, 'bbbbbbbbbbbbbbbb', 600, 3)
+    const b = mk(dir, 'cccccccccccccccc', 600, 2)
+    const c = mk(dir, 'dddddddddddddddd', 600, 1)
+    const part = mk(dir, 'eeeeeeeeeeeeeeee', 900, 0, 'gross.zip.part')
+    const fremd = mk(dir, 'nicht-meins', 5000, 400)
+    expect(pruneRemoteCache({ maxBytes: 1500, maxAgeDays: 14 }, dir)).toBe(2)
+    expect(existsSync(alt)).toBe(false)
+    // Älteste zuerst, bis unter der Grenze (laufende .part zählt nicht mit)
+    expect(existsSync(a)).toBe(false)
+    expect(existsSync(b)).toBe(true)
+    expect(existsSync(c)).toBe(true)
+    expect(existsSync(part)).toBe(true)
+    expect(existsSync(fremd)).toBe(true)
+  })
+
+  test('Link mit passendem Namen wird nie verfolgt', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ls-cache-'))
+    const draussen = mkdtempSync(join(tmpdir(), 'ls-draussen-'))
+    writeFileSync(join(draussen, 'wichtig.txt'), Buffer.alloc(5000))
+    symlinkSync(draussen, join(dir, 'ffffffffffffffff'))
+    pruneRemoteCache({ maxBytes: 1, maxAgeDays: 0 }, dir)
+    expect(existsSync(join(draussen, 'wichtig.txt'))).toBe(true)
+  })
+
+  test('fehlender Ordner ist kein Fehler', () => {
+    expect(pruneRemoteCache(REMOTE_CACHE_LIMITS, join(tmpdir(), 'gibt-es-nicht-' + Date.now()))).toBe(0)
   })
 })

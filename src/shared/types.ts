@@ -351,6 +351,8 @@ export type UiEvent =
   /** Wischgeste bzw. Maustasten Zurück/Vor – nur an das betroffene Fenster */
   | { type: 'nav.step'; dir: -1 | 1 }
   | { type: 'devices.updated' }
+  /** Datei wird von einem SSH-Ziel geholt (Bytes bisher / gesamt) */
+  | { type: 'files.progress'; path: string; received: number; total: number }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
   /** Angepinntes oder Ordner der Bibliothek geändert (hub/library-prefs.ts). */
