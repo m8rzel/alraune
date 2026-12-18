@@ -1,6 +1,7 @@
 // Konfiguration ausschließlich aus Umgebungsvariablen.
 import { randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
+import { loadBillingConfig, type BillingConfig } from './billing/plans'
 
 export type MailMode = 'log' | 'smtp' | 'off'
 
@@ -37,6 +38,8 @@ export interface Config {
   /** so lange darf ein WebSocket bis zum Anmelde-Frame brauchen */
   liveAuthTimeoutMs: number
   blobDir: string
+  /** Stufen, Preise und Zahlungsanbieter (nur wirksam mit HOSTED=true) */
+  billing: BillingConfig
 }
 
 export const DEFAULT_QUOTA_BYTES = 1024 * 1024 * 1024
@@ -105,6 +108,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!/^\d+$/.test(quotaRaw) || !Number.isSafeInteger(Number(quotaRaw))) throw new Error(`QUOTA_BYTES muss eine ganze Zahl ≥ 0 sein, nicht „${quotaRaw}“`)
     quotaBytes = Number(quotaRaw)
   }
+  const billing = loadBillingConfig(env, { production })
+  // Rücksprung-Adressen von Checkout und Portal nie aus dem Host-Kopf der Anfrage bauen (fälschbar) – in Produktion Pflicht
+  if (production && hosted && billing.provider !== 'none' && !billing.publicUrl)
+    throw new Error(`HOSTED=true mit BILLING_PROVIDER=${billing.provider} braucht in Produktion PUBLIC_URL (öffentliche Adresse des Servers, z. B. https://sync.example.org)`)
   return {
     host: env.HOST || '0.0.0.0',
     port: int(env.PORT, 8787),
@@ -127,5 +134,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     liveMaxPendingPerIp: int(env.LIVE_MAX_PENDING_PER_IP, 50),
     liveAuthTimeoutMs: int(env.LIVE_AUTH_TIMEOUT_MS, 10_000),
     blobDir: env.BLOB_DIR || './data/blobs',
+    billing,
   }
 }

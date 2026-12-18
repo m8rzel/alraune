@@ -31,7 +31,8 @@ export function setVaultCipher(c: VaultCipher | null): void {
   cipher = c ?? noVault
 }
 
-export type VaultKey = 'identity' | 'token' | 'device'
+/** spaces: selbst erzeugte oder per gültiger Freigabe angenommene Bereichs-Schlüssel; links: Link-Schlüssel (nur dieses Gerät) */
+export type VaultKey = 'identity' | 'token' | 'device' | 'spaces' | 'links'
 const keyOf = (k: VaultKey) => `sync.vault.${k}`
 
 export function vaultGet(repo: Repo, k: VaultKey): string | null {

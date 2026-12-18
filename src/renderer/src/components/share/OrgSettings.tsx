@@ -1,0 +1,491 @@
+// Einstellungen → Organisation: eingehende Einladungen, anlegen, Name, Mitglieder (Rollen, Sicherheitscodes,
+// „wartet auf Schlüssel“), einladen/zurückziehen, Teams, Richtlinien, Notfall-Zugang (24 Wörter), verlassen.
+import { useState } from 'react'
+import { Building2, KeyRound, LogOut, Mail, Plus, Trash2, Users } from 'lucide-react'
+import type { IncomingInvite, OrgDetail, OrgMember, OrgPolicies, OrgRole } from '@shared/api/share'
+import { useApi } from '../../lib/api'
+import { cx } from '../../lib/format'
+import { toast } from '../../lib/toast'
+import { Select, confirmDialog } from '../controls'
+import { MenuButton, type MenuEntry } from '../Menu'
+import { Button, IconButton, Spinner, Switch, inputCls } from '../ui'
+import { WordCheck, WordGrid } from '../sync/RecoveryWords'
+import { NeedsSetup, SafetyStatus, SettingsRow } from './parts'
+import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
+import { ORG_ROLE_LABELS, dateText, isOrgAdmin } from './shareModel'
+
+const INVITE_ROLES: OrgRole[] = ['member', 'admin']
+const roleOptions = INVITE_ROLES.map((r) => ({ value: r, label: ORG_ROLE_LABELS[r] }))
+/** Besitzer können die Rolle Besitzer weitergeben (Übergabe vor dem Verlassen) */
+const ownerRoleOptions = [...roleOptions, { value: 'owner' as OrgRole, label: ORG_ROLE_LABELS.owner }]
+
+export function OrgSettings() {
+  const sync = useSyncReady()
+  if (!sync.loaded) return <Spinner />
+  return <div className="@container">{sync.ready ? <OrgBody /> : <NeedsSetup what="Eine Organisation" />}</div>
+}
+
+function OrgBody() {
+  const list = useApi('org.list', [], onShareEvent)
+  const invites = useApi('org.invites', [], onShareEvent)
+  const [picked, setPicked] = useState<string | null>(null)
+  const orgs = list.data ?? []
+  const current = orgs.find((o) => o.id === picked) ?? orgs[0] ?? null
+  if (list.error && !list.data) return <span className="text-[13.5px] text-text2">{list.error}</span>
+  if (!list.data) return <Spinner />
+  const reload = () => {
+    list.reload()
+    invites.reload()
+  }
+  return (
+    <>
+      {(invites.data ?? []).length > 0 && (
+        <SettingsRow label="Einladungen" hint="Mit dem Annehmen bekommst du Zugriff auf die Projekte, die dir dort freigegeben werden.">
+          <div className="flex flex-col">
+            {invites.data?.map((inv) => (
+              <IncomingRow key={inv.id} inv={inv} onAccepted={(id) => (setPicked(id), reload())} />
+            ))}
+          </div>
+        </SettingsRow>
+      )}
+      {current ? (
+        <>
+          {orgs.length > 1 && (
+            <SettingsRow label="Organisation">
+              <Select label="Organisation wählen" value={current.id} onChange={setPicked} options={orgs.map((o) => ({ value: o.id, label: o.name, description: ORG_ROLE_LABELS[o.role] }))} className="max-w-[320px]" />
+            </SettingsRow>
+          )}
+          <OrgDetailView key={current.id} orgId={current.id} onLeft={() => (setPicked(null), reload())} />
+          <SettingsRow label="Weitere Organisation">
+            <CreateOrg onCreated={(id) => (setPicked(id), reload())} />
+          </SettingsRow>
+        </>
+      ) : (
+        <SettingsRow label="Organisation" hint="Für Teams: gemeinsame Projekte, Rollen, Richtlinien und ein Notfall-Zugang.">
+          <CreateOrg onCreated={(id) => (setPicked(id), reload())} />
+        </SettingsRow>
+      )}
+    </>
+  )
+}
+
+function IncomingRow({ inv, onAccepted }: { inv: IncomingInvite; onAccepted: (orgId: string) => void }) {
+  const call = useShareAct()
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="flex flex-col gap-2 border-b border-line-soft py-2 last:border-0 @[480px]:flex-row @[480px]:items-center">
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-[14px]">
+          <Mail size={13} className="mr-1.5 inline text-muted" />
+          {inv.orgName}
+        </span>
+        <span className="text-[12.5px] text-muted">
+          {inv.invitedBy} lädt dich als „{ORG_ROLE_LABELS[inv.role]}“ ein · gültig bis {dateText(inv.expiresAt)}
+        </span>
+      </span>
+      <Button
+        size="sm"
+        variant="primary"
+        className="self-start @[480px]:self-auto"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          const r = await call('org.accept', inv.id)
+          setBusy(false)
+          if (r) {
+            toast.success(`Du bist jetzt in „${r.name}“`)
+            onAccepted(r.id)
+          }
+        }}
+      >
+        {busy ? <Spinner /> : null} Annehmen
+      </Button>
+    </div>
+  )
+}
+
+function CreateOrg({ onCreated }: { onCreated: (id: string) => void }) {
+  const call = useShareAct()
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <form
+      className="flex gap-2"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setBusy(true)
+        const r = await call('org.create', name.trim())
+        setBusy(false)
+        if (r) {
+          setName('')
+          toast.success(`„${r.name}“ angelegt`)
+          onCreated(r.id)
+        }
+      }}
+    >
+      <input className={cx(inputCls, 'max-w-[320px]')} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name der Organisation" aria-label="Name der Organisation" />
+      <Button type="submit" disabled={busy || !name.trim()}>
+        {busy ? <Spinner /> : <Building2 size={14} />} Anlegen
+      </Button>
+    </form>
+  )
+}
+
+// ---------------------------------------------------------------- eine Organisation
+
+function OrgDetailView({ orgId, onLeft }: { orgId: string; onLeft: () => void }) {
+  const call = useShareAct()
+  const org = useApi('org.get', [orgId], onShareEvent)
+  if (org.error && !org.data) return <span className="text-[13.5px] text-text2">{org.error}</span>
+  if (!org.data) return <Spinner />
+  const o = org.data
+  const admin = isOrgAdmin(o.role)
+  const changed = () => org.reload()
+  return (
+    <>
+      <SettingsRow label="Name" hint={`Deine Rolle: ${ORG_ROLE_LABELS[o.role]}`}>
+        {admin ? <OrgName o={o} onChanged={changed} /> : <span className="text-[14px]">{o.name}</span>}
+      </SettingsRow>
+      <SettingsRow label="Mitglieder" hint={o.seats.limit === null ? `${o.seats.used} ${o.seats.used === 1 ? 'Platz' : 'Plätze'} belegt` : `${o.seats.used} von ${o.seats.limit} Plätzen belegt`}>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col">
+            {o.members.map((m) => (
+              <OrgMemberRow key={m.account} o={o} m={m} onChanged={changed} />
+            ))}
+          </div>
+          {admin && <Invites o={o} onChanged={changed} />}
+        </div>
+      </SettingsRow>
+      <SettingsRow label="Teams" hint="Teams bündeln Mitglieder; Projekte lassen sich einem Team zuordnen.">
+        <Teams o={o} admin={admin} onChanged={changed} />
+      </SettingsRow>
+      <SettingsRow label="Richtlinien" hint="Gelten für alle Projekte der Organisation.">
+        <Policies o={o} admin={admin} onChanged={changed} />
+      </SettingsRow>
+      {admin && (
+        <SettingsRow label="Notfall-Zugang" hint="Falls alle Admin-Geräte verloren gehen: 24 Wörter, sicher verwahrt, z. B. im Tresor.">
+          <Recovery o={o} onChanged={changed} />
+        </SettingsRow>
+      )}
+      <SettingsRow label="Verlassen">
+        <Button
+          size="sm"
+          variant="danger"
+          onClick={async () => {
+            const ok = await confirmDialog(`Du verlierst den Zugriff auf die Projekte von „${o.name}“. Was schon auf diesem Gerät liegt, bleibt hier. Neues siehst du nicht mehr.`, {
+              title: 'Organisation verlassen?',
+              confirmLabel: 'Verlassen',
+              danger: true
+            })
+            if (ok && (await call('org.leave', o.id))) {
+              toast.success(`„${o.name}“ verlassen`)
+              onLeft()
+            }
+          }}
+        >
+          <LogOut size={13} /> Organisation verlassen
+        </Button>
+      </SettingsRow>
+    </>
+  )
+}
+
+function OrgName({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
+  const call = useShareAct()
+  const [name, setName] = useState(o.name)
+  const dirty = name.trim() !== o.name && !!name.trim()
+  return (
+    <form
+      className="flex gap-2"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if ((await call('org.rename', o.id, name.trim())) !== undefined) {
+          toast.success('Name gespeichert')
+          onChanged()
+        }
+      }}
+    >
+      <input className={cx(inputCls, 'max-w-[320px]')} value={name} onChange={(e) => setName(e.target.value)} aria-label="Name der Organisation" />
+      {dirty && (
+        <Button type="submit" variant="primary">
+          Speichern
+        </Button>
+      )}
+    </form>
+  )
+}
+
+function OrgMemberRow({ o, m, onChanged }: { o: OrgDetail; m: OrgMember; onChanged: () => void }) {
+  const call = useShareAct()
+  const [busy, setBusy] = useState(false)
+  // Eigentümer bleibt Eigentümer; Admins verwalten nur andere
+  const editable = isOrgAdmin(o.role) && !m.self && m.role !== 'owner'
+  return (
+    <div className="flex flex-col gap-2 border-b border-line-soft py-2.5 last:border-0 @[480px]:flex-row @[480px]:items-start @[480px]:gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="truncate text-[14px]">
+          {m.email}
+          {m.self && <span className="ml-2 text-[12px] text-muted">du</span>}
+        </span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {!m.self && <SafetyStatus code={m.safetyCode} verified={m.verified} onVerify={() => call('share.verify', m.account, m.safetyCode ?? '').then(onChanged)} />}
+          {m.awaitingKeys && <span className="text-[12px] text-warn">Wartet auf Schlüssel</span>}
+        </span>
+      </div>
+      <div className="flex flex-none items-center gap-1">
+        {editable ? (
+          <Select
+            size="sm"
+            label={`Rolle von ${m.email}`}
+            value={m.role}
+            options={o.role === 'owner' ? ownerRoleOptions : roleOptions}
+            disabled={busy}
+            onChange={async (role) => {
+              setBusy(true)
+              if (await call('org.setRole', o.id, m.account, role)) onChanged()
+              setBusy(false)
+            }}
+          />
+        ) : (
+          <span className="px-2 text-[13px] text-text2">{ORG_ROLE_LABELS[m.role]}</span>
+        )}
+        {editable && (
+          <IconButton
+            label={`${m.email} entfernen`}
+            disabled={busy}
+            onClick={async () => {
+              const ok = await confirmDialog(
+                <>
+                  <strong>{m.email}</strong> verliert den Zugriff auf alle Projekte der Organisation und wird aus allen Teams entfernt. Was die Person schon gesehen hat, bleibt bei ihr. Neues
+                  sieht sie nicht mehr.
+                </>,
+                { title: 'Mitglied entfernen?', confirmLabel: 'Entfernen', danger: true }
+              )
+              if (!ok) return
+              setBusy(true)
+              if (await call('org.removeMember', o.id, m.account)) onChanged()
+              setBusy(false)
+            }}
+          >
+            <Trash2 size={14} />
+          </IconButton>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Invites({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
+  const call = useShareAct()
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState<OrgRole>('member')
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="flex flex-col gap-2">
+      <form
+        className="flex flex-col gap-2 @[480px]:flex-row"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setBusy(true)
+          const r = await call('org.invite', o.id, email.trim(), role)
+          setBusy(false)
+          if (r) {
+            toast.success(`Einladung an ${email.trim()} verschickt`)
+            setEmail('')
+            onChanged()
+          }
+        }}
+      >
+        <input className={inputCls} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" aria-label="E-Mail-Adresse für die Einladung" />
+        <div className="flex gap-2">
+          <Select label="Rolle der Einladung" value={role} onChange={setRole} options={roleOptions} className="w-[150px]" />
+          <Button type="submit" disabled={busy || !email.includes('@')}>
+            {busy ? <Spinner /> : <Plus size={14} />} Einladen
+          </Button>
+        </div>
+      </form>
+      {o.invites.length > 0 && (
+        <div className="flex flex-col">
+          <span className="text-[12.5px] font-medium text-muted">Offene Einladungen</span>
+          {o.invites.map((inv) => (
+            <div key={inv.id} className="flex items-center gap-2 border-b border-line-soft py-1.5 last:border-0">
+              <span className="min-w-0 flex-1 truncate text-[13.5px]">
+                {inv.email} <span className="text-[12px] text-muted">· {ORG_ROLE_LABELS[inv.role]} · bis {dateText(inv.expiresAt)}</span>
+              </span>
+              <Button size="sm" variant="ghost" onClick={async () => (await call('org.cancelInvite', o.id, inv.id)) && onChanged()}>
+                Zurückziehen
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Teams({ o, admin, onChanged }: { o: OrgDetail; admin: boolean; onChanged: () => void }) {
+  const call = useShareAct()
+  const [name, setName] = useState('')
+  return (
+    <div className="flex flex-col gap-3">
+      {o.teams.length === 0 && <span className="text-[13px] text-muted">Noch keine Teams.</span>}
+      {o.teams.length > 0 && (
+        <div className="flex flex-col">
+          {o.teams.map((t) => {
+            const inTeam = new Set(t.members.map((m) => m.account))
+            const items = (): MenuEntry[] => [
+              { kind: 'label', label: 'Mitglieder im Team' },
+              ...o.members.map(
+                (m): MenuEntry => ({
+                  label: m.email,
+                  checked: inTeam.has(m.account),
+                  keepOpen: true,
+                  onSelect: () => void call('org.setTeamMember', o.id, t.id, m.account, !inTeam.has(m.account)).then((r) => r && onChanged())
+                })
+              )
+            ]
+            const teamProjects = o.projects.filter((p) => p.teamId === t.id)
+            return (
+              <div key={t.id} className="flex items-start gap-2 border-b border-line-soft py-2 last:border-0">
+                <Users size={15} className="mt-0.5 flex-none text-muted" />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-[14px]">{t.name}</span>
+                  <span className="truncate text-[12.5px] text-muted">
+                    {t.members.length === 0 ? 'Noch niemand' : t.members.map((m) => m.email).join(', ')}
+                    {teamProjects.length > 0 && ` · ${teamProjects.length} ${teamProjects.length === 1 ? 'Projekt' : 'Projekte'}`}
+                  </span>
+                </span>
+                {admin && (
+                  <>
+                    <MenuButton label={`Mitglieder von ${t.name}`} items={items} placement="bottom-end" width={280} className="flex h-[30px] items-center rounded-lg px-2.5 text-[13px] text-text2 hover:bg-hover hover:text-ink">
+                      Mitglieder
+                    </MenuButton>
+                    <IconButton
+                      label={`Team ${t.name} löschen`}
+                      onClick={async () => {
+                        const ok = await confirmDialog('Die Mitglieder bleiben in der Organisation.', {
+                          title: `Team „${t.name}“ löschen?`,
+                          confirmLabel: 'Löschen',
+                          danger: true
+                        })
+                        if (ok && (await call('org.deleteTeam', o.id, t.id))) onChanged()
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </IconButton>
+                  </>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {admin && (
+        <form
+          className="flex gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (await call('org.createTeam', o.id, name.trim())) {
+              setName('')
+              onChanged()
+            }
+          }}
+        >
+          <input className={cx(inputCls, 'max-w-[260px]')} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name des Teams" aria-label="Name des Teams" />
+          <Button type="submit" disabled={!name.trim()}>
+            <Plus size={14} /> Team anlegen
+          </Button>
+        </form>
+      )}
+    </div>
+  )
+}
+
+const POLICY_LABELS: { key: keyof OrgPolicies; label: string; hint: string }[] = [
+  { key: 'requireSafetyCode', label: 'Sicherheitscode Pflicht', hint: 'Neue Mitglieder bekommen Schlüssel erst, wenn ihr Code verglichen wurde.' },
+  { key: 'allowLinks', label: 'Lese-Links erlauben', hint: 'Momentaufnahmen, die jeder mit der Adresse lesen kann.' },
+  { key: 'allowExternalSharing', label: 'Teilen nach außen erlauben', hint: 'Projekte auch mit Personen außerhalb der Organisation teilen.' }
+]
+
+function Policies({ o, admin, onChanged }: { o: OrgDetail; admin: boolean; onChanged: () => void }) {
+  const call = useShareAct()
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="flex flex-col">
+      {POLICY_LABELS.map((p) => (
+        <div key={p.key} className="flex items-start gap-3 border-b border-line-soft py-2 last:border-0">
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-[14px]">{p.label}</span>
+            <span className="text-[12.5px] leading-snug text-muted">{p.hint}</span>
+          </span>
+          <Switch
+            checked={o.policies[p.key]}
+            label={p.label}
+            disabled={!admin || busy}
+            onChange={async (on) => {
+              setBusy(true)
+              if (await call('org.setPolicies', o.id, { ...o.policies, [p.key]: on })) onChanged()
+              setBusy(false)
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Recovery({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
+  const call = useShareAct()
+  const [words, setWords] = useState<string[] | null>(null)
+  const [checking, setChecking] = useState(false)
+  const start = async () => {
+    if (o.hasRecovery) {
+      const ok = await confirmDialog('Die bisherigen 24 Wörter gelten danach nicht mehr. Vernichte die alte Abschrift, sobald die neue sicher verwahrt ist.', {
+        title: 'Notfall-Zugang neu einrichten?',
+        confirmLabel: 'Neu einrichten'
+      })
+      if (!ok) return
+    }
+    const r = await call('org.createRecovery', o.id)
+    if (r) {
+      setChecking(false)
+      setWords(r.words)
+    }
+  }
+  if (!words)
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <span className={cx('text-[13.5px]', o.hasRecovery ? 'text-ok' : 'text-text2')}>{o.hasRecovery ? 'Eingerichtet.' : 'Noch nicht eingerichtet.'}</span>
+        <Button size="sm" variant={o.hasRecovery ? 'secondary' : 'primary'} onClick={() => void start()}>
+          <KeyRound size={13} /> {o.hasRecovery ? 'Neu einrichten' : 'Notfall-Zugang einrichten'}
+        </Button>
+      </div>
+    )
+  if (checking)
+    return (
+      <WordCheck
+        onBack={() => setChecking(false)}
+        onConfirm={async (check) => {
+          const r = await call('org.confirmRecovery', o.id, check)
+          if (r) {
+            toast.success('Notfall-Zugang eingerichtet')
+            setWords(null)
+            setChecking(false)
+            onChanged()
+          }
+          return !!r
+        }}
+      />
+    )
+  return (
+    <div className="flex flex-col gap-3">
+      <WordGrid words={words} />
+      <p className="rounded-lg bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-text2">
+        Die Wörter werden genau einmal angezeigt und nirgends gespeichert. Wer sie hat, kommt an alle Projekte der Organisation – verwahre sie wie einen Generalschlüssel.
+      </p>
+      <Button variant="primary" className="self-start" onClick={() => setChecking(true)}>
+        Ich habe sie aufgeschrieben
+      </Button>
+    </div>
+  )
+}

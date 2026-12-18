@@ -1,4 +1,5 @@
-// Bündelt den Server samt packages/protocol zu dist/server.js (läuft ohne den Rest des Repos).
+// Bündelt den Server samt packages/protocol zu dist/server.js (läuft ohne den Rest des Repos)
+// und die Web-Ansicht für Links zu web/dist/link.js (Browser, libsodium aus server/node_modules).
 import { build } from 'esbuild'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -21,5 +22,22 @@ await build({
   external: ['pg-native'],
   // CommonJS-Pakete im ESM-Bündel brauchen require
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
+  logLevel: 'info',
+})
+
+// Web-Ansicht für Links: entschlüsselt im Browser. Die Node-Zweige von libsodium (fs, path, crypto) werden im Browser
+// nie ausgeführt und bleiben deshalb außen vor.
+await build({
+  entryPoints: [resolve(here, 'web/link.js')],
+  outfile: resolve(here, 'web/dist/link.js'),
+  bundle: true,
+  platform: 'browser',
+  target: ['es2022'],
+  format: 'esm',
+  minify: true,
+  sourcemap: false,
+  legalComments: 'linked',
+  nodePaths: [resolve(here, 'node_modules')],
+  external: ['fs', 'path', 'crypto', 'url', 'module', 'worker_threads'],
   logLevel: 'info',
 })

@@ -18,6 +18,9 @@ ENV NODE_ENV=production \
 WORKDIR /app
 # Bündel enthält alle Abhängigkeiten; nur Lizenzen und Quellkarte kommen mit
 COPY --from=build /repo/server/dist/ ./dist/
+# Web-Ansicht für Links (/l/:id): HTML, CSS und das gebündelte Skript
+COPY --from=build /repo/server/web/link.html /repo/server/web/link.css ./web/
+COPY --from=build /repo/server/web/dist/ ./web/dist/
 COPY server/LICENSE server/README.md ./
 RUN mkdir -p /data && chown node:node /data
 USER node

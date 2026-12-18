@@ -1,5 +1,5 @@
-// Live-Meldungen: hält offene WebSockets je Konto und meldet neue Feed-Stände.
-import type { LiveMessage } from '@alraune/protocol'
+// Live-Meldungen: hält offene WebSockets je Konto und meldet neue Feed-Stände sowie Änderungen am Teilen.
+import type { LiveMessage, LiveShareMessage } from '@alraune/protocol'
 
 export interface LiveSocket {
   send(data: string): void
@@ -31,6 +31,12 @@ export class LiveHub {
   notify(accountIds: string[], last: number): void {
     const msg = JSON.stringify({ type: 'feed', last } satisfies LiveMessage)
     for (const id of accountIds) for (const c of this.byAccount.get(id) ?? []) if (c.socket.readyState === 1) c.socket.send(msg)
+  }
+
+  /** Meldung an alle Verbindungen der Konten: Teilen (Mitglieder, Schlüsselwechsel, Organisationen) und { type:'billing' } */
+  push(accountIds: Iterable<string>, message: LiveShareMessage): void {
+    const msg = JSON.stringify(message)
+    for (const id of new Set(accountIds)) for (const c of this.byAccount.get(id) ?? []) if (c.socket.readyState === 1) c.socket.send(msg)
   }
 
   /** Verbindungen eines widerrufenen Geräts schließen */

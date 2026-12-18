@@ -1,6 +1,7 @@
 // Schmale Speicher-Schnittstelle. Zwei Umsetzungen (SQLite, Postgres) teilen dieselbe Logik in sql-store.ts,
 // unterscheiden sich nur im Treiber (Sql) und in den Migrationen.
-import type { ObjectKind, SpaceKind, SpaceRole } from '@alraune/protocol'
+import type { ObjectKind, OrgRole, SpaceKind, SpaceRole } from '@alraune/protocol'
+import type { BillingStore } from './billing-store'
 
 export interface AccountRow { id: string; email: string; identity_id: string | null; box_public: string | null; sign_public: string | null; created_at: number }
 export interface PendingRow { id: string; email: string; code_hash: string; expires_at: number; attempts: number }
@@ -17,9 +18,62 @@ export interface SessionRow {
 /** Sitzung samt Zustand des gebundenen Geräts (null, wenn ungebunden oder das Gerät fehlt) */
 export interface SessionLookup extends SessionRow { device_account_id: string | null; device_revoked_at: number | null }
 export interface DeviceRow { id: string; account_id: string; name: string; certificate: string; created_at: number; last_seen_at: number | null; revoked_at: number | null }
-export interface MembershipRow { id: string; kind: SpaceKind; created_at: number; key_version: number; role: SpaceRole; sealed_key: string; member_key_version: number }
+export interface MembershipRow {
+  id: string
+  kind: SpaceKind
+  created_at: number
+  key_version: number
+  role: SpaceRole
+  sealed_key: string
+  member_key_version: number
+  /** verschlossener Name ('' bei privaten Bereichen) */
+  meta: string
+  rotation_due: number | boolean
+  org_id: string | null
+  /** MemberGrant als JSON (null beim Ersteller) */
+  grant_json: string | null
+  member_count: number
+}
+export interface SpaceRow { id: string; kind: SpaceKind; created_at: number; key_version: number; meta: string; rotation_due: number | boolean; org_id: string | null }
+/** Mitglied samt Konto-Angaben (GET /v1/spaces/:space/members) */
+export interface MemberRow {
+  account_id: string
+  email: string
+  role: SpaceRole
+  key_version: number
+  grant_json: string | null
+  identity_id: string | null
+  box_public: string | null
+  sign_public: string | null
+}
+export interface ObjectKeyRow { object_id: string; key_version: number; wrapped_key: string }
+export interface LinkRow { id: string; account_id: string; object_id: string; body: string; size: number; created_at: number; updated_at: number; expires_at: number | null }
+export interface OrgRow { id: string; meta: string; space_id: string; policies: string; recovery_account: string | null; created_at: number }
+/** Organisation aus Sicht eines Mitglieds */
+export interface OrgMembershipRow extends OrgRow { role: OrgRole }
+export interface OrgMemberRow {
+  account_id: string
+  email: string
+  role: OrgRole
+  identity_id: string | null
+  box_public: string | null
+  sign_public: string | null
+  /** ist schon Mitglied des Org-Bereichs (hat also Schlüssel) */
+  in_space: number | boolean
+}
+export interface InviteRow { id: string; org_id: string; email: string; role: OrgRole; invited_by: string; created_at: number; expires_at: number }
+/** Einladung samt Org-Name (verschlossen) und E-Mail des Einladenden */
+export interface InviteViewRow extends InviteRow { org_meta: string; invited_by_email: string }
+export interface TeamRow { id: string; meta: string; member_count: number }
+export type GrantResult = 'created' | 'updated' | 'version' | 'last_owner' | 'not_found'
+export interface RotationInput {
+  spaceId: string
+  keyVersion: number
+  members: { accountId: string; role: SpaceRole; sealedKey: string; grantJson: string }[]
+  objects: { id: string; wrappedKey: string }[]
+}
 export interface ObjectRow { id: string; space_id: string; kind: ObjectKind; wrapped_key: string; meta: string; created_at: number; deleted: number | boolean }
-export interface LogRow { seq: number; object_id: string; entry_id: string; body: string; device_id: string | null; size: number; at: number }
+export interface LogRow { seq: number; object_id: string; entry_id: string; body: string; device_id: string | null; size: number; at: number; key_version: number }
 export interface PairingRow {
   id: string
   account_id: string | null
@@ -34,6 +88,8 @@ export type PairingField = 'challenge' | 'reveal' | 'answer'
 
 export interface Store {
   readonly kind: 'sqlite' | 'postgres'
+  /** Abos und Webhook-Ereignisse (Phase 3) */
+  readonly billing: BillingStore
   close(): Promise<void>
 
   // Anmeldung
@@ -65,7 +121,7 @@ export interface Store {
 
   // Bereiche
   /** legt Bereich samt Besitzer an; 'exists' wenn die id schon vergeben ist */
-  createSpace(s: { id: string; kind: SpaceKind; accountId: string; sealedKey: string; now: number }): Promise<'created' | 'exists'>
+  createSpace(s: { id: string; kind: SpaceKind; accountId: string; sealedKey: string; now: number; meta?: string; orgId?: string | null }): Promise<'created' | 'exists'>
   getMembership(spaceId: string, accountId: string): Promise<MembershipRow | null>
   listMemberships(accountId: string): Promise<MembershipRow[]>
   /** Mitglied hinzufügen/ändern (Einladungen folgen; jetzt für Tests und spätere Endpunkte) */
@@ -79,8 +135,16 @@ export interface Store {
   listObjects(spaceId: string): Promise<ObjectRow[]>
   getObjects(ids: string[]): Promise<ObjectRow[]>
   /** hängt idempotent an (gleiche Eintrags-id → bestehende seq) und liefert die seqs in Eingabe-Reihenfolge.
-   *  quotaBytes > 0: 'quota', wenn ein Besitzer des Bereichs damit über seiner Grenze läge (nichts wird angehängt) */
-  appendLog(objectId: string, deviceId: string | null, entries: { id: string; body: string; size: number }[], now: number, quotaBytes?: number): Promise<number[] | 'quota'>
+   *  quotaBytes > 0: 'quota', wenn ein Besitzer des Bereichs damit über seiner Grenze läge (nichts wird angehängt).
+   *  keyVersion: muss die aktuelle des Bereichs sein ('version'); null/fehlend = aktuelle (Phase-1-Clients) */
+  appendLog(
+    objectId: string,
+    deviceId: string | null,
+    entries: { id: string; body: string; size: number }[],
+    now: number,
+    quotaBytes?: number,
+    keyVersion?: number | null,
+  ): Promise<number[] | 'quota' | 'version'>
   /** Summe der Log-Größen in allen Bereichen, deren Besitzer das Konto ist */
   usageBytes(accountId: string): Promise<number>
   readLog(objectId: string, after: number, limit: number): Promise<LogRow[]>
@@ -96,6 +160,55 @@ export interface Store {
   /** liefert die Antwort genau einmal und löscht das Angebot (nur für das eigene Konto, nicht abgelaufen) */
   takePairingAnswer(id: string, accountId: string, now: number): Promise<string | null>
 
-  /** Abgelaufenes entfernen (Anmeldecodes, Kopplungen, Sitzungen) */
+  /** Abgelaufenes entfernen (Anmeldecodes, Kopplungen, Sitzungen, Links) */
   cleanup(now: number): Promise<void>
+
+  // Teilen (Phase 2)
+  findAccountByEmail(email: string): Promise<AccountRow | null>
+  getSpace(id: string): Promise<SpaceRow | null>
+  listMembers(spaceId: string): Promise<MemberRow[]>
+  /** Freigabe eintragen (neu oder Rolle/Schlüssel ändern). 'version': keyVersion ist nicht die aktuelle des Bereichs;
+   *  'last_owner': damit gäbe es keinen owner mehr */
+  grantMember(m: { spaceId: string; accountId: string; role: SpaceRole; sealedKey: string; keyVersion: number; grantJson: string }): Promise<GrantResult>
+  /** entfernt ein Mitglied, setzt rotation_due und löscht seine Links auf Objekte des Bereichs */
+  removeMember(spaceId: string, accountId: string): Promise<'ok' | 'not_found' | 'last_owner'>
+  /** Schlüsselwechsel atomar: 'version' (nicht bisherige + 1), 'members'/'objects' (Liste passt nicht zum Bestand) */
+  rotateSpace(r: RotationInput): Promise<'ok' | 'version' | 'members' | 'objects'>
+  getObjectKeys(objectId: string): Promise<ObjectKeyRow[]>
+  /** Objekt in einen anderen Bereich: 'version' (keyVersion ≠ Ziel), 'history' (Einträge unter älteren Schlüsseln) */
+  moveObject(m: { objectId: string; toSpace: string; wrappedKey: string; keyVersion: number }): Promise<'ok' | 'version' | 'history' | 'not_found'>
+
+  // Links
+  createLink(l: LinkRow): Promise<'created' | 'conflict'>
+  getLink(id: string): Promise<LinkRow | null>
+  listLinks(accountId: string): Promise<LinkRow[]>
+  updateLink(id: string, accountId: string, body: string, size: number, expiresAt: number | null | undefined, now: number): Promise<boolean>
+  deleteLink(id: string, accountId: string): Promise<boolean>
+  /** öffentlicher Abruf: nur solange der Ersteller noch Mitglied ist; samt Richtlinien der Organisation (JSON oder null) */
+  publicLink(id: string): Promise<{ body: string; expires_at: number | null; policies: string | null } | null>
+
+  // Organisationen (Phase 4)
+  createOrg(o: { id: string; meta: string; spaceId: string; sealedKey: string; accountId: string; policies: string; now: number }): Promise<'created' | 'exists'>
+  getOrg(id: string): Promise<OrgRow | null>
+  listOrgs(accountId: string): Promise<OrgMembershipRow[]>
+  getOrgRole(orgId: string, accountId: string): Promise<OrgRole | null>
+  listOrgMembers(orgId: string): Promise<OrgMemberRow[]>
+  countOrgMembers(orgId: string): Promise<number>
+  orgOwners(orgId: string): Promise<string[]>
+  updateOrg(id: string, patch: { meta?: string; policies?: string }): Promise<void>
+  setOrgMemberRole(orgId: string, accountId: string, role: OrgRole): Promise<'ok' | 'not_found' | 'last_owner'>
+  /** entfernt aus der Organisation und allen ihren Bereichen; liefert die betroffenen Bereiche */
+  removeOrgMember(orgId: string, accountId: string): Promise<string[] | 'not_found' | 'last_owner'>
+  createInvite(i: InviteRow): Promise<void>
+  getInvite(id: string): Promise<InviteRow | null>
+  listOrgInvites(orgId: string, now: number): Promise<InviteViewRow[]>
+  listInvitesForEmail(email: string, now: number): Promise<InviteViewRow[]>
+  deleteInvite(id: string): Promise<boolean>
+  /** Einladung annehmen: Org-Mitglied werden, Einladung löschen; false, wenn sie nicht mehr da ist */
+  acceptInvite(id: string, accountId: string, now: number): Promise<boolean>
+  createTeam(t: { orgId: string; spaceId: string; sealedKey: string; meta: string; accountId: string; now: number }): Promise<'created' | 'exists'>
+  listTeams(orgId: string): Promise<TeamRow[]>
+  deleteTeam(orgId: string, spaceId: string): Promise<'ok' | 'not_found' | 'not_empty'>
+  /** Notfall-Identität setzen/ersetzen; liefert die Bereiche, aus denen eine ersetzte Identität entfernt wurde */
+  setRecovery(orgId: string, identity: { id: string; boxPublic: string; signPublic: string }, now: number): Promise<{ accountId: string; removedFrom: string[] }>
 }

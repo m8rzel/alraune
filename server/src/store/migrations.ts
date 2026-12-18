@@ -2,7 +2,7 @@
 // Zeitpunkte sind Millisekunden seit 1970 (Ganzzahl), damit beide Datenbanken gleich rechnen.
 import type { Sql } from './sql'
 
-const sqlite: string[] = [
+const sqlite: (string | undefined)[] = [
   `CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, identity_id TEXT, box_public TEXT, sign_public TEXT, created_at INTEGER NOT NULL);
    CREATE TABLE auth_pending (id TEXT PRIMARY KEY, email TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0);
    CREATE INDEX auth_pending_expires ON auth_pending(expires_at);
@@ -30,9 +30,29 @@ const sqlite: string[] = [
    ALTER TABLE pairing ADD COLUMN account_id TEXT;
    ALTER TABLE pairing ADD COLUMN challenge TEXT;
    ALTER TABLE pairing ADD COLUMN reveal TEXT;`,
+  // 3: Teilen und Links – Freigaben je Mitglied, verschlossener Name, Schlüsselwechsel, Inhalts-Schlüssel je Version
+  `ALTER TABLE spaces ADD COLUMN meta TEXT NOT NULL DEFAULT '';
+   ALTER TABLE spaces ADD COLUMN rotation_due INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE space_members ADD COLUMN grant_json TEXT;
+   ALTER TABLE log ADD COLUMN key_version INTEGER NOT NULL DEFAULT 1;
+   CREATE TABLE object_keys (object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, key_version INTEGER NOT NULL, wrapped_key TEXT NOT NULL, PRIMARY KEY (object_id, key_version));
+   INSERT INTO object_keys (object_id, key_version, wrapped_key) SELECT o.id, s.key_version, o.wrapped_key FROM objects o JOIN spaces s ON s.id = o.space_id;
+   UPDATE log SET key_version = (SELECT s.key_version FROM objects o JOIN spaces s ON s.id = o.space_id WHERE o.id = log.object_id);
+   CREATE TABLE links (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, body TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, expires_at INTEGER);
+   CREATE INDEX links_account ON links(account_id);
+   CREATE INDEX links_object ON links(object_id);`,
+  // 4: Organisationen – Mitglieder, Einladungen, Teams (Bereiche kind 'team' mit org_id), Notfall-Konto
+  `CREATE TABLE orgs (id TEXT PRIMARY KEY, meta TEXT NOT NULL, space_id TEXT NOT NULL, policies TEXT NOT NULL, recovery_account TEXT, created_at INTEGER NOT NULL);
+   CREATE TABLE org_members (org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, role TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (org_id, account_id));
+   CREATE INDEX org_members_account ON org_members(account_id);
+   CREATE TABLE invites (id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, email TEXT NOT NULL, role TEXT NOT NULL, invited_by TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+   CREATE INDEX invites_email ON invites(email);
+   CREATE INDEX invites_org ON invites(org_id);
+   ALTER TABLE spaces ADD COLUMN org_id TEXT;
+   CREATE INDEX spaces_org ON spaces(org_id);`,
 ]
 
-const postgres: string[] = [
+const postgres: (string | undefined)[] = [
   `CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, identity_id TEXT, box_public TEXT, sign_public TEXT, created_at BIGINT NOT NULL);
    CREATE TABLE auth_pending (id TEXT PRIMARY KEY, email TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at BIGINT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0);
    CREATE INDEX auth_pending_expires ON auth_pending(expires_at);
@@ -60,19 +80,51 @@ const postgres: string[] = [
    ALTER TABLE pairing ADD COLUMN account_id TEXT;
    ALTER TABLE pairing ADD COLUMN challenge TEXT;
    ALTER TABLE pairing ADD COLUMN reveal TEXT;`,
+  // 3: Teilen und Links – Freigaben je Mitglied, verschlossener Name, Schlüsselwechsel, Inhalts-Schlüssel je Version
+  `ALTER TABLE spaces ADD COLUMN meta TEXT NOT NULL DEFAULT '';
+   ALTER TABLE spaces ADD COLUMN rotation_due INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE space_members ADD COLUMN grant_json TEXT;
+   ALTER TABLE log ADD COLUMN key_version INTEGER NOT NULL DEFAULT 1;
+   CREATE TABLE object_keys (object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, key_version INTEGER NOT NULL, wrapped_key TEXT NOT NULL, PRIMARY KEY (object_id, key_version));
+   INSERT INTO object_keys (object_id, key_version, wrapped_key) SELECT o.id, s.key_version, o.wrapped_key FROM objects o JOIN spaces s ON s.id = o.space_id;
+   UPDATE log SET key_version = (SELECT s.key_version FROM objects o JOIN spaces s ON s.id = o.space_id WHERE o.id = log.object_id);
+   CREATE TABLE links (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, body TEXT NOT NULL, size INTEGER NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, expires_at BIGINT);
+   CREATE INDEX links_account ON links(account_id);
+   CREATE INDEX links_object ON links(object_id);`,
+  // 4: Organisationen – Mitglieder, Einladungen, Teams (Bereiche kind 'team' mit org_id), Notfall-Konto
+  `CREATE TABLE orgs (id TEXT PRIMARY KEY, meta TEXT NOT NULL, space_id TEXT NOT NULL, policies TEXT NOT NULL, recovery_account TEXT, created_at BIGINT NOT NULL);
+   CREATE TABLE org_members (org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, role TEXT NOT NULL, created_at BIGINT NOT NULL, PRIMARY KEY (org_id, account_id));
+   CREATE INDEX org_members_account ON org_members(account_id);
+   CREATE TABLE invites (id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, email TEXT NOT NULL, role TEXT NOT NULL, invited_by TEXT NOT NULL, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL);
+   CREATE INDEX invites_email ON invites(email);
+   CREATE INDEX invites_org ON invites(org_id);
+   ALTER TABLE spaces ADD COLUMN org_id TEXT;
+   CREATE INDEX spaces_org ON spaces(org_id);`,
 ]
 
-/** Ausstehende Migrationen einspielen; jede in eigener Transaktion */
-export async function migrate(sql: Sql): Promise<number> {
+// 5: Abos und Webhook-Ereignisse des gehosteten Dienstes (Phase 3). Fest auf Nummer 5 gesetzt – 3 und 4 gehören
+// den Phasen 2/4; Lücken überspringt migrate(), ohne sie als erledigt zu vermerken.
+sqlite[4] = `CREATE TABLE subscriptions (account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, tier TEXT NOT NULL, status TEXT NOT NULL, provider TEXT NOT NULL, provider_ref TEXT, renews_at INTEGER, updated_at INTEGER NOT NULL);
+   CREATE TABLE billing_events (provider TEXT NOT NULL, id TEXT NOT NULL, type TEXT NOT NULL, account_id TEXT, received_at INTEGER NOT NULL, PRIMARY KEY (provider, id));`
+postgres[4] = `CREATE TABLE subscriptions (account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, tier TEXT NOT NULL, status TEXT NOT NULL, provider TEXT NOT NULL, provider_ref TEXT, renews_at BIGINT, updated_at BIGINT NOT NULL);
+   CREATE TABLE billing_events (provider TEXT NOT NULL, id TEXT NOT NULL, type TEXT NOT NULL, account_id TEXT, received_at BIGINT NOT NULL, PRIMARY KEY (provider, id));`
+
+// 6: Zeitpunkt des zuletzt angewandten Anbieter-Ereignisses je Abo – ältere Webhooks werden verworfen (S-4)
+sqlite[5] = `ALTER TABLE subscriptions ADD COLUMN event_at INTEGER;`
+postgres[5] = `ALTER TABLE subscriptions ADD COLUMN event_at BIGINT;`
+
+/** Ausstehende Migrationen einspielen; jede in eigener Transaktion. upTo begrenzt die Version (nur für Tests alter Stände) */
+export async function migrate(sql: Sql, upTo = Infinity): Promise<number> {
   const list = sql.dialect === 'sqlite' ? sqlite : postgres
   await sql.run('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at BIGINT NOT NULL)')
   const done = new Set((await sql.all<{ version: number }>('SELECT version FROM schema_migrations')).map((r) => Number(r.version)))
   let applied = 0
   for (let i = 0; i < list.length; i++) {
     const version = i + 1
-    if (done.has(version)) continue
+    if (version > upTo) break
+    if (done.has(version) || list[i] === undefined) continue
     await sql.tx(async (t) => {
-      await t.exec(list[i])
+      await t.exec(list[i]!)
       await t.run('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', [version, Date.now()])
     })
     applied++

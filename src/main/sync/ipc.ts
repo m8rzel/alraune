@@ -7,6 +7,7 @@ import { handle } from '../ipc/handle'
 import type { UiEvent } from '@shared/types'
 import { SyncEngine } from './engine'
 import { printRecoveryKit, recoveryKitHtml } from './recovery-kit'
+import { registerShareIpc } from './share-ipc'
 import { setVaultCipher, testVaultCipher } from './vault'
 
 let engine: SyncEngine | null = null
@@ -87,6 +88,8 @@ export function registerSyncIpc(): void {
   handle('sync.setProject', async (id, on) => e.setProject(id, on))
   handle('sync.now', async () => e.syncNow())
   handle('sync.signOut', async () => e.signOut())
+  // Teilen, Links, Abo, Organisationen (Phase 2–4)
+  registerShareIpc(e)
   // Nur wenn eingerichtet: bei „Nur lokal“ bleibt alles still
   // Gestartet wird mit den übrigen Hintergrunddiensten (sync/starter.ts); beim Beenden Takt und Live-Verbindung schließen
   app.once('before-quit', () => e.stop())

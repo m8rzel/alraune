@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import pg from 'pg'
-import { buildApp } from '../src/app'
+import { buildApp, type AppDeps } from '../src/app'
 import { loadConfig, type Config } from '../src/config'
 import type { Mailer } from '../src/mailer'
 import { openStore } from '../src/store/sql-store'
@@ -12,8 +12,12 @@ export const PG_URL = process.env.ALRAUNE_TEST_PG || ''
 
 export class TestMailer implements Mailer {
   readonly codes = new Map<string, string>()
+  readonly invites: { email: string; invitedBy: string }[] = []
   async sendLoginCode(email: string, code: string): Promise<void> {
     this.codes.set(email, code)
+  }
+  async sendInvite(email: string, invitedBy: string): Promise<void> {
+    this.invites.push({ email, invitedBy })
   }
 }
 
@@ -27,7 +31,7 @@ export interface Harness {
 }
 
 /** eigenes Schema je Harness, damit Postgres-Läufe sich nicht stören */
-async function pgSchemaUrl(): Promise<{ url: string; drop: () => Promise<void> }> {
+export async function pgSchemaUrl(): Promise<{ url: string; drop: () => Promise<void> }> {
   const schema = `t_${randomBytes(6).toString('hex')}`
   const c = new pg.Client({ connectionString: PG_URL })
   await c.connect()
@@ -46,7 +50,7 @@ async function pgSchemaUrl(): Promise<{ url: string; drop: () => Promise<void> }
   }
 }
 
-export async function harness(kind: 'sqlite' | 'postgres', env: Record<string, string> = {}): Promise<Harness> {
+export async function harness(kind: 'sqlite' | 'postgres', env: Record<string, string> = {}, extra: Partial<AppDeps> = {}): Promise<Harness> {
   const config = loadConfig({ RATE_LIMITS: 'false', MAIL_MODE: 'off', AUTH_PEPPER: 'test-pepper', ...env })
   let drop = async (): Promise<void> => {}
   if (kind === 'postgres') {
@@ -60,7 +64,7 @@ export async function harness(kind: 'sqlite' | 'postgres', env: Record<string, s
   const store = await openStore(config)
   const mailer = new TestMailer()
   const clock = { t: Date.parse('2026-12-18T10:00:00Z') }
-  const app = await buildApp({ config, store, mailer, now: () => clock.t })
+  const app = await buildApp({ config, store, mailer, now: () => clock.t, ...extra })
   return {
     app,
     store,

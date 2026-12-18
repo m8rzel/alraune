@@ -21,7 +21,7 @@ const ARRIVED_STATUS = 'stopped'
 /** Nachrichtenarten, die mitgehen; alles andere trägt Pfade oder Gerätebezug */
 const SHARED_KINDS = new Set(['text', 'status', 'error', 'tool_use'])
 /** Aus meta nur diese Felder (der Rest kann Befehle mit Pfaden enthalten) */
-const META_KEYS = ['harness', 'model', 'name']
+const META_KEYS = ['harness', 'model', 'name', 'author', 'author_email']
 
 export function cleanMeta(meta: string): string {
   let o: Record<string, unknown> = {}
@@ -93,6 +93,31 @@ export function collectProject(repo: Repo, projectId: string): SyncRecord[] {
   return out
 }
 
+/**
+ * In geteilten Bereichen trägt jede Nachricht ihren Autor (Konto und E-Mail) in meta, damit sie bei anderen Personen
+ * nicht als deren eigene erscheint. Gestempelt wird lokal, bevor gesendet wird; was schon einen Autor hat, bleibt.
+ * Im privaten Bereich passiert nichts (Prüfsummen aus Phase 1 bleiben gleich).
+ */
+export function stampAuthors(repo: Repo, projectId: string, author: { account: string; email: string }, include: (messageId: string) => boolean = () => true): number {
+  const rows = repo.db
+    .prepare(`SELECT id, meta FROM messages WHERE project_id = ? AND kind IN (${[...SHARED_KINDS].map(() => '?').join(',')})`)
+    .all(projectId, ...SHARED_KINDS) as { id: string; meta: string }[]
+  const upd = repo.db.prepare('UPDATE messages SET meta = ? WHERE id = ?')
+  let n = 0
+  for (const r of rows) {
+    let o: Record<string, unknown>
+    try {
+      o = JSON.parse(r.meta || '{}') as Record<string, unknown>
+    } catch {
+      o = {}
+    }
+    if (o.streaming === true || typeof o.author === 'string' || !include(r.id)) continue
+    upd.run(JSON.stringify({ ...o, author: author.account, author_email: author.email }), r.id)
+    n++
+  }
+  return n
+}
+
 /** Ordner für Projekte, die von einem anderen Gerät kommen (der echte Ordner bleibt dort) */
 export function syncedProjectDir(dataDir: string, projectId: string): string {
   return join(dataDir, 'geteilt', projectId)
@@ -103,7 +128,7 @@ export function syncedProjectDir(dataDir: string, projectId: string): string {
  * übernehmen fertigen Text und Metadaten. Der Status eines Threads bleibt je Gerät: neue Threads kommen angehalten an. Gibt zurück, was sich
  * geändert hat, damit die Oberfläche neu lädt.
  */
-export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord): { projectId: string; threadId?: string; changed: boolean } {
+export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord): { projectId: string; threadId?: string; changed: boolean; orphan?: true } {
   const db = repo.db
   if (r.t === 'project') {
     const v = r.v
@@ -125,7 +150,7 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord): { proje
   }
   if (r.t === 'thread') {
     const v = r.v
-    if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(v.project_id)) return { projectId: v.project_id, changed: false }
+    if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(v.project_id)) return { projectId: v.project_id, changed: false, orphan: true }
     const cur = db.prepare('SELECT updated_at FROM threads WHERE id = ?').get(v.id) as { updated_at: string } | undefined
     if (!cur) {
       db.prepare(
@@ -143,8 +168,8 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord): { proje
   }
   const v = r.v
   if (!SHARED_KINDS.has(v.kind)) return { projectId: v.project_id, changed: false }
-  if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(v.project_id)) return { projectId: v.project_id, changed: false }
-  if (v.thread_id && !db.prepare('SELECT 1 FROM threads WHERE id = ? AND project_id = ?').get(v.thread_id, v.project_id)) return { projectId: v.project_id, changed: false }
+  if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(v.project_id)) return { projectId: v.project_id, changed: false, orphan: true }
+  if (v.thread_id && !db.prepare('SELECT 1 FROM threads WHERE id = ? AND project_id = ?').get(v.thread_id, v.project_id)) return { projectId: v.project_id, changed: false, orphan: true }
   const meta = cleanMeta(v.meta)
   const cur = db.prepare('SELECT project_id, content, meta FROM messages WHERE id = ?').get(v.id) as { project_id: string; content: string; meta: string } | undefined
   if (cur) {
@@ -156,7 +181,9 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord): { proje
     } catch {
       own = {}
     }
-    db.prepare('UPDATE messages SET content = ?, meta = ? WHERE id = ?').run(v.content, JSON.stringify({ ...own, ...(JSON.parse(meta) as object), streaming: false }), v.id)
+    // Ein schon bekannter Autor bleibt: ein anderes Mitglied kann eine Nachricht nicht nachträglich jemand anderem zuschreiben
+    const keep = typeof own.author === 'string' ? { author: own.author, author_email: own.author_email } : {}
+    db.prepare('UPDATE messages SET content = ?, meta = ? WHERE id = ?').run(v.content, JSON.stringify({ ...own, ...(JSON.parse(meta) as object), ...keep, streaming: false }), v.id)
     return { projectId: v.project_id, threadId: v.thread_id ?? undefined, changed: true }
   }
   db.prepare('INSERT INTO messages (id, project_id, thread_id, role, kind, content, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(

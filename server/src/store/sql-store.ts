@@ -1,18 +1,64 @@
 // Gemeinsame Store-Logik für SQLite und Postgres (nur portables SQL: ON CONFLICT, RETURNING).
+import { BillingStore } from './billing-store'
 import { migrate } from './migrations'
 import { openPostgres } from './postgres'
 import { one, type Sql } from './sql'
 import { openSqlite } from './sqlite'
-import type { AccountRow, DeviceRow, LogRow, MembershipRow, ObjectRow, PairingField, PairingRow, PendingRow, SessionLookup, SessionRow, Store } from './types'
+import type { OrgRole, SpaceRole } from '@alraune/protocol'
+import type {
+  AccountRow,
+  DeviceRow,
+  GrantResult,
+  InviteRow,
+  InviteViewRow,
+  LinkRow,
+  LogRow,
+  MemberRow,
+  MembershipRow,
+  ObjectKeyRow,
+  ObjectRow,
+  OrgMemberRow,
+  OrgMembershipRow,
+  OrgRow,
+  PairingField,
+  PairingRow,
+  PendingRow,
+  RotationInput,
+  SessionLookup,
+  SessionRow,
+  SpaceRow,
+  Store,
+  TeamRow,
+} from './types'
 
-const MEMBERSHIP = `SELECT s.id, s.kind, s.created_at, s.key_version, m.role, m.sealed_key, m.key_version AS member_key_version
+const MEMBERSHIP = `SELECT s.id, s.kind, s.created_at, s.key_version, s.meta, s.rotation_due, s.org_id, m.role, m.sealed_key,
+       m.key_version AS member_key_version, m.grant_json,
+       (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count
   FROM spaces s JOIN space_members m ON m.space_id = s.id`
-const LOG_COLS = 'l.seq, l.object_id, l.entry_id, l.body, l.device_id, l.size, l.at'
+const LOG_COLS = 'l.seq, l.object_id, l.entry_id, l.body, l.device_id, l.size, l.at, l.key_version'
+const INVITE_VIEW = `SELECT i.*, g.meta AS org_meta, COALESCE(a.email, '') AS invited_by_email
+  FROM invites i JOIN orgs g ON g.id = i.org_id LEFT JOIN accounts a ON a.id = i.invited_by`
+
+/** Bereichs-Zeile für die Dauer der Transaktion sperren (Postgres; SQLite sperrt mit BEGIN IMMEDIATE ohnehin alles) */
+function lockSpace(t: Sql, id: string): Promise<{ key_version: number } | null> {
+  return one<{ key_version: number }>(t, `SELECT key_version FROM spaces WHERE id = ?${t.dialect === 'postgres' ? ' FOR UPDATE' : ''}`, [id])
+}
+async function ownerCount(t: Sql, spaceId: string): Promise<number> {
+  return Number((await one<{ n: number }>(t, "SELECT COUNT(*) AS n FROM space_members WHERE space_id = ? AND role = 'owner'", [spaceId]))?.n ?? 0)
+}
+/** Mitglied entfernen: rotation_due setzen, wenn noch jemand übrig ist, und seine Links auf Objekte des Bereichs löschen */
+async function dropMember(t: Sql, spaceId: string, accountId: string): Promise<void> {
+  await t.run('DELETE FROM space_members WHERE space_id = ? AND account_id = ?', [spaceId, accountId])
+  await t.run('UPDATE spaces SET rotation_due = 1 WHERE id = ? AND EXISTS (SELECT 1 FROM space_members WHERE space_id = ?)', [spaceId, spaceId])
+  await t.run('DELETE FROM links WHERE account_id = ? AND object_id IN (SELECT id FROM objects WHERE space_id = ?)', [accountId, spaceId])
+}
 
 export class SqlStore implements Store {
   readonly kind: 'sqlite' | 'postgres'
+  readonly billing: BillingStore
   constructor(private readonly sql: Sql) {
     this.kind = sql.dialect
+    this.billing = new BillingStore(sql)
   }
 
   close(): Promise<void> {
@@ -108,9 +154,15 @@ export class SqlStore implements Store {
   }
 
   // ---------- Bereiche ----------
-  createSpace(s: { id: string; kind: string; accountId: string; sealedKey: string; now: number }): Promise<'created' | 'exists'> {
+  createSpace(s: { id: string; kind: string; accountId: string; sealedKey: string; now: number; meta?: string; orgId?: string | null }): Promise<'created' | 'exists'> {
     return this.sql.tx(async (t) => {
-      const n = await t.run('INSERT INTO spaces (id, kind, created_at, key_version) VALUES (?, ?, ?, 1) ON CONFLICT (id) DO NOTHING', [s.id, s.kind, s.now])
+      const n = await t.run('INSERT INTO spaces (id, kind, created_at, key_version, meta, org_id) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT (id) DO NOTHING', [
+        s.id,
+        s.kind,
+        s.now,
+        s.meta ?? '',
+        s.orgId ?? null,
+      ])
       if (n === 0) return 'exists'
       await t.run('INSERT INTO space_members (space_id, account_id, role, sealed_key, key_version) VALUES (?, ?, ?, ?, 1)', [s.id, s.accountId, 'owner', s.sealedKey])
       return 'created'
@@ -134,14 +186,20 @@ export class SqlStore implements Store {
   }
 
   // ---------- Objekte und Log ----------
-  async createObject(o: Omit<ObjectRow, 'deleted'>): Promise<'created' | 'exists' | 'conflict'> {
-    const n = await this.sql.run(
-      'INSERT INTO objects (id, space_id, kind, wrapped_key, meta, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT (id) DO NOTHING',
-      [o.id, o.space_id, o.kind, o.wrapped_key, o.meta, o.created_at],
-    )
-    if (n > 0) return 'created'
-    const e = await this.getObject(o.id)
-    return e && e.space_id === o.space_id && e.kind === o.kind ? 'exists' : 'conflict'
+  createObject(o: Omit<ObjectRow, 'deleted'>): Promise<'created' | 'exists' | 'conflict'> {
+    return this.sql.tx(async (t) => {
+      const n = await t.run(
+        'INSERT INTO objects (id, space_id, kind, wrapped_key, meta, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT (id) DO NOTHING',
+        [o.id, o.space_id, o.kind, o.wrapped_key, o.meta, o.created_at],
+      )
+      if (n > 0) {
+        // Inhalts-Schlüssel gehört zur aktuellen Version des Bereichs
+        await t.run('INSERT INTO object_keys (object_id, key_version, wrapped_key) SELECT ?, key_version, ? FROM spaces WHERE id = ?', [o.id, o.wrapped_key, o.space_id])
+        return 'created'
+      }
+      const e = await one<ObjectRow>(t, 'SELECT * FROM objects WHERE id = ?', [o.id])
+      return e && e.space_id === o.space_id && e.kind === o.kind ? 'exists' : 'conflict'
+    })
   }
   getObject(id: string): Promise<ObjectRow | null> {
     return one<ObjectRow>(this.sql, 'SELECT * FROM objects WHERE id = ?', [id])
@@ -159,11 +217,17 @@ export class SqlStore implements Store {
     entries: { id: string; body: string; size: number }[],
     now: number,
     quotaBytes = 0,
-  ): Promise<number[] | 'quota'> {
+    keyVersion: number | null = null,
+  ): Promise<number[] | 'quota' | 'version'> {
     return this.sql.tx(async (t) => {
       // Postgres: Anhänge hintereinander festschreiben, damit seq in Festschreib-Reihenfolge steigt und der Feed nichts überspringt.
       // Dieselbe Sperre macht die Kontingent-Prüfung unten frei von Wettläufen (SQLite: BEGIN IMMEDIATE).
       if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
+      // Schlüssel-Version: Schlüsselwechsel und Verschieben nehmen dieselbe Sperre, die Version ist also bis zum Ende fest
+      const cur = await one<{ key_version: number }>(t, 'SELECT s.key_version FROM objects o JOIN spaces s ON s.id = o.space_id WHERE o.id = ?', [objectId])
+      if (!cur) throw new Error('Objekt fehlt beim Anhängen')
+      const version = Number(cur.key_version)
+      if (keyVersion !== null && keyVersion !== version) return 'version'
       if (quotaBytes > 0) {
         // nur neue Einträge zählen; bereits vorhandene (idempotente Wiederholung) kosten nichts
         const ids = entries.map((e) => e.id)
@@ -191,8 +255,8 @@ export class SqlStore implements Store {
       for (const e of entries) {
         const r = await one<{ seq: number }>(
           t,
-          'INSERT INTO log (object_id, entry_id, body, device_id, size, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (object_id, entry_id) DO NOTHING RETURNING seq',
-          [objectId, e.id, e.body, deviceId, e.size, now],
+          'INSERT INTO log (object_id, entry_id, body, device_id, size, at, key_version) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (object_id, entry_id) DO NOTHING RETURNING seq',
+          [objectId, e.id, e.body, deviceId, e.size, now, version],
         )
         const seq = r ?? (await one<{ seq: number }>(t, 'SELECT seq FROM log WHERE object_id = ? AND entry_id = ?', [objectId, e.id]))
         if (!seq) throw new Error('Log-Eintrag fehlt nach dem Anhängen')
@@ -261,7 +325,309 @@ export class SqlStore implements Store {
     await this.sql.run('DELETE FROM auth_pending WHERE expires_at <= ?', [now])
     await this.sql.run('DELETE FROM pairing WHERE expires_at <= ?', [now])
     await this.sql.run('DELETE FROM sessions WHERE expires_at <= ?', [now])
+    await this.sql.run('DELETE FROM links WHERE expires_at IS NOT NULL AND expires_at <= ?', [now])
+    await this.sql.run('DELETE FROM invites WHERE expires_at <= ?', [now])
   }
+
+  // ---------- Teilen ----------
+  findAccountByEmail(email: string): Promise<AccountRow | null> {
+    return one<AccountRow>(this.sql, 'SELECT * FROM accounts WHERE email = ?', [email])
+  }
+  getSpace(id: string): Promise<SpaceRow | null> {
+    return one<SpaceRow>(this.sql, 'SELECT id, kind, created_at, key_version, meta, rotation_due, org_id FROM spaces WHERE id = ?', [id])
+  }
+  listMembers(spaceId: string): Promise<MemberRow[]> {
+    return this.sql.all<MemberRow>(
+      `SELECT m.account_id, a.email, m.role, m.key_version, m.grant_json, a.identity_id, a.box_public, a.sign_public
+       FROM space_members m JOIN accounts a ON a.id = m.account_id WHERE m.space_id = ? ORDER BY a.email, m.account_id`,
+      [spaceId],
+    )
+  }
+  grantMember(m: { spaceId: string; accountId: string; role: SpaceRole; sealedKey: string; keyVersion: number; grantJson: string }): Promise<GrantResult> {
+    return this.sql.tx(async (t) => {
+      const sp = await lockSpace(t, m.spaceId)
+      if (!sp) return 'not_found'
+      if (Number(sp.key_version) !== m.keyVersion) return 'version'
+      const before = await one<{ role: string }>(t, 'SELECT role FROM space_members WHERE space_id = ? AND account_id = ?', [m.spaceId, m.accountId])
+      if (before?.role === 'owner' && m.role !== 'owner' && (await ownerCount(t, m.spaceId)) <= 1) return 'last_owner'
+      await t.run(
+        `INSERT INTO space_members (space_id, account_id, role, sealed_key, key_version, grant_json) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (space_id, account_id) DO UPDATE SET role = excluded.role, sealed_key = excluded.sealed_key, key_version = excluded.key_version, grant_json = excluded.grant_json`,
+        [m.spaceId, m.accountId, m.role, m.sealedKey, m.keyVersion, m.grantJson],
+      )
+      return before ? 'updated' : 'created'
+    })
+  }
+  removeMember(spaceId: string, accountId: string): Promise<'ok' | 'not_found' | 'last_owner'> {
+    return this.sql.tx(async (t) => {
+      if (!(await lockSpace(t, spaceId))) return 'not_found'
+      const m = await one<{ role: string }>(t, 'SELECT role FROM space_members WHERE space_id = ? AND account_id = ?', [spaceId, accountId])
+      if (!m) return 'not_found'
+      if (m.role === 'owner' && (await ownerCount(t, spaceId)) <= 1) return 'last_owner'
+      await dropMember(t, spaceId, accountId)
+      return 'ok'
+    })
+  }
+  rotateSpace(r: RotationInput): Promise<'ok' | 'version' | 'members' | 'objects'> {
+    return this.sql.tx(async (t) => {
+      // dieselbe Sperre wie beim Anhängen: kein Eintrag rutscht mit der alten Version hinter den Wechsel
+      if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
+      const sp = await lockSpace(t, r.spaceId)
+      if (!sp || Number(sp.key_version) + 1 !== r.keyVersion) return 'version'
+      const current = await t.all<{ account_id: string; role: string }>('SELECT account_id, role FROM space_members WHERE space_id = ?', [r.spaceId])
+      const given = new Map(r.members.map((m) => [m.accountId, m]))
+      if (given.size !== r.members.length || given.size !== current.length) return 'members'
+      for (const c of current) if (given.get(c.account_id)?.role !== c.role) return 'members'
+      const objs = await t.all<{ id: string }>('SELECT id FROM objects WHERE space_id = ?', [r.spaceId])
+      const keys = new Map(r.objects.map((o) => [o.id, o.wrappedKey]))
+      if (keys.size !== r.objects.length || keys.size !== objs.length || objs.some((o) => !keys.has(o.id))) return 'objects'
+      await t.run('UPDATE spaces SET key_version = ?, rotation_due = 0 WHERE id = ?', [r.keyVersion, r.spaceId])
+      for (const m of r.members)
+        await t.run('UPDATE space_members SET sealed_key = ?, key_version = ?, grant_json = ? WHERE space_id = ? AND account_id = ?', [
+          m.sealedKey,
+          r.keyVersion,
+          m.grantJson,
+          r.spaceId,
+          m.accountId,
+        ])
+      for (const o of r.objects) {
+        await t.run('UPDATE objects SET wrapped_key = ? WHERE id = ?', [o.wrappedKey, o.id])
+        await t.run(
+          'INSERT INTO object_keys (object_id, key_version, wrapped_key) VALUES (?, ?, ?) ON CONFLICT (object_id, key_version) DO UPDATE SET wrapped_key = excluded.wrapped_key',
+          [o.id, r.keyVersion, o.wrappedKey],
+        )
+      }
+      return 'ok'
+    })
+  }
+  getObjectKeys(objectId: string): Promise<ObjectKeyRow[]> {
+    return this.sql.all<ObjectKeyRow>('SELECT object_id, key_version, wrapped_key FROM object_keys WHERE object_id = ? ORDER BY key_version', [objectId])
+  }
+  moveObject(m: { objectId: string; toSpace: string; wrappedKey: string; keyVersion: number }): Promise<'ok' | 'version' | 'history' | 'not_found'> {
+    return this.sql.tx(async (t) => {
+      if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
+      const o = await one<{ space_id: string }>(t, 'SELECT space_id FROM objects WHERE id = ?', [m.objectId])
+      const target = await lockSpace(t, m.toSpace)
+      if (!o || !target) return 'not_found'
+      if (Number(target.key_version) !== m.keyVersion) return 'version'
+      const from = await lockSpace(t, o.space_id)
+      // Der Inhalts-Schlüssel wird nur neu gewickelt. Einträge unter älteren Schlüsseln (vor einem Schlüsselwechsel)
+      // ließen sich danach nicht mehr öffnen – solche Objekte werden nicht verschoben.
+      const old = await one<{ n: number }>(t, 'SELECT COUNT(*) AS n FROM log WHERE object_id = ? AND key_version <> ?', [m.objectId, Number(from?.key_version ?? 0)])
+      if (Number(old?.n ?? 0) > 0) return 'history'
+      await t.run('UPDATE objects SET space_id = ?, wrapped_key = ? WHERE id = ?', [m.toSpace, m.wrappedKey, m.objectId])
+      await t.run('DELETE FROM object_keys WHERE object_id = ?', [m.objectId])
+      await t.run('INSERT INTO object_keys (object_id, key_version, wrapped_key) VALUES (?, ?, ?)', [m.objectId, m.keyVersion, m.wrappedKey])
+      await t.run('UPDATE log SET key_version = ? WHERE object_id = ?', [m.keyVersion, m.objectId])
+      return 'ok'
+    })
+  }
+
+  // ---------- Links ----------
+  async createLink(l: LinkRow): Promise<'created' | 'conflict'> {
+    const n = await this.sql.run(
+      'INSERT INTO links (id, account_id, object_id, body, size, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING',
+      [l.id, l.account_id, l.object_id, l.body, l.size, l.created_at, l.updated_at, l.expires_at],
+    )
+    return n > 0 ? 'created' : 'conflict'
+  }
+  getLink(id: string): Promise<LinkRow | null> {
+    return one<LinkRow>(this.sql, 'SELECT * FROM links WHERE id = ?', [id])
+  }
+  listLinks(accountId: string): Promise<LinkRow[]> {
+    return this.sql.all<LinkRow>('SELECT * FROM links WHERE account_id = ? ORDER BY created_at, id', [accountId])
+  }
+  async updateLink(id: string, accountId: string, body: string, size: number, expiresAt: number | null | undefined, now: number): Promise<boolean> {
+    const n =
+      expiresAt === undefined
+        ? await this.sql.run('UPDATE links SET body = ?, size = ?, updated_at = ? WHERE id = ? AND account_id = ?', [body, size, now, id, accountId])
+        : await this.sql.run('UPDATE links SET body = ?, size = ?, updated_at = ?, expires_at = ? WHERE id = ? AND account_id = ?', [body, size, now, expiresAt, id, accountId])
+    return n > 0
+  }
+  async deleteLink(id: string, accountId: string): Promise<boolean> {
+    return (await this.sql.run('DELETE FROM links WHERE id = ? AND account_id = ?', [id, accountId])) > 0
+  }
+  publicLink(id: string): Promise<{ body: string; expires_at: number | null; policies: string | null } | null> {
+    return one(
+      this.sql,
+      `SELECT l.body, l.expires_at, g.policies FROM links l
+       JOIN objects o ON o.id = l.object_id
+       JOIN space_members m ON m.space_id = o.space_id AND m.account_id = l.account_id
+       JOIN spaces s ON s.id = o.space_id
+       LEFT JOIN orgs g ON g.id = s.org_id
+       WHERE l.id = ?`,
+      [id],
+    )
+  }
+
+  // ---------- Organisationen ----------
+  createOrg(o: { id: string; meta: string; spaceId: string; sealedKey: string; accountId: string; policies: string; now: number }): Promise<'created' | 'exists'> {
+    return this.sql.tx(async (t) => {
+      const n = await t.run('INSERT INTO orgs (id, meta, space_id, policies, recovery_account, created_at) VALUES (?, ?, ?, ?, NULL, ?) ON CONFLICT (id) DO NOTHING', [
+        o.id,
+        o.meta,
+        o.spaceId,
+        o.policies,
+        o.now,
+      ])
+      if (n === 0) return 'exists'
+      const s = await t.run("INSERT INTO spaces (id, kind, created_at, key_version, meta, org_id) VALUES (?, 'org', ?, 1, ?, ?) ON CONFLICT (id) DO NOTHING", [
+        o.spaceId,
+        o.now,
+        o.meta,
+        o.id,
+      ])
+      if (s === 0) throw new SpaceTaken()
+      await t.run("INSERT INTO space_members (space_id, account_id, role, sealed_key, key_version) VALUES (?, ?, 'owner', ?, 1)", [o.spaceId, o.accountId, o.sealedKey])
+      await t.run("INSERT INTO org_members (org_id, account_id, role, created_at) VALUES (?, ?, 'owner', ?)", [o.id, o.accountId, o.now])
+      return 'created'
+    }).catch((e: unknown) => {
+      if (e instanceof SpaceTaken) return 'exists' as const
+      throw e
+    })
+  }
+  getOrg(id: string): Promise<OrgRow | null> {
+    return one<OrgRow>(this.sql, 'SELECT * FROM orgs WHERE id = ?', [id])
+  }
+  listOrgs(accountId: string): Promise<OrgMembershipRow[]> {
+    return this.sql.all<OrgMembershipRow>('SELECT g.*, m.role FROM orgs g JOIN org_members m ON m.org_id = g.id WHERE m.account_id = ? ORDER BY g.created_at, g.id', [accountId])
+  }
+  async getOrgRole(orgId: string, accountId: string): Promise<OrgRole | null> {
+    return (await one<{ role: OrgRole }>(this.sql, 'SELECT role FROM org_members WHERE org_id = ? AND account_id = ?', [orgId, accountId]))?.role ?? null
+  }
+  listOrgMembers(orgId: string): Promise<OrgMemberRow[]> {
+    return this.sql.all<OrgMemberRow>(
+      `SELECT m.account_id, a.email, m.role, a.identity_id, a.box_public, a.sign_public,
+              CASE WHEN EXISTS (SELECT 1 FROM space_members sm JOIN orgs g ON g.space_id = sm.space_id WHERE g.id = m.org_id AND sm.account_id = m.account_id) THEN 1 ELSE 0 END AS in_space
+       FROM org_members m JOIN accounts a ON a.id = m.account_id WHERE m.org_id = ? ORDER BY m.created_at, a.email`,
+      [orgId],
+    )
+  }
+  async orgOwners(orgId: string): Promise<string[]> {
+    return (await this.sql.all<{ account_id: string }>("SELECT account_id FROM org_members WHERE org_id = ? AND role = 'owner' ORDER BY account_id", [orgId])).map((r) => r.account_id)
+  }
+  async countOrgMembers(orgId: string): Promise<number> {
+    return Number((await one<{ n: number }>(this.sql, 'SELECT COUNT(*) AS n FROM org_members WHERE org_id = ?', [orgId]))?.n ?? 0)
+  }
+  async updateOrg(id: string, patch: { meta?: string; policies?: string }): Promise<void> {
+    if (patch.meta !== undefined) await this.sql.run('UPDATE orgs SET meta = ? WHERE id = ?', [patch.meta, id])
+    if (patch.policies !== undefined) await this.sql.run('UPDATE orgs SET policies = ? WHERE id = ?', [patch.policies, id])
+  }
+  setOrgMemberRole(orgId: string, accountId: string, role: OrgRole): Promise<'ok' | 'not_found' | 'last_owner'> {
+    return this.sql.tx(async (t) => {
+      const m = await one<{ role: string }>(t, 'SELECT role FROM org_members WHERE org_id = ? AND account_id = ?', [orgId, accountId])
+      if (!m) return 'not_found'
+      if (m.role === 'owner' && role !== 'owner' && (await orgOwnerCount(t, orgId)) <= 1) return 'last_owner'
+      await t.run('UPDATE org_members SET role = ? WHERE org_id = ? AND account_id = ?', [role, orgId, accountId])
+      return 'ok'
+    })
+  }
+  removeOrgMember(orgId: string, accountId: string): Promise<string[] | 'not_found' | 'last_owner'> {
+    return this.sql.tx(async (t) => {
+      const m = await one<{ role: string }>(t, 'SELECT role FROM org_members WHERE org_id = ? AND account_id = ?', [orgId, accountId])
+      if (!m) return 'not_found'
+      if (m.role === 'owner' && (await orgOwnerCount(t, orgId)) <= 1) return 'last_owner'
+      await t.run('DELETE FROM org_members WHERE org_id = ? AND account_id = ?', [orgId, accountId])
+      const spaces = await t.all<{ id: string }>(
+        'SELECT s.id FROM spaces s JOIN space_members m ON m.space_id = s.id WHERE s.org_id = ? AND m.account_id = ? ORDER BY s.id',
+        [orgId, accountId],
+      )
+      for (const s of spaces) {
+        // war es der letzte owner eines Team-Bereichs, bleibt der Bereich ohne owner – Org-admins verwalten ihn weiter
+        await dropMember(t, s.id, accountId)
+      }
+      return spaces.map((s) => s.id)
+    })
+  }
+  async createInvite(i: InviteRow): Promise<void> {
+    await this.sql.run('INSERT INTO invites (id, org_id, email, role, invited_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+      i.id,
+      i.org_id,
+      i.email,
+      i.role,
+      i.invited_by,
+      i.created_at,
+      i.expires_at,
+    ])
+  }
+  getInvite(id: string): Promise<InviteRow | null> {
+    return one<InviteRow>(this.sql, 'SELECT * FROM invites WHERE id = ?', [id])
+  }
+  listOrgInvites(orgId: string, now: number): Promise<InviteViewRow[]> {
+    return this.sql.all<InviteViewRow>(`${INVITE_VIEW} WHERE i.org_id = ? AND i.expires_at > ? ORDER BY i.created_at, i.id`, [orgId, now])
+  }
+  listInvitesForEmail(email: string, now: number): Promise<InviteViewRow[]> {
+    return this.sql.all<InviteViewRow>(`${INVITE_VIEW} WHERE i.email = ? AND i.expires_at > ? ORDER BY i.created_at, i.id`, [email, now])
+  }
+  async deleteInvite(id: string): Promise<boolean> {
+    return (await this.sql.run('DELETE FROM invites WHERE id = ?', [id])) > 0
+  }
+  acceptInvite(id: string, accountId: string, now: number): Promise<boolean> {
+    return this.sql.tx(async (t) => {
+      const i = await one<InviteRow>(t, 'DELETE FROM invites WHERE id = ? AND expires_at > ? RETURNING *', [id, now])
+      if (!i) return false
+      await t.run('INSERT INTO org_members (org_id, account_id, role, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (org_id, account_id) DO NOTHING', [
+        i.org_id,
+        accountId,
+        i.role,
+        now,
+      ])
+      return true
+    })
+  }
+  createTeam(tm: { orgId: string; spaceId: string; sealedKey: string; meta: string; accountId: string; now: number }): Promise<'created' | 'exists'> {
+    return this.createSpace({ id: tm.spaceId, kind: 'team', accountId: tm.accountId, sealedKey: tm.sealedKey, now: tm.now, meta: tm.meta, orgId: tm.orgId })
+  }
+  listTeams(orgId: string): Promise<TeamRow[]> {
+    return this.sql.all<TeamRow>(
+      `SELECT s.id, s.meta, (SELECT COUNT(*) FROM space_members m WHERE m.space_id = s.id) AS member_count
+       FROM spaces s WHERE s.org_id = ? AND s.kind = 'team' ORDER BY s.created_at, s.id`,
+      [orgId],
+    )
+  }
+  deleteTeam(orgId: string, spaceId: string): Promise<'ok' | 'not_found' | 'not_empty'> {
+    return this.sql.tx(async (t) => {
+      const s = await one<{ id: string }>(t, "SELECT id FROM spaces WHERE id = ? AND org_id = ? AND kind = 'team'", [spaceId, orgId])
+      if (!s) return 'not_found'
+      const n = await one<{ n: number }>(t, 'SELECT COUNT(*) AS n FROM objects WHERE space_id = ?', [spaceId])
+      if (Number(n?.n ?? 0) > 0) return 'not_empty'
+      await t.run('DELETE FROM spaces WHERE id = ?', [spaceId])
+      return 'ok'
+    })
+  }
+  setRecovery(orgId: string, identity: { id: string; boxPublic: string; signPublic: string }, now: number): Promise<{ accountId: string; removedFrom: string[] }> {
+    const accountId = `org-recovery:${orgId}`
+    return this.sql.tx(async (t) => {
+      const a = await one<AccountRow>(t, 'SELECT * FROM accounts WHERE id = ?', [accountId])
+      let removedFrom: string[] = []
+      if (!a) {
+        // Pseudo-Konto: die „E-Mail“ ist keine Adresse (kein @) – anmelden lässt sich damit niemand
+        await t.run('INSERT INTO accounts (id, email, identity_id, box_public, sign_public, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
+          accountId,
+          accountId,
+          identity.id,
+          identity.boxPublic,
+          identity.signPublic,
+          now,
+        ])
+      } else if (a.identity_id !== identity.id || a.box_public !== identity.boxPublic || a.sign_public !== identity.signPublic) {
+        // ersetzte Notfall-Identität: aus allen Bereichen nehmen, die Schlüssel müssen dort gewechselt werden
+        const spaces = await t.all<{ space_id: string }>('SELECT space_id FROM space_members WHERE account_id = ? ORDER BY space_id', [accountId])
+        for (const s of spaces) await dropMember(t, s.space_id, accountId)
+        removedFrom = spaces.map((s) => s.space_id)
+        await t.run('UPDATE accounts SET identity_id = ?, box_public = ?, sign_public = ? WHERE id = ?', [identity.id, identity.boxPublic, identity.signPublic, accountId])
+      }
+      await t.run('UPDATE orgs SET recovery_account = ? WHERE id = ?', [accountId, orgId])
+      return { accountId, removedFrom }
+    })
+  }
+}
+
+/** Bereichs-ID der neuen Organisation ist schon vergeben (Transaktion zurückrollen) */
+class SpaceTaken extends Error {}
+
+async function orgOwnerCount(t: Sql, orgId: string): Promise<number> {
+  return Number((await one<{ n: number }>(t, "SELECT COUNT(*) AS n FROM org_members WHERE org_id = ? AND role = 'owner'", [orgId]))?.n ?? 0)
 }
 
 const PAIRING_COLS: Record<PairingField, string> = { challenge: 'challenge', reveal: 'reveal', answer: 'answer' }

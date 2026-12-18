@@ -1,8 +1,10 @@
-// Sync-Server für Alraune (Phase 1): REST unter /v1 und Live-Meldungen unter /v1/live, wie in
-// packages/protocol/src/wire.ts beschrieben. Der Server sieht nie Klartext-Inhalte: body, meta, wrappedKey,
+// Sync-Server für Alraune: REST unter /v1 und Live-Meldungen unter /v1/live, wie in
+// packages/protocol/src/wire.ts (Phase 1) und wire-share.ts (Teilen, Links, Organisationen) beschrieben. Der Server sieht nie Klartext-Inhalte: body, meta, wrappedKey,
 // sealedKey und sealed sind für ihn undurchsichtige Zeichenketten, von denen nur die Länge geprüft wird.
-import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import websocket from '@fastify/websocket'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import {
   PAIRING_TTL_MS,
@@ -23,17 +25,50 @@ import {
   type ObjectKind,
   type PairingAnswer,
   type PairingNonce,
-  type ObjectWire,
   type ServerInfo,
   type SpaceKind,
   type SpaceRole,
+  type SpaceShareInfo,
   type SpaceWire,
 } from '@alraune/protocol'
+import { LimitChecker } from './billing/limits'
 import { isEmailAllowed, type Config } from './config'
+import {
+  HttpError,
+  ID,
+  EMAIL,
+  bodyOf,
+  capRole,
+  conflict,
+  forbidden,
+  id,
+  intParam,
+  invalid,
+  iso,
+  isoReq,
+  key32,
+  limited,
+  notFound,
+  objectWire,
+  oneOf,
+  sha256,
+  str,
+  token32,
+  unauth,
+  type Body,
+  type Ctx,
+  type LimitsHook,
+  type RouteContext,
+} from './http'
 import { LiveHub } from './live'
 import type { Mailer } from './mailer'
+import { registerOrgRoutes } from './org-routes'
 import { RateLimiter } from './ratelimit'
+import { registerBillingRoutes } from './routes/billing'
+import { parseGrant, registerShareRoutes } from './share-routes'
 import type { AccountRow, DeviceRow, LogRow, MembershipRow, ObjectRow, PairingField, Store } from './store/types'
+
+export { HttpError, limitReached, type LimitKind, type LimitsHook } from './http'
 
 export const CODE_TTL_MS = 15 * 60_000
 export const CODE_MAX_ATTEMPTS = 5
@@ -45,15 +80,14 @@ const FEED_MAX = 500
 const FEED_DEFAULT = 200
 const APPEND_MAX_ENTRIES = 500
 const WRITE_ROLES: SpaceRole[] = ['owner', 'admin', 'editor']
-const SPACE_KINDS: SpaceKind[] = ['private', 'shared', 'team', 'org']
+/** über POST /v1/spaces; Team- und Org-Bereiche entstehen nur über /v1/orgs */
+const SPACE_KINDS: SpaceKind[] = ['private', 'shared']
 const OBJECT_KINDS: ObjectKind[] = ['project', 'thread', 'chat', 'artifact']
-const ID = /^[A-Za-z0-9_-]{1,128}$/
 const PAIRING_ID = /^[A-Za-z0-9_-]{22}$/
 /** 32 Byte base64url ohne Auffüllung */
 const NONCE = /^[A-Za-z0-9_-]{43}$/
 /** Steuerzeichen (C0 und DEL) haben in Gerätenamen nichts zu suchen */
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export interface AppDeps {
   config: Config
@@ -63,76 +97,19 @@ export interface AppDeps {
   now?: () => number
   /** Fastify-Logger; Standard: aus */
   logger?: boolean | object
+  /** Grenzen der Stufen (nur HOSTED=true wirksam); Standard: aus Konfiguration und Store */
+  limits?: LimitChecker
+  /** Nur für Tests: Haken für Teilen/Orgs ersetzen (Standard: aus limits abgeleitet) */
+  shareLimits?: LimitsHook
+  /** Ordner der Web-Ansicht für Links (Standard: server/web neben src/ bzw. dist/) */
+  webDir?: string
 }
 
-interface Ctx {
-  accountId: string
-  deviceId: string | null
-  tokenHash: string
-}
 
 declare module 'fastify' {
   interface FastifyRequest {
     ctx: Ctx | null
   }
-}
-
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: NonNullable<ErrorWire['code']>,
-    message: string,
-  ) {
-    super(message)
-  }
-}
-const invalid = (msg: string): HttpError => new HttpError(400, 'invalid', msg)
-const notFound = (msg = 'Nicht gefunden'): HttpError => new HttpError(404, 'not_found', msg)
-const forbidden = (msg = 'Keine Berechtigung'): HttpError => new HttpError(403, 'forbidden', msg)
-const conflict = (msg: string): HttpError => new HttpError(409, 'conflict', msg)
-const limited = (): HttpError => new HttpError(429, 'limit', 'Zu viele Anfragen – bitte kurz warten')
-const unauth = (msg = 'Nicht angemeldet'): HttpError => new HttpError(401, 'auth', msg)
-
-const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex')
-const token32 = (): string => randomBytes(32).toString('base64url')
-const iso = (ms: number | null): string | null => (ms === null || ms === undefined ? null : new Date(Number(ms)).toISOString())
-const isoReq = (ms: number): string => new Date(Number(ms)).toISOString()
-
-// ---------- Eingaben prüfen ----------
-type Body = Record<string, unknown>
-function bodyOf(req: FastifyRequest): Body {
-  const b = req.body
-  if (!b || typeof b !== 'object' || Array.isArray(b)) throw invalid('JSON-Objekt erwartet')
-  return b as Body
-}
-function str(b: Body, key: string, max = 1024): string {
-  const v = b[key]
-  if (typeof v !== 'string' || v.length === 0) throw invalid(`Feld „${key}“ fehlt oder ist leer`)
-  if (v.length > max) throw invalid(`Feld „${key}“ ist zu lang`)
-  return v
-}
-function id(v: unknown, what: string): string {
-  if (typeof v !== 'string' || !ID.test(v)) throw invalid(`Ungültige ${what}`)
-  return v
-}
-function oneOf<T extends string>(v: unknown, list: readonly T[], what: string): T {
-  if (typeof v !== 'string' || !list.includes(v as T)) throw invalid(`Ungültiger ${what}`)
-  return v as T
-}
-function intParam(v: unknown, def: number, min: number, max: number): number {
-  if (v === undefined || v === '') return def
-  const n = Number(v)
-  if (!Number.isSafeInteger(n) || n < min) throw invalid('Ungültige Zahl in der Anfrage')
-  return Math.min(n, max)
-}
-function key32(v: string, what: string): void {
-  let ok = false
-  try {
-    ok = unb64(v).length === 32
-  } catch {
-    ok = false
-  }
-  if (!ok) throw invalid(`${what} ist kein gültiger Schlüssel`)
 }
 
 // ---------- Umwandlung Zeile → Wire ----------
@@ -142,22 +119,17 @@ const accountWire = (a: AccountRow): Account => ({
   identity: a.identity_id && a.box_public && a.sign_public ? { id: a.identity_id, boxPublic: a.box_public, signPublic: a.sign_public } : null,
 })
 const deviceWire = (d: DeviceRow): DeviceWire => ({ id: d.id, name: d.name, certificate: d.certificate, createdAt: isoReq(d.created_at), lastSeenAt: iso(d.last_seen_at) })
-const spaceWire = (m: MembershipRow): SpaceWire => ({
+const spaceWire = (m: MembershipRow): SpaceWire & SpaceShareInfo => ({
   id: m.id,
   kind: m.kind,
   role: m.role,
   sealedKey: m.sealed_key,
   keyVersion: Number(m.member_key_version),
   createdAt: isoReq(m.created_at),
-})
-const objectWire = (o: ObjectRow): ObjectWire => ({
-  id: o.id,
-  space: o.space_id,
-  kind: o.kind,
-  wrappedKey: o.wrapped_key,
-  meta: o.meta,
-  createdAt: isoReq(o.created_at),
-  deleted: Boolean(Number(o.deleted)),
+  meta: m.meta ?? '',
+  grant: parseGrant(m.grant_json),
+  memberCount: Number(m.member_count),
+  org: m.org_id ?? null,
 })
 const logWire = (l: LogRow): LogEntryWire => ({
   seq: Number(l.seq),
@@ -167,6 +139,7 @@ const logWire = (l: LogRow): LogEntryWire => ({
   device: l.device_id,
   size: Number(l.size),
   at: isoReq(l.at),
+  keyVersion: Number(l.key_version),
 })
 
 /** vertraut den ersten n Stationen (Gegenstelle und n−1 Einträge aus X-Forwarded-For von hinten) */
@@ -183,6 +156,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const now = deps.now ?? Date.now
   const limiter = new RateLimiter(config.rateLimits, now)
   const hub = new LiveHub()
+  const limits = deps.limits ?? new LimitChecker({ hosted: config.hosted, plans: config.billing.plans, store })
+  // Zähler für Grenzen, deren Tabellen Teilen/Orgs anlegen
+  limits.setCounter('links', async (accountId) => (await store.listLinks(accountId)).length)
+  limits.setCounter('seats', async (_accountId, orgId) => (orgId ? await store.countOrgMembers(orgId) : 0))
+  // Stufe einer Organisation = Stufe ihres zahlenden Kontos (des Anlegenden bzw. eines owners)
+  const orgPayer = async (orgId: string): Promise<string | null> => (await store.orgOwners(orgId))[0] ?? null
+  const shareLimits: LimitsHook = deps.shareLimits ?? {
+    check: (accountId, kind, scopeId) => limits.check(accountId, kind, scopeId),
+    async orgTier(orgId) {
+      const payer = await orgPayer(orgId)
+      return payer ? (await limits.effective(payer)).tier : 'free'
+    },
+    async seats(orgId) {
+      const payer = await orgPayer(orgId)
+      return payer ? (await limits.limitsOf(payer)).seats : null
+    }
+  }
 
   const app = Fastify({
     bodyLimit: config.bodyLimit,
@@ -262,10 +252,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (Buffer.byteLength(v, 'utf8') > config.maxEntryBytes) throw new HttpError(413, 'limit', `Feld „${key}“ ist zu groß`)
     return v
   }
+  /** wirksame Rolle (S-2): in Org-Bereichen gedeckelt durch die aktuelle Org-Rolle */
+  async function effectiveRole(space: { org_id: string | null }, role: SpaceRole, accountId: string): Promise<SpaceRole> {
+    if (!space.org_id) return role
+    return capRole(role, space.org_id, await store.getOrgRole(space.org_id, accountId))
+  }
+  async function withEffectiveRole(m: MembershipRow, accountId: string): Promise<MembershipRow> {
+    const role = await effectiveRole(m, m.role, accountId)
+    return role === m.role ? m : { ...m, role }
+  }
   async function membership(spaceId: string, accountId: string): Promise<MembershipRow> {
     const m = await store.getMembership(spaceId, accountId)
     if (!m) throw notFound('Bereich nicht gefunden') // Nicht-Mitglieder erfahren nicht, ob es ihn gibt
-    return m
+    return withEffectiveRole(m, accountId)
   }
   /** neue, noch ungebundene Sitzung (15 Minuten bis zur Geräte-Registrierung) */
   async function newSession(accountId: string, issuedByDevice: string | null): Promise<string> {
@@ -401,6 +400,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (typeof b.proof !== 'string' || b.proof.length === 0 || b.proof.length > 200 || !(await verifyDeviceBindProof(cert.device, bearerToken(req), b.proof)))
       throw forbidden('Gerätenachweis fehlt oder ist ungültig')
     if (c.deviceId && c.deviceId !== cert.device) throw forbidden('Diese Anmeldung gehört schon zu einem anderen Gerät')
+    // neues Gerät: Grenze der Stufe (bekannte Geräte dürfen sich immer wieder anmelden)
+    if (!(await store.getDevice(cert.device))) await limits.check(c.accountId, 'devices')
     const t = now()
     const certificate = JSON.stringify(cert)
     const row: DeviceRow = { id: cert.device, account_id: c.accountId, name: cert.name, certificate, created_at: t, last_seen_at: t, revoked_at: null }
@@ -432,7 +433,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   })
 
   // ---------- Bereiche ----------
-  app.get('/v1/spaces', { preHandler: requireAuth }, async (req) => (await store.listMemberships(ctx(req).accountId)).map(spaceWire))
+  app.get('/v1/spaces', { preHandler: requireAuth }, async (req) => {
+    const accountId = ctx(req).accountId
+    const [list, orgs] = await Promise.all([store.listMemberships(accountId), store.listOrgs(accountId)])
+    const orgRoles = new Map(orgs.map((o) => [o.id, o.role]))
+    return list.map((m) => spaceWire({ ...m, role: capRole(m.role, m.org_id, m.org_id ? (orgRoles.get(m.org_id) ?? null) : null) }))
+  })
 
   app.post('/v1/spaces', { preHandler: requireAuth }, async (req, reply) => {
     const c = ctx(req)
@@ -440,10 +446,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const spaceId = id(b.id, 'Bereichs-ID')
     const kind = oneOf(b.kind, SPACE_KINDS, 'Bereichstyp')
     const sealedKey = opaque(b, 'sealedKey')
-    const r = await store.createSpace({ id: spaceId, kind, accountId: c.accountId, sealedKey, now: now() })
+    // verschlossener Name: bei geteilten Bereichen Pflicht, bei privaten leer
+    const meta = kind === 'shared' ? opaque(b, 'meta') : ''
+    const r = await store.createSpace({ id: spaceId, kind, accountId: c.accountId, sealedKey, now: now(), meta })
     const m = await store.getMembership(spaceId, c.accountId)
     if (r === 'exists' && !m) throw conflict('Bereichs-ID ist schon vergeben')
-    return reply.status(r === 'created' ? 201 : 200).send(spaceWire(m!))
+    return reply.status(r === 'created' ? 201 : 200).send(spaceWire(await withEffectiveRole(m!, c.accountId)))
   })
 
   app.get<{ Params: { space: string } }>('/v1/spaces/:space', { preHandler: requireAuth }, async (req) =>
@@ -477,7 +485,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const o = await store.getObject(objectId)
     const m = o ? await store.getMembership(o.space_id, accountId) : null
     if (!o || !m) throw notFound('Objekt nicht gefunden')
-    return { o, m }
+    return { o, m: await withEffectiveRole(m, accountId) }
   }
 
   app.post<{ Params: { id: string } }>('/v1/objects/:id/log', { preHandler: requireAuth }, async (req) => {
@@ -493,8 +501,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const body = opaque(eb, 'body')
       return { id: id(eb.id, 'Eintrags-ID'), body, size: Buffer.byteLength(body, 'utf8') }
     })
-    const seqs = await store.appendLog(o.id, c.deviceId, entries, now(), config.quotaBytes)
+    // ohne keyVersion (Phase-1-Clients) gilt die aktuelle Version des Bereichs
+    let keyVersion: number | null = null
+    if (b.keyVersion !== undefined && b.keyVersion !== null) {
+      if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Ungültige Schlüssel-Version')
+      keyVersion = b.keyVersion as number
+    }
+    const quota = await limits.storageQuota(o.space_id, config.quotaBytes)
+    const seqs = await store.appendLog(o.id, c.deviceId, entries, now(), quota.bytes, keyVersion)
+    if (seqs === 'quota' && quota.error) throw quota.error
     if (seqs === 'quota') throw new HttpError(413, 'limit', 'Speicherkontingent ist erschöpft – der Bereich kann nicht weiter wachsen')
+    if (seqs === 'version') throw conflict('Der Schlüssel des Bereichs wurde gewechselt – bitte neu abgleichen und mit der aktuellen Version verschließen')
     hub.notify(await store.memberAccounts(o.space_id), Math.max(...seqs))
     return { seqs }
   })
@@ -518,6 +535,28 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const objects = (await store.getObjects([...new Set(entries.map((e) => e.object))])).map(objectWire)
     return { entries, objects, last: entries.length ? entries[entries.length - 1].seq : after, more } satisfies FeedPage
   })
+
+  await registerBillingRoutes(app, { config, store, limits, hub, now, requireAuth })
+  // ---------- Teilen, Links, Organisationen ----------
+  const rc: RouteContext = {
+    config,
+    store,
+    mailer,
+    hub,
+    now,
+    limits: shareLimits,
+    webDir: deps.webDir ?? resolve(dirname(fileURLToPath(import.meta.url)), '../web'),
+    requireAuth,
+    ctx,
+    rate,
+    ip,
+    opaque,
+    membership,
+    objectFor,
+    effectiveRole,
+  }
+  registerShareRoutes(app, rc)
+  registerOrgRoutes(app, rc)
 
   // ---------- Kopplung ----------
   // Alle Aufrufe angemeldet und nur für das Konto, das die Kopplung angelegt hat. Fremde Konten bekommen 404 –

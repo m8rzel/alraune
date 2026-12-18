@@ -34,6 +34,7 @@ import type { ProjectToolsApi } from './api/project-tools'
 import type { ReviewApi } from './api/review'
 import type { SearchApi } from './api/search'
 import type { SyncApi } from './api/sync'
+import type { ShareApi } from './api/share'
 import type { UiApi } from './api/ui'
 
 export interface ThreadDetail {
@@ -80,7 +81,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi {
   'app.info': () => AppInfo
 
   'projects.list': () => Project[]

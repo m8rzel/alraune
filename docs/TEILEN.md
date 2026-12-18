@@ -49,7 +49,7 @@ Größe der Einträge, Zeitpunkte. Keine Titel, keine Inhalte, keine Pfade. Der 
 - Der Laufstatus eines Threads bleibt auf dem Gerät, auf dem er läuft.
 - Bei jedem Abgleich wird jeder Datensatz eines Projekts geprüft; bei sehr großen Projekten kostet das spürbar Zeit.
 
-## Bezahlmodell (geplant, Phase 3)
+## Bezahlmodell (Phase 3)
 
 Begrenzt wird nur beim gehosteten Dienst, nie im Code: Selbst betrieben gibt es alles. Stufen Free, Pro, Team, Enterprise;
 Preise stehen in der Konfiguration des Dienstes. Zahlungsanbieter hinter einer Schnittstelle, getestet nur gegen eine Attrappe.
@@ -63,8 +63,11 @@ App und Protokoll-Paket: Apache 2.0 (`LICENSE`, `packages/protocol/LICENSE`). Se
 | Phase | Inhalt | Stand |
 |---|---|---|
 | 1 | Schlüssel, Abgleich für eine Person, Server im Docker, Speicherort-Einstellung | gebaut |
-| 2 | Teilen mit Personen und per Link (Schlüssel nach `#`), Sicherheitscode | offen |
-| 3 | Gehostete Stufen, Abo-Seite, Zahlungsattrappe | offen |
-| 4 | Organisationen: Rollen, Teams, Einladen, Entfernen mit Schlüsselwechsel | offen |
+| 2 | Teilen mit Personen und per Link (Schlüssel nach `#`), Sicherheitscode | gebaut |
+| 3 | Gehostete Stufen, Abo-Seite, Zahlungsattrappe (Stripe nur hinter Schnittstelle, ohne Konto) | gebaut |
+| 4 | Organisationen: Rollen, Teams, Einladen, Entfernen mit Schlüsselwechsel, Notfall-Zugang, Richtlinien | gebaut |
+
+Offen: Projekt per Oberfläche in eine Organisation verschieben (nur über die Schnittstelle), Notfall-Wörter als PDF und
+Wiederherstellen in der App, Anzeige des Autors an fremden Nachrichten.
 
 Die Kryptografie ist **noch nicht extern geprüft**.

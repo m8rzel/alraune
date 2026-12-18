@@ -1,8 +1,8 @@
 // Einstellungen → Speicherort & Schlüssel: wo Geteiltes liegt (Nur lokal / Eigener Server / gehostete Cloud),
 // Anmeldung, Personen-Schlüssel (Wiederherstellung, Kopplung), Geräte und welche Projekte abgeglichen werden.
 // „Nur lokal“ ist der Standard: dann gibt es hier nichts weiter zu tun und keine Verbindung.
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Check, Cloud, Copy, FileDown, HardDrive, KeyRound, Laptop, Link2, RefreshCw, Server, Trash2 } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Cloud, Copy, FileDown, HardDrive, KeyRound, Laptop, Link2, RefreshCw, Server, Trash2 } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
 import type { StorageMode, SyncStatus } from '@shared/api/sync'
 import { act, invoke, useApi } from '../../lib/api'
@@ -11,6 +11,7 @@ import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { confirmDialog } from '../controls'
 import { Button, ProjectIcon, Spinner, Switch, inputCls, textareaCls } from '../ui'
+import { WordCheck, WordGrid } from './RecoveryWords'
 
 function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -152,22 +153,9 @@ function SignIn({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   )
 }
 
-/** Drei zufällige Stellen zum Abfragen */
-function pickCheck(): number[] {
-  const all = Array.from({ length: 24 }, (_, i) => i)
-  for (let i = all.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[all[i], all[j]] = [all[j], all[i]]
-  }
-  return all.slice(0, 3).sort((a, b) => a - b)
-}
-
 function KeySetup({ onChange }: { onChange: () => void }) {
   const [words, setWords] = useState<string[] | null>(null)
   const [checking, setChecking] = useState(false)
-  const [answers, setAnswers] = useState<Record<number, string>>({})
-  const check = useMemo(() => (checking ? pickCheck() : []), [checking])
-  const [busy, setBusy] = useState(false)
   // Verlassen der Seite verwirft den noch nicht bestätigten Schlüssel
   useEffect(() => () => void invoke('sync.cancelKey').catch(() => undefined), [])
 
@@ -193,49 +181,22 @@ function KeySetup({ onChange }: { onChange: () => void }) {
 
   if (checking)
     return (
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={async (e) => {
-          e.preventDefault()
-          setBusy(true)
-          const r = await act('sync.confirmKey', Object.fromEntries(check.map((i) => [i, answers[i] ?? ''])))
-          setBusy(false)
+      <WordCheck
+        onBack={() => setChecking(false)}
+        onConfirm={async (check) => {
+          const r = await act('sync.confirmKey', check)
           if (r) {
             toast.success('Schlüssel eingerichtet')
             onChange()
           }
+          return !!r
         }}
-      >
-        <span className="text-[13.5px] text-text2">Zur Kontrolle: Welche Wörter stehen an diesen Stellen?</span>
-        <div className="flex flex-wrap gap-2">
-          {check.map((i) => (
-            <label key={i} className="flex items-center gap-2 text-[13px]">
-              <span className="w-6 text-right text-muted">{i + 1}.</span>
-              <input className={cx(inputCls, 'w-[150px] font-mono')} value={answers[i] ?? ''} onChange={(e) => setAnswers({ ...answers, [i]: e.target.value })} spellCheck={false} autoComplete="off" />
-            </label>
-          ))}
-        </div>
-        <div className="flex gap-2">
-          <Button type="submit" variant="primary" disabled={busy || check.some((i) => !answers[i]?.trim())}>
-            {busy ? <Spinner /> : <Check size={14} />} Bestätigen
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => setChecking(false)}>
-            Wörter noch einmal zeigen
-          </Button>
-        </div>
-      </form>
+      />
     )
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-line2 bg-surface p-3 @[520px]:grid-cols-3" aria-label="Wiederherstellungs-Wörter">
-        {words.map((w, i) => (
-          <span key={i} className="flex gap-2 py-0.5 font-mono text-[13px]">
-            <span className="w-5 text-right text-faint">{i + 1}</span>
-            {w}
-          </span>
-        ))}
-      </div>
+      <WordGrid words={words} />
       <p className="rounded-lg bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-text2">
         Ohne diese Wörter und ohne ein eingerichtetes Gerät sind deine Daten auf dem Server verloren – niemand kann sie wiederherstellen. Dein Gerät speichert die Wörter nicht.
       </p>

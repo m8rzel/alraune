@@ -1,0 +1,395 @@
+// Teilen-Dialog am Projekt: Person per E-Mail hinzufügen (Sicherheitscode vergleichen → Rolle → teilen),
+// Mitglieder (Rolle ändern, entfernen), Lese-Links (Momentaufnahme) anlegen, kopieren, aktualisieren, löschen.
+// Ohne eingerichteten Speicherort/Schlüssel nur ein Hinweis mit Weg in die Einstellungen.
+import { useState } from 'react'
+import { Copy, Link2, LogOut, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react'
+import { PRODUCT_NAME } from '@shared/brand'
+import type { ProjectShare, ShareLink, ShareMember, ShareRole } from '@shared/api/share'
+import { useApi } from '../../lib/api'
+import { cx } from '../../lib/format'
+import { useStore } from '../../lib/store'
+import { toast } from '../../lib/toast'
+import { Select, confirmDialog } from '../controls'
+import { Button, IconButton, Modal, Spinner, inputCls } from '../ui'
+import { NeedsSetup, SafetyCode, SafetyStatus } from './parts'
+import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
+import { ASSIGNABLE_ROLES, EXPIRY_OPTIONS, ROLE_HINTS, ROLE_LABELS, canEditMember, canManage, dateText, expiryDays, expiryText, type ExpiryChoice } from './shareModel'
+
+const roleOptions = ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], description: ROLE_HINTS[r] }))
+/** Besitzer können die Rolle Besitzer weitergeben (sonst kommt ein alleiniger Besitzer nie aus dem Projekt) */
+const ownerRoleOptions: { value: ShareRole; label: string; description: string }[] = [
+  ...roleOptions,
+  { value: 'owner', label: ROLE_LABELS.owner, description: 'Verwaltet alles, auch andere Besitzer.' }
+]
+
+/** Knopf im Projektkopf; im schmalen Kopf nur das Symbol */
+export function ShareButton({ projectId, compact }: { projectId: string; compact?: boolean }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button
+        aria-label="Teilen"
+        title="Teilen"
+        className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
+        onClick={() => setOpen(true)}
+      >
+        <Users size={15} strokeWidth={1.8} className="flex-none" />
+        {!compact && <span className="hidden @[560px]:inline">Teilen</span>}
+      </button>
+      {open && <ShareDialog projectId={projectId} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+export function ShareDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const s = useStore()
+  const name = s.projects.find((p) => p.id === projectId)?.name
+  const sync = useSyncReady()
+  return (
+    <Modal title={name ? `„${name}“ teilen` : 'Projekt teilen'} onClose={onClose} width={600}>
+      <div className="@container flex flex-col gap-5 pb-1">
+        {!sync.loaded ? <Spinner /> : !sync.ready ? <NeedsSetup /> : <ShareBody projectId={projectId} onClose={onClose} />}
+      </div>
+    </Modal>
+  )
+}
+
+function ShareBody({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const share = useApi('share.get', [projectId], onShareEvent)
+  const d = share.data ?? null
+  // Die Aufrufe liefern den neuen Stand mit; neu geladen wird trotzdem, damit nichts Veraltetes stehen bleibt
+  const update = () => share.reload()
+  if (share.error && !d) return <span className="text-[13.5px] text-text2">{share.error}</span>
+  if (!d) return <Spinner />
+  const manage = canManage(d.myRole)
+  return (
+    <>
+      {manage && <AddPerson projectId={projectId} onShared={update} />}
+      <Members share={d} onChange={update} onLeft={onClose} />
+      {manage && <Links share={d} onChange={() => share.reload()} />}
+    </>
+  )
+}
+
+function SectionTitle({ children }: { children: string }) {
+  return <h3 className="m-0 text-[13px] font-medium text-muted">{children}</h3>
+}
+
+// ---------------------------------------------------------------- Person hinzufügen
+
+function AddPerson({ projectId, onShared }: { projectId: string; onShared: (s: ProjectShare | undefined) => void }) {
+  const call = useShareAct()
+  const [email, setEmail] = useState('')
+  const [found, setFound] = useState<{ email: string; safetyCode: string } | null>(null)
+  const [notFound, setNotFound] = useState<string | null>(null)
+  const [matched, setMatched] = useState(false)
+  const [role, setRole] = useState<ShareRole>('viewer')
+  const [busy, setBusy] = useState(false)
+  const reset = () => {
+    setEmail('')
+    setFound(null)
+    setNotFound(null)
+    setMatched(false)
+    setRole('viewer')
+  }
+
+  if (!found)
+    return (
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const addr = email.trim()
+          setBusy(true)
+          setNotFound(null)
+          const r = await call('share.lookup', addr)
+          setBusy(false)
+          if (r === null) setNotFound(addr)
+          else if (r) {
+            setFound(r)
+            setMatched(false)
+          }
+        }}
+      >
+        <SectionTitle>Person hinzufügen</SectionTitle>
+        <div className="flex gap-2">
+          <input className={inputCls} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" aria-label="E-Mail-Adresse" />
+          <Button type="submit" variant="primary" disabled={busy || !email.includes('@')}>
+            {busy ? <Spinner /> : <UserPlus size={14} />} Weiter
+          </Button>
+        </div>
+        {notFound && (
+          <span className="text-[12.5px] leading-relaxed text-text2">
+            Unter {notFound} gibt es noch kein eingerichtetes Konto. Bitte die Person, {PRODUCT_NAME} zu öffnen und unter Einstellungen → Speicherort & Schlüssel denselben Speicherort
+            einzurichten.
+          </span>
+        )}
+      </form>
+    )
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-line2 p-3.5">
+      <SectionTitle>{`Mit ${found.email} teilen`}</SectionTitle>
+      <div className="flex flex-col gap-2">
+        <span className="text-[13px] leading-relaxed text-text2">
+          Vergleicht diesen Sicherheitscode außerhalb der App, z. B. am Telefon oder persönlich. Nur wenn er bei euch beiden gleich ist, teilst du wirklich mit dieser Person.
+        </span>
+        <SafetyCode code={found.safetyCode} className="rounded-lg bg-raised px-3 py-2" />
+        {!matched ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={() => setMatched(true)}>
+              Code stimmt
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                reset()
+                toast.info('Abgebrochen – bei abweichendem Code nicht teilen')
+              }}
+            >
+              Stimmt nicht – abbrechen
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
+            <Select label="Rolle" value={role} onChange={setRole} options={roleOptions} width={300} className="@[480px]:max-w-[220px]" />
+            <div className="flex gap-2">
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  // Der eben verglichene Code geht mit: nur wenn er noch passt, wird geteilt und die Person als bestätigt gemerkt
+                  const r = await call('share.add', projectId, found.email, role, found.safetyCode)
+                  if (r) {
+                    toast.success(`Mit ${found.email} geteilt`)
+                    reset()
+                  }
+                  setBusy(false)
+                  onShared(r)
+                }}
+              >
+                {busy ? <Spinner /> : null} Teilen
+              </Button>
+              <Button variant="ghost" onClick={reset}>
+                Abbrechen
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- Mitglieder
+
+function Members({ share, onChange, onLeft }: { share: ProjectShare; onChange: (s: ProjectShare | undefined) => void; onLeft: () => void }) {
+  const call = useShareAct()
+  const s = useStore()
+  const me = share.members.find((m) => m.self)
+  return (
+    <div className="flex flex-col gap-2">
+      <SectionTitle>Personen mit Zugriff</SectionTitle>
+      {share.rotationDue && (
+        <span className="rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] leading-relaxed text-text2">
+          Nach dem Entfernen wird der Schlüssel des Projekts gewechselt. Das läuft von selbst, sobald ein berechtigtes Gerät online ist.
+        </span>
+      )}
+      {share.members.length === 0 ? (
+        <span className="text-[13px] text-muted">Noch mit niemandem geteilt.</span>
+      ) : (
+        <div className="flex flex-col">
+          {share.members.map((m) => (
+            <MemberRow key={m.account} m={m} share={share} onChange={onChange} />
+          ))}
+        </div>
+      )}
+      {me && me.role !== 'owner' && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="self-start"
+          onClick={async () => {
+            const ok = await confirmDialog('Das Projekt bleibt als Kopie auf diesem Gerät, wird aber nicht mehr abgeglichen. Neues siehst du danach nicht mehr.', {
+              title: 'Projekt verlassen?',
+              confirmLabel: 'Verlassen',
+              danger: true
+            })
+            if (ok && (await call('share.leave', share.projectId))) {
+              toast.success('Projekt verlassen')
+              s.reloadProjects()
+              onLeft()
+            }
+          }}
+        >
+          <LogOut size={13} /> Projekt verlassen
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function MemberRow({ m, share, onChange }: { m: ShareMember; share: ProjectShare; onChange: (s: ProjectShare | undefined) => void }) {
+  const call = useShareAct()
+  const [busy, setBusy] = useState(false)
+  const editable = canEditMember(share.myRole, m)
+  return (
+    <div className="flex flex-col gap-2 border-b border-line-soft py-2.5 last:border-0 @[480px]:flex-row @[480px]:items-start @[480px]:gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="truncate text-[14px]">
+          {m.email}
+          {m.self && <span className="ml-2 text-[12px] text-muted">du</span>}
+        </span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {!m.self && <SafetyStatus code={m.safetyCode} verified={m.verified} onVerify={() => call('share.verify', m.account, m.safetyCode ?? '').then(() => onChange(undefined))} />}
+          {m.awaitingKey && <span className="text-[12px] text-muted">Wartet auf Schlüssel</span>}
+        </span>
+      </div>
+      <div className="flex flex-none items-center gap-1">
+        {editable ? (
+          <Select
+            size="sm"
+            label={`Rolle von ${m.email}`}
+            value={m.role}
+            options={share.myRole === 'owner' ? ownerRoleOptions : roleOptions}
+            width={300}
+            disabled={busy}
+            onChange={async (role) => {
+              setBusy(true)
+              onChange(await call('share.setRole', share.projectId, m.account, role))
+              setBusy(false)
+            }}
+          />
+        ) : (
+          <span className="px-2 text-[13px] text-text2">{ROLE_LABELS[m.role]}</span>
+        )}
+        {editable && (
+          <IconButton
+            label={`${m.email} entfernen`}
+            disabled={busy}
+            onClick={async () => {
+              const ok = await confirmDialog(
+                <>
+                  <strong>{m.email}</strong> verliert den Zugriff. Was die Person schon gesehen hat, bleibt bei ihr. Neues sieht sie nicht mehr.
+                </>,
+                { title: 'Person entfernen?', confirmLabel: 'Entfernen', danger: true }
+              )
+              if (!ok) return
+              setBusy(true)
+              onChange(await call('share.remove', share.projectId, m.account))
+              setBusy(false)
+            }}
+          >
+            <Trash2 size={14} />
+          </IconButton>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- Links
+
+function Links({ share, onChange }: { share: ProjectShare; onChange: () => void }) {
+  const call = useShareAct()
+  const [expiry, setExpiry] = useState<ExpiryChoice>('7')
+  const [busy, setBusy] = useState(false)
+  const [fresh, setFresh] = useState<Record<string, ShareLink>>({})
+  const links = share.links.map((l) => fresh[l.id] ?? l)
+  return (
+    <div className="flex flex-col gap-2">
+      <SectionTitle>Lese-Links</SectionTitle>
+      <span className="text-[12.5px] leading-relaxed text-muted">
+        Ein Link ist eine Momentaufnahme: Er zeigt den Stand beim Anlegen oder letzten Aktualisieren. Jeder, der die Adresse hat, kann ihn lesen – ohne Konto.
+      </span>
+      {links.length > 0 && (
+        <div className="flex flex-col">
+          {links.map((l) => (
+            <LinkRow
+              key={l.id}
+              l={l}
+              onRefreshed={(n) => setFresh({ ...fresh, [n.id]: n })}
+              onDeleted={onChange}
+            />
+          ))}
+        </div>
+      )}
+      <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
+        <Select label="Ablauf des Links" value={expiry} onChange={setExpiry} options={EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : `Läuft nach ${o.days === 1 ? 'einem Tag' : `${o.days} Tagen`} ab` }))} className="@[480px]:max-w-[240px]" />
+        <Button
+          disabled={busy}
+          className="self-start @[480px]:self-auto"
+          onClick={async () => {
+            setBusy(true)
+            const r = await call('share.linkCreate', share.projectId, expiryDays(expiry))
+            setBusy(false)
+            if (r) {
+              setFresh({ ...fresh, [r.id]: r })
+              if (r.url) void navigator.clipboard.writeText(r.url).then(() => toast.success('Link angelegt und kopiert'))
+              onChange()
+            }
+          }}
+        >
+          {busy ? <Spinner /> : <Link2 size={14} />} Link anlegen
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l: ShareLink) => void; onDeleted: () => void }) {
+  const call = useShareAct()
+  const [busy, setBusy] = useState(false)
+  const expired = expiryText(l.expiresAt) === 'Abgelaufen'
+  return (
+    <div className="flex flex-col gap-1.5 border-b border-line-soft py-2.5 last:border-0">
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px]">
+        <span className="text-text2">Stand vom {dateText(l.updatedAt)}</span>
+        <span className={cx(expired ? 'text-danger' : 'text-muted')}>{expiryText(l.expiresAt)}</span>
+      </span>
+      {l.url ? (
+        <input readOnly className={cx(inputCls, 'h-8 font-mono text-[12px]')} value={l.url} aria-label="Adresse des Links" onFocus={(e) => e.currentTarget.select()} />
+      ) : (
+        <span className="text-[12.5px] text-muted">Die Adresse kennt nur das Gerät, auf dem der Link angelegt wurde.</span>
+      )}
+      <div className="flex flex-wrap gap-1">
+        {l.url && (
+          <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(l.url ?? '').then(() => toast.success('Link kopiert'))}>
+            <Copy size={13} /> Kopieren
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            const r = await call('share.linkRefresh', l.id)
+            setBusy(false)
+            if (r) {
+              onRefreshed(r)
+              toast.success('Momentaufnahme aktualisiert – die Adresse bleibt gleich')
+            }
+          }}
+        >
+          <RefreshCw size={13} className={busy ? 'animate-spin' : undefined} /> Aktualisieren
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={async () => {
+            const ok = await confirmDialog('Wer die Adresse hat, kann den Link danach nicht mehr öffnen.', { title: 'Link löschen?', confirmLabel: 'Löschen', danger: true })
+            if (ok && (await call('share.linkDelete', l.id))) {
+              toast.success('Link gelöscht')
+              onDeleted()
+            }
+          }}
+        >
+          <Trash2 size={13} /> Löschen
+        </Button>
+      </div>
+    </div>
+  )
+}

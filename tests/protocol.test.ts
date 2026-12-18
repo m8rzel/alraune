@@ -125,10 +125,16 @@ describe('Geräte, Kopplung, Sicherheitscode', () => {
   })
 
   test('Sicherheitscode: symmetrisch, 12 Fünfergruppen, je Paar verschieden', async () => {
-    const [a, b, c] = await Promise.all([1, 2, 3].map(async () => b64((await deriveIdentity((await createRecovery()).entropy)).signPublic)))
+    const keys = async () => {
+      const i = await deriveIdentity((await createRecovery()).entropy)
+      return { signPublic: b64(i.signPublic), boxPublic: b64(i.boxPublic) }
+    }
+    const [a, b, c] = await Promise.all([keys(), keys(), keys()])
     const ab = await safetyCode(a, b)
     expect(ab).toBe(await safetyCode(b, a))
     expect(ab).toMatch(/^(\d{5} ){11}\d{5}$/)
     expect(ab).not.toBe(await safetyCode(a, c))
+    // Untergeschobener Box-Schlüssel bei echtem Signatur-Schlüssel ändert den Code
+    expect(await safetyCode(a, { ...b, boxPublic: c.boxPublic })).not.toBe(ab)
   })
 })

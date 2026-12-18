@@ -147,9 +147,60 @@ Bekannte Grenzen von Phase 1:
 - Nach dem Entfernen eines Geräts gibt es keinen Wechsel des Raum-Schlüssels. Der kommt mit Phase 4.
 - Eine Prüfung durch Dritte steht aus.
 
+## Teilen, Links, Organisationen (Phase 2–4)
+
+Bausteine bleiben libsodium; nichts selbst erfunden.
+
+- **Bereich**: eigener zufälliger Bereichs-Schlüssel (32 Byte) mit Version. Jedes Mitglied bekommt ihn als
+  `MemberGrant`: mit `crypto_box_seal` an seinen Box-Schlüssel verschlossen und vom Aussteller signiert über
+  `alraune-grant-v1\n` + Bereich + Konto + Rolle + Version + BLAKE2b-256(sealedKey). Der Server prüft die Signatur, kann
+  sie aber nicht fälschen.
+- **Annahme einer Freigabe** (`keyring.acceptGrant`): Signatur gültig, für genau dieses Konto, diesen Bereich und diese
+  Version, und der Aussteller ist man selbst, eine per Sicherheitscode bestätigte Person oder für diesen Bereich auf
+  diesem Gerät festgehalten. Festgehalten wird der Aussteller der ersten angenommenen Freigabe (wie beim ersten
+  SSH-Kontakt). Was der Server als „Admin“ meldet, zählt nie. Ein Schlüsselwechsel von einem anderen Aussteller wird
+  erst nach dem Code-Vergleich mit ihm angenommen.
+- **Objekte**: Inhalts-Schlüssel je Projekt, mit dem Bereichs-Schlüssel gewickelt; beim Wechsel bekommt jedes Objekt einen
+  neuen Inhalts-Schlüssel, der die bisherigen Versionen mitträgt (alte Einträge bleiben lesbar).
+- **Schlüsselwechsel** nach Entfernen oder Verlassen: neue Version, Freigaben nur an verbleibende Mitglieder. Verschlüsselt
+  wird nur an Schlüssel, die dieses Gerät kennt (selbst freigegeben oder per Code bestätigt, Signatur- und Box-Schlüssel);
+  meldet der Server eine unbekannte oder geänderte Identität, bricht der Wechsel ab.
+- **Sicherheitscode** (v2): aus Signatur- und Box-Schlüssel beider Personen; ein später ausgetauschter Box-Schlüssel wird
+  bei jeder Freigabe abgelehnt (bekannte Identitäten auf dem Gerät). „Teilen“ und „Code stimmt“ schicken den angezeigten Code mit; passt
+  die Identität, die der Server dann liefert, nicht mehr dazu, wird nicht geteilt.
+- **Links**: eigener Zufallsschlüssel, nur im Fragment der Adresse (`#…`), AAD `link/<id>`. Grenze: Die Leseseite liefert
+  der Server aus; ein böswilliger Betreiber könnte eine Fassung ausliefern, die den Fragment-Schlüssel abgreift. Das ist
+  die Grenze jeder E2E-Web-Ansicht. Wer das nicht will, teilt mit Personen statt per Link.
+- **Organisationen**: Org-Bereich plus Team-Bereiche wie oben. Neue Mitglieder bekommen Schlüssel automatisch von einem
+  Admin-Gerät – mit „Sicherheitscode Pflicht“ erst nach bestätigtem Code. Der Server kann diese Regel nicht abschwächen:
+  das Gerät hält sie selbst fest (Standard: an).
+- **Notfall-Zugang**: 24 eigene Wörter je Organisation, abgeleitete Identität als Pseudo-Konto `org-recovery:<org>`
+  (nicht anmeldbar). Die Wörter liegen nach dem Einrichten nirgends.
+- **Fremde Bereiche** legen sich nie auf ein schon vorhandenes lokales Projekt (sonst ließe sich ein verlassenes, privat
+  weitergeführtes Projekt abziehen).
+
+Bekannte Grenzen von Phase 2–4:
+
+- Erster Kontakt ist Vertrauen beim ersten Mal: Wer den Code nicht vergleicht, kann einer untergeschobenen Person teilen.
+  Die App fragt den Vergleich vor jedem Teilen ab.
+- Autorenangaben an Nachrichten sind nicht signiert; ein Mitglied mit Schreibrecht kann sie fälschen.
+- Projekt-Anweisungen gehen mit; ein Mitglied mit Schreibrecht kann damit die Anweisungen ändern, unter denen der Agent
+  eines anderen Mitglieds läuft. Vorsicht bei Personen, denen man nicht traut.
+- Zwischen Entfernen und Schlüsselwechsel schreiben andere Geräte noch mit der alten Version, bis ein Admin-Gerät online ist.
+- Nach einem Schlüsselwechsel lässt sich ein Projekt nicht mehr verschieben (Server: 409 `history`).
+- Notfall-Identität einer Organisation: Admin-Geräte außer dem, das sie eingerichtet hat, übernehmen sie beim ersten Mal
+  so, wie der Server sie meldet (Vertrauen beim ersten Mal). Besser wäre eine vom Besitzer signierte Notfall-Identität.
+- Ein privates Projekt folgt einem Umzug in einen anderen Bereich nur, wenn sein Inhalts-Schlüssel gleich bleibt (so
+  verschiebt ein eigenes Gerät). Wer den privaten Inhalts-Schlüssel nicht kennt – auch ein Mitglied eines fremden
+  Bereichs zusammen mit dem Server –, kann kein privates Projekt in seinen Bereich ziehen.
+- Der Sicherheitscode (v2) umfasst Signatur- und Box-Schlüssel beider Personen.
+
 ## Tests
 
 - `tests/protocol.test.ts`: Testvektor, Rundläufe, Tippfehler, Manipulation, falsche Person, Geräte-Zertifikat,
   Kopplungs-Code und Sicherheitscode
 - `tests/sync-records.test.ts`: was mitgeht, ohne Pfade; Ankunft ohne Doppel; Neueres gewinnt
 - `tests/sync-e2e.test.ts`: zwei Testinstanzen mit eigenem Datenordner gegen einen echten Server
+- `tests/share-unit.test.ts`: Freigaben (fremd, manipuliert, falsche Version/Konto, erster Kontakt), Wechsel, Links
+- `tests/share-e2e.test.ts`: zwei Personen gegen einen echten Server – Code-Bindung, Teilen, Nachladen der Geschichte,
+  Autoren, Link, Leserolle, Entfernen mit Wechsel, Organisation mit Code-Pflicht

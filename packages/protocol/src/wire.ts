@@ -59,9 +59,19 @@ export interface ObjectWire {
   deleted: boolean
 }
 
-/** POST /v1/objects/:id/log { entries } → { seqs } */
-export interface LogAppend { entries: { id: string; body: string }[] }
-export interface LogEntryWire { seq: number; object: string; id: string; body: string; device: string | null; size: number; at: string }
+/** POST /v1/objects/:id/log { entries, keyVersion? } → { seqs } (ohne keyVersion gilt die aktuelle) */
+export interface LogAppend { entries: { id: string; body: string }[]; keyVersion?: number }
+export interface LogEntryWire {
+  seq: number
+  object: string
+  id: string
+  body: string
+  device: string | null
+  size: number
+  at: string
+  /** Version des Inhalts-Schlüssels, mit dem der Eintrag verschlossen ist (wire-share.ts) */
+  keyVersion: number
+}
 
 /** GET /v1/feed?after=<seq>&limit=<n> – alle neuen Einträge aus allen erreichbaren Objekten, aufsteigend nach seq */
 export interface FeedPage { entries: LogEntryWire[]; objects: ObjectWire[]; last: number; more: boolean }

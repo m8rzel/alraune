@@ -17,6 +17,7 @@ import { ArtifactLinkProvider } from '../../lib/artifactLinks'
 import { ThreadsTab } from './ThreadsTab'
 import { ThreadView } from './ThreadView'
 import { ContentPanel, ShowContentButton } from './ContentPanel'
+import { ShareButton } from '../../components/share/ShareDialog'
 import { CHAT_COLUMN_DEFAULT, CHAT_COLUMN_MIN, CHAT_COLUMN_PREF, ContentScope, contentVisible, setContentExpanded, setContentHidden, useContent } from '../../lib/contentTabs'
 import { INBOX_PROJECT_ID } from '@shared/types'
 
@@ -31,6 +32,7 @@ function ProjectHeader() {
       {/* Symbol, Name und Menü des Projekts stehen in der Titelleiste (TitleBar) */}
       <span className="ml-auto flex items-center gap-1">
         <ShowContentButton scope={project.id} />
+        {project.id !== INBOX_PROJECT_ID && <ShareButton projectId={project.id} compact={narrow} />}
         {/* Neben offenem Inhalt oder in schmaler Spalte (Container-Breite, nicht Fenster) nur das Symbol –
             sonst rutschen die Knöpfe unter das rechte Panel */}
         <button

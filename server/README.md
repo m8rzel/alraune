@@ -89,11 +89,12 @@ nicht lesbar – auch für dich als Betreiber nicht.
 ## Was der Server sieht – und was nicht
 
 **Sieht er:** Konten (E-Mail-Adressen), öffentliche Schlüssel von Personen und Geräten, Gerätenamen,
-wer in welchem Bereich Mitglied ist und mit welcher Rolle, Zeitpunkte, Größen der Einträge, IP-Adressen
+wer in welchem Bereich Mitglied ist und mit welcher Rolle (samt signierter Freigabe), Organisationen mit ihren
+Mitgliedern, Rollen, Einladungen und Richtlinien, Zeitpunkte, Größen der Einträge und Links, IP-Adressen
 der Anfragen (nur im Speicher für Rate-Limits, nicht in der Datenbank).
 
 **Sieht er nicht:** Inhalte von Projekten, Threads, Chats und Artefakten, **auch keine Titel** – Metadaten
-sind genauso verschlüsselt wie der Inhalt. Raum- und Objekt-Schlüssel liegen nur verschlossen vor.
+sind genauso verschlüsselt wie der Inhalt, ebenso Namen von Bereichen, Teams und Organisationen und Link-Momentaufnahmen. Raum- und Objekt-Schlüssel liegen nur verschlossen vor.
 
 Logs enthalten keine Tokens, Codes oder Inhalte (Ausnahme: `MAIL_MODE=log` schreibt bewusst den Anmeldecode).
 
@@ -110,6 +111,61 @@ Logs enthalten keine Tokens, Codes oder Inhalte (Ausnahme: `MAIL_MODE=log` schre
 - Abmelden: `DELETE /v1/auth/session` beendet die eigene Sitzung.
 - Live-Verbindungen (`/v1/live`) müssen sich binnen 10 s anmelden; je IP sind höchstens 50 unangemeldete gleichzeitig
   offen, nach 30 Fehlversuchen in 10 Minuten wird die Adresse vorübergehend abgewiesen.
+
+## Teilen mit Personen (Phase 2)
+
+Vertrag: `packages/protocol/src/wire-share.ts`. Ein Projekt wird geteilt, indem die App einen Bereich `shared`
+anlegt (`meta` = verschlossener Name) und das Projekt dorthin verschiebt (`POST /v1/objects/:id/move`).
+
+- **Personen finden:** `GET /v1/accounts/lookup?email=…` – nur Konten mit hinterlegter Identität, ratenbegrenzt
+  (30 je 15 Minuten je Konto und je Adresse). Den Sicherheitscode vergleicht ihr außerhalb der App.
+- **Freigaben sind signiert:** `POST /v1/spaces/:space/members` nimmt eine `MemberGrant` an, die mit der Identität
+  des angemeldeten Kontos für genau diesen Bereich signiert ist (`signGrant` in `packages/protocol/src/share.ts`).
+  Der Server prüft die Signatur, kann also keine fremden Bereiche unterschieben.
+- **Rollen:** viewer/commenter lesen, editor schreibt ins Log und legt Links an, admin verwaltet Mitglieder und
+  Schlüssel, owner alles. Niemand vergibt eine Rolle über seiner eigenen; der letzte owner bleibt. Private Bereiche
+  lassen sich nicht teilen.
+- **Entfernen und Verlassen:** danach steht der Bereich auf `rotationDue`, bis ein owner/admin-Gerät den Schlüssel
+  wechselt (`POST /v1/spaces/:space/rotate`, Version + 1, Freigaben für **alle** verbliebenen Mitglieder und ein neuer
+  Inhalts-Schlüssel je Objekt – sonst 409). Das entfernte Mitglied bekommt die neue Version nicht und sieht über den
+  Feed nichts mehr; seine Links auf Objekte des Bereichs enden sofort.
+- **Schlüssel-Versionen:** Log-Einträge tragen `keyVersion`; `GET /v1/objects/:id/keys` liefert alle Inhalts-Schlüssel.
+  Beim Anhängen muss `keyVersion` die aktuelle sein (sonst 409); fehlt sie (Phase-1-Clients), gilt die aktuelle.
+- **Verschieben** nur durch owner/admin beider Bereiche, mit der aktuellen Version des Zielbereichs. Objekte mit
+  Einträgen unter älteren Schlüsseln (vor einem Schlüsselwechsel) lassen sich nicht verschieben (409).
+
+## Links (nur lesen)
+
+Ein Link ist eine verschlossene Momentaufnahme: `https://<server>/l/<id>#<schlüssel>`. Der Schlüssel steht nur im
+Fragment und erreicht den Server nie. `GET /v1/links/:id/body` und die Web-Ansicht `/l/:id` gehen ohne Anmeldung
+(Abruf ratenbegrenzt: 120 je 10 Minuten je Adresse) und antworten nach Ablauf oder Löschen mit 404.
+
+Die Web-Ansicht (`web/link.html`, `web/link.css`, `web/link.js` → `web/dist/link.js` per `npm run build`)
+entschlüsselt mit libsodium im Browser und setzt Inhalte nur als Text ein. Für `/l/*` gilt eine strenge CSP
+(`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; …`) und `Referrer-Policy: no-referrer`. Links legen nur
+Mitglieder mit Schreibrecht an; endet ihre Mitgliedschaft, endet der Link.
+
+## Organisationen (Phase 4)
+
+Eine Organisation hat einen eigenen Bereich (`org`) für gemeinsame Projekte und beliebige Teams (Bereiche `team`).
+Namen sind verschlossen; der Server kennt E-Mail-Adressen, Rollen (owner/admin/member) und Einladungen.
+
+- **Einladen:** `POST /v1/orgs/:org/invites` verschickt eine Mail wie den Anmeldecode (`MAIL_MODE=log`: ins Log).
+  Einladungen gelten 7 Tage. Nach dem Annehmen wartet das Mitglied auf Schlüssel, bis ein Admin-Gerät ihm per
+  Freigabe die Bereichs-Schlüssel gibt.
+- **Entfernen/Verlassen:** nimmt das Konto aus der Organisation **und allen ihren Bereichen**; diese stehen danach auf
+  `rotationDue`.
+- **Teams** nehmen nur Mitglieder der Organisation auf (sonst 403); ein Team mit Projekten lässt sich nicht löschen.
+- **Richtlinien** (`PATCH /v1/orgs/:org`): `allowLinks: false` → keine Links auf Projekte der Organisation (bestehende
+  sind sofort unerreichbar); `allowExternalSharing: false` (Standard) → niemand außerhalb im Org-Bereich, und Projekte
+  verlassen die Organisation nicht. `requireSafetyCode` setzt die App durch.
+- **Notfall-Zugang:** `PUT /v1/orgs/:org/recovery` (owner) hinterlegt eine eigene Identität der Organisation als
+  Pseudo-Konto `org-recovery:<org>` ohne E-Mail. Es kann nur Mitglied in Bereichen dieser Organisation werden; eine
+  ersetzte Identität verliert ihre Mitgliedschaften (Schlüsselwechsel fällig).
+
+**Stufen-Grenzen** (gehosteter Dienst) hängen über `AppDeps.limits` ein: `check(konto, 'shareMembers' | 'links' |
+'orgs' | 'seats', bereichOderOrg)` wirft bei Überschreitung `limitReached()` (HTTP 402, `code: 'limit'`). Ohne Haken
+gibt es keine Grenzen.
 
 ## Umgebungsvariablen
 
@@ -131,6 +187,49 @@ Logs enthalten keine Tokens, Codes oder Inhalte (Ausnahme: `MAIL_MODE=log` schre
 | `SERVER_NAME` | `Alraune Sync` | Anzeige in der App |
 | `LOG_LEVEL` | `info` | `debug`, `warn`, … |
 
+## Stufen und Bezahlen
+
+Nur für den **gehosteten Dienst** (`HOSTED=true`). Selbst gehostet gibt es keine Stufen, keine Grenzen und keine
+Abo-Seite: `GET /v1/billing` meldet `hosted:false`, Stufe `enterprise`, alle Grenzen `null` bzw. `orgs:true`,
+Anbieter `none`; Speicher regelt weiter `QUOTA_BYTES`.
+
+Gehostet setzt der Server die Grenzen der gebuchten Stufe durch und antwortet mit **HTTP 402**
+`{ "code": "limit", "error": "Free erlaubt 2 Geräte – Upgrade unter Abo" }`. Geprüft werden neue Geräte und
+Speicher (ersetzt dann `QUOTA_BYTES`; zählt beim Besitzer des Bereichs), Teilen, Links, Organisationen und Plätze über
+`LimitChecker.check(konto, art, bereichOderOrg?)`. Nach einer Kündigung gilt wieder `free`: Vorhandenes bleibt
+lesbar und erhalten, nur Neues wird begrenzt.
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `BILLING_PROVIDER` | Entwicklung `mock`, Produktion `none` | `mock` (Attrappe), `stripe` oder `none` (kein Abo, alle bleiben auf `free`) |
+| `TIERS_JSON` | Entwicklungs-Standard (unten) | Stufen als JSON-Liste: `{ tier, name, priceMonthly, priceYearly, currency, perSeat?, limits: { devices, storageBytes, shareMembers, links, orgs, seats }, stripePriceMonthly?, stripePriceYearly? }`; `null` = unbegrenzt, Preise in ganzen Währungseinheiten; `free` ist Pflicht |
+| `BILLING_MOCK_SECRET` | zufällig je Start | HMAC-Schlüssel der Attrappe für ihre Webhooks |
+| `BILLING_MOCK_UNSAFE` | – | erlaubt die Attrappe trotz `NODE_ENV=production` (nur Staging – sie schaltet Stufen ohne Zahlung frei) |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | – | für `BILLING_PROVIDER=stripe` |
+| `PUBLIC_URL` | aus der Anfrage | öffentliche Adresse für Checkout-Links; mit `NODE_ENV=production`, `HOSTED=true` und Abo-Anbieter Pflicht (sonst bricht der Start ab) |
+
+Standard ohne `TIERS_JSON`: **Free** 2 Geräte, 1 GB, Teilen mit 3 Personen je Bereich, 3 Links, keine Organisationen ·
+**Pro** (8 €/Monat) Geräte unbegrenzt, 50 GB, Teilen unbegrenzt, 50 Links · **Team** (12 € je Person) wie Pro plus
+Organisationen mit 10 Plätzen · **Enterprise** ohne Grenzen, auf Anfrage.
+
+Endpunkte (Vertrag in `packages/protocol/src/wire-share.ts`): `GET /v1/billing`, `POST /v1/billing/checkout`
+`{ tier, interval: "month"|"year" }` → `{ url }`, `POST /v1/billing/portal` → `{ url }`, `POST /v1/billing/webhook`
+(ohne Anmeldung, Signatur über den Rohbody, jedes Ereignis wird nur einmal verarbeitet). Nach einer Änderung bekommt das
+Konto die Live-Meldung `{ "type": "billing" }`.
+
+**Attrappe** (`BILLING_PROVIDER=mock`): Checkout und Portal zeigen unter `/billing/mock/<id>` eine Seite
+„Testzahlung – es fließt kein Geld“ mit *Bezahlen*/*Abbrechen* bzw. *Abo kündigen*. Der Klick erzeugt ein Ereignis,
+signiert es wie Stripe (`t=…,v1=…`, HMAC-SHA256 mit `BILLING_MOCK_SECRET`, Kopf `Alraune-Mock-Signature`) und schickt es
+im Prozess an `/v1/billing/webhook` – derselbe Weg wie ein echter Anbieter.
+
+**Was für echtes Stripe noch fehlt:** Fertig sind die Prüfung von `Stripe-Signature` (HMAC-SHA256, 5 Minuten Toleranz)
+und die Abbildung von `checkout.session.completed` sowie `customer.subscription.created/updated/deleted`
+(erwartet `metadata.accountId` und `metadata.tier`, beim Checkout `client_reference_id`). Es fehlen: der Aufruf von
+Checkout Session und Billing Portal (`createCheckout`/`createPortal` antworten mit 503), Produkte und Preise im
+Stripe-Konto samt `stripePrice…` in `TIERS_JSON`, das Durchreichen der Metadaten an das Abo
+(`subscription_data.metadata`), Steuern/Rechnungsadresse und der Webhook-Endpunkt im Stripe-Dashboard. Ereignisse, die
+außer der Reihe eintreffen, werden derzeit in Ankunftsreihenfolge angewendet.
+
 ## Entwicklung
 
 ```sh
@@ -148,5 +247,4 @@ Basis-Images: `postgres` ist in `docker-compose.yml` per Digest gepinnt. `node:2
 noch nicht (der Digest ließ sich ohne Netz nicht ermitteln) – vor dem Betrieb mit
 `docker buildx imagetools inspect node:24-alpine` den Digest holen und als `FROM node:24-alpine@sha256:…` eintragen.
 
-Grenzen dieser Fassung (Phase 1): ein Prozess (Rate-Limits und Live-Meldungen im Speicher), noch keine
-Einladungen in geteilte Bereiche über die API, keine großen Dateien (S3 folgt).
+Grenzen dieser Fassung: ein Prozess (Rate-Limits und Live-Meldungen im Speicher), keine großen Dateien (S3 folgt).

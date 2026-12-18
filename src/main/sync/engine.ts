@@ -6,13 +6,15 @@ import {
   newKey, open, openJson, openPairing, pairingCode, pairingNonce, privateSpaceOf, recoveryToEntropy, sealForPerson, sealJson, sealPairing,
   seal, startPairing, verifyReveal, wipe, normalizeWords, sodium, deviceBindProof, unb64,
   type Account, type AuthPending, type AuthSession, type DeviceWire, type FeedPage, type Identity, type LiveMessage, type ObjectWire,
-  type PairingAnswer, type PairingNonce, type PairingOffer, type PairingSecret, type SpaceWire
+  type PairingAnswer, type PairingNonce, type PairingOffer, type PairingSecret, type SpaceWire,
+  type LiveShareMessage, type MemberWire, type ObjectKeyWire, type SpaceShareInfo
 } from '@protocol'
 import { PRODUCT_NAME } from '@shared/brand'
 import type { Repo } from '../db/repo'
 import type { StorageSetting, SyncDevice, SyncPhase, SyncStatus } from '@shared/api/sync'
 import { SyncClient, SyncHttpError, normalizeServerUrl } from './client'
-import { applyRecord, collectProject, localHash, recordHash, recordId, recordKey, type SyncRecord } from './records'
+import { acceptGrant, canWrite, unwrapContentKey } from './keyring'
+import { applyRecord, collectProject, localHash, recordHash, recordId, recordKey, stampAuthors, type SyncRecord } from './records'
 import { vaultGet, vaultSet } from './vault'
 
 const STORAGE_KEY = 'sync.storage'
@@ -21,8 +23,13 @@ const CURSOR_KEY = 'sync.cursor'
 const PUSH_CHUNK = 200
 
 interface StoredAccount { id: string; email: string; server: string; identityId: string | null; deviceId: string | null; lastSyncAt: string | null }
-interface ObjectRow { object_id: string; space_id: string; local_kind: string; local_id: string; wrapped_key: string; active: number }
-interface ObjectMeta { kind: 'project'; localId: string; name: string }
+export interface ObjectRow { object_id: string; space_id: string; local_kind: string; local_id: string; wrapped_key: string; active: number; created_at: string }
+export interface ObjectMeta { kind: 'project'; localId: string; name: string }
+/** Bereich, wie ihn der Server meldet (Phase 2: mit Freigabe, Organisation, verschlossenem Namen) */
+export type SpaceView = SpaceWire & Partial<SpaceShareInfo>
+/** Am Gerät bestätigte Sicherheitscodes: Konto → Kennung und signPublic der Person */
+export const VERIFIED_KEY = 'share.verified'
+export type VerifiedMap = Record<string, { identity: string; signPublic: string }>
 
 export interface SyncEngineDeps {
   repo: Repo
@@ -42,6 +49,10 @@ function normalizeAt(at: unknown): string {
   return raw > new Date(Date.now() + 5 * 60_000).toISOString() ? new Date().toISOString() : raw
 }
 
+/** Je Bereich festgehaltene Aussteller von Freigaben (öffentliche Signatur-Schlüssel, kein Geheimnis) */
+const GRANT_PINS_KEY = 'sync.grantPins'
+type Touched = Map<string, { threads: Set<string>; created: boolean }>
+
 export class SyncEngine {
   private client: SyncClient | null = null
   private pending: { pending: string; email: string } | null = null
@@ -51,7 +62,15 @@ export class SyncEngine {
   private inspecting: { offer: PairingOffer; nonce: string; code: string | null } | null = null
   private identity: Identity | null = null
   private spaceCache: { id: string; key: Uint8Array } | null = null
-  private keys = new Map<string, Uint8Array>()
+  /** Bereiche laut letztem GET /v1/spaces */
+  private spaceStates = new Map<string, SpaceView>()
+  /** Bereichs-Schlüssel je Version (`<bereich>:<version>`), nur geprüfte */
+  private spaceKeys = new Map<string, Uint8Array>()
+  /** Inhalts-Schlüssel je Objekt und Version */
+  private keys = new Map<string, Map<number, Uint8Array>>()
+  private keyMisses = new Set<string>()
+  private liveListeners: ((m: LiveShareMessage) => void)[] = []
+  private syncListeners: (() => Promise<void>)[] = []
   private error: string | null = null
   private online = false
   private socket: WebSocket | null = null
@@ -205,6 +224,8 @@ export class SyncEngine {
     if (!sameAccount) {
       this.forgetKeys()
       this.deps.repo.deleteSetting(CURSOR_KEY)
+      vaultSet(this.deps.repo, 'spaces', null)
+      vaultSet(this.deps.repo, 'links', null)
     }
     // Liegt hier schon der passende Schlüssel (z. B. erneute Anmeldung), gleich weiter
     const local = vaultGet(this.deps.repo, 'identity')
@@ -472,7 +493,7 @@ export class SyncEngine {
   /** Verbindung und Geheimnisse dieses Geräts lösen; Projekte, Threads und Nachrichten bleiben vollständig */
   private disconnect(): void {
     this.stop()
-    for (const k of ['token', 'identity', 'device'] as const) vaultSet(this.deps.repo, k, null)
+    for (const k of ['token', 'identity', 'device', 'spaces', 'links'] as const) vaultSet(this.deps.repo, k, null)
     this.setAccount(null)
     this.deps.repo.deleteSetting(CURSOR_KEY)
     this.deps.repo.db.prepare('DELETE FROM sync_objects').run()
@@ -488,8 +509,12 @@ export class SyncEngine {
     this.identity = null
     if (this.spaceCache) wipe(this.spaceCache.key)
     this.spaceCache = null
-    for (const k of this.keys.values()) wipe(k)
+    for (const k of this.spaceKeys.values()) wipe(k)
+    this.spaceKeys.clear()
+    this.spaceStates.clear()
+    for (const m of this.keys.values()) for (const k of m.values()) wipe(k)
     this.keys.clear()
+    this.keyMisses.clear()
   }
 
   // ---------- Bereiche und Objekte ----------
@@ -499,26 +524,223 @@ export class SyncEngine {
     const id = await this.loadIdentity()
     const own = await privateSpaceOf(id)
     // Was der Server als Schlüssel liefert, zählt nicht: nur ob der abgeleitete Bereich dort schon angelegt ist
-    const spaces = await this.api().req<SpaceWire[]>('GET', '/v1/spaces')
+    const spaces = await this.refreshSpaces()
     if (!spaces.some((x) => x.id === own.id && x.kind === 'private')) {
       await this.api().req('POST', '/v1/spaces', { id: own.id, kind: 'private', sealedKey: await sealForPerson(id.boxPublic, own.key) }).catch((x) => this.fail(x))
+      this.spaceStates.set(own.id, { id: own.id, kind: 'private', role: 'owner', sealedKey: '', keyVersion: 1, createdAt: new Date().toISOString() })
     }
     this.spaceCache = own
     return own
   }
 
-  private async spaceKey(spaceId: string): Promise<Uint8Array> {
-    const p = await this.privateSpace()
-    if (p.id === spaceId) return p.key
-    throw new Error('Unbekannter Bereich')
+  /** Bereiche neu holen (Rolle, Version, Freigabe); für Teilen und Organisationen öffentlich */
+  async refreshSpaces(): Promise<SpaceView[]> {
+    const list = await this.api().req<SpaceView[]>('GET', '/v1/spaces')
+    this.spaceStates.clear()
+    for (const sp of list) this.spaceStates.set(sp.id, sp)
+    return list
   }
 
-  private async contentKey(objectId: string, spaceId: string, wrapped: string): Promise<Uint8Array> {
-    const k = this.keys.get(objectId)
-    if (k) return k
-    const key = await open(await this.spaceKey(spaceId), wrapped, `${objectId}/key`)
-    this.keys.set(objectId, key)
+  space(spaceId: string): SpaceView | null {
+    return this.spaceStates.get(spaceId) ?? null
+  }
+
+  spaceList(): SpaceView[] {
+    return [...this.spaceStates.values()]
+  }
+
+  async privateSpaceId(): Promise<string> {
+    return (await this.privateSpace()).id
+  }
+
+  /** Bestätigte Sicherheitscodes (Konto → Person) */
+  verified(): VerifiedMap {
+    return this.deps.repo.getSetting<VerifiedMap>(VERIFIED_KEY, {})
+  }
+
+  /** Geprüften Bereichs-Schlüssel merken (selbst erzeugt, gewechselt oder per gültiger Freigabe angenommen) */
+  rememberSpaceKey(spaceId: string, version: number, key: Uint8Array): void {
+    this.spaceKeys.set(`${spaceId}:${version}`, key)
+    const raw = vaultGet(this.deps.repo, 'spaces')
+    const all = (raw ? JSON.parse(raw) : {}) as Record<string, Record<string, string>>
+    all[spaceId] = { ...(all[spaceId] ?? {}), [String(version)]: b64(key) }
+    vaultSet(this.deps.repo, 'spaces', JSON.stringify(all))
+  }
+
+  private storedSpaceKey(spaceId: string, version: number): Uint8Array | null {
+    const raw = vaultGet(this.deps.repo, 'spaces')
+    if (!raw) return null
+    try {
+      const k = (JSON.parse(raw) as Record<string, Record<string, string>>)[spaceId]?.[String(version)]
+      return k ? unb64(k) : null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Bereichs-Schlüssel: der private wird abgeleitet; fremde nur mit geprüfter, signierter Freigabe (keyring.acceptGrant)
+   * oder wenn dieses Gerät ihn selbst erzeugt bzw. schon einmal geprüft hat. version fehlt = aktuelle.
+   */
+  async spaceKey(spaceId: string, version?: number): Promise<Uint8Array> {
+    const p = await this.privateSpace()
+    if (p.id === spaceId) return p.key
+    let st = this.spaceStates.get(spaceId)
+    if (!st) st = (await this.refreshSpaces()).find((x) => x.id === spaceId)
+    const v = version ?? st?.keyVersion
+    if (v === undefined) throw new Error('Unbekannter Bereich')
+    const hit = this.spaceKeys.get(`${spaceId}:${v}`) ?? this.storedSpaceKey(spaceId, v)
+    if (hit) {
+      this.spaceKeys.set(`${spaceId}:${v}`, hit)
+      return hit
+    }
+    if (!st || v !== st.keyVersion || !st.grant) throw new Error('Für diesen Bereich liegt hier kein Schlüssel')
+    const me = await this.loadIdentity()
+    const a = this.account()!
+    const verified = new Map(Object.values(this.verified()).map((x) => [x.identity, x.signPublic]))
+    const pins = this.deps.repo.getSetting<Record<string, string[]>>(GRANT_PINS_KEY, {})
+    const pinned = pins[spaceId] ? new Set(pins[spaceId]) : null
+    const key = await acceptGrant(me, a.id, st, st.grant, { self: a.identityId ?? '', verified, pinned })
+    if (!key) {
+      throw new Error(
+        pinned
+          ? 'Neuer Schlüssel von einer Person, die hier nicht bestätigt ist – erst ihren Sicherheitscode vergleichen'
+          : 'Die Freigabe für diesen Bereich ist nicht gültig signiert'
+      )
+    }
+    // Aussteller festhalten: künftige Schlüsselwechsel nur von ihm oder bestätigten Personen
+    if (!pinned?.has(st.grant.grantedBySign)) this.deps.repo.setSetting(GRANT_PINS_KEY, { ...pins, [spaceId]: [...(pins[spaceId] ?? []), st.grant.grantedBySign] })
+    this.rememberSpaceKey(spaceId, v, key)
     return key
+  }
+
+  private keyMap(objectId: string): Map<number, Uint8Array> {
+    let m = this.keys.get(objectId)
+    if (!m) this.keys.set(objectId, (m = new Map()))
+    return m
+  }
+
+  /** Inhalts-Schlüssel eines Objekts für eine Version merken (samt mitgetragener Vorgänger) */
+  setContentKey(objectId: string, version: number, key: Uint8Array, prev: Record<number, Uint8Array> = {}): void {
+    // Eigene Kopien: dropContentKeys wischt, was hier liegt – nie ein Feld, das der Aufrufer noch benutzt
+    const m = this.keyMap(objectId)
+    m.get(version)?.fill(0)
+    m.set(version, key.slice())
+    for (const [v, k] of Object.entries(prev)) if (!m.has(Number(v))) m.set(Number(v), k.slice())
+  }
+
+  /** Objekt-Schlüssel verwerfen (nach Verschieben oder Schlüsselwechsel neu holen) */
+  dropContentKeys(objectId: string): void {
+    for (const k of this.keys.get(objectId)?.values() ?? []) wipe(k)
+    this.keys.delete(objectId)
+    for (const m of [...this.keyMisses]) if (m.startsWith(objectId + ':')) this.keyMisses.delete(m)
+  }
+
+  /** Aktuelle Version eines Bereichs (privat ohne Versionen: 1) */
+  spaceVersion(spaceId: string): number {
+    return this.spaceStates.get(spaceId)?.keyVersion ?? 1
+  }
+
+  /** Alle bekannten Inhalts-Schlüssel eines Objekts; holt fehlende (aktuelle Hülle, dann /keys) */
+  async contentKeys(row: ObjectRow, want?: number): Promise<Map<number, Uint8Array>> {
+    const m = this.keyMap(row.object_id)
+    const cur = this.spaceVersion(row.space_id)
+    if (!m.has(cur)) {
+      try {
+        const b = await unwrapContentKey(await this.spaceKey(row.space_id), row.object_id, row.wrapped_key)
+        this.setContentKey(row.object_id, cur, b.key, b.prev)
+      } catch {
+        /* Hülle passt nicht (mehr) zur aktuellen Version: über /keys */
+      }
+    }
+    const miss = `${row.object_id}:${want ?? cur}:${cur}`
+    if (((want !== undefined && !m.has(want)) || !m.has(cur)) && !this.keyMisses.has(miss)) {
+      // Je Objekt und Version höchstens einmal nachfragen (sonst eine Anfrage je unlesbarem Eintrag)
+      this.keyMisses.add(miss)
+      const list = await this.api()
+        .req<ObjectKeyWire[]>('GET', `/v1/objects/${encodeURIComponent(row.object_id)}/keys`)
+        .catch(() => [] as ObjectKeyWire[])
+      for (const kw of list.sort((x, y) => y.keyVersion - x.keyVersion)) {
+        if (m.has(kw.keyVersion)) continue
+        try {
+          const b = await unwrapContentKey(await this.spaceKey(row.space_id, kw.keyVersion), row.object_id, kw.wrappedKey)
+          this.setContentKey(row.object_id, kw.keyVersion, b.key, b.prev)
+          if (kw.keyVersion === cur && kw.wrappedKey !== row.wrapped_key) {
+            this.deps.repo.db.prepare('UPDATE sync_objects SET wrapped_key = ? WHERE object_id = ?').run(kw.wrappedKey, row.object_id)
+            row.wrapped_key = kw.wrappedKey
+          }
+        } catch {
+          /* ältere Version ohne Bereichs-Schlüssel: steckt ggf. als Vorgänger im neueren */
+        }
+      }
+    }
+    if (!m.size) throw new Error('Kein Inhalts-Schlüssel für dieses Objekt')
+    return m
+  }
+
+  /** Aktueller Inhalts-Schlüssel samt Version (zum Schreiben) */
+  async currentContentKey(row: ObjectRow): Promise<{ key: Uint8Array; version: number }> {
+    const version = this.spaceVersion(row.space_id)
+    const k = (await this.contentKeys(row, version)).get(version)
+    if (!k) throw new Error('Der aktuelle Inhalts-Schlüssel fehlt')
+    return { key: k, version }
+  }
+
+  objectRow(projectId: string): ObjectRow | null {
+    return (this.deps.repo.db.prepare("SELECT * FROM sync_objects WHERE local_kind = 'project' AND local_id = ?").get(projectId) as ObjectRow | undefined) ?? null
+  }
+
+  objectRowsIn(spaceId: string): ObjectRow[] {
+    return this.deps.repo.db.prepare('SELECT * FROM sync_objects WHERE space_id = ?').all(spaceId) as ObjectRow[]
+  }
+
+  /** Objekt ist in einen anderen Bereich gewandert bzw. hat eine neue Hülle */
+  moveObjectRow(objectId: string, spaceId: string, wrappedKey: string): void {
+    this.deps.repo.db.prepare('UPDATE sync_objects SET space_id = ?, wrapped_key = ?, active = 1 WHERE object_id = ?').run(spaceId, wrappedKey, objectId)
+  }
+
+  /** Zuordnung lösen (Verlassen): Projekt bleibt lokal als Kopie, wird nicht mehr abgeglichen */
+  forgetObject(objectId: string): void {
+    this.deps.repo.db.prepare('DELETE FROM sync_objects WHERE object_id = ?').run(objectId)
+    this.deps.repo.db.prepare('DELETE FROM sync_pushed WHERE object_id = ?').run(objectId)
+    this.dropContentKeys(objectId)
+  }
+
+  /** Für Teilen/Organisationen: angemeldetes Konto mit Personen-Schlüssel */
+  async me(): Promise<{ account: string; email: string; identityId: string; identity: Identity }> {
+    if (this.phase() !== 'ready') throw new Error('Erst Speicherort und Schlüssel einrichten')
+    const a = this.account()!
+    return { account: a.id, email: a.email, identityId: a.identityId ?? '', identity: await this.loadIdentity() }
+  }
+
+  /** HTTP-Zugang für die Dienste (nur wenn eingerichtet) */
+  http(): SyncClient {
+    if (this.phase() !== 'ready') throw new Error('Erst Speicherort und Schlüssel einrichten')
+    return this.api()
+  }
+
+  /** Nacheinander mit dem Abgleich ausführen */
+  run<T>(job: () => Promise<T>): Promise<T> {
+    return this.serial(job)
+  }
+
+  /** Live-Meldungen zu Bereichen, Organisationen und Abo */
+  onLive(fn: (m: LiveShareMessage) => void): void {
+    this.liveListeners.push(fn)
+  }
+
+  /** Nach jedem erfolgreichen Abgleich (z. B. Schlüsselwechsel, Freigaben an wartende Mitglieder) */
+  onSynced(fn: () => Promise<void>): void {
+    this.syncListeners.push(fn)
+  }
+
+  /** Projekt für den Abgleich einschalten, falls noch nicht geschehen, und seine Zuordnung liefern */
+  async ensureObject(projectId: string): Promise<ObjectRow> {
+    const row = this.objectRow(projectId)
+    if (!row || !row.active) await this.setProject(projectId, true)
+    const r = this.objectRow(projectId)
+    if (!r) throw new Error('Projekt konnte nicht abgeglichen werden')
+    return r
   }
 
   async setProject(projectId: string, on: boolean): Promise<SyncStatus> {
@@ -545,7 +767,7 @@ export class SyncEngine {
         const wrappedKey = await seal(space.key, key, `${objectId}/key`)
         const meta = await sealJson(key, { kind: 'project', localId: projectId, name: p.name } satisfies ObjectMeta, `${objectId}/meta`)
         await this.api().req('POST', `/v1/spaces/${space.id}/objects`, { id: objectId, kind: 'project', wrappedKey, meta }).catch((x) => this.fail(x))
-        this.keys.set(objectId, key)
+        this.setContentKey(objectId, this.spaceVersion(space.id), key)
         db.prepare("INSERT INTO sync_objects (object_id, space_id, local_kind, local_id, wrapped_key, active, created_at) VALUES (?, ?, 'project', ?, ?, 1, ?)").run(
           objectId, space.id, projectId, wrappedKey, new Date().toISOString()
         )
@@ -562,6 +784,10 @@ export class SyncEngine {
     if (this.phase() !== 'ready') return this.status()
     await this.serial(async () => {
       try {
+        // Bereiche (Rollen, Schlüssel-Versionen) frisch; wessen Bereich nicht mehr erreichbar ist, wird nicht mehr abgeglichen
+        await this.refreshSpaces()
+        const priv = await this.privateSpace()
+        this.deactivateLost(priv.id)
         // Erst holen, dann senden: eine Änderung vom anderen Gerät kommt an, bevor die eigene (ältere) Fassung sie überholt
         await this.pull()
         await this.push()
@@ -579,8 +805,25 @@ export class SyncEngine {
         }
       }
     })
+    // Wartung für Teilen/Organisationen (Schlüsselwechsel, Freigaben) – Fehler dort stören den Abgleich nicht
+    if (!this.error) {
+      for (const fn of this.syncListeners) {
+        await fn().catch((e) => console.warn('[sync] Wartung fehlgeschlagen:', e instanceof Error ? e.message : e))
+      }
+    }
     this.changed()
     return this.status()
+  }
+
+  /** Bereiche, in denen dieses Konto nicht mehr Mitglied ist: Projekte bleiben lokal, werden aber nicht mehr abgeglichen */
+  private deactivateLost(privateId: string): void {
+    const db = this.deps.repo.db
+    const rows = db.prepare('SELECT object_id, space_id FROM sync_objects WHERE active = 1').all() as { object_id: string; space_id: string }[]
+    for (const r of rows) {
+      if (r.space_id === privateId || this.spaceStates.has(r.space_id)) continue
+      db.prepare('UPDATE sync_objects SET active = 0 WHERE object_id = ?').run(r.object_id)
+      this.dropContentKeys(r.object_id)
+    }
   }
 
   /** Eintrags-Kennung mit dem Inhalts-Schlüssel verschlüsselt gehasht: der Server kann keine Vermutung über Inhalte bestätigen */
@@ -592,27 +835,54 @@ export class SyncEngine {
   private async push(): Promise<void> {
     const db = this.deps.repo.db
     const rows = db.prepare("SELECT * FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as ObjectRow[]
+    const a = this.account()
+    const priv = (await this.privateSpace()).id
     for (const o of rows) {
+      const sp = this.spaceStates.get(o.space_id)
+      // viewer/commenter lesen nur: keine Sendeversuche
+      if (o.space_id !== priv && !canWrite(sp?.role)) continue
+      // Geteilte Bereiche: jede Nachricht trägt ihren Autor (andere Personen sehen sie nicht als eigene)
+      if (o.space_id !== priv && a) {
+        // Nur eigene, noch nie abgeglichene Nachrichten: was von anderen kam, steht schon in sync_pushed
+        const seen = new Set((db.prepare("SELECT record_id FROM sync_pushed WHERE object_id = ? AND record_id LIKE 'message:%'").all(o.object_id) as { record_id: string }[]).map((r) => r.record_id.slice(8)))
+        stampAuthors(this.deps.repo, o.local_id, { account: a.id, email: a.email }, (id) => !seen.has(id))
+      }
       const known = new Map(
         (db.prepare('SELECT record_id, hash FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash])
       )
       // Nur, was der Server in dieser Fassung noch nicht hat (neu, geändert, fertig gestreamt, umbenannt)
       const records = collectProject(this.deps.repo, o.local_id).filter((r) => known.get(recordId(r)) !== recordHash(r))
       if (!records.length) continue
-      const key = await this.contentKey(o.object_id, o.space_id, o.wrapped_key)
       // Zeitpunkt dieser Fassung: bei konkurrierenden Änderungen gewinnt überall die zuletzt hochgeladene
       const at = new Date().toISOString()
       for (const r of records) r.at = at
       for (let i = 0; i < records.length; i += PUSH_CHUNK) {
         const part = records.slice(i, i + PUSH_CHUNK)
-        const entries = await Promise.all(
-          part.map(async (r) => {
-            const id = await this.entryId(r, key)
-            return { id, body: await sealJson(key, r, `${o.object_id}/${id}`) }
-          })
-        )
-        await this.api().req('POST', `/v1/objects/${o.object_id}/log`, { entries })
+        await this.appendLog(o, part)
         for (const r of part) this.markKnown(o.object_id, r)
+      }
+    }
+  }
+
+  /** Einträge mit dem aktuellen Inhalts-Schlüssel anhängen; 409 (Schlüssel gewechselt) → neu holen und einmal wiederholen */
+  private async appendLog(o: ObjectRow, part: SyncRecord[]): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      const { key, version } = await this.currentContentKey(o)
+      const entries = await Promise.all(
+        part.map(async (r) => {
+          const id = await this.entryId(r, key)
+          return { id, body: await sealJson(key, r, `${o.object_id}/${id}`) }
+        })
+      )
+      try {
+        await this.api().req('POST', `/v1/objects/${o.object_id}/log`, { entries, keyVersion: version })
+        return
+      } catch (e) {
+        if (attempt > 0 || !(e instanceof SyncHttpError && e.status === 409)) throw e
+        await this.refreshSpaces()
+        this.dropContentKeys(o.object_id)
+        const fresh = this.deps.repo.db.prepare('SELECT * FROM sync_objects WHERE object_id = ?').get(o.object_id) as ObjectRow | undefined
+        if (fresh) Object.assign(o, fresh)
       }
     }
   }
@@ -639,65 +909,134 @@ export class SyncEngine {
   }
 
   private async pull(): Promise<void> {
-    const db = this.deps.repo.db
     const own = this.account()?.deviceId ?? null
+    // Neu übernommene oder verschobene Objekte: ihre ältere Geschichte liegt ggf. vor dem eigenen Feed-Stand
+    const backfill = new Set<string>()
     for (let guard = 0; guard < 1000; guard++) {
       const after = this.deps.repo.getSetting<number>(CURSOR_KEY, 0)
       const page = await this.api().req<FeedPage>('GET', `/v1/feed?after=${after}&limit=500`)
-      for (const ob of page.objects) await this.adoptObject(ob)
-      const touched = new Map<string, { threads: Set<string>; created: boolean }>()
-      for (const e of page.entries) {
-        if (own && e.device === own) continue
-        const row = db.prepare('SELECT * FROM sync_objects WHERE object_id = ?').get(e.object) as ObjectRow | undefined
-        if (!row || !row.active) continue
-        const key = await this.contentKey(row.object_id, row.space_id, row.wrapped_key)
-        let rec: SyncRecord
-        try {
-          rec = await openJson<SyncRecord>(key, e.body, `${e.object}/${e.id}`)
-        } catch {
-          continue // verändert oder fremd: überspringen statt anwenden
-        }
-        if (rec.t !== 'project' && rec.v.project_id !== row.local_id) continue
-        if (rec.t === 'project' && rec.v.id !== row.local_id) continue
-        // Ältere Fassung (z. B. eine Umbenennung, die hier schon überholt ist): nicht zurückdrehen
-        if (!this.isNewer(row.object_id, rec)) continue
-        // Hier gibt es eine eigene, noch nicht hochgeladene Änderung: sie bleibt und geht beim nächsten Senden mit neuerem Zeitpunkt hinaus
-        if (this.hasUnsentChange(row.object_id, rec)) continue
-        const res = applyRecord(this.deps.repo, this.deps.dataDir, rec)
-        // Geholte Fassung gilt als bekannt: wird nicht als Echo zurückgeschickt
-        this.markKnown(row.object_id, rec)
-        if (!res.changed) continue
-        const t = touched.get(res.projectId) ?? { threads: new Set<string>(), created: false }
-        if (res.threadId) t.threads.add(res.threadId)
-        if (rec.t === 'project') t.created = true
-        touched.set(res.projectId, t)
-      }
+      for (const ob of page.objects) if (await this.adoptObject(ob)) backfill.add(ob.id)
+      const touched: Touched = new Map()
+      for (const e of page.entries) await this.applyEntry(e, own, touched)
       this.deps.repo.setSetting(CURSOR_KEY, page.last)
-      for (const [pid, t] of touched) this.deps.emitApplied(pid, [...t.threads], t.created)
+      this.emitTouched(touched)
+      if (!page.more) break
+    }
+    for (const id of backfill) await this.backfillObject(id, own)
+  }
+
+  /** Ganze Geschichte eines Objekts nachladen (bekannte Fassungen überspringt applyEntry) */
+  private async backfillObject(objectId: string, own: string | null): Promise<void> {
+    let after = 0
+    for (let guard = 0; guard < 1000; guard++) {
+      const page = await this.api().req<{ entries: FeedPage['entries']; last: number; more: boolean }>(
+        'GET', `/v1/objects/${encodeURIComponent(objectId)}/log?after=${after}&limit=500`
+      )
+      const touched: Touched = new Map()
+      for (const e of page.entries) await this.applyEntry(e, own, touched)
+      this.emitTouched(touched)
+      after = page.last
       if (!page.more) break
     }
   }
 
-  /** Objekt von einem anderen Gerät übernehmen (Zuordnung anlegen) */
-  private async adoptObject(ob: ObjectWire): Promise<void> {
+  private emitTouched(touched: Touched): void {
+    for (const [pid, t] of touched) this.deps.emitApplied(pid, [...t.threads], t.created)
+  }
+
+  private async applyEntry(e: FeedPage['entries'][number], own: string | null, touched: Touched): Promise<void> {
+    if (own && e.device === own) return
+    const row = this.deps.repo.db.prepare('SELECT * FROM sync_objects WHERE object_id = ?').get(e.object) as ObjectRow | undefined
+    if (!row || !row.active) return
+    const rec = await this.openEntry(row, e)
+    if (!rec) return // verändert, fremd oder ohne Schlüssel: überspringen statt anwenden
+    if (rec.t !== 'project' && rec.v.project_id !== row.local_id) return
+    if (rec.t === 'project' && rec.v.id !== row.local_id) return
+    // Ältere Fassung (z. B. eine Umbenennung, die hier schon überholt ist): nicht zurückdrehen
+    if (!this.isNewer(row.object_id, rec)) return
+    // Hier gibt es eine eigene, noch nicht hochgeladene Änderung: sie bleibt und geht beim nächsten Senden mit neuerem Zeitpunkt hinaus
+    if (this.hasUnsentChange(row.object_id, rec)) return
+    const res = applyRecord(this.deps.repo, this.deps.dataDir, rec)
+    // Projekt/Thread fehlt noch (kommt beim Nachladen): nicht als bekannt merken, sonst gilt die Fassung als überholt
+    if (res.orphan) return
+    // Geholte Fassung gilt als bekannt: wird nicht als Echo zurückgeschickt
+    this.markKnown(row.object_id, rec)
+    if (!res.changed) return
+    const t = touched.get(res.projectId) ?? { threads: new Set<string>(), created: false }
+    if (res.threadId) t.threads.add(res.threadId)
+    if (rec.t === 'project') t.created = true
+    touched.set(res.projectId, t)
+  }
+
+  /** Eintrag mit dem Inhalts-Schlüssel seiner Version öffnen (ohne Versionsangabe bzw. unbekannt: alle bekannten probieren) */
+  private async openEntry(row: ObjectRow, e: FeedPage['entries'][number] & { keyVersion?: number }): Promise<SyncRecord | null> {
+    let keys: Map<number, Uint8Array>
+    try {
+      keys = await this.contentKeys(row, typeof e.keyVersion === 'number' ? e.keyVersion : undefined)
+    } catch {
+      return null
+    }
+    const first = typeof e.keyVersion === 'number' ? keys.get(e.keyVersion) : undefined
+    const order = first ? [first, ...[...keys.values()].filter((k) => k !== first)] : [...keys.values()].reverse()
+    for (const k of order) {
+      try {
+        return await openJson<SyncRecord>(k, e.body, `${e.object}/${e.id}`)
+      } catch {
+        /* nächster Schlüssel */
+      }
+    }
+    return null
+  }
+
+  /** Objekt von einem anderen Gerät oder einer anderen Person übernehmen (Zuordnung anlegen bzw. nach Verschieben nachführen) */
+  private async adoptObject(ob: ObjectWire): Promise<boolean> {
     const db = this.deps.repo.db
-    if (ob.deleted || ob.kind !== 'project') return
-    if (db.prepare('SELECT 1 FROM sync_objects WHERE object_id = ?').get(ob.id)) return
-    // Nur Objekte im eigenen (abgeleiteten) privaten Bereich; fremde Bereiche kommen erst mit dem Teilen (Phase 2)
-    if (ob.space !== (await this.privateSpace()).id) return
+    if (ob.deleted || ob.kind !== 'project') return false
+    const existing = db.prepare('SELECT * FROM sync_objects WHERE object_id = ?').get(ob.id) as ObjectRow | undefined
+    if (existing) {
+      // Verschoben (privat → geteilt, in eine Organisation) oder neu gewickelt: Zuordnung nachführen, wenn der Bereich geprüft ist
+      if (existing.space_id !== ob.space || existing.wrapped_key !== ob.wrappedKey) {
+        let incoming: Uint8Array
+        try {
+          incoming = (await unwrapContentKey(await this.spaceKey(ob.space), ob.id, ob.wrappedKey)).key
+        } catch {
+          return false
+        }
+        // Aus dem eigenen privaten Bereich nur, wenn der Inhalts-Schlüssel derselbe bleibt (so verschiebt ein eigenes Gerät):
+        // nur wer den privaten Inhalts-Schlüssel kennt, kann umziehen – ein Mitglied eines fremden Bereichs zusammen mit
+        // dem Server kann kein privates Projekt in seinen Bereich ziehen
+        if (existing.space_id !== ob.space && existing.space_id === (await this.privateSpace()).id) {
+          const cur = await this.currentContentKey(existing).then((x) => x.key).catch(() => null)
+          const same = !!cur && cur.length === incoming.length && Buffer.from(cur).equals(Buffer.from(incoming))
+          wipe(incoming)
+          if (!same) return false
+        } else wipe(incoming)
+        const moved = existing.space_id !== ob.space
+        db.prepare('UPDATE sync_objects SET space_id = ?, wrapped_key = ? WHERE object_id = ?').run(ob.space, ob.wrappedKey, ob.id)
+        this.dropContentKeys(ob.id)
+        return moved
+      }
+      return false
+    }
+    // Eigener (abgeleiteter) privater Bereich, oder ein fremder nur mit gültig signierter Freigabe (spaceKey prüft)
     let meta: ObjectMeta
     try {
-      const key = await this.contentKey(ob.id, ob.space, ob.wrappedKey)
-      meta = await openJson<ObjectMeta>(key, ob.meta, `${ob.id}/meta`)
+      const b = await unwrapContentKey(await this.spaceKey(ob.space), ob.id, ob.wrappedKey)
+      this.setContentKey(ob.id, this.spaceVersion(ob.space), b.key, b.prev)
+      meta = await openJson<ObjectMeta>(b.key, ob.meta, `${ob.id}/meta`)
     } catch {
-      return
+      return false
     }
-    if (meta.kind !== 'project' || !/^[A-Za-z0-9_-]{1,80}$/.test(meta.localId)) return
+    if (meta.kind !== 'project' || !/^[A-Za-z0-9_-]{1,80}$/.test(meta.localId)) return false
     // Ein Projekt mit derselben Kennung hat hier schon eine Zuordnung (z. B. nach erneutem Anmelden): nicht doppeln
-    if (db.prepare("SELECT 1 FROM sync_objects WHERE local_kind = 'project' AND local_id = ?").get(meta.localId)) return
+    if (db.prepare("SELECT 1 FROM sync_objects WHERE local_kind = 'project' AND local_id = ?").get(meta.localId)) return false
+    // Fremder Bereich darf sich nie auf ein schon vorhandenes lokales Projekt legen (z. B. nach „Verlassen“ privat
+    // weitergeführt): sonst lüde der nächste Abgleich dessen Inhalt in den fremden Bereich
+    if (ob.space !== (await this.privateSpace()).id && db.prepare('SELECT 1 FROM projects WHERE id = ?').get(meta.localId)) return false
     db.prepare("INSERT INTO sync_objects (object_id, space_id, local_kind, local_id, wrapped_key, active, created_at) VALUES (?, ?, 'project', ?, ?, 1, ?)").run(
       ob.id, ob.space, meta.localId, ob.wrappedKey, new Date().toISOString()
     )
+    return true
   }
 
   // ---------- Hintergrund ----------
@@ -746,6 +1085,12 @@ export class SyncEngine {
         return
       }
       if (m.type === 'feed' && m.last > this.deps.repo.getSetting<number>(CURSOR_KEY, 0)) void this.syncNow()
+      const sm = m as unknown as LiveShareMessage
+      if (sm.type === 'spaces' || sm.type === 'orgs' || sm.type === 'billing') {
+        // Mitglieder, Schlüsselwechsel, Verschieben: Bereiche neu holen (beim Abgleich) und die Oberfläche anstoßen
+        if (sm.type !== 'billing') void this.syncNow()
+        for (const fn of this.liveListeners) fn(sm)
+      }
     }
     ws.onclose = () => {
       if (this.socket === ws) this.socket = null
