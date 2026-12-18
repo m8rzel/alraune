@@ -2,8 +2,8 @@
 // rechts „Kommentieren“ (Leiste mit Kommentaren) und „Chatten“ – das wechselt ins Projekt in die geteilte Ansicht:
 // Chat links (Thread, in dem das Artefakt entstand, sonst Projekt-Chat, jeweils mit Harness-Auswahl), Artefakt rechts als Tab.
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronLeft, Copy, Download, FolderInput, FolderKanban, FolderOpen, History, MessageSquare, MessagesSquare, Send, Trash2, X } from 'lucide-react'
-import type { HubArtifact } from '@shared/api/hub'
+import { ChevronDown, ChevronLeft, Copy, Download, FolderInput, FolderKanban, FolderOpen, History, MessageSquare, MessagesSquare, Send, Trash2, Undo2, X } from 'lucide-react'
+import { PAGE_PIN_BOARD, type HubArtifact } from '@shared/api/hub'
 import { ArtifactDetail, CurrentPreview } from '../components/hub/ArtifactDetail'
 import { MenuButton, type MenuEntry } from '../components/Menu'
 import { ErrorBoundary } from '../components/ErrorBoundary'
@@ -34,6 +34,47 @@ export function ArtifactPage({
   const [commentsOpen, setCommentsOpen] = useState(false)
   const [details, setDetails] = useState(false)
   const project = s.projects.find((p) => p.id === artifact.projectId)
+  const versions = useApi('hub.artifacts.versions', [artifact.id], (e) => e.type === 'project.updated')
+  useEffect(() => versions.reload(), [artifact.version]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** Rückgängig über die Sitzung hinaus: eine ältere Version als neue Version wiederherstellen (nichts geht verloren) */
+  const restore = async (v: number) => {
+    const next = await act('hub.artifacts.restoreVersion', artifact.id, v)
+    if (!next) return
+    setArtifact(next)
+    onChanged()
+    toast.success(`Version ${v} wiederhergestellt – jetzt v${next.version}`)
+  }
+  const versionMenu = (): MenuEntry[] => {
+    const list = [...(versions.data ?? [])].sort((x, y) => y.version - x.version)
+    // Eine wiederhergestellte Version zählt als die, aus der sie stammt – so geht Rückgängig schrittweise weiter zurück
+    const origin = (n: number): number => {
+      const m = /^Wiederhergestellt aus Version (\d+)$/.exec(list.find((v) => v.version === n)?.note ?? '')
+      return m && Number(m[1]) < n ? origin(Number(m[1])) : n
+    }
+    const prev = list.find((v) => v.version < origin(artifact.version))
+    return [
+      {
+        label: prev ? `Letzte Änderung rückgängig` : 'Keine ältere Version',
+        hint: prev ? `→ v${prev.version}` : undefined,
+        icon: <Undo2 size={14} />,
+        disabled: prev ? undefined : 'Es gibt erst eine Version',
+        onSelect: () => prev && void restore(prev.version)
+      },
+      { kind: 'separator' },
+      { kind: 'label', label: 'Version wiederherstellen' },
+      ...list.slice(0, 30).map(
+        (v): MenuEntry => ({
+          label: `v${v.version}${v.note ? ` · ${v.note}` : ''}`,
+          hint: agoShort(v.createdAt),
+          checked: v.version === artifact.version,
+          disabled: v.version === artifact.version ? 'Aktuelle Version' : undefined,
+          onSelect: () => void restore(v.version)
+        })
+      ),
+      { kind: 'separator' },
+      { label: 'Alle Versionen ansehen …', icon: <History size={14} />, onSelect: () => setDetails(true) }
+    ]
+  }
 
   const menu: MenuEntry[] = [
     { label: 'Versionen und Details', icon: <History size={14} />, onSelect: () => setDetails(true) },
@@ -125,7 +166,14 @@ export function ArtifactPage({
           <span className="min-w-0 truncate">{artifact.title}</span>
           <ChevronDown size={13} className="flex-none text-muted" />
         </MenuButton>
-        <span className="ml-1 hidden flex-none text-[12px] text-muted md:inline">v{artifact.version}</span>
+        <MenuButton
+          items={versionMenu}
+          label={`Versionen von ${artifact.title}`}
+          width={300}
+          className="ml-0.5 hidden h-7 flex-none items-center gap-0.5 rounded-md px-1.5 text-[12px] text-muted hover:bg-hover hover:text-ink md:flex"
+        >
+          v{artifact.version} <ChevronDown size={11} />
+        </MenuButton>
         <span className="flex-1" />
         <button
           type="button"
@@ -173,7 +221,7 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
   const comments = useApi('hub.artifacts.comments', [artifact.id], (e) => e.type === 'project.updated')
   const [onlyOpen, setOnlyOpen] = useState(false)
   const design = useApi('hub.design.get', artifact.isDesign ? [artifact.id] : null)
-  const boardName = (id: string) => design.data?.manifest.boards.find((b) => b.id === id)?.name ?? `${id} (entfernt)`
+  const boardName = (id: string) => (id === PAGE_PIN_BOARD ? 'Seite' : (design.data?.manifest.boards.find((b) => b.id === id)?.name ?? `${id} (entfernt)`))
   const [busyId, setBusyId] = useState<string | null>(null)
   const runFor = async (id: string, fn: () => Promise<unknown>) => {
     if (busyId) return

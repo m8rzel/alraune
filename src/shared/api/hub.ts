@@ -45,6 +45,8 @@ export interface HubArtifact extends Artifact {
 // ---------- Designs (mehrseitige Artefakte) ----------
 
 export const DESIGN_BOARD_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
+/** Pin auf einer einfachen HTML-Seite (kein Design): steht statt einer Board-id */
+export const PAGE_PIN_BOARD = '_page'
 
 export interface DesignBoard {
   /** Stabil: beim Anlegen aus dem Namen, danach unveränderlich */

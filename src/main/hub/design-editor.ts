@@ -11,10 +11,46 @@
 /** Markiert alles, was nur der Editor einsetzt; beim Speichern wird es entfernt. */
 export const EDITOR_MARK = 'data-ls-editor'
 
+/** Pins und Element-Namen: gemeinsam für den Board-Editor und das Pin-Skript einfacher Seiten (braucht MARK) */
+export const PIN_JS = String.raw`
+  var PIN_CSS = '[' + MARK + '-pin]{position:absolute;z-index:2147483645;transform:translate(-50%,-100%);min-width:24px;height:24px;padding:0 6px;box-sizing:border-box;border-radius:12px 12px 12px 0;' +
+    'display:flex;align-items:center;justify-content:center;font:600 11.5px/1 -apple-system,system-ui,sans-serif;color:#fff;background:#c96a4a;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer!important}' +
+    '[' + MARK + '-pin][data-done]{background:#e8e6df;color:#6b6a66}' +
+    '[' + MARK + '-pin][data-draft]{background:#fff;color:#c96a4a;border:1px dashed #c96a4a}' +
+    '[' + MARK + '-pin][data-active]{outline:2px solid #2f7cf6;outline-offset:1px}'
+  function targetName(e) {
+    var t = e.tagName.toLowerCase()
+    var txt = (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)
+    return txt ? t + ' „' + txt + '“' : t + (e.classList.length ? '.' + e.classList[0] : '')
+  }
+  // Kommentar-Pins: nur Anzeige (Editor-Markierung, landen nie im HTML)
+  var pinLayer = null
+  function drawPins(list) {
+    if (pinLayer) pinLayer.remove()
+    pinLayer = document.createElement('div')
+    pinLayer.setAttribute(MARK, '')
+    pinLayer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;z-index:2147483645'
+    ;(Array.isArray(list) ? list : []).slice(0, 500).forEach(function (p) {
+      var d = document.createElement('div')
+      d.setAttribute(MARK, '')
+      d.setAttribute(MARK + '-pin', String(p.id))
+      if (p.done) d.setAttribute('data-done', '')
+      if (p.draft) d.setAttribute('data-draft', '')
+      if (p.active) d.setAttribute('data-active', '')
+      d.style.left = Number(p.x) + 'px'
+      d.style.top = Number(p.y) + 'px'
+      d.textContent = p.done ? '✓' : String(p.n)
+      pinLayer.appendChild(d)
+    })
+    document.documentElement.appendChild(pinLayer)
+  }
+`
+
 const SCRIPT = String.raw`(function () {
   if (window.__lsEditor) return
   window.__lsEditor = true
   var MARK = 'data-ls-editor'
+${PIN_JS}
   var SKIP = 'script,style,link,meta,title,head,noscript,template,br,[' + MARK + ']'
   var parentWin = window.parent
   function post(m) { m.__ls = 1; parentWin.postMessage(m, '*') }
@@ -100,10 +136,7 @@ const SCRIPT = String.raw`(function () {
     'html[' + MARK + '-tool=text] body *,html[' + MARK + '-tool=text] body{cursor:text!important}' +
     'html[' + MARK + '-tool=box] body *,html[' + MARK + '-tool=box] body{cursor:crosshair!important}' +
     'html[' + MARK + '-tool=comment] body *,html[' + MARK + '-tool=comment] body{cursor:crosshair!important}' +
-    '[' + MARK + '-pin]{position:absolute;z-index:2147483645;transform:translate(-50%,-100%);min-width:24px;height:24px;padding:0 6px;box-sizing:border-box;border-radius:12px 12px 12px 0;' +
-    'display:flex;align-items:center;justify-content:center;font:600 11.5px/1 -apple-system,system-ui,sans-serif;color:#fff;background:#c96a4a;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer!important}' +
-    '[' + MARK + '-pin][data-done]{background:#e8e6df;color:#6b6a66}' +
-    '[' + MARK + '-pin][data-active]{outline:2px solid #2f7cf6;outline-offset:1px}' +
+    PIN_CSS +
     '[contenteditable=true]{outline:2px solid #2f7cf6!important;cursor:text!important}'
   ;(document.head || root).appendChild(css)
   function box(kind) {
@@ -127,31 +160,6 @@ const SCRIPT = String.raw`(function () {
     if (e === document.body) return 'Seite'
     var txt = isLeaf(e) ? (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40) : ''
     return txt ? t + ' · ' + txt : t + (e.classList.length ? '.' + e.classList[0] : '')
-  }
-  function targetName(e) {
-    var t = e.tagName.toLowerCase()
-    var txt = (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)
-    return txt ? t + ' „' + txt + '“' : t + (e.classList.length ? '.' + e.classList[0] : '')
-  }
-  // Kommentar-Pins: nur Anzeige (Editor-Markierung, landen nie im HTML)
-  var pinLayer = null
-  function drawPins(list) {
-    if (pinLayer) pinLayer.remove()
-    pinLayer = document.createElement('div')
-    pinLayer.setAttribute(MARK, '')
-    pinLayer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;z-index:2147483645'
-    ;(Array.isArray(list) ? list : []).slice(0, 500).forEach(function (p) {
-      var d = document.createElement('div')
-      d.setAttribute(MARK, '')
-      d.setAttribute(MARK + '-pin', String(p.id))
-      if (p.done) d.setAttribute('data-done', '')
-      if (p.active) d.setAttribute('data-active', '')
-      d.style.left = Number(p.x) + 'px'
-      d.style.top = Number(p.y) + 'px'
-      d.textContent = p.done ? '✓' : String(p.n)
-      pinLayer.appendChild(d)
-    })
-    root.appendChild(pinLayer)
   }
   var moreBoxes = []
   function refresh() {

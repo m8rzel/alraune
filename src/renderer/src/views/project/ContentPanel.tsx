@@ -6,6 +6,7 @@ import type { HubArtifact } from '@shared/api/hub'
 import { AttachmentContent } from '../../components/Attachments'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { ArtifactDetail } from '../../components/hub/ArtifactDetail'
+import { PageWithPins } from '../../components/hub/PageComments'
 import { DesignViewer } from '../../components/hub/DesignViewer'
 import { IconButton, Spinner } from '../../components/ui'
 import { friendlyError, invoke } from '../../lib/api'
@@ -97,7 +98,8 @@ function ArtifactContent({ scope, tabId, title, artifactId }: { scope: string; t
       )}
       {/* Abgeschottet: eigenes Schema, ohne allow-same-origin */}
       {url && design && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} />}
-      {url && a.kind !== 'link' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
+      {url && a.kind === 'html' && design === false && <PageWithPins key={nonce} artifact={a} url={url} />}
+      {url && a.kind !== 'link' && a.kind !== 'html' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
       {detail && <ArtifactDetail artifact={detail} onClose={() => setDetail(null)} onChanged={() => setNonce((n) => n + 1)} />}
     </div>
   )

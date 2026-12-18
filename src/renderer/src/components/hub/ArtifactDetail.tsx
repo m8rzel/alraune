@@ -1,5 +1,6 @@
 // Detailansicht eines Artefakts: Vorschau (aktuell über leitstand-artifact://, ältere Versionen abgeschottet per srcdoc),
 // Versionen (hochladen, ansehen, wiederherstellen) und Kommentare, die an den erzeugenden Thread bzw. den Projekt-Chat gehen.
+import { PageWithPins } from './PageComments'
 import { DesignViewer } from './DesignViewer'
 import { Markdown } from '../Markdown'
 import { useEffect, useState } from 'react'
@@ -73,6 +74,7 @@ function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
         <ExternalLink size={14} className="flex-none" /> {url}
       </a>
     )
+  if (artifact.kind === 'html') return <PageWithPins artifact={artifact} url={url} />
   // Version im Query-Teil, damit das iframe nach einer neuen Version wirklich neu lädt
   return <iframe key={artifact.version} title={artifact.title} src={`${url}?v=${artifact.version}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
 }

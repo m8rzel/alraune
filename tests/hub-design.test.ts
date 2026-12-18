@@ -9,11 +9,12 @@ import { addDesignComment, sendDesignDrafts, boardIdFor, changeDesign, designCha
 import { buildZip, crc32 } from '../src/main/hub/zip'
 import { printPageHtml } from '../src/main/hub/design-print'
 import { execFileSync } from 'node:child_process'
-import { discardDraft, replyComment, addComment, artifactCommentText, getHubArtifact, listComments, resolveComment, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
+import { addPageComment, discardDraft, replyComment, addComment, artifactCommentText, getHubArtifact, listComments, resolveComment, listVersions, readArtifactText, restoreVersion, uploadVersion, versionPreview } from '../src/main/hub/library'
 import { duplicateArtifact } from '../src/main/hub/library-browse'
-import { changeDesignForTool, createDesignForTool, designCommentsForTool, replyDesignCommentForTool, readArtifactForTool, resolveDesignCommentForTool, readDesignForTool, updateArtifactForTool } from '../src/main/mcp/tools'
+import { publishArtifact, changeDesignForTool, createDesignForTool, designCommentsForTool, replyDesignCommentForTool, readArtifactForTool, resolveDesignCommentForTool, readDesignForTool, updateArtifactForTool } from '../src/main/mcp/tools'
 import { isEditableBoard, resolveArtifactFile } from '../src/main/artifact-protocol'
 import { EDITOR_MARK, withEditor } from '../src/main/hub/design-editor'
+import { withPagePins } from '../src/main/hub/page-pins'
 import { designLayout } from '../src/shared/api/hub'
 
 const sent: string[] = []
@@ -291,5 +292,31 @@ describe('Designs', () => {
     resolveComment(d1.id, true, 'erledigt')
     await replyComment(d1.id, 'Noch etwas größer bitte')
     expect(listComments(a.id).find((c) => c.id === d1.id)!.resolvedAt).toBeNull()
+  })
+
+  it('Pins auf einfachen HTML-Seiten: Stelle, Text an die Harness, nur für HTML ohne Design', async () => {
+    const page = publishArtifact({ projectId, threadId: null }, { title: 'Landingpage', html: '<!DOCTYPE html><html><body><h1>Hallo</h1></body></html>' })
+    const n0 = sent.length
+    const c = await addPageComment(page.id, 'Überschrift größer', { board: '_page', x: 120.4, y: -5, anchor: 'x', target: 'h1 „Hallo“' })
+    expect(c.pin).toEqual({ board: '_page', x: 120, y: 0, anchor: null, target: 'h1 „Hallo“' })
+    expect(sent.length).toBe(n0 + 1)
+    expect(sent.at(-1)).toContain('auf der Seite')
+    expect(sent.at(-1)).toContain('artifact_update')
+    expect(sent.at(-1)).not.toContain('board_id')
+    expect(designCommentsForTool(projectId, page.id, false)).toContain('Seite · x 120 / y 0')
+    expect(resolveDesignCommentForTool(projectId, page.id, c.id, 'größer gemacht')).toMatch(/erledigt/)
+    const d = make()
+    await expect(addPageComment(d.id, 'x', { board: '_page', x: 1, y: 1 })).rejects.toThrow(/nur auf HTML-Seiten/)
+    const html = withPagePins('<html><body><p>a</p></body></html>')
+    expect(html.indexOf(EDITOR_MARK)).toBeLessThan(html.indexOf('</body>'))
+    expect(html).toContain('__lsPins')
+    // Beide eingesetzten Skripte müssen sich parsen lassen (gemeinsamer Pin-Teil eingesetzt)
+    const scripts = (h: string) => [...h.matchAll(/<script data-ls-editor>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+    const all = [...scripts(html), ...scripts(withEditor('<html><body></body></html>'))]
+    expect(all).toHaveLength(2)
+    for (const src of all) {
+      expect(() => new Function(src)).not.toThrow()
+      expect(src).toContain('function drawPins')
+    }
   })
 })

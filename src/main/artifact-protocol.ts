@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path'
 import { getCtx, getRepo } from './context'
 import { withEditor } from './hub/design-editor'
+import { withPagePins } from './hub/page-pins'
 import { printPageHtml } from './hub/design-print'
 import { parseManifest } from './hub/design'
 import { DESIGN_BOARD_ID_RE } from '@shared/api/hub'
@@ -77,6 +78,8 @@ export function handleArtifactProtocol(): void {
     // PDF-Export: Druckseite aller Boards statt der Übersicht (nur für Design-Ordner)
     else if (u.searchParams.get('ls-print') === '1' && basename(file) === 'index.html' && existsSync(join(dirname(file), 'design.json')))
       body = printPageHtml(parseManifest(readFileSync(join(dirname(file), 'design.json'), 'utf8')))
+    // Kommentar-Pins auf einfachen HTML-Seiten (nicht in Design-Ordnern)
+    else if (u.searchParams.get('ls-pins') === '1' && /\.html?$/i.test(file) && !isEditableBoard(u.pathname, file) && !existsSync(join(dirname(file), 'design.json'))) body = withPagePins(body.toString('utf8'))
     return new Response(body, {
       status: 200,
       headers: { 'Content-Type': mimeFor(file), 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff' }

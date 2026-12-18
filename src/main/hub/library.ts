@@ -5,7 +5,7 @@ import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, re
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import type { ArtifactComment, CommentPin, ArtifactSource, ArtifactVersion, ArtifactVersionPreview, HubArtifact, WorkdirArtifactFile } from '@shared/api/hub'
-import { ARTIFACT_SOURCE_LABELS } from '@shared/api/hub'
+import { ARTIFACT_SOURCE_LABELS, PAGE_PIN_BOARD } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
@@ -335,6 +335,14 @@ export function artifactCommentText(
     : a.id && a.kind && a.kind !== 'link'
       ? ` (id ${a.id}; mit artifact_read lesen, Änderung mit artifact_update als neue Version speichern)`
       : ''
+  if (pinned && pinned.pin.board === PAGE_PIN_BOARD) {
+    const { pin } = pinned
+    return (
+      `Kommentar ${pinned.id} zu Artefakt „${a.title}“ v${version}${how}, Stelle x ${Math.round(pin.x)} / y ${Math.round(pin.y)} px auf der Seite` +
+      `${pin.target ? `, am Element ${pin.target}` : ''}: ${body.trim()}\n` +
+      `Wenn umgesetzt: design_resolve_comment (gilt auch für Seiten) mit artifact_id ${a.id}, comment_id ${pinned.id} und kurzer Notiz. Rückfragen am Pin: design_reply_comment.`
+    )
+  }
   if (pinned) {
     const { pin } = pinned
     const el = pin.target ? `, am Element ${pin.target}${pin.anchor ? ` (data-ls-id="${pin.anchor}", falls noch vorhanden)` : ''}` : ''
@@ -369,6 +377,16 @@ export async function addComment(artifactId: string, body: string, pinned?: { pi
     return getComment(id)
   }
   return deliverComment(a, id, pinned?.boardName)
+}
+
+/** Kommentar an einer Stelle einer einfachen HTML-Seite (kein Design) */
+export async function addPageComment(artifactId: string, body: string, pin: CommentPin, opts?: { draft?: boolean }): Promise<ArtifactComment> {
+  const a = requireArtifact(artifactId)
+  if (a.kind !== 'html' || designDirOf(a.kind, a.path)) throw new Error('Pins gibt es nur auf HTML-Seiten und Design-Boards')
+  if (!Number.isFinite(pin.x) || !Number.isFinite(pin.y)) throw new Error('Stelle des Kommentars fehlt')
+  const target = typeof pin.target === 'string' ? pin.target.replace(/\s+/g, ' ').trim().slice(0, 160) || null : null
+  const clean: CommentPin = { board: PAGE_PIN_BOARD, x: Math.round(Math.max(0, Math.min(100_000, pin.x))), y: Math.round(Math.max(0, Math.min(100_000, pin.y))), anchor: null, target }
+  return addComment(artifactId, body, { pin: clean, boardName: 'Seite' }, opts)
 }
 
 /** Wohin Kommentare dieses Artefakts gehen: Thread des Artefakts, falls es ihn noch gibt, sonst Projekt-Chat */

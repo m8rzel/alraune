@@ -3,7 +3,7 @@
 // und index.html (Übersicht aller Boards). Jede Änderung ist eine neue Version; Harnesses arbeiten über die design_*-Werkzeuge.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
-import { DESIGN_BOARD_ID_RE, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type DesignView } from '@shared/api/hub'
+import { DESIGN_BOARD_ID_RE, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type DesignView } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { getCtx, getRepo } from '../context'
 import { renameArtifact } from './library-browse'
@@ -342,8 +342,8 @@ export function designSummaryText(v: DesignView): string {
   return lines.join('\n')
 }
 
-function openCommentLines(v: DesignView, all = false): string[] {
-  const names = new Map(v.manifest.boards.map((b) => [b.id, b.name]))
+function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boards: { id: string; name: string }[] } }, all = false): string[] {
+  const names = new Map<string, string>([[PAGE_PIN_BOARD, 'Seite'], ...v.manifest.boards.map((b): [string, string] => [b.id, b.name])])
   const list = listComments(v.artifactId).filter((c) => !c.draft) // Gesammelte sind noch nicht gesendet
   const replies = (id: string) =>
     list
@@ -354,7 +354,9 @@ function openCommentLines(v: DesignView, all = false): string[] {
     .filter((c) => !c.parentId && (all || !c.resolvedAt))
     .map((c) => {
       const where = c.pin
-        ? ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` („${names.get(c.pin.board)}“)` : ' (entfernt)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
+        ? c.pin.board === PAGE_PIN_BOARD
+          ? ` · Seite · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}`
+          : ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` („${names.get(c.pin.board)}“)` : ' (entfernt)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
         : ''
       const state = c.resolvedAt ? ` · erledigt${c.resolution ? `: ${c.resolution.replace(/\s+/g, ' ').slice(0, 200)}` : ''}` : ''
       return `- ${c.id} (v${c.version}${where}${state}): ${c.body.replace(/\s+/g, ' ').slice(0, 600)}${replies(c.id)}`
@@ -363,7 +365,8 @@ function openCommentLines(v: DesignView, all = false): string[] {
 
 /** Für design_comments: offene (oder alle) Kommentare eines Designs als Text. */
 export function designCommentsText(artifactId: string, all: boolean): string {
-  const v = readDesign(artifactId)
+  // Auch einfache HTML-Seiten mit Pins (ohne Boards)
+  const v = getDesignOrNull(artifactId) ?? { artifactId, title: getRepo().getArtifact(artifactId)?.title ?? artifactId, manifest: { boards: [] } }
   const lines = openCommentLines(v, all)
   if (!lines.length) return all ? 'Zu diesem Design gibt es keine Kommentare.' : 'Keine offenen Kommentare.'
   return [`# Kommentare zu ${v.title} (${artifactId})${all ? '' : ' – offen'}`, '', ...lines, '', 'Rückfragen oder Antworten: design_reply_comment. Nach dem Umsetzen: design_resolve_comment mit comment_id und Notiz.'].join('\n')
