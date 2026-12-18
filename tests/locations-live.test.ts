@@ -9,8 +9,8 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { HarnessEvent } from '../src/main/harness/types'
 import { spawnJsonlRun } from '../src/main/harness/util'
-import { createProjectContainer, dockerStatus, inspectContainer, mountsCover } from '../src/main/locations/docker'
-import { ensureRemoteFolder, prepareRemoteWorktree, probeContainer, probeSsh, runRemoteScript, shq, terminalCommand } from '../src/main/locations/remote'
+import { createProjectContainer, dockerStatus, inspectContainer, mountsCover, removeContainer } from '../src/main/locations/docker'
+import { ensureRemoteFolder, prepareRemoteWorktree, probeContainer, probeSsh, runRemoteScript, shq, STALE_RUN_SWEEP, terminalCommand } from '../src/main/locations/remote'
 import { prepareWorkdir } from '../src/main/threads/worktree'
 
 const SSH_HOST = process.env.LEITSTAND_LIVE_SSH
@@ -280,5 +280,31 @@ describe.skipIf(!DOCKER_IMAGE)('Docker live', () => {
     const t = terminalCommand({ kind: 'docker', host: name, cwd: project })!
     const out = await ptyRun(t.cmd, t.args, 'echo "PW""D=$(pwd)"; exit\r', /PWD=\S+/)
     expect(out).toContain(`PWD=${project}`)
+  })
+
+  it('räumt Reste abgebrochener Läufe weg und entfernt nur eigene Container', async () => {
+    // Laufordner im Container: alt ohne Prozess (weg), alt mit lebendem Prozess (bleibt), neu (bleibt)
+    const seed = [
+      'd="${TMPDIR:-/tmp}"; mkdir -p "$d/leitstand-run-alt" "$d/leitstand-run-lebt" "$d/leitstand-run-neu"',
+      'sleep 300 >/dev/null 2>&1 & echo $! > "$d/leitstand-run-lebt/pid"',
+      'touch -d "2026-01-01 00:00:00" "$d/leitstand-run-alt" "$d/leitstand-run-lebt" 2>/dev/null || touch -t 202601010000 "$d/leitstand-run-alt" "$d/leitstand-run-lebt"'
+    ].join('\n')
+    expect((await runRemoteScript({ kind: 'docker', host: name }, seed, { timeoutMs: 15000 }))?.code).toBe(0)
+    const r = await runRemoteScript({ kind: 'docker', host: name }, `${STALE_RUN_SWEEP}\nls "\${TMPDIR:-/tmp}"`, { timeoutMs: 15000 })
+    expect(r?.stdout).toContain('swept=1')
+    expect(r?.stdout).not.toMatch(/leitstand-run-alt/)
+    expect(r?.stdout).toMatch(/leitstand-run-lebt/)
+    expect(r?.stdout).toMatch(/leitstand-run-neu/)
+    // Fremder Container (ohne Label) bleibt, eigener wird entfernt
+    const foreign = `${name}-fremd`
+    execFileSync('docker', ['create', '--pull', 'never', '--name', foreign, '--entrypoint', 'true', image], { stdio: 'ignore' })
+    try {
+      await expect(removeContainer(foreign)).rejects.toThrow(/nicht angelegt/)
+      expect((await inspectContainer(foreign)).exists).toBe(true)
+    } finally {
+      execFileSync('docker', ['rm', '-f', foreign], { stdio: 'ignore' }) // eigener Testcontainer
+    }
+    await removeContainer(name)
+    expect((await inspectContainer(name)).exists).toBe(false)
   })
 })

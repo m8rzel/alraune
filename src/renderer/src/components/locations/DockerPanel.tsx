@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Download, Play, Plus } from 'lucide-react'
+import { Download, Play, Plus, Trash2 } from 'lucide-react'
 import { Button, Field, inputCls, Spinner } from '../ui'
 import { act, run, useApi } from '../../lib/api'
 import { toast } from '../../lib/toast'
-import { Checkbox, Combobox, Select } from '../controls'
+import { Checkbox, Combobox, confirmDialog, Select } from '../controls'
 import { BrandSvg } from '../HarnessLogo'
 
 /**
@@ -18,7 +18,7 @@ export function DockerPanel({ projectId, value, onChange }: { projectId: string;
   // Standard aus: Login-Dateien nur auf ausdrücklichen Haken read-only einhängen
   const [mountLogins, setMountLogins] = useState(false)
   const loginMounts = useApi('locations.loginMounts', [])
-  const [busy, setBusy] = useState<null | 'pull' | 'create' | 'start'>(null)
+  const [busy, setBusy] = useState<null | 'pull' | 'create' | 'start' | 'remove'>(null)
 
   if (status.loading && !status.data) return <div className="flex items-center gap-2 text-[13px] text-muted"><Spinner /> Docker wird gesucht …</div>
   if (!status.data?.available)
@@ -45,6 +45,22 @@ export function DockerPanel({ projectId, value, onChange }: { projectId: string;
       containers.reload()
       onChange(c.name)
     }
+  }
+  const orphans = (containers.data ?? []).filter((c) => c.orphan)
+  const removeOrphans = async () => {
+    const ok = await confirmDialog(
+      `${orphans.length === 1 ? 'Den Container' : `Die ${orphans.length} Container`} ${orphans.map((c) => c.name).join(', ')} entfernen? ${orphans.length === 1 ? 'Sein Projekt gibt' : 'Ihre Projekte gibt'} es nicht mehr. Eingebundene Ordner bleiben auf dem Mac, nur was im Container selbst geändert wurde, geht verloren.`,
+      { title: 'Verwaiste Container entfernen', confirmLabel: 'Entfernen', danger: true }
+    )
+    if (!ok) return
+    setBusy('remove')
+    const gone: string[] = []
+    for (const c of orphans) if (await run('locations.dockerRemove', c.name)) gone.push(c.name)
+    const removed = gone.length
+    setBusy(null)
+    if (removed) toast.success(removed === 1 ? 'Container entfernt' : `${removed} Container entfernt`)
+    if (gone.includes(value)) onChange('')
+    containers.reload()
   }
   const start = async () => {
     setBusy('start')
@@ -76,6 +92,16 @@ export function DockerPanel({ projectId, value, onChange }: { projectId: string;
           ]}
         />
       </Field>
+      {orphans.length > 0 && (
+        <div className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-xs text-muted">
+          <span className="flex-1">
+            {orphans.length === 1 ? '1 Container gehört' : `${orphans.length} Container gehören`} zu gelöschten Projekten.
+          </span>
+          <Button size="sm" variant="ghost" onClick={removeOrphans} disabled={busy !== null}>
+            {busy === 'remove' ? <Spinner /> : <Trash2 size={13} />} Entfernen
+          </Button>
+        </div>
+      )}
       {selected && !selected.running && (
         <Button size="sm" className="self-start" onClick={start} disabled={busy !== null}>
           {busy === 'start' ? <Spinner /> : <Play size={13} />} Container starten

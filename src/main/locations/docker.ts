@@ -219,6 +219,21 @@ export async function createProjectContainer(opts: {
   return { name: opts.name, image: opts.image, running: true, status: 'Up', leitstandProject: opts.projectId }
 }
 
+/**
+ * Container entfernen (docker rm -f) – nur einen, den der Leitstand selbst angelegt hat (Label leitstand.project).
+ * Eingebundene Ordner bleiben, sie liegen auf dem Mac; verloren geht nur, was im Container selbst geändert wurde.
+ */
+export async function removeContainer(name: string): Promise<void> {
+  if (!CONTAINER_RE.test(name)) throw new Error('Ungültiger Container-Name')
+  const own = await docker(['inspect', '--type', 'container', '--format', '{{index .Config.Labels "leitstand.project"}}', name], 10000)
+  if (!own) throw new Error('Docker ist nicht installiert')
+  if (own.code !== 0) throw new Error(lastLine(own.stderr) || 'Container nicht gefunden')
+  if (!own.stdout.trim() || own.stdout.trim() === '<no value>') throw new Error('Diesen Container hat die App nicht angelegt – er bleibt')
+  const r = await docker(['rm', '-f', name], 60000)
+  if (!r) throw new Error('Docker ist nicht installiert')
+  if (r.code !== 0) throw new Error(lastLine(r.stderr) || `docker rm beendet mit Code ${r.code}`)
+}
+
 export async function startContainer(name: string): Promise<void> {
   if (!CONTAINER_RE.test(name)) throw new Error('Ungültiger Container-Name')
   const r = await docker(['start', name], 60000)

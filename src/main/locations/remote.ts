@@ -250,10 +250,25 @@ export function parseProbe(out: string): Omit<RemoteProbe, 'reachable' | 'detail
   return r
 }
 
-/** Skript: OS, CLIs, git, Ordner. Nur lesend. */
+/**
+ * Reste abgebrochener Läufe am Ziel wegräumen (App beendet oder abgestürzt, bevor cleanup lief): Laufordner im
+ * Standard-Ort, älter als eine Stunde und ohne lebenden Prozess. Laufende Läufe bleiben unberührt.
+ * Läufe mit eigenem Laufort (runBase bzw. LEITSTAND_REMOTE_RUN_BASE) erfasst der Sweep nicht.
+ */
+export const STALE_RUN_SWEEP = [
+  'n=0; for d in "${TMPDIR:-/tmp}"/leitstand-run-*; do',
+  '  [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || continue',
+  '  [ -n "$(find "$d" -maxdepth 0 -mmin +60 2>/dev/null)" ] || continue',
+  '  p=$(cat "$d/pid" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && continue',
+  '  rm -rf "$d" && n=$((n+1))',
+  'done; echo "swept=$n"'
+].join('\n')
+
+/** Skript: OS, CLIs, git, Ordner. Ändert nichts außer alten Laufordnern (STALE_RUN_SWEEP). */
 export function probeScript(folder: string): string {
   return [
     REMOTE_PATH_EXPORT,
+    STALE_RUN_SWEEP,
     'echo "os=$(uname -sm 2>/dev/null)"',
     `for c in ${[...REMOTE_CLIS, 'git'].join(' ')}; do p=$(command -v "$c" 2>/dev/null) && echo "cli:$c=$p"; done`,
     `if [ -d ${shq(folder)} ]; then echo dir=yes; else echo dir=no; fi`,

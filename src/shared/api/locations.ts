@@ -77,6 +77,8 @@ export interface DockerContainer {
   running: boolean
   status: string
   leitstandProject: string | null
+  /** Von der App angelegt, das Projekt gibt es aber nicht mehr. */
+  orphan?: boolean
 }
 
 export interface LocationsApi {
@@ -92,6 +94,8 @@ export interface LocationsApi {
   /** Welche Login-Dateien sich read-only einhängen ließen (nur lesend, für den Haken im Ortsdialog). */
   'locations.loginMounts': () => Promise<DockerLoginMount[]>
   'locations.dockerStart': (container: string) => Promise<void>
+  /** Von der App angelegten Container entfernen (nur nach Rückfrage in der Oberfläche). */
+  'locations.dockerRemove': (container: string) => Promise<void>
   /** Ort prüfen (erreichbar, CLIs, Ordner); Ergebnis wird gemerkt. */
   'locations.check': (projectId: string, location: string) => Promise<LocationCheck>
   'locations.lastCheck': (projectId: string, location: string) => Promise<LocationCheck | null>
