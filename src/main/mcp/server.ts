@@ -14,6 +14,7 @@ import { addAgentReaction } from '../messages/reactions'
 import { HARNESS_LABELS } from '@shared/types'
 import { coordinatorToolDefs } from '../coordinator/tools'
 import { designToolDefs } from './design-tools'
+import { attachToThread } from '../threads/result-files'
 import { proxyConnectorRequest } from '../hub/connector-proxy'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
 import {
@@ -190,6 +191,25 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
       run(() => {
         const art = publishArtifact(scope, { title, html, markdown })
         return text(`Artefakt veröffentlicht: ${art.title} (${art.id}). ${linkHint(art)}`)
+      })
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.resultAttach,
+    {
+      description:
+        'Hängt Dateien, die du erzeugt hast (Bilder, Renderings, PDFs, Exporte, 3D-Modelle, Tabellen …), als Ergebnis an den Chat: Sie erscheinen dort als Kacheln mit Vorschau, Öffnen und Im Finder zeigen. Nutze das statt Pfade aufzulisten. Die Dateien bleiben, wo sie sind (nur ein Verweis).',
+      inputSchema: {
+        paths: z.array(z.string().min(1)).min(1).max(200).describe('Pfade: absolut oder relativ zum Arbeitsordner'),
+        note: z.string().max(500).optional().describe('Optional: ein Satz dazu, was die Dateien sind')
+      }
+    },
+    async ({ paths, note }) =>
+      run(() => {
+        const res = attachToThread(needThread(), paths, note)
+        const parts = [res.files.length ? `${res.files.length} Datei(en) angehängt` : 'Nichts angehängt']
+        if (res.missing.length) parts.push(`nicht gefunden: ${res.missing.join(', ')}`)
+        return text(parts.join(' – '))
       })
   )
 

@@ -31,9 +31,12 @@ const MIME: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json',
   '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
-  '.woff2': 'font/woff2', '.woff': 'font/woff', '.pdf': 'application/pdf'
+  '.woff2': 'font/woff2', '.woff': 'font/woff', '.pdf': 'application/pdf',
+  '.csv': 'text/csv; charset=utf-8', '.tsv': 'text/tab-separated-values; charset=utf-8'
 }
-const mimeFor = (f: string) => MIME[extname(f).toLowerCase()] ?? 'application/octet-stream'
+export const mimeFor = (f: string): string => MIME[extname(f).toLowerCase()] ?? 'application/octet-stream'
+/** PDFs zeigt die Oberfläche ohne sandbox im eingebauten Betrachter – dafür darf die Antwort selbst nichts nachladen. */
+export const cspFor = (f: string): string => (extname(f).toLowerCase() === '.pdf' ? "default-src 'none'" : CSP)
 
 /**
  * Löst eine Anfrage-URL auf einen Dateipfad auf oder null, wenn sie aus dem Artefakt-Ordner ausbrechen würde.
@@ -97,7 +100,7 @@ export function handleArtifactProtocol(): void {
     else if (u.searchParams.get('ls-pins') === '1' && /\.html?$/i.test(file) && !isEditableBoard(u.pathname, file) && !existsSync(join(dirname(file), 'design.json'))) body = withPagePins(body.toString('utf8'))
     return new Response(body, {
       status: 200,
-      headers: { 'Content-Type': mimeFor(file), 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff' }
+      headers: { 'Content-Type': mimeFor(file), 'Content-Security-Policy': cspFor(file), 'X-Content-Type-Options': 'nosniff' }
     })
   })
 }

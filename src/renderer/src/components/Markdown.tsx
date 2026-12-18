@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm'
 import { cx } from '../lib/format'
 import { ARTIFACT_LINK_PREFIX, parseArtifactLink } from '@shared/artifact-links'
 import { remarkArtifactTitles, useArtifactLinks, useLinkedBoards } from '../lib/artifactLinks'
+import { FileMark } from './ResultFiles'
 
 /** Reiner Text eines React-Knotens (für den Kopieren-Knopf am Codeblock). */
 function textOf(node: ReactNode): string {
@@ -60,19 +61,47 @@ function ArtifactAnchor({ href, children }: { href: string; children?: ReactNode
   )
 }
 
+function safeDecode(s: string): string {
+  try {
+    return decodeURI(s)
+  } catch {
+    return s
+  }
+}
+
 /** Artefakt-Links (leitstand://artifact/…) durchlassen, alles andere wie gewohnt säubern (javascript: u. ä. fallen weg). */
 const urlTransform = (url: string) => (url.startsWith(ARTIFACT_LINK_PREFIX) ? url : defaultUrlTransform(url))
 
 const components: Components = {
   // Links öffnen extern (der Hauptprozess leitet http(s) an den Standardbrowser); Artefakt-Verweise in der App
+  // Relative oder absolute Dateipfade als Link: Dateimarke, wenn der Chat die Datei kennt
   a: ({ href, children }) =>
     href?.startsWith(ARTIFACT_LINK_PREFIX) ? (
       <ArtifactAnchor href={href}>{children}</ArtifactAnchor>
     ) : (
-      <a href={href} target="_blank" rel="noreferrer">
+      <FileMark
+        raw={href && !/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('#') ? safeDecode(href) : ''}
+        fallback={
+          <a href={href} target="_blank" rel="noreferrer">
+            {children}
+          </a>
+        }
+      >
         {children}
-      </a>
+      </FileMark>
     ),
+  // Inline-Code mit einem Dateipfad (`renders/a.png`): Dateimarke; Codeblöcke (mit Sprache oder mehrzeilig) bleiben Code
+  code: ({ className, children }) => {
+    const raw = typeof children === 'string' && !className && !children.includes('\n') ? children : ''
+    const plain = <code className={className}>{children}</code>
+    return raw ? (
+      <FileMark raw={raw} fallback={plain}>
+        {children}
+      </FileMark>
+    ) : (
+      plain
+    )
+  },
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   // Breite Tabellen scrollen quer statt die Spalte zu sprengen
   table: ({ children }) => (

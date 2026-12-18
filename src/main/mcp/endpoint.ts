@@ -27,6 +27,7 @@ export const MCP_TOOL_NAMES = {
   whiteboardCreate: 'whiteboard_create',
   whiteboardRead: 'whiteboard_read',
   whiteboardEdit: 'whiteboard_edit',
+  resultAttach: 'result_attach',
   messageReact: 'message_react',
   // Eingebauter Browser (src/main/browser). Eigene Rechte-Karten je Website/Formular, daher ohne permission_request erlaubt.
   browserOpen: 'browser_open',

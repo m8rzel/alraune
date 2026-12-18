@@ -129,6 +129,8 @@ export type MessageKind =
   | 'status'
   | 'error'
   | 'activity'
+  /** Ergebnis-Dateien eines Laufs oder von der Harness angehängt (meta: ResultFilesMeta) */
+  | 'result_files'
 
 /** Reaktion unter einer Nachricht (messages.meta.reactions). by: der Nutzer selbst oder eine Harness/der Koordinator (name). */
 export interface MessageReaction {

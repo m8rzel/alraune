@@ -1,18 +1,17 @@
 // Anhänge: Kopie im Datenordner, Infos für die Kacheln, Vorschau und sicheres Öffnen.
 import { protocol, shell } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { copyFile, open, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { AttachmentImport, AttachmentInfo, AttachmentPreview } from '@shared/api/ui'
 import { ATTACHMENT_MAX_BYTES, splitAttachments } from '@shared/attachments'
 import { getCtx, getRepo } from '../context'
 import { handle } from './handle'
+import { isOpenable } from '@shared/result-files'
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.svg', '.bmp', '.tif', '.tiff'])
 const TEXT_EXT = new Set(['.txt', '.md', '.csv', '.tsv', '.json', '.yaml', '.yml', '.xml', '.log', '.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rs', '.java', '.css', '.html', '.sql', '.toml', '.ini', '.sh'])
-/** Typen, die „Öffnen“ an das Standardprogramm geben darf: Dokumente und Bilder, nie Programme, Skripte oder Bundles. */
-const OPENABLE_EXT = new Set([...IMAGE_EXT, '.pdf', '.txt', '.md', '.csv', '.tsv', '.json', '.log', '.rtf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.key', '.pages', '.numbers', '.mp3', '.m4a', '.wav', '.mp4', '.mov'])
 const MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp' }
 const PREVIEW_IMAGE_MAX = 12 * 1024 * 1024
 const PREVIEW_TEXT_MAX = 200_000
@@ -196,7 +195,9 @@ export function registerAttachmentsIpc(): void {
 
   handle('attachments.open', async (path) => {
     if (!isKnownAttachment(path) || !existsSync(path) || !statSync(path).isFile()) return false
-    if (!OPENABLE_EXT.has(extname(path).toLowerCase())) return false
-    return (await shell.openPath(path)) === ''
+    // Endung von Link und Ziel zählt (gemeinsame Liste mit den Ergebnis-Dateien)
+    const real = realpathSync(path)
+    if (!isOpenable(path) || !isOpenable(real)) return false
+    return (await shell.openPath(real)) === ''
   })
 }

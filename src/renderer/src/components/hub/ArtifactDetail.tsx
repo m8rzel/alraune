@@ -1,6 +1,7 @@
 // Detailansicht eines Artefakts: Vorschau (aktuell über leitstand-artifact://, ältere Versionen abgeschottet per srcdoc),
 // Versionen (hochladen, ansehen, wiederherstellen) und Kommentare, die an den erzeugenden Thread bzw. den Projekt-Chat gehen.
 import { DesignViewer } from './DesignViewer'
+import { CsvTable, PdfFrame, isCsvPath, isPdfPath } from './FilePreviews'
 import { Markdown } from '../Markdown'
 import { useEffect, useState } from 'react'
 import { Columns2, ExternalLink, RotateCcw, Send, Upload, Wand2 } from 'lucide-react'
@@ -49,6 +50,9 @@ export function CurrentPreview({ artifact, onChanged }: { artifact: HubArtifact;
   if (artifact.kind === 'markdown') return <OldPreview artifactId={artifact.id} version={artifact.version} />
   // Alter HTML-Entwurf: gleich in der Bearbeitungsfläche, ohne Umwandeln-Knopf – die erste Änderung wandelt ihn um
   if (artifact.kind === 'html') return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} asDraft />
+  // Hochgeladene CSV/PDF: im abgeschotteten iframe leer (CSV wäre ein Download, der PDF-Betrachter startet dort nicht)
+  if (artifact.kind === 'file' && isCsvPath(artifact.path)) return <OldPreview key={artifact.version} artifactId={artifact.id} version={artifact.version} />
+  if (artifact.kind === 'file' && isPdfPath(artifact.path)) return <PdfFrame artifactId={artifact.id} version={artifact.version} title={artifact.title} />
   return <CurrentFramePreview artifact={artifact} />
 }
 
@@ -93,6 +97,8 @@ export function OldPreview({ artifactId, version }: { artifactId: string; versio
   if (p.kind === 'markdown' && p.markdown !== undefined) return <MarkdownPreview text={p.markdown} />
   // Design: Übersicht dieser Version über das abgeschottete Schema (Boards liegen relativ dazu)
   if (p.designUrl) return <DesignViewer artifactId={artifactId} version={version} atVersion={version} />
+  if (p.csv !== undefined) return <CsvTable text={p.csv} fileTruncated={p.csvTruncated} />
+  if (p.kind === 'file' && isPdfPath(p.fileName)) return <PdfFrame artifactId={artifactId} atVersion={version} version={version} title={`Version ${version}`} />
   if (p.html !== undefined) return <iframe title={`Version ${version}`} srcDoc={p.html} sandbox="" className="h-full w-full flex-1 border-0 bg-white" />
   if (p.dataUrl) return <img src={p.dataUrl} alt={`Version ${version}`} className="m-auto max-h-full max-w-full object-contain" />
   if (p.url)

@@ -26,6 +26,7 @@ import { registerPhase2Ipc } from './permissions/ipc'
 import { registerProjectToolsIpc } from './projects/ipc'
 import { registerReviewIpc } from './review/ipc'
 import { registerGithubIpc } from './github/ipc'
+import { registerFilesIpc } from './threads/files-ipc'
 import { registerThreadIpc } from './threads/ipc'
 import { rememberRunningAtQuit } from './threads/interrupted'
 import { discardWarmRuns, hasPendingNewChat, runningCount, stopAllThreads, warmRunCount } from './threads/manager'
@@ -146,6 +147,7 @@ app.whenReady().then(async () => {
   handleAttachmentProtocol()
   registerCoreIpc()
   registerThreadIpc()
+  registerFilesIpc()
   registerCoordinatorIpc()
   registerHandoffIpc()
   registerPhase2Ipc()

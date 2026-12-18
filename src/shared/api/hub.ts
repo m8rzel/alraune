@@ -252,8 +252,12 @@ export interface ArtifactVersionPreview {
   dataUrl?: string
   /** link: URL. */
   url?: string
-  /** Dateiname bei kind=file ohne Vorschau. */
+  /** Dateiname bei kind=file ohne Vorschau (bei .pdf zeigt die Oberfläche den PDF-Betrachter). */
   fileName?: string
+  /** .csv/.tsv: Rohtext (Anfang der Datei) für die Tabellen-Vorschau. */
+  csv?: string
+  /** csv: Datei war größer und ist abgeschnitten. */
+  csvTruncated?: boolean
 }
 
 /** Eintrag der Bibliothek mit Vorschau-Angaben (Block 5). */

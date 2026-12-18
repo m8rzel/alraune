@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ResultFilesBlock } from '../../components/ResultFiles'
 import { FolderOpen, Plus, Settings2, X } from 'lucide-react'
 import type { Artifact, MemoryDoc } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
@@ -154,6 +155,8 @@ export function ContextTab() {
 
         <PinnedFilesSection project={project} />
 
+        <ProjectResultFiles projectId={project.id} root={project.path} />
+
         {artifacts.length > 0 ? (
           <table className="w-full border-separate border-spacing-0 text-[14px]">
             <thead>
@@ -221,6 +224,22 @@ export function ContextTab() {
       </div>
       {openDoc && <MemoryEditor doc={openDoc} onClose={() => setOpenDoc(null)} onSaved={() => memory.reload()} />}
       {preview && <ArtifactPreview artifact={preview} onClose={() => setPreviewDialog(null)} />}
+    </div>
+  )
+}
+
+/** Ergebnis-Dateien aus den Threads des Projekts (Bilder, PDFs, Exporte …); die Dateien bleiben im Arbeitsordner */
+function ProjectResultFiles({ projectId, root }: { projectId: string; root: string }) {
+  const files = useApi('files.ofProject', [projectId], (e) => e.type === 'message.created' && e.projectId === projectId && e.message.kind === 'result_files')
+  const list = files.data ?? []
+  if (!list.length) return null
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center text-[13px] text-muted">
+        Dateien · {list.length}
+        <span className="ml-auto text-xs">aus den Threads</span>
+      </div>
+      <ResultFilesBlock files={list} root={root} />
     </div>
   )
 }

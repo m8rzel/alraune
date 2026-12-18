@@ -26,6 +26,7 @@ import type { DictationApi } from './api/dictation'
 import type { GithubApi } from './api/github'
 import type { HubApi } from './api/hub'
 import type { InterruptedApi } from './api/interrupted'
+import type { FilesApi } from './api/files'
 import type { HarnessLoginApi } from './api/harness-login'
 import type { LocationsApi } from './api/locations'
 import type { Phase2Api } from './api/phase2'
@@ -78,7 +79,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi {
   'app.info': () => AppInfo
 
   'projects.list': () => Project[]

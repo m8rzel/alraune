@@ -36,6 +36,7 @@ import { cancelOpenThreadDecisions, onDecisionAnswered } from '../services/decis
 import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
 import { rmdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { isInbox, scratchDirIn } from './inbox'
 import { setPendingWorkdirResolver } from '../hub/connector-proxy'
 import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, type Workdir } from './worktree'
@@ -43,6 +44,8 @@ import { threadDiff } from '../review/diff'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { withReactionHints } from '../messages/reactions'
 import { PRODUCT_NAME } from '@shared/brand'
+import { collectResultFiles, forgetAccessCache, resultFilesMeta, takeSnapshot } from './result-files'
+import type { ResultFilesMeta } from '@shared/result-files'
 
 export interface StartThreadOptions extends StartThreadInput {
   /** Bereits getroffene Routing-Entscheidung (sonst löst der Manager selbst auf). */
@@ -66,6 +69,17 @@ interface ActiveRun {
 }
 
 const active = new Map<string, ActiveRun>()
+/** Laufende Läufe je Arbeitsordner und Läufe, die ihn zeitweise geteilt haben (dann zählt kein Ordnervergleich) */
+const runsInDir = new Map<string, Set<string>>()
+const sharedRuns = new Set<string>()
+
+function leaveRunDirs(threadId: string): void {
+  sharedRuns.delete(threadId)
+  for (const [dir, ids] of runsInDir) {
+    ids.delete(threadId)
+    if (!ids.size) runsInDir.delete(dir)
+  }
+}
 const HANDOFF_KEY = 'threads.pausedForHandoff'
 const TOOL_OUTPUT_MAX = 1200
 /** Wie oft Live-Text eines Threads zwischengespeichert wird (ms). */
@@ -82,6 +96,7 @@ function addMsg(input: { projectId: string; threadId: string | null; role: Messa
 }
 
 function patchThread(threadId: string, patch: Partial<Thread>): Thread {
+  if (patch.worktreePath !== undefined) forgetAccessCache() // neuer Arbeitsordner zählt sofort für Ergebnis-Dateien
   const t = getRepo().updateThread(threadId, patch)
   emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
   return t
@@ -160,6 +175,8 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
 - Whiteboards (Brainstorming, Übersichten, Abläufe, Mindmaps) legst du mit whiteboard_create direkt auf der Leinwand an: Bereiche,
   Notizzettel mit Farben, Verbinder mit Beschriftung; Lage weglassen, ${PRODUCT_NAME} ordnet an. Weiter mit whiteboard_read und
   whiteboard_edit. Nie ein Whiteboard als HTML-Seite nachbauen.
+- Dateien, die du als Ergebnis erzeugst (Bilder, Renderings, PDFs, Exporte, 3D-Modelle, Tabellen), hängst du mit result_attach
+  an den Chat – sie erscheinen dort als Kacheln mit Vorschau. Liste ihre Pfade nicht einfach auf; nenne sie höchstens beim Namen.
 - Nach dem Anlegen oder Ändern eines Artefakts verlinkst du es am Anfang deiner Antwort mit dem Verweis aus der Werkzeug-Antwort (Markdown-Link, leitstand://…); Kennungen zeigst du dem Nutzer nicht.
 - Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Reaktionen des Nutzers auf deine Antworten), nicht als neue Aufgabe.
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
@@ -273,6 +290,7 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
       }
     } finally {
       active.delete(threadId)
+      leaveRunDirs(threadId) // auch, wenn der Lauf vor dem Abschluss abgebrochen ist
       // Karten, auf die dieser Lauf gewartet hat, sind ohne Lauf wertlos
       try {
         // Wartete der Thread nur auf diese Karten, hängt er sonst auf „wartet auf dich“
@@ -502,6 +520,25 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   assertLocationSupported(location)
   const resumeSessionId = opts.resume ? t.sessionId : null
   t = patchThread(t.id, { status: 'running', stepText: resumeSessionId ? 'Setzt fort …' : 'Startet …' })
+  // Ergebnis-Dateien: Schnappschuss des Arbeitsordners (nur lokal; läuft parallel zum Start). Arbeitet gleichzeitig ein
+  // anderer Thread im selben Ordner, zählen nur gemeldete und angehängte Dateien – sonst würden seine Dateien diesem zugeordnet.
+  const resultRoot = location.kind === 'local' ? (t.worktreePath ?? project.path ?? null) : null
+  // In beide Richtungen: wer später im selben Ordner startet, markiert auch die schon laufenden als „geteilt“
+  const dirKey = resultRoot ? resolve(resultRoot) : null
+  let sharedDir = false
+  if (dirKey) {
+    const others = runsInDir.get(dirKey) ?? new Set<string>()
+    const foreign = [...others].filter((id) => id !== t.id)
+    if (foreign.length) {
+      sharedDir = true
+      for (const id of foreign) sharedRuns.add(id)
+    }
+    others.add(t.id)
+    runsInDir.set(dirKey, others)
+  }
+  const snapshotBefore = resultRoot && !sharedDir ? takeSnapshot(resultRoot).catch(() => null) : Promise.resolve(null)
+  const reportedFiles: string[] = []
+  const runStartedAt = new Date().toISOString()
   const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness, remote: location.kind !== 'local' })
   mark(t.id, 'connectors')
   const run = adapter.start(runInput(t, location, opts, resumeSessionId, mcp, extraMcp))
@@ -606,7 +643,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         break
       }
       case 'file_changed':
-        break // steht schon in der tool_use-Zeile
+        reportedFiles.push(e.path) // für die Ergebnis-Kacheln; im Thread steht es schon in der tool_use-Zeile
+        break
       case 'question':
         finalizeStream()
         addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'text', content: e.text, meta: { question: true } })
@@ -679,6 +717,28 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   }
   finalizeStream()
   ar.run = null
+
+  // Ergebnis-Dateien dieses Laufs als Kacheln (ohne die, die die Harness schon angehängt hat)
+  if (resultRoot) {
+    try {
+      const attached = new Set(
+        repo
+          .listMessages(t.projectId, t.id, 5000)
+          .filter((m) => m.kind === 'result_files' && m.createdAt >= runStartedAt)
+          .flatMap((m) => (m.meta as unknown as ResultFilesMeta).files.map((f) => f.path))
+      )
+      const before = sharedRuns.has(t.id) ? null : await snapshotBefore
+      const files = await collectResultFiles(resultRoot, before, reportedFiles, attached)
+      if (files.length) {
+        forgetAccessCache()
+        addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'result_files', content: '', meta: { ...resultFilesMeta(files, resultRoot) } })
+      }
+    } catch (err) {
+      console.error('[threads] Ergebnis-Dateien nicht ermittelt:', err)
+    } finally {
+      leaveRunDirs(t.id)
+    }
+  }
 
   // Abschluss
   const cur = repo.getThread(t.id)!

@@ -365,6 +365,13 @@ export class Repo {
           .all(projectId, limit)
     return rows.map((r) => mapMessage(r as Row))
   }
+  /** Nachrichten einer Art, neueste zuerst (z. B. Ergebnis-Dateien eines Projekts oder aller Chats) */
+  listMessagesByKind(kind: MessageKind, projectId?: string, limit = 2000): Message[] {
+    const rows = projectId
+      ? this.db.prepare('SELECT * FROM messages WHERE kind = ? AND project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(kind, projectId, limit)
+      : this.db.prepare('SELECT * FROM messages WHERE kind = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(kind, limit)
+    return rows.map((r) => mapMessage(r as Row))
+  }
   addMessage(input: {
     projectId: string
     threadId?: string | null

@@ -1,0 +1,347 @@
+// Ergebnis-Dateien im Chat: Kacheln unter einer Antwort (Bilder mit Vorschau, PDF erste Seite, Text-Anfang, sonst Symbol
+// und Größe), Galerie zum Durchblättern, „Dateien dieses Chats“ und Dateimarken im Antworttext. Die Dateien bleiben, wo
+// sie sind; fehlt eine (gelöscht, anderes Gerät), erscheint die Kachel ruhig ausgegraut.
+import { Box, ChevronLeft, ChevronRight, ExternalLink, File, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, FolderDown, FolderInput, FolderOpen } from 'lucide-react'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { ResultFileEntry, ResultFileInfo } from '@shared/api/files'
+import { displayPath, formatSize, isOpenable, type ResultFile, type ResultFileKind } from '@shared/result-files'
+import { invoke, useApi } from '../lib/api'
+import { cx } from '../lib/format'
+import { toast } from '../lib/toast'
+import { Select } from './controls'
+import { Modal, Spinner } from './ui'
+
+/** Ab so vielen Dateien bündelt die Antwort („+ N weitere“) */
+const BUNDLE_AT = 6
+
+const nameOf = (p: string) => p.split('/').pop() || p
+
+const KIND_ICON: Record<ResultFileKind, typeof File> = {
+  image: FileImage,
+  pdf: FileText,
+  text: FileText,
+  video: FileVideo,
+  audio: FileAudio,
+  model: Box,
+  archive: FileArchive,
+  office: FileSpreadsheet,
+  other: File
+}
+
+/** Vorschaubild über Quick Look – für Bilder, PDFs, Videos, 3D und Office; je Pfad und Größe einmal geladen */
+const thumbCache = new Map<string, Promise<string | null>>()
+const THUMB_KINDS = new Set<ResultFileKind>(['image', 'pdf', 'video', 'model', 'office'])
+
+function useThumb(path: string, kind: ResultFileKind, exists: boolean, mtime: number, size = 480): string | null | undefined {
+  const [src, setSrc] = useState<string | null | undefined>(undefined)
+  useEffect(() => {
+    if (!exists || !THUMB_KINDS.has(kind)) {
+      setSrc(null)
+      return
+    }
+    let live = true
+    // Änderungszeit im Schlüssel: ein neu gerendertes Bild bekommt eine neue Vorschau; Fehlschläge werden nicht gemerkt
+    const key = `${path}|${mtime}|${size}`
+    if (!thumbCache.has(key)) {
+      if (thumbCache.size > 300) thumbCache.clear()
+      thumbCache.set(key, invoke('files.thumbnail', path, size).catch(() => null))
+    }
+    void thumbCache.get(key)!.then((s) => {
+      if (s === null) thumbCache.delete(key)
+      if (live) setSrc(s)
+    })
+    return () => {
+      live = false
+    }
+  }, [path, kind, exists, mtime, size])
+  return src
+}
+
+function useTextHead(path: string, on: boolean): string | null {
+  const [text, setText] = useState<string | null>(null)
+  useEffect(() => {
+    if (!on) return
+    let live = true
+    void invoke('files.textHead', path)
+      .then((t) => live && setText(t))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [path, on])
+  return text
+}
+
+async function reveal(path: string) {
+  if (!(await invoke('files.reveal', path).catch(() => false))) toast.error('Die Datei ist auf diesem Gerät nicht (mehr) vorhanden')
+}
+
+async function openFile(path: string) {
+  if (!(await invoke('files.open', path).catch(() => false))) toast.error('Diese Datei lässt sich nicht direkt öffnen – „Im Finder zeigen“ geht immer')
+}
+
+function missingText(device?: string): string {
+  return device ? `Liegt auf „${device}“` : 'Nicht mehr vorhanden'
+}
+
+function FileTile({ f, info, root, missingNote, onOpen }: { f: ResultFile; info?: ResultFileInfo; root: string | null; missingNote: string; onOpen: () => void }) {
+  const exists = info ? info.exists : true
+  const thumb = useThumb(f.path, f.kind, exists, info?.mtime ?? f.mtime)
+  const head = useTextHead(f.path, exists && f.kind === 'text')
+  const Icon = KIND_ICON[f.kind]
+  const name = nameOf(f.path)
+  const sub = exists ? formatSize(info?.size ?? f.size) : missingNote
+  const title = displayPath(f.path, root)
+  // Bilder: große Vorschau ohne Rahmentext
+  if (f.kind === 'image' && exists && thumb !== null)
+    return (
+      <button type="button" onClick={onOpen} title={title} aria-label={`${name} ansehen`} className="group/rf relative h-[132px] w-[176px] flex-none overflow-hidden rounded-[12px] border border-line bg-raised2 hover:border-line3">
+        {thumb ? <img src={thumb} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full items-center justify-center"><Spinner /></span>}
+        <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/55 to-transparent px-2 pt-4 pb-1.5 text-left text-[11.5px] text-white opacity-0 group-hover/rf:opacity-100">{name}</span>
+      </button>
+    )
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title={title}
+      className={cx('flex h-[132px] w-[176px] flex-none flex-col overflow-hidden rounded-[12px] border border-line bg-surface text-left', exists ? 'hover:border-line3' : 'opacity-60')}
+    >
+      <span className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-raised2">
+        {thumb ? (
+          <img src={thumb} alt="" className="h-full w-full object-contain" />
+        ) : head ? (
+          <span className="block h-full w-full overflow-hidden px-2.5 py-2 font-mono text-[9.5px] leading-[1.45] whitespace-pre text-muted">{head.slice(0, 600)}</span>
+        ) : (
+          <Icon size={26} strokeWidth={1.5} className="text-faint" />
+        )}
+      </span>
+      <span className="flex-none border-t border-line-soft px-2.5 py-1.5">
+        <span className="block truncate text-[12.5px] font-medium text-ink">{name}</span>
+        <span className="block truncate text-[11px] text-muted">{sub}</span>
+      </span>
+    </button>
+  )
+}
+
+/** Kacheln einer Antwort; ab BUNDLE_AT Dateien gebündelt */
+export function ResultFilesBlock({ files, root, device, note }: { files: ResultFile[]; root: string | null; device?: string; note?: string }) {
+  const paths = useMemo(() => files.map((f) => f.path), [files])
+  const infos = useApi('files.info', paths.length ? [paths, root] : null)
+  const [all, setAll] = useState(false)
+  const [open, setOpen] = useState<number | null>(null)
+  if (!files.length) return null
+  const shown = all || files.length <= BUNDLE_AT ? files : files.slice(0, BUNDLE_AT - 1)
+  const rest = files.length - shown.length
+  const infoOf = (p: string) => infos.data?.find((x) => x.path === p)
+  const missingNote = missingText(device && device !== localDevice() ? device : undefined)
+  return (
+    <div className="flex flex-col gap-1.5">
+      {note && <div className="text-[13px] text-muted">{note}</div>}
+      <div className="flex flex-wrap gap-2" aria-label="Ergebnis-Dateien">
+        {shown.map((f, i) => (
+          <FileTile key={f.path} f={f} info={infoOf(f.path)} root={root} missingNote={missingNote} onOpen={() => setOpen(i)} />
+        ))}
+        {rest > 0 && (
+          <button type="button" onClick={() => setAll(true)} className="flex h-[132px] w-[110px] flex-none flex-col items-center justify-center gap-1 rounded-[12px] border border-dashed border-line2 text-[13px] text-muted hover:bg-hover hover:text-ink">
+            <span className="text-[18px] font-medium text-ink2">+{rest}</span>
+            weitere
+          </button>
+        )}
+      </div>
+      {open !== null && <FileGallery files={files} root={root} infos={infos.data} missingNote={missingNote} start={open} onClose={() => setOpen(null)} />}
+    </div>
+  )
+}
+
+let deviceName: string | null = null
+/** Name dieses Geräts (für „Liegt auf …“); einmal geladen */
+function localDevice(): string | null {
+  if (deviceName === null) {
+    deviceName = ''
+    void invoke('app.info')
+      .then((i) => (deviceName = i.deviceName))
+      .catch(() => undefined)
+  }
+  return deviceName || null
+}
+void localDevice()
+
+/** Galerie: große Vorschau, Pfeiltasten blättern, Öffnen / Im Finder zeigen */
+function FileGallery({ files, root, infos, missingNote, start, onClose }: { files: ResultFile[]; root: string | null; infos?: ResultFileInfo[]; missingNote: string; start: number; onClose: () => void }) {
+  const [i, setI] = useState(start)
+  const f = files[i]
+  const exists = infos?.find((x) => x.path === f.path)?.exists ?? true
+  const big = useThumb(f.path, f.kind, exists, infos?.find((x) => x.path === f.path)?.mtime ?? f.mtime, 1600)
+  const head = useTextHead(f.path, exists && f.kind === 'text')
+  const Icon = KIND_ICON[f.kind]
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') setI((x) => Math.min(files.length - 1, x + 1))
+      if (e.key === 'ArrowLeft') setI((x) => Math.max(0, x - 1))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [files.length])
+  const navBtn = 'flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface text-muted hover:text-ink disabled:opacity-30'
+  return (
+    <Modal
+      title={<span className="truncate" title={displayPath(f.path, root)}>{nameOf(f.path)}</span>}
+      onClose={onClose}
+      width={900}
+      footer={
+        <div className="flex w-full items-center gap-2">
+          {files.length > 1 && (
+            <>
+              <button type="button" aria-label="Vorherige Datei" disabled={i === 0} onClick={() => setI(i - 1)} className={navBtn}>
+                <ChevronLeft size={15} />
+              </button>
+              <span className="text-[12.5px] text-muted tabular-nums">
+                {i + 1} / {files.length}
+              </span>
+              <button type="button" aria-label="Nächste Datei" disabled={i === files.length - 1} onClick={() => setI(i + 1)} className={navBtn}>
+                <ChevronRight size={15} />
+              </button>
+            </>
+          )}
+          <span className="flex-1" />
+          {exists && (
+            <button type="button" onClick={() => void reveal(f.path)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover">
+              <FolderOpen size={14} /> Im Finder zeigen
+            </button>
+          )}
+          {exists && isOpenable(f.path) && (
+            <button type="button" onClick={() => void openFile(f.path)} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover">
+              <ExternalLink size={14} /> Mit Standard-App öffnen
+            </button>
+          )}
+        </div>
+      }
+    >
+      <div className="flex h-[62vh] items-center justify-center overflow-auto rounded-lg bg-raised2">
+        {!exists ? (
+          <div className="flex flex-col items-center gap-2 text-[13px] text-muted">
+            <Icon size={32} strokeWidth={1.4} className="text-faint" />
+            {missingNote}
+          </div>
+        ) : big ? (
+          <img src={big} alt={nameOf(f.path)} className="max-h-full max-w-full object-contain" />
+        ) : head !== null && f.kind === 'text' ? (
+          <pre className="selectable m-0 h-full w-full overflow-auto p-4 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap text-ink2">{head}</pre>
+        ) : big === undefined ? (
+          <Spinner />
+        ) : (
+          <div className="flex flex-col items-center gap-2 text-[13px] text-muted">
+            <Icon size={36} strokeWidth={1.4} className="text-faint" />
+            <span>{formatSize(f.size)} · keine Vorschau</span>
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+/** „Dateien dieses Chats“: alle Ergebnisse, Sichern in einen Ordner, Übernahme ins Projekt */
+export function ChatFilesDialog({ threadId, projects, onClose }: { threadId: string; projects?: { id: string; name: string }[]; onClose: () => void }) {
+  const list = useApi('files.ofThread', [threadId])
+  const inText = useApi('files.inText', [threadId])
+  const files: ResultFileEntry[] = useMemo(() => {
+    const out = [...(list.data ?? [])]
+    for (const g of inText.data ?? []) for (const f of g.files) if (!out.some((x) => x.path === f.path)) out.push({ ...f, threadId, root: null, exists: true })
+    return out
+  }, [list.data, inText.data, threadId])
+  const present = files.filter((f) => f.exists).map((f) => f.path)
+  const [target, setTarget] = useState('')
+  const save = async () => {
+    const n = await invoke('files.saveTo', present).catch((e) => (toast.error(String(e)), 0))
+    if (n) toast.success(n === 1 ? '1 Datei gesichert' : `${n} Dateien gesichert`)
+  }
+  const adopt = async () => {
+    if (!target) return
+    const n = await invoke('files.copyToProject', present, target).catch((e) => (toast.error(e instanceof Error ? e.message : String(e)), 0))
+    if (n) toast.success(`${n === 1 ? '1 Datei' : `${n} Dateien`} in den Ordner „Ergebnisse“ des Projekts kopiert`)
+  }
+  return (
+    <Modal
+      title="Dateien dieses Chats"
+      onClose={onClose}
+      width={720}
+      footer={
+        present.length ? (
+          <div className="flex w-full flex-wrap items-center gap-2">
+            <button type="button" onClick={() => void save()} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover">
+              <FolderDown size={14} /> In Ordner sichern …
+            </button>
+            {projects && projects.length > 0 && (
+              <span className="ml-auto flex items-center gap-2">
+                <Select value={target} onChange={setTarget} label="Projekt" placeholder="Projekt wählen …" size="sm" width={200} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+                <button type="button" disabled={!target} onClick={() => void adopt()} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] hover:bg-hover disabled:opacity-40">
+                  <FolderInput size={14} /> In Projekt übernehmen
+                </button>
+              </span>
+            )}
+          </div>
+        ) : undefined
+      }
+    >
+      {list.data === undefined ? (
+        <div className="flex justify-center py-10">
+          <Spinner />
+        </div>
+      ) : files.length ? (
+        <div className="max-h-[60vh] overflow-auto">
+          <ResultFilesBlock files={files} root={files[0]?.root ?? null} />
+        </div>
+      ) : (
+        <div className="py-8 text-center text-[13px] text-muted">In diesem Chat sind noch keine Dateien entstanden.</div>
+      )}
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dateimarken im Antworttext: `renders/a.png` oder /pfad/zu/datei.pdf wird klickbar, wenn der Chat die Datei kennt
+
+interface FileMarks {
+  resolve: (raw: string) => ResultFile | null
+  open: (f: ResultFile) => void
+}
+
+const FileMarksContext = createContext<FileMarks | null>(null)
+
+export function FileMarksProvider({ files, root, children }: { files: ResultFile[]; root: string | null; children: ReactNode }) {
+  const [open, setOpen] = useState<ResultFile | null>(null)
+  const value = useMemo<FileMarks>(() => {
+    const byPath = new Map(files.map((f) => [f.path, f]))
+    const byName = new Map<string, ResultFile | null>()
+    for (const f of files) byName.set(nameOf(f.path), byName.has(nameOf(f.path)) ? null : f)
+    return {
+      resolve: (raw) => {
+        const t = raw.trim().replace(/^\.\//, '')
+        if (!t || /\s{2,}|\n/.test(t)) return null
+        return byPath.get(t) ?? (root ? byPath.get(`${root.replace(/\/$/, '')}/${t}`) : undefined) ?? (t.includes('/') ? null : byName.get(t) ?? null)
+      },
+      open: setOpen
+    }
+  }, [files, root])
+  return (
+    <FileMarksContext.Provider value={value}>
+      {children}
+      {open && <FileGallery files={[open]} root={root} missingNote="Nicht mehr vorhanden" start={0} onClose={() => setOpen(null)} />}
+    </FileMarksContext.Provider>
+  )
+}
+
+/** Inline-Code bzw. Link als Dateimarke, wenn der Chat die Datei kennt – sonst wie gehabt (fallback) */
+export function FileMark({ raw, children, fallback }: { raw: string; children: ReactNode; fallback: ReactNode }) {
+  const ctx = useContext(FileMarksContext)
+  const f = ctx?.resolve(raw)
+  if (!ctx || !f) return <>{fallback}</>
+  const Icon = KIND_ICON[f.kind]
+  return (
+    <button type="button" onClick={() => ctx.open(f)} title="Datei ansehen" className="md-file-mark inline-flex items-center gap-1 rounded-md border border-line bg-raised2 px-1.5 py-px align-baseline font-mono text-[0.88em] text-ink hover:border-line3">
+      <Icon size={12} className="flex-none text-muted" />
+      {children}
+    </button>
+  )
+}

@@ -5,6 +5,8 @@ import { splitAttachments } from '@shared/attachments'
 import { splitTags } from '@shared/tags'
 import { MessageAttachments } from '../../components/Attachments'
 import { MessageTags } from '../../components/composer/Tags'
+import { ChatFilesDialog, FileMarksProvider, ResultFilesBlock } from '../../components/ResultFiles'
+import { isLocal, type ResultFile, type ResultFilesMeta } from '@shared/result-files'
 import {
   ArrowRightLeft,
   Bell,
@@ -16,6 +18,7 @@ import {
   CircleCheck,
   Copy,
   CornerDownRight,
+  Files,
   FolderInput,
   FolderOpen,
   GitBranch,
@@ -204,6 +207,20 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const [moving, setMoving] = useState(false)
   // Details rechts: bei Chats ohne Projekt zu (ruhige Spalte), bei Projekt-Threads auf Abruf
   const [showDetails, setShowDetails] = useState(false)
+  // Ergebnis-Dateien: gespeicherte Kacheln und – für ältere Antworten – im Text genannte, vorhandene Dateien (nur gelesen)
+  const [filesOpen, setFilesOpen] = useState(false)
+  const chatFiles = useApi('files.ofThread', [threadId], (e) => e.type === 'message.created' && e.threadId === threadId && e.message.kind === 'result_files')
+  // Im Text genannte Dateien: beim Öffnen und nach jedem Lauf neu (nicht bei jeder Nachricht – liest den ganzen Verlauf)
+  const textFiles = useApi('files.inText', [threadId], (e) => e.type === 'message.created' && e.threadId === threadId && e.message.kind === 'result_files')
+  const runStatus = detail.data?.thread.status
+  const reloadText = textFiles.reload
+  useEffect(() => {
+    if (runStatus && runStatus !== 'running' && runStatus !== 'queued') reloadText()
+  }, [runStatus, reloadText])
+  const retroFiles = useMemo(() => new Map((textFiles.data ?? []).map((g) => [g.messageId, g.files])), [textFiles.data])
+  const markFiles = useMemo<ResultFile[]>(() => [...(chatFiles.data ?? []), ...(textFiles.data ?? []).flatMap((g) => g.files)], [chatFiles.data, textFiles.data])
+  const fileCount = markFiles.length
+  const projectList = useApi('projects.list', inbox ? [] : null)
   const sessions = useApi('threads.sessions', [threadId], (e) => e.type === 'thread.updated' && e.threadId === threadId)
   const scroller = useRef<HTMLDivElement>(null)
   // Unten kleben, solange der Nutzer nicht nach oben gescrollt hat (Thread-Wechsel/Reiter: wieder unten)
@@ -365,6 +382,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     },
     { label: tab === 'terminal' ? 'Verlauf zeigen' : 'Terminal öffnen', icon: <TerminalSquare size={14} />, onSelect: () => setTab(tab === 'terminal' ? 'log' : 'terminal') },
     { kind: 'separator' },
+    { label: 'Dateien dieses Chats', icon: <Files size={14} />, hint: fileCount ? String(fileCount) : undefined, onSelect: () => setFilesOpen(true) },
     {
       label: 'Arbeitsordner im Finder',
       icon: <FolderOpen size={14} />,
@@ -407,6 +425,10 @@ export function ThreadView({ threadId }: { threadId: string }) {
     }
     // Angelegtes/geändertes Artefakt: Karte zum Öffnen (eine je Artefakt und Antwort)
     if (m.kind === 'artifact') return <ArtifactCard key={m.id} m={m} />
+    if (m.kind === 'result_files') {
+      const meta = m.meta as unknown as ResultFilesMeta
+      return <ResultFilesBlock key={m.id} files={meta.files ?? []} root={meta.root ?? null} device={meta.device} note={m.content || undefined} />
+    }
     if (m.role === 'user') {
       // Anhänge als Kacheln über der Blase, nie als Pfad-Text
       // Anhänge als Kacheln, Aufträge (z. B. „Design“) als Pillen – beides nie als Rohtext
@@ -463,6 +485,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         }
       >
         <Markdown text={content} linkTitles />
+        {retroFiles.get(m.id) && <ResultFilesBlock files={retroFiles.get(m.id)!} root={t.worktreePath ?? project.path ?? null} />}
       </MessageShell>
     )
   }
@@ -511,6 +534,11 @@ export function ThreadView({ threadId }: { threadId: string }) {
           </Chip>
         )}
         {lockedBy && <span className="flex-none text-xs text-muted">Auf {lockedBy}</span>}
+        {inbox && fileCount > 0 && (
+          <IconButton label={`Dateien dieses Chats (${fileCount})`} className="h-7 w-7" onClick={() => setFilesOpen(true)}>
+            <Files size={15} />
+          </IconButton>
+        )}
         <IconButton label={showDetails ? 'Details ausblenden' : 'Details zeigen'} className={cx('h-7 w-7', showDetails && 'bg-hover text-ink')} aria-expanded={showDetails} onClick={() => setShowDetails(!showDetails)}>
           <PanelRight size={15} />
         </IconButton>
@@ -558,6 +586,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           className="min-h-0 flex-1 overflow-y-auto"
           {...scrollProps}
         >
+          <FileMarksProvider files={markFiles} root={t.worktreePath ?? project.path ?? null}>
           <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-4 px-[22px] py-[18px]">
             {items.length === 0 && d.checklist.length === 0 && <div className="text-[13px] text-muted">Noch kein Verlauf. Der Thread startet gleich.</div>}
             {items.length > 0 && (
@@ -614,8 +643,10 @@ export function ThreadView({ threadId }: { threadId: string }) {
               </div>
             )}
           </div>
+          </FileMarksProvider>
         </div>
       )}
+      {filesOpen && <ChatFilesDialog threadId={threadId} projects={inbox ? (projectList.data ?? []).filter((p) => p.id !== project.id && !p.archived && !!p.path && isLocal(p.location)) : undefined} onClose={() => setFilesOpen(false)} />}
 
       <div className="relative mx-auto flex w-full max-w-[48rem] flex-col gap-1.5 px-3 pt-2 pb-3">
         {showJump && tab === 'log' && (

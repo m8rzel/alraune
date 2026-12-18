@@ -1,7 +1,7 @@
 // Bibliothek / Artefakt-Hub: Import (Datei, HTML, Link), Quelle, Versionen, Kommentare → Thread oder Projekt-Chat.
 // Ohne Electron testbar; Dateien liegen unter <dataDir>/artifacts/<projectId>/<artifactId>/v<n>/.
 import { createHash } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import type { ArtifactComment, CommentPin, ArtifactSource, ArtifactVersion, ArtifactVersionPreview, HubArtifact, WorkdirArtifactFile } from '@shared/api/hub'
@@ -269,6 +269,24 @@ function sameVersionContent(a: ArtifactVersion, b: ArtifactVersion): boolean {
   }
 }
 
+const CSV_PREVIEW_BYTES = 4 * 1024 * 1024
+
+/** Anfang einer CSV für die Tabellen-Vorschau; bei großen Dateien bis zur letzten vollständigen Zeile. */
+function readCsvHead(file: string): { csv: string; csvTruncated: boolean } {
+  const size = statSync(file).size
+  if (size <= CSV_PREVIEW_BYTES) return { csv: readFileSync(file, 'utf8'), csvTruncated: false }
+  const buf = Buffer.alloc(CSV_PREVIEW_BYTES)
+  const fd = openSync(file, 'r')
+  try {
+    readSync(fd, buf, 0, CSV_PREVIEW_BYTES, 0)
+  } finally {
+    closeSync(fd)
+  }
+  const text = buf.toString('utf8')
+  const cut = text.lastIndexOf('\n')
+  return { csv: cut > 0 ? text.slice(0, cut) : text, csvTruncated: true }
+}
+
 export function versionPreview(artifactId: string, version: number): ArtifactVersionPreview {
   const v = getVersion(artifactId, version)
   if (v.kind === 'link') return { kind: 'link', url: v.path }
@@ -285,6 +303,7 @@ export function versionPreview(artifactId: string, version: number): ArtifactVer
   }
   if (v.kind === 'html') return { kind: v.kind, html: readFileSync(file, 'utf8') }
   if (v.kind === 'image' && IMAGE_MIME[ext]) return { kind: 'image', dataUrl: `data:${IMAGE_MIME[ext]};base64,${readFileSync(file).toString('base64')}` }
+  if (ext === '.csv' || ext === '.tsv') return { kind: v.kind, ...readCsvHead(file) }
   if (TEXT_EXT.has(ext) && statSync(file).size < 2 * 1024 * 1024) return { kind: v.kind, html: textPage(basename(file), readFileSync(file, 'utf8')) }
   return { kind: v.kind, fileName: basename(file) }
 }
