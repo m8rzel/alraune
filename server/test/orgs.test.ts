@@ -163,7 +163,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const p = await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { meta: 'a1.neu', policies: { allowLinks: false } })
     expect(p.statusCode).toBe(200)
     expect(p.json().meta).toBe('a1.neu')
-    expect((await req(ben.s, 'GET', `/v1/orgs/${orgId}`)).json().policies).toEqual({ requireSafetyCode: true, allowLinks: false, allowExternalSharing: false })
+    expect((await req(ben.s, 'GET', `/v1/orgs/${orgId}`)).json().policies).toEqual({ requireSafetyCode: true, allowLinks: false, allowExternalSharing: false, allowedHarnesses: null })
     expect((await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowLinks: 'ja' } })).statusCode).toBe(400)
   })
 
@@ -219,6 +219,35 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowExternalSharing: true } })).statusCode).toBe(200)
     expect((await grant(anna, space, eve, 'viewer', key)).statusCode).toBe(201)
     expect((await req(anna.s, 'POST', `/v1/objects/${obj}/move`, { space: own.space, wrappedKey: 'a1.x', keyVersion: 1 })).statusCode).toBe(200)
+  })
+
+  it('Richtlinie „Erlaubte Harnesses“: Standard alle, Liste speichern, an Mitglieder verteilen', async () => {
+    const anna = await person(h, 'anna@example.org')
+    const ben = await person(h, 'ben@example.org')
+    const { orgId } = await org(anna)
+    await join(anna, orgId, ben)
+    expect((await req(anna.s, 'GET', `/v1/orgs/${orgId}`)).json().policies.allowedHarnesses).toBeNull()
+    const set = await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowedHarnesses: ['codex', 'claude-code', 'codex'] } })
+    expect(set.statusCode).toBe(200)
+    expect(set.json().policies).toMatchObject({ allowedHarnesses: ['codex', 'claude-code'], allowLinks: true })
+    // Mitglieder bekommen die Richtlinie mit der Liste der Organisationen (für die Durchsetzung auf ihren Geräten)
+    expect((await req(ben.s, 'GET', '/v1/orgs')).json()[0].policies.allowedHarnesses).toEqual(['codex', 'claude-code'])
+    // andere Richtlinien ändern die Liste nicht
+    expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowLinks: false } })).json().policies.allowedHarnesses).toEqual(['codex', 'claude-code'])
+    // ungültig: leer, falscher Typ, kaputte Kennung; Mitglieder dürfen nicht ändern
+    for (const bad of [[], 'codex', ['Codex!'], [1]]) expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowedHarnesses: bad } })).statusCode).toBe(400)
+    expect((await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowedHarnesses: null } })).statusCode).toBe(403)
+    // zurück auf alle
+    expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowedHarnesses: null } })).json().policies.allowedHarnesses).toBeNull()
+  })
+
+  it('Gast gibt es nicht in Org- und Team-Bereichen', async () => {
+    const anna = await person(h, 'anna@example.org')
+    const eve = await person(h, 'eve@example.org')
+    const { orgId, space, key } = await org(anna)
+    expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowExternalSharing: true } })).statusCode).toBe(200)
+    const g = await grantFor(anna.id, space, target(eve), 'guest', 1, key)
+    expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, g)).statusCode).toBe(403)
   })
 
   it('entfernt ein Org-Mitglied aus allen Bereichen der Organisation und setzt rotationDue', async () => {

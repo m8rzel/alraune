@@ -1,5 +1,5 @@
 // Teilen mit Personen, Schlüsselwechsel, Verschieben und Links (Phase 2) – gegen SQLite und mit ALRAUNE_TEST_PG gegen Postgres.
-import { linkKey, newKey, openForPerson, openLink, sealLink, signGrant, type LinkSnapshot, type MemberGrant } from '@alraune/protocol'
+import { linkKey, newKey, openForPerson, openLink, sealLink, sealLinkWithPassword, signGrant, type LinkSnapshot, type MemberGrant } from '@alraune/protocol'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import WebSocket from 'ws'
 import { harness, PG_URL, type Harness } from './helpers'
@@ -282,6 +282,46 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'DELETE', `/v1/spaces/${space}/members/${ben.s.accountId}`)).statusCode).toBe(204)
     expect((await req(null, 'GET', `/v1/links/${lid3}/body`)).statusCode).toBe(404)
     expect((await req(null, 'GET', `/v1/links/unbekannt-0123456789/body`)).statusCode).toBe(404)
+  })
+
+  it('Links mit Passwort: Server speichert nur den Rumpf; ohne Passwort nicht lesbar', async () => {
+    const { ben, object } = await duo('editor')
+    const lid = rid(16)
+    const lk = await linkKey()
+    const { body } = await sealLinkWithPassword(lk, lid, snapshot, 'Passwort-123')
+    expect((await req(ben.s, 'POST', '/v1/links', { id: lid, object, body, expiresAt: null })).statusCode).toBe(201)
+    const pub = (await req(null, 'GET', `/v1/links/${lid}/body`)).json().body
+    expect(pub).toBe(body)
+    expect(pub.startsWith('p1.')).toBe(true)
+    await expect(openLink(lk, lid, pub)).rejects.toMatchObject({ reason: 'required' })
+    await expect(openLink(lk, lid, pub, 'falsch-123')).rejects.toMatchObject({ reason: 'wrong' })
+    expect(await openLink(lk, lid, pub, 'Passwort-123')).toEqual(snapshot)
+  }, 30_000)
+
+  it('Gast: liest genau ein Projekt, sieht nur die Besitzer, schreibt nicht', async () => {
+    const { anna, ben, space, object, key } = await duo('editor')
+    const gina = await person(h, 'gina@example.org')
+    expect((await add(anna, space, gina, 'guest', key)).statusCode).toBe(201)
+    // Mitgliederliste: Gast sieht Besitzerin und sich selbst, nicht Ben
+    const seen = (await req(gina.s, 'GET', `/v1/spaces/${space}/members`)).json()
+    expect(seen.map((m: { email: string }) => m.email).sort()).toEqual(['anna@example.org', 'gina@example.org'])
+    expect(seen.find((m: { email: string }) => m.email === 'gina@example.org').role).toBe('guest')
+    // alle anderen sehen weiter alle
+    expect((await req(ben.s, 'GET', `/v1/spaces/${space}/members`)).json()).toHaveLength(3)
+    // lesen ja, schreiben nein, verwalten nein, Links nein
+    expect((await req(gina.s, 'GET', `/v1/spaces/${space}/objects`)).json().map((o: { id: string }) => o.id)).toEqual([object])
+    expect((await req(gina.s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'g1', body: 'a1.x' }] })).statusCode).toBe(403)
+    expect((await add(gina, space, await person(h, 'x@example.org'), 'guest', key)).statusCode).toBe(403)
+    expect((await req(gina.s, 'POST', '/v1/links', { id: rid(16), object, body: 'a1.x' })).statusCode).toBe(403)
+    // genau ein Projekt: kein zweites Objekt in einen Bereich mit Gast
+    expect((await req(anna.s, 'POST', `/v1/spaces/${space}/objects`, { id: rid(), kind: 'project', wrappedKey: 'a1.w', meta: 'a1.m' })).statusCode).toBe(409)
+    const other = await sharedSpace(req, anna)
+    expect((await req(anna.s, 'POST', `/v1/objects/${other.object}/move`, { space, wrappedKey: 'a1.x', keyVersion: 1 })).statusCode).toBe(409)
+    // ohne Gast geht es wieder
+    expect((await req(anna.s, 'DELETE', `/v1/spaces/${space}/members/${gina.s.accountId}`)).statusCode).toBe(204)
+    expect((await req(anna.s, 'POST', `/v1/spaces/${space}/objects`, { id: rid(), kind: 'project', wrappedKey: 'a1.w', meta: 'a1.m' })).statusCode).toBe(201)
+    // … aber ein Bereich mit mehreren Projekten nimmt keinen Gast auf
+    expect((await add(anna, space, gina, 'guest', key)).statusCode).toBe(409)
   })
 
   it('begrenzt den öffentlichen Link-Abruf', async () => {

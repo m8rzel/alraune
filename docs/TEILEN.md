@@ -67,7 +67,14 @@ App und Protokoll-Paket: Apache 2.0 (`LICENSE`, `packages/protocol/LICENSE`). Se
 | 3 | Gehostete Stufen, Abo-Seite, Zahlungsattrappe (Stripe nur hinter Schnittstelle, ohne Konto) | gebaut |
 | 4 | Organisationen: Rollen, Teams, Einladen, Entfernen mit Schlüsselwechsel, Notfall-Zugang, Richtlinien | gebaut |
 
-Offen: Projekt per Oberfläche in eine Organisation verschieben (nur über die Schnittstelle), Notfall-Wörter als PDF und
-Wiederherstellen in der App, Anzeige des Autors an fremden Nachrichten.
+Nachgezogen: Projekt in eine Organisation verschieben und zurück (Teilen-Dialog, Einstellungen → Organisation),
+Wiederherstellungs-Kit als PDF und Wiederherstellen mit 24 Wörtern auf einem neuen Gerät, Notfall-Zugang der
+Organisation in 3 Teilen (2 genügen), Autor an fremden Nachrichten mit Signatur, „Mit mir geteilt“ in der Seitenleiste,
+Teilen-Knopf in Projekt, Thread und Artefakt, Thread als Kopie per Link, Hinweis auf lokale Dateien, Zustand „wartet auf
+Freigabe“, Lese-Links mit Passwort, Rolle Gast, Richtlinie „Erlaubte Harnesses“, Anmeldung mit Firmenkonto (OIDC) am
+eigenen Server, S3-Speicher (vorbereitet, noch nicht angeschlossen).
+
+Offen: gleichzeitiges Bearbeiten von Artefakten (Rechte Kommentieren/Weiterbearbeiten), Zugriff mit dem Notfall-Zugang
+tatsächlich übernehmen, Anhänge als Dateien teilen, S3 an Endpunkte anschließen.
 
 Die Kryptografie ist **noch nicht extern geprüft**.

@@ -1,6 +1,25 @@
 // Protokoll-Bausteine für das Teilen: signierte Freigaben und Link-Hüllen (ohne Server).
 import { randomBytes } from 'node:crypto'
-import { b64, deriveIdentity, linkKey, linkUrl, newKey, openLink, sealForPerson, sealLink, signGrant, unb64, verifyGrant, type LinkSnapshot } from '@alraune/protocol'
+import {
+  LinkPasswordError,
+  b64,
+  deriveIdentity,
+  fromUtf8,
+  isPasswordLink,
+  linkKey,
+  linkUrl,
+  newKey,
+  openLink,
+  resealPasswordLink,
+  sealForPerson,
+  sealLink,
+  sealLinkWithPassword,
+  signGrant,
+  unb64,
+  utf8,
+  verifyGrant,
+  type LinkSnapshot,
+} from '@alraune/protocol'
 import { describe, expect, it } from 'vitest'
 
 const snapshot: LinkSnapshot = {
@@ -70,4 +89,58 @@ describe('Links', () => {
     await expect(openLink(key, 'link-0123456789abcdef', bad)).rejects.toThrow('Unbekanntes Format')
     expect(linkUrl('https://sync.example.org/', 'abc', key)).toBe(`https://sync.example.org/l/abc#${key}`)
   })
+})
+
+describe('Links mit Passwort', () => {
+  const id = 'link-0123456789abcdef'
+  const header = (body: string) => JSON.parse(fromUtf8(unb64(body.slice(3))))
+  const withHeader = (h: object) => 'p1.' + b64(utf8(JSON.stringify(h)))
+
+  it('Rundlauf: Fragment-Schlüssel und Passwort zusammen öffnen, jedes allein nicht', async () => {
+    const key = await linkKey()
+    const { body, contentKey } = await sealLinkWithPassword(key, id, snapshot, 'Korrekt Pferd 7')
+    expect(isPasswordLink(body)).toBe(true)
+    expect(body).not.toContain('Alpha')
+    expect(contentKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    const h = header(body)
+    expect(h).toMatchObject({ v: 1, alg: 'argon2id13' })
+    expect(unb64(h.salt)).toHaveLength(16)
+    expect(await openLink(key, id, body, 'Korrekt Pferd 7')).toEqual(snapshot)
+    // ohne Passwort / mit falschem
+    await expect(openLink(key, id, body)).rejects.toMatchObject({ reason: 'required' })
+    await expect(openLink(key, id, body, 'falsch-falsch')).rejects.toBeInstanceOf(LinkPasswordError)
+    await expect(openLink(key, id, body, 'falsch-falsch')).rejects.toMatchObject({ reason: 'wrong' })
+    // richtiges Passwort, aber falscher Fragment-Schlüssel (z. B. der Server, der nur den Rumpf kennt)
+    await expect(openLink(await linkKey(), id, body, 'Korrekt Pferd 7')).rejects.toThrow()
+    // Inhalts-Schlüssel ist nicht der Fragment-Schlüssel: das Fragment allein öffnet den Inhalt nicht
+    expect(contentKey).not.toBe(key)
+    await expect(openLink(key, id, h.data)).rejects.toThrow()
+    // andere Link-ID
+    await expect(openLink(key, 'link-anders-0123456789', body, 'Korrekt Pferd 7')).rejects.toThrow()
+  }, 30_000)
+
+  it('Aktualisieren behält Passwort und Salt; Links ohne Passwort bleiben wie bisher lesbar', async () => {
+    const key = await linkKey()
+    const first = await sealLinkWithPassword(key, id, snapshot, 'geheim-geheim')
+    const next = await resealPasswordLink(first.body, first.contentKey, id, { ...snapshot, title: 'Beta' })
+    expect(header(next).salt).toBe(header(first.body).salt)
+    expect(header(next).key).toBe(header(first.body).key)
+    expect((await openLink(key, id, next, 'geheim-geheim')).title).toBe('Beta')
+    // altes Format (a1.) ohne Passwort, Passwort wird dort ignoriert
+    const plain = await sealLink(key, id, snapshot)
+    expect(isPasswordLink(plain)).toBe(false)
+    expect(await openLink(key, id, plain)).toEqual(snapshot)
+    expect(await openLink(key, id, plain, 'egal')).toEqual(snapshot)
+  }, 30_000)
+
+  it('lehnt übertriebene oder kaputte Parameter ab, bevor gerechnet wird', async () => {
+    const key = await linkKey()
+    const { body } = await sealLinkWithPassword(key, id, snapshot, 'geheim-geheim')
+    const h = header(body)
+    await expect(openLink(key, id, withHeader({ ...h, mem: 4 * 1024 * 1024 * 1024 }), 'geheim-geheim')).rejects.toThrow('Unzulässige Parameter')
+    await expect(openLink(key, id, withHeader({ ...h, ops: 1000 }), 'geheim-geheim')).rejects.toThrow('Unzulässige Parameter')
+    await expect(openLink(key, id, withHeader({ ...h, alg: 'md5' }), 'geheim-geheim')).rejects.toThrow('Unbekanntes Format')
+    await expect(openLink(key, id, 'p1.kaputt', 'geheim-geheim')).rejects.toThrow('Unbekanntes Format')
+    await expect(sealLinkWithPassword(key, id, snapshot, '')).rejects.toThrow('Passwort fehlt')
+  }, 30_000)
 })

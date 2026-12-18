@@ -2,8 +2,10 @@
 // Oberfläche: src/renderer/src/components/share/. Wird wie SyncApi in LeitstandApi eingemischt.
 // Alles hier setzt phase 'ready' voraus; sonst werfen die Aufrufe „Erst Speicherort und Schlüssel einrichten“.
 // Fehlertexte sind Klartext für Menschen. Event bei Änderungen: { type: 'share.updated' }.
+import type { HarnessId } from '../types'
 
-export type ShareRole = 'viewer' | 'commenter' | 'editor' | 'admin' | 'owner'
+/** guest: Gast – nur dieses eine Projekt, liest und kommentiert, sieht von den Mitgliedern nur die Besitzer */
+export type ShareRole = 'viewer' | 'guest' | 'commenter' | 'editor' | 'admin' | 'owner'
 
 export interface ShareMember {
   account: string
@@ -34,9 +36,39 @@ export interface ShareLink {
   id: string
   /** Vollständige Adresse inkl. Schlüssel nach # – nur auf diesem Gerät bekannt (null auf anderen Geräten) */
   url: string | null
+  /** Mit Passwort geschützt (nur auf dem anlegenden Gerät bekannt; sonst false) */
+  hasPassword: boolean
   createdAt: string
   updatedAt: string
   expiresAt: string | null
+  /** Nur dieser Thread als Kopie (sonst das ganze Projekt); nur auf dem anlegenden Gerät bekannt */
+  threadId?: string | null
+  threadTitle?: string | null
+}
+
+/** Warum ein geteiltes Projekt hier noch nicht lesbar ist: Schlüssel fehlt, bis jemand ihn freigibt */
+export interface ShareWaiting {
+  /** E-Mail der Person, die freigeben kann (null = unbekannt) */
+  by: string | null
+  /** 'code' = sie muss deinen Sicherheitscode bestätigen; 'online' = ihr Gerät muss online sein */
+  reason: 'code' | 'online'
+  /** Sicherheitscode zwischen dir und ihr, zum Vergleichen am Telefon (null = unbekannt) */
+  safetyCode: string | null
+}
+
+/** Organisation, der ich beigetreten bin, deren Schlüssel ich aber noch nicht habe */
+export interface PendingOrg {
+  orgId: string
+  role: OrgRole
+  waiting: ShareWaiting
+}
+
+/** Was beim Teilen nicht mitgeht: Dateien und Bilder auf diesem Rechner (nur ihr Name steht im Text) */
+export interface LocalFilesInfo {
+  /** Anhänge (Dateien, Bilder) in Nachrichten */
+  attachments: number
+  /** Ergebnis-Dateien von Läufen */
+  resultFiles: number
 }
 
 export interface SharedWithMe {
@@ -46,6 +78,8 @@ export interface SharedWithMe {
   role: ShareRole
   orgId: string | null
   since: string
+  /** Neuer Schlüssel steht noch aus (z. B. nach einem Schlüsselwechsel) */
+  waiting?: ShareWaiting | null
 }
 
 export type Tier = 'free' | 'pro' | 'team' | 'enterprise'
@@ -65,10 +99,22 @@ export interface BillingInfo {
 
 export type OrgRole = 'owner' | 'admin' | 'member'
 export interface OrgSummary { id: string; name: string; role: OrgRole; tier: Tier; memberCount: number }
-export interface OrgPolicies { requireSafetyCode: boolean; allowLinks: boolean; allowExternalSharing: boolean }
+export interface OrgPolicies {
+  requireSafetyCode: boolean
+  allowLinks: boolean
+  allowExternalSharing: boolean
+  /** Erlaubte Harnesses für Projekte der Organisation; null = alle */
+  allowedHarnesses: HarnessId[] | null
+}
 export interface OrgMember { account: string; email: string; role: OrgRole; safetyCode: string | null; verified: boolean; awaitingKeys: boolean; self: boolean }
 export interface OrgTeam { id: string; name: string; memberCount: number; members: { account: string; email: string }[] }
 export interface OrgInvite { id: string; email: string; role: OrgRole; createdAt: string; expiresAt: string }
+/** Ein Teil der aufgeteilten Notfall-Wörter: Kennziffer (1–255) und 24 Wörter gehören zusammen */
+export interface OrgRecoveryPart {
+  tag: number
+  words: string[]
+}
+
 export interface OrgDetail extends OrgSummary {
   members: OrgMember[]
   teams: OrgTeam[]
@@ -99,9 +145,15 @@ export interface ShareApi {
   /** Ein geteiltes Projekt verlassen (bleibt lokal als Kopie, wird nicht mehr abgeglichen) */
   'share.leave': (projectId: string) => boolean
   'share.withMe': () => SharedWithMe[]
+  /** Organisationen, deren Schlüssel noch fehlt (Beitritt wartet auf Freigabe durch ein Admin-Gerät) */
+  'share.waiting': () => PendingOrg[]
+  /** Wie viele Dateien auf diesem Rechner beim Teilen nicht mitgehen (threadId: nur dieser Thread) */
+  'share.localFiles': (projectId: string, threadId?: string | null) => LocalFilesInfo
+  /** Harnesses, die die Organisation in diesem Projekt nicht erlaubt, mit Hinweis (leer = keine Einschränkung) */
+  'share.blockedHarnesses': (projectId: string) => Partial<Record<HarnessId, string>>
   // ---- Phase 2: Links ----
-  /** Lese-Link (Momentaufnahme) anlegen; expiresInDays null = ohne Ablauf */
-  'share.linkCreate': (projectId: string, expiresInDays: number | null) => ShareLink
+  /** Lese-Link (Momentaufnahme) anlegen; expiresInDays null = ohne Ablauf; threadId = nur dieser Thread als Kopie; password optional (mind. 8 Zeichen) */
+  'share.linkCreate': (projectId: string, expiresInDays: number | null, threadId?: string | null, password?: string | null) => ShareLink
   /** Momentaufnahme neu hochladen (gleiche Adresse) */
   'share.linkRefresh': (linkId: string) => ShareLink
   'share.linkDelete': (linkId: string) => boolean
@@ -131,5 +183,12 @@ export interface ShareApi {
   'org.moveProject': (projectId: string, orgId: string | null, teamId: string | null) => ProjectShare
   /** Notfall-Zugang einrichten: 24 Wörter, genau einmal angezeigt */
   'org.createRecovery': (orgId: string) => { words: string[] }
-  'org.confirmRecovery': (orgId: string, check: Record<number, string>) => OrgDetail
+  /** Kontrolle an drei Stellen; part = Teil 0–2, wenn aufgeteilt (sonst die 24 Wörter) */
+  'org.confirmRecovery': (orgId: string, check: Record<number, string>, part?: number | null) => OrgDetail
+  /** Während des Einrichtens: in 3 Teile aufteilen, 2 genügen (Shamir, Bibliothek shamir-secret-sharing) */
+  'org.splitRecovery': (orgId: string) => { parts: OrgRecoveryPart[] }
+  /** Kit als PDF über den Speichern-Dialog; part null = die 24 Wörter. false = abgebrochen */
+  'org.saveRecoveryPdf': (orgId: string, part: number | null) => boolean
+  /** Aus mindestens 2 Teilen die 24 Notfall-Wörter zurückgewinnen (geprüft gegen die hinterlegte Notfall-Identität) */
+  'org.restoreRecovery': (orgId: string, parts: { tag: number; words: string }[]) => { words: string[] }
 }

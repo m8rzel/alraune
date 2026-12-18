@@ -1,6 +1,7 @@
 // Einstieg: Konfiguration laden, Speicher öffnen, Server starten.
 import type { FastifyInstance } from 'fastify'
 import { buildApp } from './app'
+import { describeBlobConfig } from './blob'
 import { loadConfig } from './config'
 import { createMailer } from './mailer'
 import { openStore } from './store/sql-store'
@@ -21,6 +22,13 @@ async function main(): Promise<void> {
       'MAIL_MODE nicht gesetzt – in Produktion (NODE_ENV=production) bzw. gehostet ist der Mailversand deshalb AUS und niemand kann sich anmelden. ' +
         'Setze MAIL_MODE=smtp mit SMTP_URL (oder bewusst MAIL_MODE=log für den Einzelbetrieb).',
     )
+  app.log.info(`Dateispeicher: ${describeBlobConfig(config.blob)}`)
+  if (config.oidc) {
+    app.log.info(`Anmeldung über OIDC: ${config.oidc.issuer} (Rücksprung ${config.oidc.redirectUri})`)
+    if (config.oidc.allowedDomains.length === 0 && config.allowedEmails.length === 0)
+      app.log.warn('OIDC ohne OIDC_ALLOWED_DOMAINS: jede vom Anbieter bestätigte Adresse darf ein Konto anlegen')
+    if (config.oidc.trustUnverifiedEmail) app.log.warn('OIDC_TRUST_UNVERIFIED_EMAIL=true – nur bei einem Anbieter, der E-Mail-Adressen selbst verwaltet')
+  }
   if (config.allowedEmails.length > 0) app.log.info(`Anmeldung nur für ${config.allowedEmails.length} Einträge aus ALLOWED_EMAILS`)
   if (config.trustProxy !== false) app.log.info(`TRUST_PROXY: ${Array.isArray(config.trustProxy) ? config.trustProxy.join(', ') : `${config.trustProxy} Stufe(n)`}`)
 

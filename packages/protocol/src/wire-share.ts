@@ -77,8 +77,13 @@ export interface SpaceRotation {
  */
 export interface ObjectKeyWire { object: string; keyVersion: number; wrappedKey: string }
 
-/** Rechte, vom Server durchgesetzt: viewer/commenter lesen nur; editor schreibt Log; admin verwaltet Mitglieder; owner alles. */
-export const ROLE_RANK: Record<SpaceRole, number> = { viewer: 0, commenter: 1, editor: 2, admin: 3, owner: 4 }
+/**
+ * Rechte, vom Server durchgesetzt: viewer/guest/commenter lesen nur; editor schreibt Log; admin verwaltet Mitglieder; owner alles.
+ * guest (Gast) hat die Rechte von commenter, aber: nur in Bereichen 'shared' (ein Projekt je Bereich; solange ein Gast
+ * Mitglied ist, nimmt der Bereich kein weiteres Projekt auf → 409), und GET …/members liefert ihm nur die Besitzer und
+ * ihn selbst. Er muss kein Mitglied der Organisation sein.
+ */
+export const ROLE_RANK: Record<SpaceRole, number> = { viewer: 0, guest: 1, commenter: 1, editor: 2, admin: 3, owner: 4 }
 
 /**
  * Ein Projekt teilen: der Client legt einen Bereich 'shared' an und verschiebt das Objekt:
@@ -104,6 +109,7 @@ export interface ObjectMove { space: string; wrappedKey: string; keyVersion: num
  * GET    /v1/links/:id/body  OHNE Anmeldung → { body } | 404 (abgelaufen/gelöscht). Ratenbegrenzt.
  * GET    /l/:id               OHNE Anmeldung → statische Web-Ansicht (server/web/), entschlüsselt im Browser.
  * Links nur, wenn die Organisations-Richtlinie es erlaubt (allowLinks), sonst 403.
+ * Optional mit Passwort: body = "p1." + … (share.ts sealLinkWithPassword) statt "a1.…"; für den Server gleich undurchsichtig.
  */
 export interface LinkWire { id: string; object: string; size: number; createdAt: string; updatedAt: string; expiresAt: string | null }
 
@@ -185,8 +191,15 @@ export interface OrgPolicies {
   allowLinks: boolean
   /** Mitglieder dürfen Org-Projekte mit Personen außerhalb teilen */
   allowExternalSharing: boolean
+  /**
+   * Harnesses, mit denen Projekte der Organisation laufen dürfen (Kennungen wie 'claude-code', 'codex'); null = alle.
+   * Der Server speichert und verteilt die Liste nur (Läufe passieren auf den Geräten) – die App setzt sie beim Start
+   * eines Laufs durch. Leere Liste ist unzulässig (400).
+   */
+  allowedHarnesses: string[] | null
 }
-export interface OrgWire { id: string; meta: string; role: OrgRole; space: string; createdAt: string; tier: Tier }
+/** policies auch in der Liste, damit jedes Mitglieds-Gerät die Richtlinien (z. B. allowedHarnesses) kennt */
+export interface OrgWire { id: string; meta: string; role: OrgRole; space: string; createdAt: string; tier: Tier; policies: OrgPolicies }
 export interface OrgMemberWire { account: string; email: string; role: OrgRole; identity: PublicIdentityWire | null; awaitingKeys: boolean }
 export interface InviteWire { id: string; org: string; orgMeta: string; email: string; role: OrgRole; invitedBy: string; createdAt: string; expiresAt: string }
 export interface TeamWire { space: string; meta: string; memberCount: number }

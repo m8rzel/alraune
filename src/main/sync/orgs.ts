@@ -3,18 +3,27 @@
 // Notfall-Zugang (eigene Identität der Organisation, 24 Wörter). Namen sind verschlossen, der Server sieht sie nicht.
 import { randomBytes } from 'node:crypto'
 import {
-  b64, createRecovery, deriveIdentity, identityId, newKey, normalizeWords, openJson, safetyCode, sealForPerson, sealJson, wipe,
+  b64, createRecovery, deriveIdentity, entropyToWords, identityId, newKey, normalizeWords, openJson, safetyCode, sealForPerson, sealJson, wipe,
   type InviteWire, type MemberWire, type OrgDetailWire, type OrgPolicies, type OrgRole, type OrgWire, type SpaceRole
 } from '@protocol'
-import type { IncomingInvite, OrgDetail, OrgSummary, ProjectShare } from '@shared/api/share'
+import type { IncomingInvite, OrgDetail, OrgSummary, PendingOrg, ProjectShare } from '@shared/api/share'
+import { HARNESS_IDS } from '@shared/types'
 import type { Repo } from '../db/repo'
 import type { SyncEngine } from './engine'
+import { normalizeAllowed, readHarnessPolicy, writeHarnessPolicy } from './harness-policy'
 import { canManage } from './keyring'
+import { combineRecovery, splitRecovery, type RecoveryPart } from './org-shares'
 import { LOCAL_CODE_POLICY, newSpaceId, type ShareService } from './share'
 
 /** Rolle in der Organisation → Rolle in ihren Bereichen */
 export function spaceRoleFor(role: OrgRole): SpaceRole {
   return role === 'owner' ? 'owner' : role === 'admin' ? 'admin' : 'editor'
+}
+
+/** Wer einem wartenden Mitglied die Schlüssel freigeben kann: zuerst Eigentümer, dann Admins – nur mit Schlüssel-Identität */
+export function approverOf<M extends { role: OrgRole; identity: unknown; awaitingKeys: boolean }>(members: M[]): M | null {
+  const ready = members.filter((m) => !!m.identity && !m.awaitingKeys)
+  return ready.find((m) => m.role === 'owner') ?? ready.find((m) => m.role === 'admin') ?? null
 }
 
 const orgMetaAad = (orgId: string): string => `${orgId}/meta`
@@ -29,7 +38,7 @@ export function checkWords(words: string[], check: Record<number, string>): bool
 
 
 export class OrgService {
-  private recovery: { orgId: string; entropy: Uint8Array; words: string } | null = null
+  private recovery: { orgId: string; entropy: Uint8Array; words: string; parts: RecoveryPart[] | null } | null = null
   private lastMaintain = 0
   private dirty = true
 
@@ -61,9 +70,27 @@ export class OrgService {
     if (this.engine.phase() !== 'ready') return []
     const orgs = await this.api().req<OrgWire[]>('GET', '/v1/orgs')
     await this.engine.refreshSpaces()
+    this.syncHarnessPolicy(orgs)
     const out: OrgSummary[] = []
     for (const o of orgs) out.push(this.summary(o, await this.nameOf(o.space, o.meta, orgMetaAad(o.id))))
     return out
+  }
+
+  /**
+   * Richtlinie „Erlaubte Harnesses“ für dieses Gerät zwischenspeichern (gilt auch offline und gleich nach dem Start):
+   * Organisation → erlaubte Liste, Projekt → Organisation (aus den abgeglichenen Bereichen der Organisationen und Teams).
+   */
+  syncHarnessPolicy(orgs: OrgWire[]): boolean {
+    const ids = new Set(orgs.map((o) => o.id))
+    const projects: Record<string, string> = {}
+    for (const sp of this.engine.spaceList()) {
+      if (!sp.org || !ids.has(sp.org)) continue
+      for (const r of this.engine.objectRowsIn(sp.id)) if (r.local_kind === 'project' && r.active) projects[r.local_id] = sp.org
+    }
+    const next = { orgs: Object.fromEntries(orgs.map((o) => [o.id, normalizeAllowed(o.policies?.allowedHarnesses)])), projects }
+    if (JSON.stringify(next) === JSON.stringify(readHarnessPolicy(this.repo))) return false
+    writeHarnessPolicy(this.repo, next)
+    return true
   }
 
   private async detailWire(orgId: string): Promise<OrgDetailWire> {
@@ -103,7 +130,7 @@ export class OrgService {
       }
     }
     const name = await this.nameOf(d.space, d.meta, orgMetaAad(d.id))
-    return { ...this.summary(d, name), memberCount: d.members.length, members, teams, invites: d.invites.map((i) => ({ id: i.id, email: i.email, role: i.role, createdAt: i.createdAt, expiresAt: i.expiresAt })), policies: d.policies, hasRecovery: d.hasRecovery, seats: d.seats, projects }
+    return { ...this.summary(d, name), memberCount: d.members.length, members, teams, invites: d.invites.map((i) => ({ id: i.id, email: i.email, role: i.role, createdAt: i.createdAt, expiresAt: i.expiresAt })), policies: { ...d.policies, allowedHarnesses: normalizeAllowed(d.policies.allowedHarnesses) }, hasRecovery: d.hasRecovery, seats: d.seats, projects }
   }
 
   async create(name: string): Promise<OrgSummary> {
@@ -144,8 +171,17 @@ export class OrgService {
   }
 
   async setPolicies(orgId: string, p: OrgPolicies): Promise<OrgDetail> {
-    const policies: OrgPolicies = { requireSafetyCode: !!p.requireSafetyCode, allowLinks: !!p.allowLinks, allowExternalSharing: !!p.allowExternalSharing }
+    let allowedHarnesses: string[] | null = normalizeAllowed(p.allowedHarnesses)
+    if (allowedHarnesses && allowedHarnesses.length === 0) throw new Error('Mindestens eine Harness muss erlaubt bleiben')
+    // Kennungen, die diese App-Version nicht kennt (neuere Harnesses), bleiben erhalten statt still zu verschwinden
+    if (allowedHarnesses) {
+      const raw = (await this.detailWire(orgId)).policies.allowedHarnesses ?? []
+      const known = new Set<string>(HARNESS_IDS)
+      allowedHarnesses = [...allowedHarnesses, ...raw.filter((h) => !known.has(h))]
+    }
+    const policies = { requireSafetyCode: !!p.requireSafetyCode, allowLinks: !!p.allowLinks, allowExternalSharing: !!p.allowExternalSharing, allowedHarnesses }
     await this.api().req('PATCH', `/v1/orgs/${encodeURIComponent(orgId)}`, { policies })
+    await this.list().catch(() => undefined)
     this.repo.setSetting(LOCAL_CODE_POLICY, { ...this.localCodePolicy(), [orgId]: policies.requireSafetyCode })
     this.emit()
     return this.get(orgId)
@@ -203,6 +239,26 @@ export class OrgService {
     }
     this.emit()
     return this.get(orgId)
+  }
+
+  /**
+   * Organisationen, denen ich beigetreten bin, deren Schlüssel aber noch fehlt. Freigeben kann ein Admin-Gerät –
+   * standardmäßig erst, wenn dort mein Sicherheitscode bestätigt ist (requireCode gilt am Admin-Gerät, auch lokal).
+   */
+  async waiting(): Promise<PendingOrg[]> {
+    if (this.engine.phase() !== 'ready') return []
+    const me = await this.engine.me()
+    const myKeys = { signPublic: b64(me.identity.signPublic), boxPublic: b64(me.identity.boxPublic) }
+    const orgs = await this.api().req<OrgWire[]>('GET', '/v1/orgs')
+    const out: PendingOrg[] = []
+    for (const o of orgs) {
+      const d = await this.detailWire(o.id).catch(() => null)
+      if (!d || !d.members.find((m) => m.account === me.account)?.awaitingKeys) continue
+      const by = approverOf(d.members.filter((m) => m.account !== me.account))
+      const known = !!by?.identity && (await this.share.remember(by.account, by.identity))
+      out.push({ orgId: o.id, role: o.role, waiting: { by: by?.email ?? null, reason: 'code', safetyCode: known && by?.identity ? await safetyCode(myKeys, by.identity) : null } })
+    }
+    return out
   }
 
   async leave(orgId: string): Promise<boolean> {
@@ -277,6 +333,7 @@ export class OrgService {
       if (!canManage(this.engine.space(target)?.role) && this.engine.space(target)?.kind !== 'private') throw new Error('Dafür fehlen in der Organisation die Rechte')
       await this.share.moveObject(row, target)
     })
+    await this.list().catch(() => undefined)
     this.emit()
     return this.share.get(projectId)
   }
@@ -288,7 +345,7 @@ export class OrgService {
     if (d.role !== 'owner') throw new Error('Nur Besitzer richten den Notfall-Zugang ein')
     this.cancelRecovery()
     const r = await createRecovery()
-    this.recovery = { orgId, entropy: r.entropy, words: r.words }
+    this.recovery = { orgId, entropy: r.entropy, words: r.words, parts: null }
     return { words: r.words.split(' ') }
   }
 
@@ -302,14 +359,32 @@ export class OrgService {
     return this.recovery?.orgId === orgId ? this.recovery.words.split(' ') : null
   }
 
-  async confirmRecovery(orgId: string, check: Record<number, string>): Promise<OrgDetail> {
+  /** Teil `index` (0–2) der aufgeteilten Wörter, nur während des Einrichtens (für ein Kit) */
+  recoveryPart(orgId: string, index: number): RecoveryPart | null {
+    return this.recovery?.orgId === orgId ? (this.recovery.parts?.[index] ?? null) : null
+  }
+
+  /** Während des Einrichtens: die Wörter in 3 Teile aufteilen (2 genügen), z. B. für drei Admins */
+  async splitRecovery(orgId: string): Promise<{ parts: RecoveryPart[] }> {
     const r = this.recovery
     if (!r || r.orgId !== orgId) throw new Error('Bitte den Notfall-Zugang neu erzeugen')
-    if (!checkWords(r.words.split(' '), check)) throw new Error('Die Wörter stimmen nicht – bitte noch einmal vergleichen')
+    r.parts ??= await splitRecovery(r.entropy)
+    return { parts: r.parts }
+  }
+
+  /** Kontrolle: ohne `part` gegen die 24 Wörter, sonst gegen die Wörter dieses Teils */
+  async confirmRecovery(orgId: string, check: Record<number, string>, part?: number): Promise<OrgDetail> {
+    const r = this.recovery
+    if (!r || r.orgId !== orgId) throw new Error('Bitte den Notfall-Zugang neu erzeugen')
+    const expected = part === undefined ? r.words.split(' ') : r.parts?.[part]?.words
+    if (!expected) throw new Error('Diesen Teil gibt es nicht')
+    if (!checkWords(expected, check)) throw new Error('Die Wörter stimmen nicht – bitte noch einmal vergleichen')
     const id = await deriveIdentity(r.entropy)
     try {
       const pub = { id: await identityId(id.signPublic), boxPublic: b64(id.boxPublic), signPublic: b64(id.signPublic) }
       await this.api().req('PUT', `/v1/orgs/${encodeURIComponent(orgId)}/recovery`, { identity: pub })
+      // Neu eingerichtet: die gerade abgeleitete Identität ersetzt eine früher hier gemerkte
+      this.share.replaceRecoveryIdentity(`org-recovery:${orgId}`, pub)
       const d = await this.detailWire(orgId)
       await this.grantRecovery(orgId, [d.space, ...d.teams.map((t) => t.space)], pub)
     } finally {
@@ -319,6 +394,28 @@ export class OrgService {
     }
     this.emit()
     return this.get(orgId)
+  }
+
+  /**
+   * Aus mindestens 2 Teilen die 24 Notfall-Wörter zurückgewinnen. Gilt nur, wenn die daraus abgeleitete Identität
+   * genau die hinterlegte Notfall-Identität der Organisation ist (die Bibliothek prüft das Ergebnis selbst nicht).
+   */
+  async restoreRecovery(orgId: string, parts: { tag: number; words: string }[]): Promise<{ words: string[] }> {
+    const d = await this.detailWire(orgId)
+    if (!d.hasRecovery) throw new Error('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
+    const account = `org-recovery:${orgId}`
+    const registered = (await this.share.members(d.space)).find((m) => m.account === account)?.identity
+    if (!registered) throw new Error('Die Notfall-Identität ist in dieser Organisation nicht zu finden')
+    const entropy = await combineRecovery(parts)
+    try {
+      const id = await deriveIdentity(entropy)
+      const ok = (await identityId(id.signPublic)) === registered.id && b64(id.boxPublic) === registered.boxPublic && b64(id.signPublic) === registered.signPublic
+      wipe(id.boxSecret, id.signSecret)
+      if (!ok) throw new Error('Die Teile passen nicht zum Notfall-Zugang dieser Organisation – andere Teile oder Kennziffern prüfen')
+      return { words: entropyToWords(entropy).split(' ') }
+    } finally {
+      wipe(entropy)
+    }
   }
 
   /** Notfall-Identität als admin in Bereiche aufnehmen (Pseudo-Konto org-recovery:<org>) */
@@ -343,8 +440,9 @@ export class OrgService {
     if (!force && !this.dirty && Date.now() - this.lastMaintain < 60_000) return
     this.lastMaintain = Date.now()
     this.dirty = false
-    const orgs = await this.api().req<OrgWire[]>('GET', '/v1/orgs').catch(() => [] as OrgWire[])
-    let changed = false
+    const orgs = await this.api().req<OrgWire[]>('GET', '/v1/orgs').catch(() => null)
+    if (!orgs) return
+    let changed = this.syncHarnessPolicy(orgs)
     for (const o of orgs) {
       if (o.role === 'member' || !canManage(this.engine.space(o.space)?.role)) continue
       const d = await this.detailWire(o.id).catch(() => null)

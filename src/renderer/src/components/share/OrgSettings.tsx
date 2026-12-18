@@ -1,18 +1,19 @@
 // Einstellungen → Organisation: eingehende Einladungen, anlegen, Name, Mitglieder (Rollen, Sicherheitscodes,
-// „wartet auf Schlüssel“), einladen/zurückziehen, Teams, Richtlinien, Notfall-Zugang (24 Wörter), verlassen.
+// „wartet auf Schlüssel“), einladen/zurückziehen, Teams, Projekte (zurück in privat), Richtlinien, Notfall-Zugang (24 Wörter), verlassen.
 import { useState } from 'react'
-import { Building2, KeyRound, LogOut, Mail, Plus, Trash2, Users } from 'lucide-react'
-import type { IncomingInvite, OrgDetail, OrgMember, OrgPolicies, OrgRole } from '@shared/api/share'
-import { useApi } from '../../lib/api'
+import { Building2, FileDown, FolderLock, KeyRound, LogOut, Mail, Plus, Puzzle, Trash2, Users } from 'lucide-react'
+import type { IncomingInvite, OrgDetail, OrgMember, OrgPolicies, OrgRecoveryPart, OrgRole } from '@shared/api/share'
+import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
+import { friendlyError, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
-import { Select, confirmDialog } from '../controls'
+import { Checkbox, Select, confirmDialog } from '../controls'
 import { MenuButton, type MenuEntry } from '../Menu'
 import { Button, IconButton, Spinner, Switch, inputCls } from '../ui'
-import { WordCheck, WordGrid } from '../sync/RecoveryWords'
+import { WordCheck, WordGrid, WordsInput, cleanWords, wordsReady } from '../sync/RecoveryWords'
 import { NeedsSetup, SafetyStatus, SettingsRow } from './parts'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
-import { ORG_ROLE_LABELS, dateText, isOrgAdmin } from './shareModel'
+import { LEAVE_ORG_BLOCKED, ORG_ROLE_LABELS, dateText, isOrgAdmin, moveErrorText } from './shareModel'
 
 const INVITE_ROLES: OrgRole[] = ['member', 'admin']
 const roleOptions = INVITE_ROLES.map((r) => ({ value: r, label: ORG_ROLE_LABELS[r] }))
@@ -159,6 +160,9 @@ function OrgDetailView({ orgId, onLeft }: { orgId: string; onLeft: () => void })
       <SettingsRow label="Teams" hint="Teams bündeln Mitglieder; Projekte lassen sich einem Team zuordnen.">
         <Teams o={o} admin={admin} onChanged={changed} />
       </SettingsRow>
+      <SettingsRow label="Projekte" hint="Alle Mitglieder (bzw. das Team) sehen diese Projekte. Hinzufügen geht am Projekt über „Teilen“.">
+        <OrgProjects o={o} admin={admin} onChanged={changed} />
+      </SettingsRow>
       <SettingsRow label="Richtlinien" hint="Gelten für alle Projekte der Organisation.">
         <Policies o={o} admin={admin} onChanged={changed} />
       </SettingsRow>
@@ -187,6 +191,55 @@ function OrgDetailView({ orgId, onLeft }: { orgId: string; onLeft: () => void })
         </Button>
       </SettingsRow>
     </>
+  )
+}
+
+function OrgProjects({ o, admin, onChanged }: { o: OrgDetail; admin: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null)
+  if (o.projects.length === 0) return <span className="text-[13px] text-muted">Noch keine Projekte in der Organisation.</span>
+  const locked = !o.policies.allowExternalSharing
+  return (
+    <div className="flex flex-col">
+      {admin && locked && <span className="pb-1 text-[12.5px] leading-relaxed text-muted">Zurück in privat geht erst, wenn „Teilen nach außen erlauben“ an ist.</span>}
+      {o.projects.map((p) => {
+        const team = o.teams.find((t) => t.id === p.teamId)
+        return (
+          <div key={p.id} className="flex items-center gap-2 border-b border-line-soft py-2 last:border-0">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[14px]">{p.name}</span>
+              <span className="truncate text-[12.5px] text-muted">{team ? `Team „${team.name}“` : 'Ganze Organisation'}</span>
+            </span>
+            {admin && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy !== null || locked}
+                title={locked ? LEAVE_ORG_BLOCKED : undefined}
+                onClick={async () => {
+                  const ok = await confirmDialog(
+                    `Danach haben nur noch deine eigenen Geräte Zugriff. Die anderen Mitglieder${team ? ` des Teams „${team.name}“` : ''} verlieren ihn; was sie schon gesehen haben, bleibt bei ihnen.`,
+                    { title: `„${p.name}“ zurück in privat?`, confirmLabel: 'Zurück in privat' }
+                  )
+                  if (!ok) return
+                  setBusy(p.id)
+                  try {
+                    await invoke('org.moveProject', p.id, null, null)
+                    toast.success(`„${p.name}“ ist wieder privat`)
+                    onChanged()
+                  } catch (err) {
+                    toast.error(moveErrorText(friendlyError(err)))
+                  } finally {
+                    setBusy(null)
+                  }
+                }}
+              >
+                {busy === p.id ? <Spinner /> : <FolderLock size={13} />} Zurück in privat
+              </Button>
+            )}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
@@ -401,7 +454,7 @@ function Teams({ o, admin, onChanged }: { o: OrgDetail; admin: boolean; onChange
   )
 }
 
-const POLICY_LABELS: { key: keyof OrgPolicies; label: string; hint: string }[] = [
+const POLICY_LABELS: { key: Exclude<keyof OrgPolicies, 'allowedHarnesses'>; label: string; hint: string }[] = [
   { key: 'requireSafetyCode', label: 'Sicherheitscode Pflicht', hint: 'Neue Mitglieder bekommen Schlüssel erst, wenn ihr Code verglichen wurde.' },
   { key: 'allowLinks', label: 'Lese-Links erlauben', hint: 'Momentaufnahmen, die jeder mit der Adresse lesen kann.' },
   { key: 'allowExternalSharing', label: 'Teilen nach außen erlauben', hint: 'Projekte auch mit Personen außerhalb der Organisation teilen.' }
@@ -430,62 +483,231 @@ function Policies({ o, admin, onChanged }: { o: OrgDetail; admin: boolean; onCha
           />
         </div>
       ))}
+      <AllowedHarnesses o={o} admin={admin} busy={busy} setBusy={setBusy} onChanged={onChanged} />
     </div>
   )
 }
 
+/** Richtlinie „Erlaubte Harnesses“: Standard alle; sonst nur die angehakten (mindestens eine) */
+function AllowedHarnesses({ o, admin, busy, setBusy, onChanged }: { o: OrgDetail; admin: boolean; busy: boolean; setBusy: (b: boolean) => void; onChanged: () => void }) {
+  const call = useShareAct()
+  const list = o.policies.allowedHarnesses
+  const save = async (next: HarnessId[] | null) => {
+    setBusy(true)
+    if (await call('org.setPolicies', o.id, { ...o.policies, allowedHarnesses: next })) onChanged()
+    setBusy(false)
+  }
+  const disabled = !admin || busy
+  return (
+    <div className="flex flex-col gap-2 py-2">
+      <div className="flex items-start gap-3">
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-[14px]">Alle Harnesses erlaubt</span>
+          <span className="text-[12.5px] leading-snug text-muted">
+            Aus: Projekte der Organisation laufen nur mit den angehakten Harnesses – auf allen Geräten der Mitglieder.
+          </span>
+        </span>
+        <Switch checked={list === null} label="Alle Harnesses erlaubt" disabled={disabled} onChange={(on) => void save(on ? null : [...HARNESS_IDS])} />
+      </div>
+      {list !== null && (
+        <div className="flex flex-col gap-1.5 pl-0.5" role="group" aria-label="Erlaubte Harnesses">
+          {HARNESS_IDS.map((h) => {
+            const on = list.includes(h)
+            const last = on && list.length === 1
+            return (
+              <label key={h} className={cx('flex items-center gap-2 text-[13.5px]', disabled || last ? 'text-muted' : 'cursor-pointer')} title={last ? 'Mindestens eine Harness muss erlaubt bleiben' : undefined}>
+                <Checkbox
+                  checked={on}
+                  label={HARNESS_LABELS[h]}
+                  disabled={disabled || last}
+                  onChange={(v) => void save(v ? HARNESS_IDS.filter((x) => x === h || list.includes(x)) : list.filter((x) => x !== h))}
+                />
+                {HARNESS_LABELS[h]}
+              </label>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+type RecoveryView =
+  | { kind: 'idle' }
+  | { kind: 'words'; words: string[] }
+  | { kind: 'parts'; words: string[]; parts: OrgRecoveryPart[] }
+  | { kind: 'check'; back: RecoveryView; part: number | null }
+  | { kind: 'restore' }
+  | { kind: 'restored'; words: string[] }
+
+const PART_COUNT = 3
+
 function Recovery({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
   const call = useShareAct()
-  const [words, setWords] = useState<string[] | null>(null)
-  const [checking, setChecking] = useState(false)
+  const [view, setView] = useState<RecoveryView>({ kind: 'idle' })
+  const savePdf = async (part: number | null) => {
+    if (await call('org.saveRecoveryPdf', o.id, part)) toast.success('Kit gesichert – am besten ausdrucken und die Datei danach löschen')
+  }
   const start = async () => {
     if (o.hasRecovery) {
-      const ok = await confirmDialog('Die bisherigen 24 Wörter gelten danach nicht mehr. Vernichte die alte Abschrift, sobald die neue sicher verwahrt ist.', {
+      const ok = await confirmDialog('Die bisherigen 24 Wörter und alle Teile davon gelten danach nicht mehr. Vernichte die alten Abschriften, sobald die neuen sicher verwahrt sind.', {
         title: 'Notfall-Zugang neu einrichten?',
         confirmLabel: 'Neu einrichten'
       })
       if (!ok) return
     }
     const r = await call('org.createRecovery', o.id)
-    if (r) {
-      setChecking(false)
-      setWords(r.words)
-    }
+    if (r) setView({ kind: 'words', words: r.words })
   }
-  if (!words)
+
+  if (view.kind === 'idle')
     return (
       <div className="flex flex-col items-start gap-2">
         <span className={cx('text-[13.5px]', o.hasRecovery ? 'text-ok' : 'text-text2')}>{o.hasRecovery ? 'Eingerichtet.' : 'Noch nicht eingerichtet.'}</span>
-        <Button size="sm" variant={o.hasRecovery ? 'secondary' : 'primary'} onClick={() => void start()}>
-          <KeyRound size={13} /> {o.hasRecovery ? 'Neu einrichten' : 'Notfall-Zugang einrichten'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant={o.hasRecovery ? 'secondary' : 'primary'} onClick={() => void start()}>
+            <KeyRound size={13} /> {o.hasRecovery ? 'Neu einrichten' : 'Notfall-Zugang einrichten'}
+          </Button>
+          {o.hasRecovery && (
+            <Button size="sm" variant="ghost" onClick={() => setView({ kind: 'restore' })}>
+              <Puzzle size={13} /> Aus Teilen wiederherstellen
+            </Button>
+          )}
+        </div>
       </div>
     )
-  if (checking)
+
+  if (view.kind === 'check')
     return (
       <WordCheck
-        onBack={() => setChecking(false)}
+        prompt={view.part === null ? undefined : `Zur Kontrolle aus Teil ${view.part + 1}: Welche Wörter stehen an diesen Stellen?`}
+        onBack={() => setView(view.back)}
         onConfirm={async (check) => {
-          const r = await call('org.confirmRecovery', o.id, check)
+          const r = await call('org.confirmRecovery', o.id, check, view.part)
           if (r) {
             toast.success('Notfall-Zugang eingerichtet')
-            setWords(null)
-            setChecking(false)
+            setView({ kind: 'idle' })
             onChanged()
           }
           return !!r
         }}
       />
     )
+
+  if (view.kind === 'restore') return <RestoreFromParts o={o} onDone={(words) => setView({ kind: 'restored', words })} onBack={() => setView({ kind: 'idle' })} />
+
+  if (view.kind === 'restored')
+    return (
+      <div className="flex flex-col gap-3">
+        <span className="text-[13.5px] text-ok">Die Teile passen zum Notfall-Zugang dieser Organisation. Das sind die 24 Notfall-Wörter:</span>
+        <WordGrid words={view.words} />
+        <p className="rounded-lg bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-text2">
+          Die Wörter werden nirgends gespeichert. Wer sie hat, kommt an alle Projekte der Organisation.
+        </p>
+        <Button className="self-start" onClick={() => setView({ kind: 'idle' })}>
+          Fertig
+        </Button>
+      </div>
+    )
+
+  if (view.kind === 'parts')
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-[13.5px] leading-relaxed text-text2">
+          Der Notfall-Zugang ist jetzt in {PART_COUNT} Teile aufgeteilt. Gib jeden Teil einer anderen Person, z. B. drei Admins. <strong>Zwei beliebige Teile genügen</strong> zum Wiederherstellen, ein einzelner verrät nichts. Die Kennziffer gehört zu den Wörtern.
+        </p>
+        {view.parts.map((p, i) => (
+          <div key={p.tag} className="flex flex-col gap-2 rounded-xl border border-line2 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[13.5px] font-medium">
+                Teil {i + 1} von {PART_COUNT} · Kennziffer <span className="font-mono">{p.tag}</span>
+              </span>
+              <Button size="sm" onClick={() => void savePdf(i)}>
+                <FileDown size={13} /> Als PDF sichern
+              </Button>
+            </div>
+            <WordGrid words={p.words} />
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => setView({ kind: 'check', back: view, part: Math.floor(Math.random() * PART_COUNT) })}>
+            Alle Teile sind verteilt
+          </Button>
+          <Button variant="ghost" onClick={() => setView({ kind: 'words', words: view.words })}>
+            Doch als 24 Wörter verwahren
+          </Button>
+        </div>
+      </div>
+    )
+
   return (
     <div className="flex flex-col gap-3">
-      <WordGrid words={words} />
+      <WordGrid words={view.words} />
       <p className="rounded-lg bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-text2">
         Die Wörter werden genau einmal angezeigt und nirgends gespeichert. Wer sie hat, kommt an alle Projekte der Organisation – verwahre sie wie einen Generalschlüssel.
+        Damit niemand allein den Generalschlüssel hat, lassen sie sich auch in {PART_COUNT} Teile aufteilen, von denen 2 genügen.
       </p>
-      <Button variant="primary" className="self-start" onClick={() => setChecking(true)}>
-        Ich habe sie aufgeschrieben
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={() => setView({ kind: 'check', back: view, part: null })}>
+          Ich habe sie aufgeschrieben
+        </Button>
+        <Button onClick={() => void savePdf(null)}>
+          <FileDown size={13} /> Als PDF sichern
+        </Button>
+        <Button
+          onClick={async () => {
+            const r = await call('org.splitRecovery', o.id)
+            if (r) setView({ kind: 'parts', words: view.words, parts: r.parts })
+          }}
+        >
+          <Puzzle size={13} /> In {PART_COUNT} Teile aufteilen (2 genügen)
+        </Button>
+      </div>
     </div>
+  )
+}
+
+function RestoreFromParts({ o, onDone, onBack }: { o: OrgDetail; onDone: (words: string[]) => void; onBack: () => void }) {
+  const call = useShareAct()
+  const [parts, setParts] = useState([
+    { tag: '', words: '' },
+    { tag: '', words: '' }
+  ])
+  const [busy, setBusy] = useState(false)
+  const set = (i: number, p: Partial<{ tag: string; words: string }>) => setParts(parts.map((x, j) => (j === i ? { ...x, ...p } : x)))
+  const ready = parts.every((p) => /^\d{1,3}$/.test(p.tag.trim()) && wordsReady(p.words))
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setBusy(true)
+        const r = await call('org.restoreRecovery', o.id, parts.map((p) => ({ tag: Number(p.tag.trim()), words: cleanWords(p.words) })))
+        setBusy(false)
+        if (r) {
+          setParts(parts.map(() => ({ tag: '', words: '' })))
+          onDone(r.words)
+        }
+      }}
+    >
+      <span className="text-[13.5px] leading-relaxed text-text2">Trag zwei beliebige der {PART_COUNT} Teile ein – je Kennziffer und 24 Wörter.</span>
+      {parts.map((p, i) => (
+        <div key={i} className="flex flex-col gap-2 rounded-xl border border-line2 p-3">
+          <label className="flex items-center gap-2 text-[13px]">
+            <span className="whitespace-nowrap font-medium">Teil {i + 1} · Kennziffer</span>
+            <input className={cx(inputCls, 'w-[90px] font-mono')} inputMode="numeric" value={p.tag} onChange={(e) => set(i, { tag: e.target.value })} aria-label={`Kennziffer von Teil ${i + 1}`} autoComplete="off" />
+          </label>
+          <WordsInput value={p.words} onChange={(words) => set(i, { words })} label={`Wörter von Teil ${i + 1}`} />
+        </div>
+      ))}
+      <div className="flex gap-2">
+        <Button type="submit" variant="primary" disabled={busy || !ready}>
+          {busy ? <Spinner /> : <Puzzle size={14} />} Wiederherstellen
+        </Button>
+        <Button type="button" variant="ghost" onClick={onBack}>
+          Zurück
+        </Button>
+      </div>
+    </form>
   )
 }

@@ -88,3 +88,22 @@ export function imagePathsOf(prompt: string): string[] {
     .attachments.filter((a): a is FileAttachment => a.kind === 'image')
     .map((a) => a.path)
 }
+
+/** Text ohne den Block mit lokalen Datei-Pfaden (Anhänge bleiben auf dem Rechner); Kontext-Texte bleiben drin */
+export function withoutLocalPaths(content: string): string {
+  const { text, attachments } = splitAttachments(content)
+  if (!attachments.some((a) => a.kind !== 'doc')) return content
+  return joinAttachments(text, attachments.filter((a): a is ContextAttachment => a.kind === 'doc'))
+}
+
+/**
+ * Fassung einer Nachricht für geteilte Bereiche (andere Personen): ohne lokale Pfade im Anhangs-Block, Werkzeug-Zeilen
+ * ohne Befehlszeilen und Ordner (nur Dateiname). Idempotent – die Autorensignatur läuft über genau diese Fassung.
+ */
+export function sharedContent(kind: string, content: string): string {
+  if (kind === 'tool_use') {
+    if (content.startsWith('$')) return 'Befehl ausgeführt'
+    return content.replace(/(^|[\s"'`(=„“])(?:~|\/)[^\s"'`)“”]*\/([^\s"'`)/“”]+)/g, '$1$2')
+  }
+  return withoutLocalPaths(content)
+}

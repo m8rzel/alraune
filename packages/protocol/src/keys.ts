@@ -34,6 +34,12 @@ export function normalizeWords(words: string): string {
   return words.toLowerCase().trim().split(/\s+/).join(' ')
 }
 
+/** 32 Byte → 24 Wörter (auch für einen Teil der aufgeteilten Notfall-Wörter einer Organisation) */
+export function entropyToWords(entropy: Uint8Array): string {
+  if (entropy.length !== 32) throw new Error('Wiederherstellungs-Schlüssel hat die falsche Länge')
+  return entropyToMnemonic(entropy, wordlist)
+}
+
 /** Wörter → 32 Byte; wirft bei Tippfehlern (Prüfsumme) */
 export function recoveryToEntropy(words: string): Uint8Array {
   const w = normalizeWords(words)

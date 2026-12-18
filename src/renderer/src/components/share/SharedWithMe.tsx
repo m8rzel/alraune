@@ -1,33 +1,78 @@
-// „Mit mir geteilt“ auf der Projekte-Seite: Projekte anderer Personen, mit Absender und Stand des Sicherheitscodes.
-// Erscheint nur mit eingerichtetem Speicherort/Schlüssel und wenn etwas geteilt wurde.
-import { Building2 } from 'lucide-react'
-import type { SharedWithMe as SharedItem } from '@shared/api/share'
+// „Mit mir geteilt“ (eigene Ansicht, Eintrag in der Seitenleiste): Projekte anderer Personen mit Absender und Stand des
+// Sicherheitscodes, dazu Organisationen und Projekte, deren Schlüssel noch fehlt („Wartet, bis … bestätigt“).
+// Erscheint nur mit eingerichtetem Speicherort/Schlüssel.
+import { useState } from 'react'
+import { Building2, Clock } from 'lucide-react'
+import type { PendingOrg, SharedWithMe as SharedItem } from '@shared/api/share'
 import { useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
-import { ProjectIcon } from '../ui'
-import { SafetyStatus } from './parts'
-import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
-import { ROLE_LABELS, dateText } from './shareModel'
+import { Empty, ProjectIcon, Spinner } from '../ui'
+import { SafetyCode, SafetyStatus } from './parts'
+import { onShareEvent, useShareAct } from './shareApi'
+import { ORG_ROLE_LABELS, ROLE_LABELS, dateText, waitingText } from './shareModel'
 
-export function SharedWithMe() {
-  const sync = useSyncReady()
-  if (!sync.ready) return null
-  return <SharedList />
+export function SharedWithMeList() {
+  const list = useApi('share.withMe', [], onShareEvent)
+  const pending = useApi('share.waiting', [], onShareEvent)
+  const items = list.data ?? []
+  const orgs = pending.data ?? []
+  if (list.data === undefined && !list.error) return <Spinner />
+  if (list.error && !list.data) return <span className="text-[13.5px] text-text2">{list.error}</span>
+  if (items.length === 0 && orgs.length === 0)
+    return <Empty title="Noch nichts mit dir geteilt">Teilt jemand ein Projekt mit dir oder nimmt dich in eine Organisation auf, erscheint es hier.</Empty>
+  return (
+    <div className="@container flex flex-col rounded-xl border border-line2">
+      {orgs.map((o) => (
+        <PendingOrgRow key={o.orgId} o={o} />
+      ))}
+      {items.map((it) => (
+        <SharedRow key={it.projectId} it={it} onChanged={list.reload} />
+      ))}
+    </div>
+  )
 }
 
-function SharedList() {
-  const list = useApi('share.withMe', [], onShareEvent)
-  const items = list.data ?? []
-  if (items.length === 0) return null
+const rowCls = 'flex flex-col gap-1.5 border-b border-line-soft px-3 py-2.5 last:border-0 @[520px]:flex-row @[520px]:items-start @[520px]:gap-3'
+
+function WaitingLine({ text }: { text: string }) {
   return (
-    <div className="@container flex flex-col gap-2.5">
-      <span className="text-[13px] font-medium text-muted">Mit mir geteilt</span>
-      <div className="flex flex-col rounded-xl border border-line2">
-        {items.map((it) => (
-          <SharedRow key={it.projectId} it={it} onChanged={list.reload} />
-        ))}
-      </div>
+    <span className="flex items-center gap-1 text-[12px] text-warn">
+      <Clock size={13} className="flex-none" /> {text}
+    </span>
+  )
+}
+
+/** Organisation beigetreten, Schlüssel fehlt noch: Name ist bis dahin verschlossen */
+function PendingOrgRow({ o }: { o: PendingOrg }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className={rowCls}>
+      <span className="flex min-w-0 flex-1 items-center gap-2.5">
+        <span className="flex h-[22px] w-[22px] flex-none items-center justify-center rounded-md bg-raised text-muted">
+          <Building2 size={14} />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-[14px] font-medium">Organisation</span>
+          <span className="truncate text-[12.5px] text-muted">Beigetreten · {ORG_ROLE_LABELS[o.role]} · Name und Projekte erscheinen nach der Freigabe</span>
+        </span>
+      </span>
+      <span className="flex min-w-0 flex-none flex-col items-start gap-1.5 pl-[32px] @[520px]:max-w-[300px] @[520px]:pt-1 @[520px]:pl-0">
+        <WaitingLine text={waitingText(o.waiting)} />
+        {o.waiting.safetyCode && (
+          <>
+            <button className="text-[12px] text-text2 hover:text-ink hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+              {open ? 'Code ausblenden' : 'Code zum Vergleichen zeigen'}
+            </button>
+            {open && (
+              <span className="flex flex-col gap-2 rounded-lg border border-line2 bg-raised p-2.5">
+                <span className="text-[12.5px] text-text2">Lies diesen Code {o.waiting.by ?? 'der Person'} vor, z. B. am Telefon. Stimmt er bei euch beiden, bestätigt sie ihn auf ihrem Gerät.</span>
+                <SafetyCode code={o.waiting.safetyCode} />
+              </span>
+            )}
+          </>
+        )}
+      </span>
     </div>
   )
 }
@@ -44,7 +89,7 @@ function SharedRow({ it, onChanged }: { it: SharedItem; onChanged: () => void })
     if (sender) await call('share.verify', sender.account, x.from?.safetyCode ?? '')
   }
   return (
-    <div className="flex flex-col gap-1.5 border-b border-line-soft px-3 py-2.5 last:border-0 @[520px]:flex-row @[520px]:items-start @[520px]:gap-3">
+    <div className={rowCls}>
       <button
         className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left hover:text-ink"
         onClick={() => (local ? s.openProject(it.projectId) : toast.info('Wird noch abgeglichen – gleich da'))}
@@ -54,12 +99,13 @@ function SharedRow({ it, onChanged }: { it: SharedItem; onChanged: () => void })
         <span className="flex min-w-0 flex-col">
           <span className="truncate text-[14px] font-medium">{it.name}</span>
           <span className="truncate text-[12.5px] text-muted">
-            {it.from ? `Von ${it.from.email}` : it.orgId ? 'Aus deiner Organisation' : 'Geteilt'} · {ROLE_LABELS[it.role]} · seit {dateText(it.since)}
+            {it.from?.email ? `Von ${it.from.email}` : it.orgId ? 'Aus deiner Organisation' : 'Geteilt'} · {ROLE_LABELS[it.role]} · seit {dateText(it.since)}
           </span>
         </span>
       </button>
-      <span className="flex-none pl-[32px] @[520px]:pt-1 @[520px]:pl-0">
-        {it.from ? (
+      <span className="flex flex-none flex-col items-start gap-1.5 pl-[32px] @[520px]:pt-1 @[520px]:pl-0">
+        {it.waiting && <WaitingLine text={waitingText(it.waiting)} />}
+        {it.from?.email ? (
           <SafetyStatus code={it.from.safetyCode} verified={it.from.verified} onVerify={() => verifySender(it).then(onChanged)} />
         ) : it.orgId ? (
           <Building2 size={14} className="text-muted" aria-label="Organisation" />

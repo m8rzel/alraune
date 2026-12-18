@@ -34,3 +34,8 @@ h2 { font-size: 1.15rem; margin: 32px 0 12px; padding-top: 16px; border-top: 1px
 .who { font-size: 0.8rem; color: var(--muted); margin-bottom: 4px; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 footer { max-width: 760px; margin: 0 auto; padding: 16px 20px 40px; }
+.unlock { display: flex; flex-direction: column; gap: 10px; max-width: 360px; margin-top: 8px; }
+.unlock label { font-size: 0.9rem; color: var(--muted); }
+.unlock input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); }
+.unlock button { font: inherit; padding: 8px 14px; border: 0; border-radius: 8px; background: var(--fg); color: var(--bg); cursor: pointer; align-self: flex-start; }
+.unlock button:disabled { opacity: 0.6; cursor: default; }

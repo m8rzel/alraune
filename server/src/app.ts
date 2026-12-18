@@ -62,10 +62,11 @@ import {
 } from './http'
 import { LiveHub } from './live'
 import type { Mailer } from './mailer'
+import { registerOidcRoutes } from './oidc'
 import { registerOrgRoutes } from './org-routes'
 import { RateLimiter } from './ratelimit'
 import { registerBillingRoutes } from './routes/billing'
-import { parseGrant, registerShareRoutes } from './share-routes'
+import { guestBlocksObject, parseGrant, registerShareRoutes } from './share-routes'
 import type { AccountRow, DeviceRow, LogRow, MembershipRow, ObjectRow, PairingField, Store } from './store/types'
 
 export { HttpError, limitReached, type LimitKind, type LimitsHook } from './http'
@@ -283,7 +284,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
 
   // ---------- Info ----------
-  app.get('/v1/info', async () => ({ name: config.name, protocol: PROTOCOL_VERSION, hosted: config.hosted, auth: ['email'] }) satisfies ServerInfo)
+  const authMethods: ServerInfo['auth'] = config.oidc ? ['email', 'oidc'] : ['email']
+  app.get('/v1/info', async () => ({ name: config.name, protocol: PROTOCOL_VERSION, hosted: config.hosted, auth: authMethods }) satisfies ServerInfo)
 
   // ---------- Anmeldung ----------
   app.post('/v1/auth/email', async (req, reply) => {
@@ -338,6 +340,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const token = await newSession(account.id, null)
     return { token, account: accountWire(account) } satisfies AuthSession
   })
+
+  // ---------- Anmeldung über den Firmen-Identitätsanbieter (OIDC) ----------
+  if (config.oidc)
+    registerOidcRoutes(app, {
+      cfg: config.oidc,
+      allowedEmails: config.allowedEmails,
+      publicUrl: config.billing.publicUrl!, // parseOidcConfig verlangt PUBLIC_URL
+      now,
+      rate,
+      ip,
+      log: (m) => app.log.warn(m),
+      async issueSession(email) {
+        const account = await store.ensureAccount(email, randomUUID(), now())
+        const token = await newSession(account.id, null)
+        return { token, account: accountWire(account) }
+      },
+    })
 
   app.post('/v1/auth/session', { preHandler: requireAuth }, async (req) => {
     const c = ctx(req)
@@ -475,6 +494,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       meta: opaque(b, 'meta'),
       created_at: now(),
     }
+    if (await guestBlocksObject(store, m.id, row.id)) throw conflict('In diesem Bereich ist ein Gast – er darf nur das eine geteilte Projekt sehen')
     const r = await store.createObject(row)
     if (r === 'conflict') throw conflict('Objekt-ID ist schon vergeben')
     return reply.status(r === 'created' ? 201 : 200).send(objectWire((await store.getObject(row.id))!))

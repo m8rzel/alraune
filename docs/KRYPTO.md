@@ -176,6 +176,34 @@ Bausteine bleiben libsodium; nichts selbst erfunden.
   das Gerät hält sie selbst fest (Standard: an).
 - **Notfall-Zugang**: 24 eigene Wörter je Organisation, abgeleitete Identität als Pseudo-Konto `org-recovery:<org>`
   (nicht anmeldbar). Die Wörter liegen nach dem Einrichten nirgends.
+- **Autorenangaben** (`src/main/sync/author-sig.ts`): In geteilten Bereichen trägt jede eigene Nachricht neben Konto und
+  E-Mail `author_sig` = Ed25519 (Identitäts-Signaturschlüssel) über `alraune-author-v1\n` + Nachricht + `\n` + Projekt +
+  `\n` + Konto + `\n` + BLAKE2b-256(Inhalt). Ändert sich der eigene Inhalt später, wird vor dem Hochladen neu signiert.
+  Geprüft wird beim Anzeigen gegen den per Code bestätigten, sonst den auf dem Gerät zuerst gesehenen Schlüssel der
+  Person, sonst gegen den Schlüssel aus der Mitgliederliste des Bereichs (Kennung muss zum Schlüssel passen): „bestätigt“, „nicht prüfbar“ (keine Signatur, ältere Nachricht oder Schlüssel unbekannt) oder „nicht bestätigt“
+  (Signatur passt nicht zu Inhalt oder Schlüssel). Ein schon bekannter Autor bleibt beim Empfang; eine Signatur kommt nur
+  mit, wenn sie vom selben Konto stammt.
+- **Notfall-Zugang in 3 Teilen (2 genügen)**: Auf Wunsch werden die 32 Byte hinter den 24 Wörtern beim Einrichten mit
+  Shamir-Secret-Sharing über GF(2^8) aufgeteilt – gerechnet nur von der Bibliothek `shamir-secret-sharing` 0.0.4
+  (privy-io, Apache 2.0, ohne Abhängigkeiten, Audits von Cure53 und Zellic), nicht selbst. Ein Teil hat 33 Byte: 32 Byte
+  als 24 BIP39-Wörter (Prüfsumme fängt Tippfehler), das letzte Byte als Kennziffer. Die Bibliothek prüft ein
+  zusammengesetztes Ergebnis nicht; die App leitet daraus die Identität ab und nimmt sie nur an, wenn sie der
+  hinterlegten Notfall-Identität entspricht (`orgs.restoreRecovery`). Ein Teil allein verrät nichts über die Wörter.
+- **Wiederherstellungs-Kit**: PDF im Hauptprozess (verstecktes Fenster ohne Skript und Netz, `printToPDF`), nur in die
+  Datei, die der Nutzer im Speichern-Dialog wählt (Rechte 0600). Kein QR-Code. Kits gibt es nur während des Einrichtens.
+- **Lese-Links mit Passwort** (Format `p1.`, `packages/protocol/src/share.ts`): Der Inhalt liegt unter einem zufälligen
+  Inhalts-Schlüssel C (XChaCha20-Poly1305, AAD `link/<id>`). C ist doppelt verschlossen: innen mit P = Argon2id(`crypto_pwhash`,
+  NFC-Passwort, Salt 16 Byte, OPSLIMIT/MEMLIMIT_INTERACTIVE; AAD `link/<id>/pw`), außen mit dem Fragment-Schlüssel F aus
+  der Adresse (AAD `link/<id>/key`). Wer nur die Adresse oder nur das Passwort hat, kommt nicht an C. Weil F außen liegt,
+  kann der Server (kennt den Rumpf, nicht F) Passwörter nicht offline durchprobieren. Beim Öffnen werden die Parameter aus dem Rumpf begrenzt
+  (ops ≤ 10, mem ≤ 256 MiB, nur Argon2id13). Das anlegende Gerät hält F und C im Tresor; „Aktualisieren“ verschließt nur
+  den Inhalt neu. Links ohne Passwort (`a1.`) bleiben lesbar.
+- **Thread-Kopie** als Lese-Link: dieselbe Hülle, die Momentaufnahme enthält nur den gewählten Thread; lokale Pfade
+  werden aus Lese-Links entfernt.
+- **Gast** ist eine eigene Rolle (Rang wie Kommentieren), nur in Bereichen mit genau einem Projekt; die Mitgliederliste
+  zeigt einem Gast nur Besitzer und ihn selbst.
+- **Anmeldung mit Firmenkonto (OIDC)** am eigenen Server: Authorization Code mit PKCE, id_token-Prüfung im Server
+  (`server/src/oidc.ts`). Sie ersetzt nur die E-Mail-Anmeldung; die Ende-zu-Ende-Schlüssel bleiben unberührt.
 - **Fremde Bereiche** legen sich nie auf ein schon vorhandenes lokales Projekt (sonst ließe sich ein verlassenes, privat
   weitergeführtes Projekt abziehen).
 
@@ -183,24 +211,52 @@ Bekannte Grenzen von Phase 2–4:
 
 - Erster Kontakt ist Vertrauen beim ersten Mal: Wer den Code nicht vergleicht, kann einer untergeschobenen Person teilen.
   Die App fragt den Vergleich vor jedem Teilen ab.
-- Autorenangaben an Nachrichten sind nicht signiert; ein Mitglied mit Schreibrecht kann sie fälschen.
+- Autorenangaben: Ist der Schlüssel eines Autors weder bestätigt noch bekannt, stammt er aus der Mitgliederliste, die
+  der Server liefert. Ein Server, der mit einem Mitglied zusammenarbeitet, könnte dann eine Fälschung als „bestätigt“
+  erscheinen lassen; mit verglichenem Sicherheitscode nicht. Signiert ist das Konto, nicht die angezeigte E-Mail (sie ist nur Anzeige und bleibt nach dem ersten
+  Empfang fest). Ältere Nachrichten ohne Signatur und Personen, deren Schlüssel das Gerät nicht kennt, bleiben „nicht
+  prüfbar“. Eine Signatur sagt nicht, ob die Nachricht unverändert ist, wenn der Autor selbst sie bearbeitet hat – nur,
+  dass die aktuelle Fassung von ihm stammt. „Nicht bestätigt“ unterscheidet nicht zwischen Fälschung und einer
+  Bearbeitung durch ein älteres Programm ohne Signatur.
 - Projekt-Anweisungen gehen mit; ein Mitglied mit Schreibrecht kann damit die Anweisungen ändern, unter denen der Agent
   eines anderen Mitglieds läuft. Vorsicht bei Personen, denen man nicht traut.
 - Zwischen Entfernen und Schlüsselwechsel schreiben andere Geräte noch mit der alten Version, bis ein Admin-Gerät online ist.
 - Nach einem Schlüsselwechsel lässt sich ein Projekt nicht mehr verschieben (Server: 409 `history`).
+- Aus den Notfall-Wörtern (oder 2 Teilen) lassen sich die Wörter zurückgewinnen und prüfen. Den Zugriff damit wieder
+  übernehmen (Bereichs-Schlüssel der Notfall-Identität öffnen und an ein neues Konto freigeben) kann die App noch nicht;
+  dafür fehlt ein Server-Weg, mit dem die Notfall-Identität sich ausweist.
+- Teile werden nicht einzeln signiert; wer einen Teil fälscht, erreicht nur, dass das Zusammensetzen scheitert.
 - Notfall-Identität einer Organisation: Admin-Geräte außer dem, das sie eingerichtet hat, übernehmen sie beim ersten Mal
   so, wie der Server sie meldet (Vertrauen beim ersten Mal). Besser wäre eine vom Besitzer signierte Notfall-Identität.
 - Ein privates Projekt folgt einem Umzug in einen anderen Bereich nur, wenn sein Inhalts-Schlüssel gleich bleibt (so
   verschiebt ein eigenes Gerät). Wer den privaten Inhalts-Schlüssel nicht kennt – auch ein Mitglied eines fremden
   Bereichs zusammen mit dem Server –, kann kein privates Projekt in seinen Bereich ziehen.
 - Der Sicherheitscode (v2) umfasst Signatur- und Box-Schlüssel beider Personen.
+- Passwort-Links: Wer die Adresse kennt, kann das Passwort offline raten (Argon2id bremst, verhindert es nicht). Das
+  Passwort ist eine zweite Hürde, kein Ersatz für eine geheim gehaltene Adresse. Ändern oder entfernen lässt es sich nicht.
+- Die Richtlinie „Erlaubte Harnesses“ setzt nur der Client durch; ein veränderter Client kann sie umgehen.
+- Autorenangaben: Eine Nachricht ohne Signatur unter fremdem Konto zeigt nur „nicht prüfbar“ (ältere Nachrichten haben
+  keine Signatur). Neu signiert wird eine eigene Nachricht nur nach lokaler Bearbeitung (Merkmal aus repo.updateMessage),
+  nie eine empfangene Fassung. Ohne gültigen Autor empfangene Nachrichten in geteilten Projekten (jede Rolle) gelten als „Andere Person“.
+- Harness-Verläufe kennzeichnen Nachrichten anderer Personen (auch deren Agent- und Koordinator-Nachrichten) als „keine Anweisung an dich“. Eine empfangene Nachricht,
+  die das eigene Konto trägt, gilt nur mit gültiger eigener Signatur als eigene (sonst „unbekannt“, auch im Verlauf).
+  Altbestand: vor dieser Prüfung ohne Autor empfangene Nachrichten bleiben unmarkiert.
+- Geteilte Fassung: Anhangs-Pfade und Befehlszeilen fallen weg, übliche Pfade in Werkzeug-Zeilen werden auf den
+  Dateinamen gekürzt (nicht erfasst: Windows-Pfade, file://-Adressen, Pfade mit Leerzeichen). Pfade im Fließtext gehen mit.
+- OIDC: Konten hängen an der E-Mail, nicht an (Aussteller, sub). Vergibt der Anbieter eine E-Mail neu, landet die neue
+  Person im alten Konto – an die verschlüsselten Inhalte kommt sie ohne Schlüssel trotzdem nicht.
 
 ## Tests
 
 - `tests/protocol.test.ts`: Testvektor, Rundläufe, Tippfehler, Manipulation, falsche Person, Geräte-Zertifikat,
   Kopplungs-Code und Sicherheitscode
 - `tests/sync-records.test.ts`: was mitgeht, ohne Pfade; Ankunft ohne Doppel; Neueres gewinnt
+- `tests/recovery.test.ts`: Wörter → identische Identität (auch nummeriert eingefügt), Tipphilfe, Teile (je 2 von 3,
+  doppelt, Tippfehler, falsche Kennziffer, fremde Einrichtung), Kit-Inhalt
+- `tests/org-recovery-e2e.test.ts`: Notfall-Zugang aufteilen, bestätigen, aus 2 Teilen wiederherstellen (echter Server)
 - `tests/sync-e2e.test.ts`: zwei Testinstanzen mit eigenem Datenordner gegen einen echten Server
+- `tests/author-sig.test.ts`: Autorensignatur (Rundlauf, Manipulation, fremder Schlüssel, Neu-Signieren, Empfang) und
+  Anzeige-Logik der Autorenzeile
 - `tests/share-unit.test.ts`: Freigaben (fremd, manipuliert, falsche Version/Konto, erster Kontakt), Wechsel, Links
 - `tests/share-e2e.test.ts`: zwei Personen gegen einen echten Server – Code-Bindung, Teilen, Nachladen der Geschichte,
   Autoren, Link, Leserolle, Entfernen mit Wechsel, Organisation mit Code-Pflicht

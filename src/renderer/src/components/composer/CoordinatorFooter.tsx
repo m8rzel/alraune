@@ -32,6 +32,7 @@ export function CoordinatorFooter({ project, disabled }: { project: Project | un
         harness={h}
         currentHarness={h}
         harnessMode="direct"
+        projectId={project?.id}
         model={cur.model}
         effort={cur.effort}
         list={harness.data}

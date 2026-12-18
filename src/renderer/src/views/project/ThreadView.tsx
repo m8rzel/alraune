@@ -60,6 +60,7 @@ import { THREAD_TAB_EVENT, takeThreadTab, ThreadChanges } from './ThreadChanges'
 import { ThreadDetails } from './ThreadDetails'
 import { PRODUCT_NAME } from '@shared/brand'
 import { HeaderLead } from '../../components/HeaderLead'
+import { ShareButton } from '../../components/share/ShareDialog'
 
 type Item = { type: 'msg'; m: Message } | { type: 'tools'; list: Message[] }
 
@@ -534,6 +535,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
           </Chip>
         )}
         {lockedBy && <span className="flex-none text-xs text-muted">Auf {lockedBy}</span>}
+        {/* Teilen gilt dem ganzen Projekt; aus dem Thread heraus zusätzlich „Als Kopie teilen“ (Chat ohne Projekt: nicht teilbar) */}
+        {!inbox && <ShareButton projectId={project.id} threadId={t.id} compact />}
         {inbox && fileCount > 0 && (
           <IconButton label={`Dateien dieses Chats (${fileCount})`} className="h-7 w-7" onClick={() => setFilesOpen(true)}>
             <Files size={15} />
@@ -691,6 +694,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
                 quotas={quotas.data}
                 disabled={!!lockedBy}
                 unavailable={remoteUnavailable}
+                projectId={project.id}
                 warnings={remoteWarnings}
                 note={sshLoc ? (remoteCheck.data?.harnesses ? `Status am Ziel ${sshLoc.slice(4)} (geprüft ${new Date(remoteCheck.data.checkedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}).` : `Arbeitsort ${sshLoc.slice(4)}: Harness-Status am Ziel noch nicht geprüft (Projekt → Arbeitsort → Prüfen).`) : undefined}
                 allowCustomModel

@@ -1,5 +1,5 @@
-# Selbsthosten: `docker compose up -d` im Ordner server/ (SQLite).
-# Mit Postgres: `docker compose --profile postgres up -d` mit DATABASE_URL und POSTGRES_PASSWORD (siehe README).
+# Selbsthosten: Einstellungen in server/.env (Vorlage im README), dann `docker compose up -d --build` im Ordner server/.
+# Mit Postgres: COMPOSE_PROFILES=postgres, POSTGRES_PASSWORD und DATABASE_URL in der .env (siehe README).
 services:
   sync:
     build:
@@ -7,8 +7,13 @@ services:
       dockerfile: server/Dockerfile
     image: alraune-sync:local
     restart: unless-stopped
+    # wartet auf Postgres, wenn das Profil aktiv ist; beim reinen SQLite-Start wird es übergangen
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
     ports:
-      - "127.0.0.1:8787:8787"
+      - "127.0.0.1:${SYNC_PORT:-8787}:8787"
     environment:
       SERVER_NAME: ${SERVER_NAME:-Alraune Sync}
       # smtp = Versand über SMTP_URL; log = Anmeldecodes im Server-Log (nur Entwicklung/Einzelbetrieb).

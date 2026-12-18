@@ -7,10 +7,13 @@ import {
 } from '@protocol'
 import { allowedPaymentUrl } from '../src/main/sync/billing'
 import { acceptGrant, buildRotation, canManage, canWrite, decodeContentKey, encodeContentKey, unwrapContentKey, wrapContentKey } from '../src/main/sync/keyring'
+import { sharedContent, withoutLocalPaths } from '@shared/attachments'
 import { buildSnapshot, linkUrl } from '../src/main/sync/links'
-import { checkWords, spaceRoleFor } from '../src/main/sync/orgs'
+import { countLocalFiles } from '../src/main/sync/local-files'
+import { approverOf, checkWords, spaceRoleFor } from '../src/main/sync/orgs'
 import { collectProject, stampAuthors } from '../src/main/sync/records'
 import { keyChanged, scopeOf } from '../src/main/sync/share'
+import { joinAttachments } from '../src/shared/attachments'
 import { makeDevice, tempRoot } from './handoff-fixture'
 
 async function person(): Promise<{ id: Identity; pid: string; sign: string; box: string }> {
@@ -59,6 +62,71 @@ describe('Momentaufnahme für Links', () => {
     expect(await openLink(b64(key), 'lnk_abc', body)).toEqual(snap)
     await expect(openLink(b64(key), 'lnk_anders', body)).rejects.toThrow()
     await expect(openLink(b64(await newKey()), 'lnk_abc', body)).rejects.toThrow()
+  })
+})
+
+describe('Als Kopie teilen und lokale Dateien', () => {
+  test('Momentaufnahme mit Thread-Filter: nur dieser Thread, Titel des Threads', () => {
+    const root = tempRoot()
+    const a = makeDevice(root, 'a')
+    const p = a.repo.createProject({ name: 'Projekt Kopie', path: root + '/p' })
+    const t1 = a.repo.createThread({ projectId: p.id, title: 'Angebot', harness: 'claude-code' })
+    const t2 = a.repo.createThread({ projectId: p.id, title: 'Intern', harness: 'claude-code' })
+    a.repo.addMessage({ projectId: p.id, threadId: t1.id, role: 'user', content: 'Bitte Angebot schreiben' })
+    a.repo.addMessage({ projectId: p.id, threadId: t2.id, role: 'user', content: 'Geheime Notiz' })
+    const snap = buildSnapshot(a.repo, p.id, '2026-01-01T00:00:00.000Z', t1.id)
+    expect(snap.title).toBe('Angebot')
+    expect(snap.threads.map((t) => t.id)).toEqual([t1.id])
+    expect(snap.threads[0].messages.map((m) => m.text)).toEqual(['Bitte Angebot schreiben'])
+    expect(JSON.stringify(snap)).not.toContain('Geheime Notiz')
+    // ohne Filter: alles wie bisher
+    expect(buildSnapshot(a.repo, p.id).threads).toHaveLength(2)
+    // fremder Thread → Fehler statt leerer Kopie
+    expect(() => buildSnapshot(a.repo, p.id, undefined, 'thr_fremd')).toThrow('Thread nicht gefunden')
+  })
+
+  test('Anhang-Pfade gehen nicht in den Link, Kontext-Text bleibt', () => {
+    const msg = joinAttachments('Schau dir das an', [
+      { kind: 'file', path: '/Users/x/geheim/vertrag.pdf' },
+      { kind: 'image', path: '/Users/x/bild.png' },
+      { kind: 'doc', label: 'Notiz', content: 'Kontext-Inhalt' }
+    ])
+    const out = withoutLocalPaths(msg)
+    expect(out).toContain('Schau dir das an')
+    expect(out).toContain('Kontext-Inhalt')
+    expect(out).not.toContain('/Users/x')
+    expect(withoutLocalPaths('Nur Text')).toBe('Nur Text')
+  })
+
+  test('geteilte Fassung: keine Pfade, keine Befehlszeilen, URLs bleiben, idempotent', () => {
+    const msg = joinAttachments('Bitte prüfen', [{ kind: 'file', path: '/Users/x/kunde/angebot.pdf' }])
+    expect(sharedContent('text', msg)).not.toContain('/Users/x')
+    expect(sharedContent('tool_use', '$ curl -H "Authorization: Bearer abc" https://example.invalid')).toBe('Befehl ausgeführt')
+    expect(sharedContent('tool_use', 'Liest /Users/x/kunde/angebot.pdf')).toBe('Liest angebot.pdf')
+    expect(sharedContent('tool_use', 'Ruft https://example.invalid/a/b auf')).toBe('Ruft https://example.invalid/a/b auf')
+    expect(sharedContent('tool_use', 'Sucht „/Users/x/geheim/a.txt“ path=/Users/x/b/c.md')).toBe('Sucht „a.txt“ path=c.md')
+    for (const [k, c] of [['text', msg], ['tool_use', 'Listet ~/Projekte/geheim']] as const) expect(sharedContent(k, sharedContent(k, c))).toBe(sharedContent(k, c))
+  })
+
+  test('zählt Anhänge und Ergebnis-Dateien (ganzes Projekt oder ein Thread)', () => {
+    const root = tempRoot()
+    const a = makeDevice(root, 'a')
+    const p = a.repo.createProject({ name: 'Projekt Dateien', path: root + '/p' })
+    const t1 = a.repo.createThread({ projectId: p.id, title: 'Eins', harness: 'claude-code' })
+    const t2 = a.repo.createThread({ projectId: p.id, title: 'Zwei', harness: 'claude-code' })
+    a.repo.addMessage({ projectId: p.id, threadId: t1.id, role: 'user', content: joinAttachments('Hier', [{ kind: 'file', path: '/a/x.pdf' }, { kind: 'image', path: '/a/y.png' }, { kind: 'doc', label: 'D', content: 'nur Text' }]) })
+    a.repo.addMessage({ projectId: p.id, threadId: t1.id, role: 'thread', content: 'Antwort ohne Anhang' })
+    a.repo.addMessage({ projectId: p.id, threadId: t2.id, role: 'thread', kind: 'result_files', content: '', meta: { files: [{ path: '/a/out.csv' }, { path: '/a/out2.csv' }, { path: '/a/out3.csv' }], root: '/a' } })
+    expect(countLocalFiles(a.repo, p.id)).toEqual({ attachments: 2, resultFiles: 3 })
+    expect(countLocalFiles(a.repo, p.id, t1.id)).toEqual({ attachments: 2, resultFiles: 0 })
+    expect(countLocalFiles(a.repo, p.id, t2.id)).toEqual({ attachments: 0, resultFiles: 3 })
+  })
+
+  test('Freigabe für wartende Org-Mitglieder: Eigentümer vor Admin, nur mit Schlüssel', () => {
+    const m = (account: string, role: 'owner' | 'admin' | 'member', identity: unknown, awaitingKeys = false) => ({ account, role, identity, awaitingKeys })
+    expect(approverOf([m('a', 'admin', {}), m('o', 'owner', {})])?.account).toBe('o')
+    expect(approverOf([m('o', 'owner', null), m('a', 'admin', {})])?.account).toBe('a')
+    expect(approverOf([m('o', 'owner', {}, true), m('x', 'member', {})])).toBeNull()
   })
 })
 

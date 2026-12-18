@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto'
 import { isIP } from 'node:net'
 import { loadBillingConfig, type BillingConfig } from './billing/plans'
+import { parseBlobConfig, type BlobConfig } from './blob'
 
 export type MailMode = 'log' | 'smtp' | 'off'
 
@@ -37,9 +38,27 @@ export interface Config {
   liveMaxPendingPerIp: number
   /** so lange darf ein WebSocket bis zum Anmelde-Frame brauchen */
   liveAuthTimeoutMs: number
-  blobDir: string
+  /** Speicher für große Dateien: Ordner (BLOB_DIR) oder S3 (BLOB_S3_*) */
+  blob: BlobConfig
+  /** Anmeldung über den Firmen-Identitätsanbieter (OpenID Connect); null = aus */
+  oidc: OidcConfig | null
   /** Stufen, Preise und Zahlungsanbieter (nur wirksam mit HOSTED=true) */
   billing: BillingConfig
+}
+
+export interface OidcConfig {
+  /** Aussteller, genau wie im Discovery-Dokument und im `iss` der Tokens */
+  issuer: string
+  clientId: string
+  /** leer = öffentlicher Client (nur PKCE) */
+  clientSecret: string | null
+  /** Rücksprung-Adresse beim Anbieter: <PUBLIC_URL>/v1/auth/oidc/callback */
+  redirectUri: string
+  /** erlaubte Domains der E-Mail (klein, ohne @); leer = jede vom Anbieter bestätigte Adresse */
+  allowedDomains: string[]
+  scopes: string
+  /** E-Mail auch ohne `email_verified: true` übernehmen (nur für Anbieter, die das Feld nie liefern) */
+  trustUnverifiedEmail: boolean
 }
 
 export const DEFAULT_QUOTA_BYTES = 1024 * 1024 * 1024
@@ -91,6 +110,40 @@ export function isEmailAllowed(allowed: string[], email: string): boolean {
   return allowed.some((a) => (a.startsWith('@') ? e.endsWith(a) : e === a))
 }
 
+const isLocalHost = (h: string): boolean => h === 'localhost' || h === '127.0.0.1' || h === '[::1]'
+
+/** OIDC_* lesen; ohne OIDC_ISSUER ist die Anmeldung über den Firmenanbieter aus */
+export function parseOidcConfig(env: NodeJS.ProcessEnv, publicUrl: string | null): OidcConfig | null {
+  const issuerRaw = env.OIDC_ISSUER?.trim()
+  if (!issuerRaw) return null
+  let iss: URL
+  try {
+    iss = new URL(issuerRaw)
+  } catch {
+    throw new Error(`OIDC_ISSUER „${issuerRaw}“ ist keine gültige Adresse`)
+  }
+  // Discovery und Schlüssel nur über https – http allein für einen Anbieter auf demselben Rechner (Entwicklung, Tests)
+  if (iss.protocol !== 'https:' && !(iss.protocol === 'http:' && isLocalHost(iss.hostname))) throw new Error('OIDC_ISSUER muss https verwenden')
+  const clientId = env.OIDC_CLIENT_ID?.trim()
+  if (!clientId) throw new Error('OIDC_ISSUER ist gesetzt, OIDC_CLIENT_ID fehlt')
+  // Die Rücksprung-Adresse nie aus dem Host-Kopf der Anfrage bauen (fälschbar)
+  if (!publicUrl) throw new Error('OIDC_ISSUER braucht PUBLIC_URL (öffentliche Adresse dieses Servers, daraus wird die Rücksprung-Adresse)')
+  const domains = (env.OIDC_ALLOWED_DOMAINS ?? '').split(',').map((d) => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean)
+  for (const d of domains) if (!/^[a-z0-9.-]+\.[a-z0-9-]+$/.test(d)) throw new Error(`OIDC_ALLOWED_DOMAINS: „${d}“ ist keine Domain`)
+  const scopes = env.OIDC_SCOPES?.trim() || 'openid email profile'
+  if (!scopes.split(/\s+/).includes('openid')) throw new Error('OIDC_SCOPES muss „openid“ enthalten')
+  return {
+    // ohne abschließenden Schrägstrich vergleichen wir nicht: `iss` muss exakt dem konfigurierten Wert entsprechen
+    issuer: issuerRaw,
+    clientId,
+    clientSecret: env.OIDC_CLIENT_SECRET?.trim() || null,
+    redirectUri: `${publicUrl}/v1/auth/oidc/callback`,
+    allowedDomains: domains,
+    scopes,
+    trustUnverifiedEmail: bool(env.OIDC_TRUST_UNVERIFIED_EMAIL, false),
+  }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const smtpUrl = env.SMTP_URL || null
   const production = env.NODE_ENV === 'production'
@@ -133,7 +186,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
     liveMaxPendingPerIp: int(env.LIVE_MAX_PENDING_PER_IP, 50),
     liveAuthTimeoutMs: int(env.LIVE_AUTH_TIMEOUT_MS, 10_000),
-    blobDir: env.BLOB_DIR || './data/blobs',
+    blob: parseBlobConfig(env),
+    oidc: parseOidcConfig(env, billing.publicUrl),
     billing,
   }
 }

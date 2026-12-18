@@ -20,6 +20,16 @@ export interface AuthPending { pending: string; expiresAt: string }
 export interface AuthVerifyRequest { pending: string; code: string }
 export interface Account { id: string; email: string; identity: PublicIdentityWire | null }
 export interface AuthSession { token: string; account: Account }
+/**
+ * Anmeldung über den Firmen-Identitätsanbieter (OpenID Connect, nur wenn /v1/info 'oidc' meldet), ohne lokalen Port:
+ * POST /v1/auth/oidc/begin → OidcBegin. Die App öffnet `url` im System-Browser und zeigt `userCode` an.
+ * Der Browser landet nach dem Anbieter auf einer Bestätigungsseite mit demselben Code; erst nach „Bestätigen“ dort
+ * liefert POST /v1/auth/oidc/poll { poll } die Sitzung (gleiche Art wie nach dem E-Mail-Code). `poll` ist geheim und
+ * nur einmal einlösbar; der Vorgang verfällt nach `expiresAt`.
+ */
+export interface OidcBegin { url: string; poll: string; userCode: string; expiresAt: string }
+export interface OidcPollRequest { poll: string }
+export type OidcPollResult = { status: 'pending' } | ({ status: 'done' } & AuthSession)
 /** POST /v1/auth/session (angemeldet) → AuthSession: zweite Anmeldung für ein Gerät, das gerade gekoppelt wird.
  *  Sitzungen ohne Gerät gelten 15 Minuten (bis zur Geräte-Registrierung); gebundene Sitzungen laufen nach 180 Tagen ab.
  *  Wird ein Gerät entfernt, enden seine Sitzungen und die von ihm ausgestellten, die noch an kein Gerät gebunden sind
@@ -40,7 +50,8 @@ export interface DeviceWire { id: string; name: string; certificate: string; cre
 
 // ---------- Bereiche (Spaces) ----------
 export type SpaceKind = 'private' | 'shared' | 'team' | 'org'
-export type SpaceRole = 'owner' | 'admin' | 'editor' | 'commenter' | 'viewer'
+/** guest: Gast – sieht genau ein geteiltes Projekt (nur Bereiche 'shared'), liest und kommentiert wie commenter, sieht von den Mitgliedern nur die Besitzer */
+export type SpaceRole = 'owner' | 'admin' | 'editor' | 'commenter' | 'guest' | 'viewer'
 /** POST /v1/spaces { id, kind, sealedKey } legt an (Ersteller = owner); GET /v1/spaces → SpaceWire[] (eigene Mitgliedschaften) */
 export interface SpaceWire { id: string; kind: SpaceKind; role: SpaceRole; sealedKey: string; keyVersion: number; createdAt: string }
 

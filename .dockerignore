@@ -9,8 +9,8 @@ build
 docs
 src
 tests
-*.db
-*.db-*
-.env
-.env.*
+**/*.db
+**/*.db-*
+**/.env
+**/.env.*
 server/data

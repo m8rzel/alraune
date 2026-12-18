@@ -1,0 +1,65 @@
+// Autor fremder Nachrichten in geteilten Projekten: Initialen-Avatar und Name über der Nachricht, dazu das
+// Prüfergebnis der Signatur. Eigene Nachrichten bleiben unverändert.
+import { createContext, useContext, type ReactNode } from 'react'
+import { AlertTriangle, BadgeCheck } from 'lucide-react'
+import type { MessageAuthors } from '@shared/api/sync'
+import type { Message } from '@shared/types'
+import { useApi } from '../lib/api'
+import { cx } from '../lib/format'
+import { AUTHOR_PALETTE, authorView, VERDICT_LABEL } from '../lib/messageAuthor'
+
+const Ctx = createContext<MessageAuthors | null>(null)
+
+/** Einmal je Projekt laden (nicht je Nachricht); neu bei neuen Nachrichten, Abgleich und Änderungen am Teilen */
+export function MessageAuthorsProvider({ projectId, children }: { projectId: string; children: ReactNode }) {
+  const st = useApi(
+    'sync.messageAuthors',
+    [projectId],
+    (e) =>
+      e.type === 'sync.updated' ||
+      e.type === 'share.updated' ||
+      ((e.type === 'message.created' || e.type === 'project.updated' || e.type === 'thread.updated') && e.projectId === projectId)
+  )
+  return <Ctx.Provider value={st.data ?? null}>{children}</Ctx.Provider>
+}
+
+export function MessageAuthorLine({ m, align }: { m: Message; align: 'start' | 'end' }) {
+  const authors = useContext(Ctx)
+  const view = authorView(m.meta, authors?.me, authors?.verdicts[m.id], authors?.emails)
+  if (!view) return null
+  const tone = AUTHOR_PALETTE[view.tone]
+  return (
+    <div className={cx('flex max-w-[520px] items-center gap-2 text-[13px]', align === 'end' ? 'flex-row-reverse' : '')} title={view.email ?? undefined}>
+      <span
+        aria-hidden
+        className="flex h-6 w-6 flex-none items-center justify-center rounded-full text-[11px] font-semibold"
+        style={{ background: tone.bg, color: tone.fg }}
+      >
+        {view.initials}
+      </span>
+      <span className="truncate font-medium text-ink2">{view.name}</span>
+      {view.verdict === 'verified' ? (
+        <span className="flex flex-none text-muted" title={VERDICT_LABEL.verified} aria-label={VERDICT_LABEL.verified}>
+          <BadgeCheck size={14} />
+        </span>
+      ) : null}
+      {view.mismatch === 'self' ? (
+        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title="Die Nachricht gibt sich als deine aus, trägt aber nicht deine Signatur">
+          <AlertTriangle size={12} /> Nicht von dir
+        </span>
+      ) : view.mismatch === 'email' ? (
+        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title="Die Nachricht nennt eine andere Adresse als die Mitgliederliste">
+          <AlertTriangle size={12} /> Adresse passt nicht
+        </span>
+      ) : view.verdict === 'invalid' ? (
+        <span className="flex flex-none items-center gap-1 rounded-md bg-warn-bg px-1.5 py-px text-xs text-warn" title="Die Signatur passt nicht zu Inhalt oder Schlüssel dieser Person">
+          <AlertTriangle size={12} /> {VERDICT_LABEL.invalid}
+        </span>
+      ) : view.verdict === 'unverifiable' ? (
+        <span className="flex-none text-xs text-muted" title="Keine Signatur oder Schlüssel dieser Person unbekannt">
+          nicht geprüft
+        </span>
+      ) : null}
+    </div>
+  )
+}

@@ -1,12 +1,15 @@
 // IPC für Speicherort, Schlüssel und Sync (sync.*). Startet den Abgleich nur, wenn ein Server eingerichtet ist.
-import { app, BrowserWindow, dialog, safeStorage } from 'electron'
+import { app, safeStorage, shell } from 'electron'
 import QRCode from 'qrcode'
 import { emitUi, internal } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import type { UiEvent } from '@shared/types'
+import { b64, identityId, sodium, unb64, type MemberWire } from '@protocol'
+import { projectAuthorVerdicts } from './author-sig'
 import { SyncEngine } from './engine'
-import { printRecoveryKit, recoveryKitHtml } from './recovery-kit'
+import { KNOWN_KEYS } from './share'
+import { recoveryKitHtml, saveKitPdf } from './recovery-kit'
 import { registerShareIpc } from './share-ipc'
 import { setVaultCipher, testVaultCipher } from './vault'
 
@@ -32,6 +35,30 @@ function installVaultCipher(): void {
   })
 }
 
+/** Signaturschlüssel der Mitglieder eines Bereichs (Konto → signPublic), kurz zwischengespeichert: die Autorenzeile lädt bei jeder neuen Nachricht */
+interface MemberDirectory {
+  keys: Map<string, string>
+  emails: Record<string, string>
+}
+const memberCache = new Map<string, { at: number; dir: MemberDirectory }>()
+async function memberDirectory(e: SyncEngine, spaceId: string): Promise<MemberDirectory> {
+  const hit = memberCache.get(spaceId)
+  if (hit && Date.now() - hit.at < 60_000) return hit.dir
+  const keys = new Map<string, string>()
+  const emails: Record<string, string> = {}
+  try {
+    const list = await e.http().req<MemberWire[]>('GET', `/v1/spaces/${encodeURIComponent(spaceId)}/members`)
+    // Nur Identitäten, deren Kennung zum Schlüssel passt (wie ShareService.remember)
+    for (const m of list) emails[m.account] = m.email
+    for (const m of list) if (m.identity && (await identityId(unb64(m.identity.signPublic)).catch(() => '')) === m.identity.id) keys.set(m.account, m.identity.signPublic)
+  } catch {
+    return hit?.dir ?? { keys, emails }
+  }
+  const dir = { keys, emails }
+  memberCache.set(spaceId, { at: Date.now(), dir })
+  return dir
+}
+
 export function registerSyncIpc(): void {
   installVaultCipher()
   const ctx = getCtx()
@@ -40,6 +67,7 @@ export function registerSyncIpc(): void {
     dataDir: ctx.dataDir,
     deviceName: ctx.deviceName,
     cloudUrl: process.env.LEITSTAND_CLOUD_URL || null,
+    openExternal: (u) => shell.openExternal(u),
     emitStatus: () => emitUi({ type: 'sync.updated' }),
     emitApplied: (projectId, threadIds, newProject) => {
       if (newProject) emitUi({ type: 'projects.changed' })
@@ -55,10 +83,17 @@ export function registerSyncIpc(): void {
   })
 
   handle('sync.status', async () => e.status())
-  handle('sync.setStorage', async (s) => e.setStorage(s))
+  handle('sync.setStorage', async (s) => {
+    memberCache.clear()
+    return e.setStorage(s)
+  })
   handle('sync.checkServer', async (url) => e.checkServer(url))
   handle('sync.requestCode', async (email) => e.requestCode(email))
   handle('sync.verifyCode', async (code) => e.verifyCode(code))
+  handle('sync.authMethods', async () => e.authMethods())
+  handle('sync.oidcStart', async () => ({ userCode: (await e.oidcStart()).userCode }))
+  handle('sync.oidcPoll', async () => e.oidcPoll())
+  handle('sync.oidcCancel', async () => e.oidcCancel())
   handle('sync.createKey', async () => e.createKey())
   handle('sync.confirmKey', async (check) => e.confirmKey(check))
   handle('sync.cancelKey', async () => e.cancelKey())
@@ -66,12 +101,7 @@ export function registerSyncIpc(): void {
     const words = e.recoveryWords()
     if (!words) throw new Error('Das Kit gibt es nur während des Einrichtens')
     const st = e.status()
-    const win = BrowserWindow.getFocusedWindow()
-    const opts = { title: 'Wiederherstellungs-Kit sichern', defaultPath: 'Wiederherstellungs-Kit.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] }
-    const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
-    if (r.canceled || !r.filePath) return false
-    await printRecoveryKit(recoveryKitHtml(words, st.email ?? '', e.serverUrl() ?? ''), r.filePath)
-    return true
+    return saveKitPdf(recoveryKitHtml(words, st.email ?? '', e.serverUrl() ?? ''), 'Wiederherstellungs-Kit sichern', 'Wiederherstellungs-Kit.pdf')
   })
   handle('sync.restore', async (words) => e.restore(words))
   handle('sync.pairStart', async () => {
@@ -84,10 +114,30 @@ export function registerSyncIpc(): void {
   handle('sync.pairInspect', async (text) => e.pairInspect(text))
   handle('sync.pairApprove', async (text) => e.pairApprove(text))
   handle('sync.devices', async () => e.devices())
+  handle('sync.messageAuthors', async (projectId) => {
+    const me = e.phase() === 'ready' ? await e.me().catch(() => null) : null
+    if (!me) return { me: null, verdicts: {}, emails: {} }
+    // Reihenfolge: per Code bestätigt → auf dem Gerät bekannt (zuerst gesehen) → Mitgliederliste des Bereichs
+    const verified = e.verified()
+    const known = getRepo().getSetting<Record<string, { signPublic: string }>>(KNOWN_KEYS, {})
+    const own = b64(me.identity.signPublic)
+    const local = (account: string) => (account === me.account ? own : (verified[account]?.signPublic ?? known[account]?.signPublic))
+    const s = await sodium()
+    const verdicts = projectAuthorVerdicts(s, getRepo(), projectId, local)
+    // Mitgliederliste (kurz zwischengespeichert): Namen kommen nur von dort, Schlüssel nur für sonst Unbekannte
+    const spaceId = e.objectRow(projectId)?.space_id ?? null
+    if (!spaceId || !Object.keys(verdicts).length) return { me: me.account, verdicts, emails: {} }
+    const dir = await memberDirectory(e, spaceId)
+    if (!Object.values(verdicts).includes('unverifiable')) return { me: me.account, verdicts, emails: dir.emails }
+    return { me: me.account, verdicts: projectAuthorVerdicts(s, getRepo(), projectId, (account) => local(account) ?? dir.keys.get(account)), emails: dir.emails }
+  })
   handle('sync.removeDevice', async (id) => e.removeDevice(id))
   handle('sync.setProject', async (id, on) => e.setProject(id, on))
   handle('sync.now', async () => e.syncNow())
-  handle('sync.signOut', async () => e.signOut())
+  handle('sync.signOut', async () => {
+    memberCache.clear()
+    return e.signOut()
+  })
   // Teilen, Links, Abo, Organisationen (Phase 2–4)
   registerShareIpc(e)
   // Nur wenn eingerichtet: bei „Nur lokal“ bleibt alles still

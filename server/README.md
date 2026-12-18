@@ -11,34 +11,71 @@ Lizenz: AGPL-3.0 (siehe `LICENSE`). Das gemeinsame Protokoll-Paket `packages/pro
 
 ## 1. Starten (SQLite, ohne weitere Dienste)
 
-Voraussetzung: Docker mit `docker compose`. Im Repo:
+Voraussetzung: Docker mit `docker compose` (Version 2.20 oder neuer) und `git`.
 
 ```sh
-cd server
-# Mailversand festlegen (siehe Abschnitt 3) – ohne Angabe ist er im Container aus
-MAIL_MODE=smtp SMTP_URL=smtp://user:pass@mail.example.org:587 docker compose up -d --build
+git clone https://github.com/m8rzel/alraune.git
+cd alraune/server
+```
+
+Die Einstellungen kommen in eine Datei **`server/.env`** (neben `docker-compose.yml`). Compose liest sie bei jedem
+Befehl von selbst – so gelten sie auch nach Neustarts und Updates. Variablen nur vor den Befehl zu schreiben
+(`MAIL_MODE=log docker compose up -d`) reicht nicht: beim nächsten `docker compose up -d` ohne sie ist der Mailversand
+aus bzw. der Server fällt still auf SQLite zurück. Die `.env` ist per `.gitignore` ausgeschlossen.
+
+```sh
+cat > .env <<EOF
+# Mailversand (siehe Abschnitt 3); zum Ausprobieren allein: MAIL_MODE=log
+MAIL_MODE=smtp
+SMTP_URL=smtp://user:pass@mail.example.org:587
+MAIL_FROM=Alraune <alraune@example.org>
+# fester Wert, damit offene Anmeldecodes einen Neustart überleben
+AUTH_PEPPER=$(openssl rand -hex 32)
+# Port auf diesem Rechner (nur 127.0.0.1); Standard 8787
+SYNC_PORT=8787
+EOF
+chmod 600 .env
+docker compose up -d --build
 curl http://127.0.0.1:8787/v1/info
 # {"name":"Alraune Sync","protocol":1,"hosted":false,"auth":["email"]}
 ```
 
-Zum Ausprobieren auf dem eigenen Rechner (Code landet im Log, nur für dich allein):
+Der erste Bau dauert mit schneller Leitung etwa eine Minute (Node-Basis-Image und npm-Pakete werden geladen). In der `.env` ein `$` im Wert (etwa im
+SMTP-Passwort) in einfache Anführungszeichen setzen, Sonderzeichen in `SMTP_URL` URL-kodieren.
+
+Zum Ausprobieren auf dem eigenen Rechner `MAIL_MODE=log` eintragen (Code landet im Log, nur für dich allein):
 
 ```sh
-MAIL_MODE=log docker compose up -d --build
-docker compose logs sync | grep Anmeldecode
+docker compose up -d
+docker compose logs sync | grep 'Anmeldecode für'
 ```
+
+Ob die Einstellungen greifen, zeigt die erste Log-Zeile: `docker compose logs sync | grep Speicher` →
+`Speicher: SQLite (/data/alraune.db), Mail: smtp, gehostet: false`.
 
 Der Port ist nur an `127.0.0.1` gebunden. Für den Zugriff von anderen Geräten gehört ein Reverse-Proxy
 mit TLS davor (z. B. nginx oder Caddy), der `/v1/live` als WebSocket durchreicht. Dann **`TRUST_PROXY=1`**
 setzen (eine Proxy-Stufe), damit Rate-Limits die echte Adresse aus `X-Forwarded-For` sehen. Alternativ die
-Adressen des Proxys angeben, z. B. `TRUST_PROXY=172.17.0.1` oder `TRUST_PROXY=10.0.0.0/8,127.0.0.1`.
+Adressen des Proxys angeben, z. B. `TRUST_PROXY=172.17.0.1` oder `TRUST_PROXY=10.0.0.0/8,127.0.0.1`
+(jeweils als Zeile in der `.env`, danach `docker compose up -d`).
 `TRUST_PROXY=true` wird abgelehnt (der Server startet nicht): damit könnte jeder Client seine Adresse fälschen.
 Die Stufenzahl vertraut der direkten Gegenstelle – der Server darf dann nur über den Proxy erreichbar sein
 (wie mit der Port-Bindung an `127.0.0.1` oben).
 
+Mit Caddy genügt zum Beispiel diese `Caddyfile` (holt das Zertifikat selbst und reicht WebSockets durch):
+
+```
+sync.example.org {
+	reverse_proxy 127.0.0.1:8787
+}
+```
+
+Bei nginx braucht `/v1/live` die WebSocket-Köpfe (`proxy_http_version 1.1`, `Upgrade`, `Connection "upgrade"`)
+und `client_max_body_size` mindestens so groß wie `BODY_LIMIT` (16 MB).
+
 ## 2. In Alraune eintragen
 
-Einstellungen → Teilen → Server-Adresse: `https://sync.example.org` (lokal: `http://127.0.0.1:8787`).
+Einstellungen → Teilen → Server-Adresse: `https://sync.example.org` (lokal: `http://127.0.0.1:8787` bzw. der `SYNC_PORT` aus der `.env`).
 Anmelden mit deiner E-Mail-Adresse; du bekommst einen achtstelligen Code.
 
 ## 3. Anmeldecodes: Mail-Modus
@@ -46,7 +83,7 @@ Anmelden mit deiner E-Mail-Adresse; du bekommst einen achtstelligen Code.
 | `MAIL_MODE` | Verhalten |
 |---|---|
 | `smtp` | Versand über `SMTP_URL`, z. B. `smtp://user:pass@mail.example.org:587` oder ein lokaler Mail-Fänger wie Mailpit (`smtp://mailpit:1025`). Absender: `MAIL_FROM`. Standard, wenn `SMTP_URL` gesetzt ist. |
-| `log` | Der Code steht im Server-Log: `docker compose logs sync \| grep Anmeldecode`. Gut für Entwicklung oder dich allein, **nicht** für mehrere Personen. Mit `HOSTED=true` verweigert der Server den Start. |
+| `log` | Der Code steht im Server-Log: `docker compose logs sync \| grep 'Anmeldecode für'`. Gut für Entwicklung oder dich allein, **nicht** für mehrere Personen. Mit `HOSTED=true` verweigert der Server den Start. |
 | `off` | Kein Versand, Anmeldung nicht möglich. |
 
 Ohne `MAIL_MODE` und ohne `SMTP_URL` gilt: mit `NODE_ENV=production` (so im Docker-Image) oder `HOSTED=true` ist der
@@ -62,29 +99,73 @@ Setze `AUTH_PEPPER` auf einen festen Zufallswert (`openssl rand -hex 32`), sonst
 
 ## 4. Postgres statt SQLite
 
-SQLite reicht für eine Person oder ein kleines Team. Für mehr:
+SQLite reicht für eine Person oder ein kleines Team. Für mehr diese Zeilen an die `.env` anhängen – am besten
+gleich beim ersten Start. Ein späterer Wechsel übernimmt **keine** Daten aus SQLite; Konten und Geräte melden sich
+dann neu an.
 
 ```sh
-cd server
-export POSTGRES_PASSWORD=$(openssl rand -hex 24)   # z. B. in einer .env-Datei neben docker-compose.yml festhalten
-DATABASE_URL=postgres://alraune:$POSTGRES_PASSWORD@postgres:5432/alraune \
-docker compose --profile postgres up -d --build
+cat >> .env <<EOF
+COMPOSE_PROFILES=postgres
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+DATABASE_URL=postgres://alraune:\${POSTGRES_PASSWORD}@postgres:5432/alraune
+EOF
+docker compose up -d --build
+docker compose logs sync | grep Speicher   # → Speicher: Postgres, …
 ```
 
-Ein Standard-Passwort gibt es nicht: ohne `POSTGRES_PASSWORD` verweigert das Postgres-Image die Einrichtung.
-(Compose erzwingt es bewusst nicht per `${…:?}`, weil es die Variable dann auch beim reinen SQLite-Start verlangen würde.)
-Für den Betrieb die Port-Freigabe des Postgres-Dienstes in `docker-compose.yml` entfernen. Das Schema legt der Server beim Start
-selbst an (Migrationen werden nur angehängt).
+`COMPOSE_PROFILES=postgres` startet den Postgres-Dienst bei jedem `docker compose`-Befehl mit (statt jedes Mal
+`--profile postgres`), `${POSTGRES_PASSWORD}` setzt Compose beim Lesen der `.env` ein. Das Passwort steht nur in
+der `.env`: geht sie verloren, kommt der Server nicht mehr an die Datenbank (`Start fehlgeschlagen: … password …`
+im Log) – also mitsichern. Ein Standard-Passwort gibt es nicht: ohne `POSTGRES_PASSWORD` verweigert das
+Postgres-Image die Einrichtung. Der Sync-Dienst wartet, bis Postgres bereit ist.
+
+Postgres ist zusätzlich an `127.0.0.1:55439` erreichbar (für Tests, siehe Entwicklung). Wer das im Betrieb nicht will,
+legt neben `docker-compose.yml` eine `docker-compose.override.yml` an – die liest Compose von selbst, und
+`git pull` kommt ihr nicht in die Quere:
+
+```yaml
+services:
+  postgres:
+    ports: !reset []
+```
+
+Das Schema legt der Server beim Start selbst an (Migrationen werden nur angehängt).
 
 ## 5. Sicherung
 
 - **SQLite:** Volume `sync-data`, Datei `/data/alraune.db`. Im laufenden Betrieb sichern:
-  `docker compose exec sync node -e "new (require('node:sqlite').DatabaseSync)('/data/alraune.db').exec(\"VACUUM INTO '/data/sicherung.db'\")"`
-  und danach `docker compose cp sync:/data/sicherung.db .`
-- **Postgres:** `docker compose exec postgres pg_dump -U alraune alraune > sicherung.sql`
+
+  ```sh
+  docker compose exec sync rm -f /data/sicherung.db
+  docker compose exec sync node -e "new (require('node:sqlite').DatabaseSync)('/data/alraune.db').exec(\"VACUUM INTO '/data/sicherung.db'\")"
+  docker compose cp sync:/data/sicherung.db ~/alraune-sicherung-$(date +%F).db
+  docker compose exec sync rm /data/sicherung.db
+  ```
+
+  (`VACUUM INTO` bricht ab, wenn die Zieldatei schon existiert – daher das `rm -f` vorweg.)
+- **Postgres:** `docker compose exec postgres pg_dump -U alraune alraune > ~/alraune-sicherung-$(date +%F).sql`
+- **Immer dazu:** die `.env` (Pepper, Postgres-Passwort).
+
+Sicherungen außerhalb des Repos ablegen (oben: Home-Verzeichnis), damit sie weder in `git status` noch im
+Build-Kontext landen.
 
 Die Sicherung enthält nur verschlüsselte Inhalte. Ohne die 24 Wiederherstellungswörter der Personen ist sie
 nicht lesbar – auch für dich als Betreiber nicht.
+
+## 6. Aktualisieren
+
+```sh
+cd alraune/server
+# vorher sichern (Abschnitt 5)
+git pull
+docker compose up -d --build
+docker compose logs sync | grep Speicher
+curl http://127.0.0.1:8787/v1/info
+```
+
+Daten liegen in den Volumes (`sync-data`, `pg-data`) und bleiben erhalten; neue Migrationen spielt der Server beim
+Start selbst ein. Die Einstellungen kommen weiter aus der `.env`. **Nie** `docker compose down -v` – `-v` löscht
+die Volumes und damit alle Daten. Alte Image-Schichten räumt `docker image prune` auf.
 
 ## Was der Server sieht – und was nicht
 
@@ -172,6 +253,7 @@ gibt es keine Grenzen.
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `PORT` / `HOST` | `8787` / `0.0.0.0` | Adresse im Container |
+| `SYNC_PORT` | `8787` | nur Compose: Port auf dem Host (an `127.0.0.1` gebunden) |
 | `DATABASE_URL` | – | `postgres://…`; leer = SQLite |
 | `SQLITE_PATH` | `/data/alraune.db` | Ort der SQLite-Datei |
 | `MAIL_MODE`, `SMTP_URL`, `MAIL_FROM` | Produktion: `off`, sonst `log` | siehe oben |
@@ -186,6 +268,72 @@ gibt es keine Grenzen.
 | `HOSTED` | `false` | gehosteter Dienst (verbietet `MAIL_MODE=log`) |
 | `SERVER_NAME` | `Alraune Sync` | Anzeige in der App |
 | `LOG_LEVEL` | `info` | `debug`, `warn`, … |
+| `BLOB_STORE` | `dir` | Speicher für große Dateien: `dir` (`BLOB_DIR`) oder `s3` (siehe unten) |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, … | – (aus) | Anmeldung mit Firmenkonto, siehe unten |
+
+## Große Dateien: Ordner oder S3
+
+**Stand:** Der Speicher ist vorbereitet und getestet, aber noch an keinen Endpunkt angeschlossen – heute liegen alle
+Einträge in der Datenbank. Gedacht ist er für Anhänge und Artefakte; sie sollen – wie alles andere vom Client verschlüsselt – entweder in einem Ordner
+(`BLOB_STORE=dir`, Standard, `BLOB_DIR`) oder in einem S3-kompatiblen Speicher (AWS S3, MinIO, Ceph, Cloudflare R2,
+Hetzner/Scaleway Object Storage …). Der Server signiert die Anfragen selbst (AWS Signature V4), ein SDK braucht es nicht.
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `BLOB_STORE` | `dir` | `s3` schaltet S3 ein |
+| `BLOB_S3_ENDPOINT` | `https://s3.<Region>.amazonaws.com` | eigener Endpunkt, z. B. `http://minio:9000` |
+| `BLOB_S3_REGION` | `us-east-1` | Region für die Signatur (MinIO: beliebig, meist `us-east-1`) |
+| `BLOB_S3_BUCKET` | – (Pflicht) | Bucket, muss bestehen |
+| `BLOB_S3_ACCESS_KEY_ID`, `BLOB_S3_SECRET_ACCESS_KEY` | – (Pflicht) | Zugang; nur Rechte `GetObject`, `PutObject`, `DeleteObject` auf den Bucket |
+| `BLOB_S3_SESSION_TOKEN` | – | für temporäre Zugangsdaten |
+| `BLOB_S3_PATH_STYLE` | mit eigenem Endpunkt `true`, sonst `false` | `https://endpunkt/bucket/schlüssel` statt `https://bucket.endpunkt/schlüssel` |
+| `BLOB_S3_PREFIX` | – | Ordner im Bucket, z. B. `alraune` |
+
+```sh
+# Beispiel MinIO im selben Compose-Netz
+BLOB_STORE=s3 BLOB_S3_ENDPOINT=http://minio:9000 BLOB_S3_BUCKET=alraune \
+BLOB_S3_ACCESS_KEY_ID=… BLOB_S3_SECRET_ACCESS_KEY=…
+```
+
+Die Tests prüfen die Signatur gegen die Beispielwerte von AWS und die Umsetzung gegen einen Fake-S3. Gegen einen echten
+Dienst (z. B. einen Wegwerf-MinIO) zusätzlich: `BLOB_S3_TEST_ENDPOINT=… BLOB_S3_TEST_BUCKET=… BLOB_S3_TEST_KEY=…
+BLOB_S3_TEST_SECRET=… npm test`.
+
+## Anmeldung mit Firmenkonto (OpenID Connect)
+
+Neben dem E-Mail-Code kann sich ein Team über den eigenen Identitätsanbieter anmelden (Keycloak, Authentik, Entra ID,
+Google Workspace, Okta, Zitadel …). Verfahren: Authorization Code mit PKCE (S256); das `id_token` prüft der Server
+selbst (Signatur über das JWKS des Anbieters, `iss`, `aud`/`azp`, `exp`/`nbf`/`iat`, `nonce`). Das Konto hängt wie beim
+E-Mail-Code an der E-Mail-Adresse – eine Person, die sich vorher per Code angemeldet hat, landet im selben Konto.
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `OIDC_ISSUER` | – (aus) | Aussteller, exakt wie im Discovery-Dokument, z. B. `https://id.firma.de/realms/team` |
+| `OIDC_CLIENT_ID` | – (Pflicht) | Client beim Anbieter |
+| `OIDC_CLIENT_SECRET` | – | vertraulicher Client; leer = öffentlicher Client (nur PKCE) |
+| `OIDC_ALLOWED_DOMAINS` | – (alle) | erlaubte E-Mail-Domains, z. B. `firma.de,firma.com`; `ALLOWED_EMAILS` gilt zusätzlich |
+| `OIDC_SCOPES` | `openid email profile` | muss `openid` enthalten |
+| `OIDC_TRUST_UNVERIFIED_EMAIL` | `false` | E-Mail auch ohne `email_verified: true` übernehmen – nur, wenn der Anbieter die Adressen selbst verwaltet (siehe unten) |
+| `PUBLIC_URL` | – (Pflicht mit OIDC) | öffentliche Adresse dieses Servers; daraus wird die Rücksprung-Adresse |
+
+Beim Anbieter als **Redirect URI** eintragen: `<PUBLIC_URL>/v1/auth/oidc/callback`. `PUBLIC_URL` muss dieselbe Adresse
+sein, die in der App eingetragen ist (die App öffnet nur Anmeldeadressen des eingestellten Servers).
+
+Ablauf in der App, ohne lokalen Port: „Mit Firmenkonto anmelden“ öffnet den System-Browser und zeigt einen Code wie
+`K7QX-2MPA`. Nach der Anmeldung beim Anbieter zeigt der Browser denselben Code und fragt „Ja, App anmelden“. Erst dann
+holt die App die Sitzung mit einem geheimen Einmal-Code ab (`POST /v1/auth/oidc/poll`). Die Bestätigung im Browser
+verhindert, dass jemand einen fremden Anmeldelink unterschiebt und die Sitzung selbst abholt.
+
+Sicherheit:
+- Vorgänge leben 10 Minuten im Speicher des Prozesses (bei mehreren Instanzen: Sticky Sessions oder eine Instanz).
+- `state` ist an den Browser gebunden (HttpOnly-Cookie, `SameSite=Lax`, Pfad `/v1/auth/oidc`); Start-Link, `state`,
+  Bestätigung und Abholcode sind je einmal einlösbar.
+- Nur asymmetrische Signaturen (RS/PS/ES); `none` und HMAC werden abgelehnt. Discovery, JWKS und Token-Tausch nur über
+  https.
+- Übernahme per E-Mail: Wer beim Anbieter eine Adresse frei eintragen kann, könnte sonst fremde Konten erreichen. Daher
+  standardmäßig nur `email_verified: true`, und `OIDC_ALLOWED_DOMAINS` sollte auf die eigenen Domains begrenzt sein.
+  Entra ID liefert `email_verified` meist nicht; dort `OIDC_TRUST_UNVERIFIED_EMAIL=true` nur mit einem Single-Tenant-
+  Client und `OIDC_ALLOWED_DOMAINS` auf die verifizierten Domains des Tenants setzen.
 
 ## Stufen und Bezahlen
 
@@ -247,4 +395,4 @@ Basis-Images: `postgres` ist in `docker-compose.yml` per Digest gepinnt. `node:2
 noch nicht (der Digest ließ sich ohne Netz nicht ermitteln) – vor dem Betrieb mit
 `docker buildx imagetools inspect node:24-alpine` den Digest holen und als `FROM node:24-alpine@sha256:…` eintragen.
 
-Grenzen dieser Fassung: ein Prozess (Rate-Limits und Live-Meldungen im Speicher), keine großen Dateien (S3 folgt).
+Grenzen dieser Fassung: ein Prozess (Rate-Limits und Live-Meldungen im Speicher), große Dateien noch nicht an Endpunkte angeschlossen (Speicher für Ordner und S3 steht bereit).

@@ -8,6 +8,7 @@ import { EFFORT_LABELS, HARNESS_EFFORTS, type HarnessQuota } from '@shared/api/p
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { harnessPickability } from '@shared/harness-pick'
+import { useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../HarnessLoginCard'
 import { BrandSvg, HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, modelBrand } from '../HarnessLogo'
@@ -36,6 +37,8 @@ export interface HarnessPickerProps {
   disabled?: boolean
   /** Entfernter Arbeitsort: Harnesses, die dort nicht nutzbar sind, mit Grund (z. B. „am Ziel nicht angemeldet“). */
   unavailable?: Partial<Record<HarnessId, string>>
+  /** Projekt: Harnesses, die die Organisation dort nicht erlaubt, werden gesperrt mit Hinweis angezeigt. */
+  projectId?: string
   /** Entfernter Arbeitsort: Harnesses mit Warnung (z. B. Login vermutlich abgelaufen) – wählbar („Trotzdem versuchen“), nie automatisch. */
   warnings?: Partial<Record<HarnessId, string>>
 }
@@ -90,6 +93,9 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
   const models = [...new Set([...(info?.models ?? []), ...(p.model ? [p.model] : [])])]
   const efforts = HARNESS_EFFORTS[p.harness] ?? []
   const ids = (p.list?.map((h) => h.id) ?? [...HARNESS_IDS]) as HarnessId[]
+  // Richtlinie der Organisation („Erlaubte Harnesses“) sperrt zusätzlich zu den Gründen des Arbeitsorts
+  const policy = useApi('share.blockedHarnesses', p.projectId ? [p.projectId] : null, (e) => e.type === 'share.updated' || e.type === 'sync.updated')
+  const unavailable: Partial<Record<HarnessId, string>> = { ...p.unavailable, ...(policy.data ?? {}) }
 
   if (loginHint)
     return (
@@ -141,9 +147,9 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
         const st = harnessState(hi, q)
         const selected = id === p.harness
         const pick = harnessPickability(id, hi, { limited: st === 'limited' })
-        const away = p.unavailable?.[id] ?? (p.warnings?.[id] ? `${p.warnings[id]} · trotzdem versuchen` : undefined) ?? (pick.pickable && st !== 'limited' ? (pick.warning ?? undefined) : undefined)
+        const away = unavailable[id] ?? (p.warnings?.[id] ? `${p.warnings[id]} · trotzdem versuchen` : undefined) ?? (pick.pickable && st !== 'limited' ? (pick.warning ?? undefined) : undefined)
         // Nicht angemeldet bleibt anklickbar: es öffnet die Login-Karte mit dem Befehl
-        const reason = p.unavailable?.[id] ? p.unavailable[id] : st === 'not_installed' ? `${pick.reason ?? 'Nicht installiert'}. ${pick.hint ?? ''}`.trim() : undefined
+        const reason = unavailable[id] ? unavailable[id] : st === 'not_installed' ? `${pick.reason ?? 'Nicht installiert'}. ${pick.hint ?? ''}`.trim() : undefined
         const disabled = !!reason && !(id === p.currentHarness)
         return (
           <button

@@ -48,6 +48,17 @@ export interface SyncDevice {
   current: boolean
 }
 
+/** verified: Signatur passt zum bekannten Schlüssel des Autors · unverifiable: keine Signatur oder Schlüssel unbekannt · invalid: passt nicht */
+export type AuthorVerdict = 'verified' | 'unverifiable' | 'invalid'
+
+export interface MessageAuthors {
+  /** Eigenes Konto; null ohne Sync (dann gibt es keine fremden Nachrichten) */
+  me: string | null
+  verdicts: Record<string, AuthorVerdict>
+  /** Konto → E-Mail laut Mitgliederliste des Bereichs (Anzeige nie aus der Nachricht selbst, die schreibt der Absender) */
+  emails: Record<string, string>
+}
+
 export interface SyncApi {
   'sync.status': () => SyncStatus
   /** Speicherort wechseln; zurück auf „Nur lokal“ trennt nur, lokale Daten bleiben vollständig */
@@ -56,6 +67,13 @@ export interface SyncApi {
   'sync.checkServer': (url: string) => string | null
   'sync.requestCode': (email: string) => void
   'sync.verifyCode': (code: string) => SyncStatus
+  /** Anmeldewege des eingestellten Servers ('email', 'oidc' …) */
+  'sync.authMethods': () => string[]
+  /** Anmeldung mit Firmenkonto: öffnet den Browser, liefert den Vergleichs-Code */
+  'sync.oidcStart': () => { userCode: string }
+  /** Abholen der Anmeldung (alle 2 s); done = angemeldet */
+  'sync.oidcPoll': () => { done: boolean }
+  'sync.oidcCancel': () => void
   /** Neuen Wiederherstellungs-Schlüssel erzeugen – die Wörter gibt es genau einmal, gespeichert wird nur der Schlüssel */
   'sync.createKey': () => { words: string[] }
   /** Einrichten abschließen: Wörter zur Kontrolle (3 zufällige Stellen) */
@@ -78,6 +96,8 @@ export interface SyncApi {
   /** Altes Gerät: nach Code-Vergleich freigeben */
   'sync.pairApprove': (text: string) => boolean
   'sync.devices': () => SyncDevice[]
+  /** Autoren in einem geteilten Projekt: eigenes Konto (zum Unterscheiden) und je Nachricht das Prüfergebnis der Signatur */
+  'sync.messageAuthors': (projectId: string) => MessageAuthors
   'sync.removeDevice': (id: string) => boolean
   /** Projekt auf den eigenen Geräten synchronisieren (an/aus); aus = nichts wird gelöscht */
   'sync.setProject': (projectId: string, on: boolean) => SyncStatus

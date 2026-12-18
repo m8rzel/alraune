@@ -99,6 +99,15 @@ export class ShareService {
     this.deps.repo.setSetting(KNOWN_KEYS, { ...k, [account]: { signPublic: identity.signPublic, boxPublic: identity.boxPublic } })
   }
 
+  /**
+   * Notfall-Zugang neu eingerichtet: Die Identität hat dieses Gerät gerade selbst aus neuen Wörtern abgeleitet, sie ersetzt
+   * die hier gemerkte. Nur für Notfall-Pseudo-Konten – bei Personen bleibt ein Schlüsselwechsel ein Grund zum Abbruch.
+   */
+  replaceRecoveryIdentity(account: string, identity: { signPublic: string; boxPublic: string }): void {
+    if (!account.startsWith('org-recovery:')) throw new Error('Nur für den Notfall-Zugang einer Organisation')
+    this.deps.repo.setSetting(KNOWN_KEYS, { ...this.known(), [account]: { signPublic: identity.signPublic, boxPublic: identity.boxPublic } })
+  }
+
   /** Als bestätigt merken – genau die Identität, deren Code angezeigt wurde */
   private markVerified(account: string, identity: { identity: string; signPublic: string; boxPublic: string }): void {
     this.deps.repo.setSetting(VERIFIED_KEY, { ...this.engine.verified(), [account]: { identity: identity.identity, signPublic: identity.signPublic } })
@@ -257,6 +266,7 @@ export class ShareService {
       let row = this.engine.objectRow(projectId)!
       let sp = this.engine.space(row.space_id) ?? (await this.engine.refreshSpaces()).find((x) => x.id === row.space_id)
       if (!sp) throw new Error('Kein Zugang mehr zu diesem Projekt')
+      if (role === 'guest' && sp.kind !== 'private' && sp.kind !== 'shared') throw new Error('Gäste gibt es nur bei einzeln geteilten Projekten – Projekte einer Organisation oder eines Teams vorher herauslösen')
       if (sp.kind === 'private') {
         const name = (this.deps.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) as { name: string } | undefined)?.name ?? ''
         const spaceId = await this.createSpace('shared', name)
@@ -287,6 +297,7 @@ export class ShareService {
     await this.engine.run(async () => {
       const r = await this.rowFor(projectId)
       if (!canManage(r.role)) throw new Error('Nur Besitzer und Admins können Rollen ändern')
+      if (role === 'guest' && r.spaceKind !== 'shared') throw new Error('Gäste gibt es nur bei einzeln geteilten Projekten – Projekte einer Organisation oder eines Teams vorher herauslösen')
       const m = (await this.members(r.row.space_id)).find((x) => x.account === account)
       if (!m) throw new Error('Diese Person ist kein Mitglied')
       if (!m.identity) throw new Error('Diese Person hat noch keinen Schlüssel')
@@ -362,7 +373,9 @@ export class ShareService {
           from: { email: from?.email ?? '', safetyCode: from?.identity ? await this.safety(from.identity) : '', verified: !!from && this.isVerified(from.account, sign) },
           role: sp.role,
           orgId: sp.org ?? null,
-          since: r.created_at
+          since: r.created_at,
+          // Nach einem Schlüsselwechsel fehlt der neue Schlüssel, bis ein Gerät der Person ihn freigibt
+          waiting: sp.grant.keyVersion < sp.keyVersion ? { by: from?.email ?? null, reason: 'online', safetyCode: null } : null
         })
       }
     }

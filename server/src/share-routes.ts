@@ -35,9 +35,20 @@ import {
   type Body,
   type RouteContext,
 } from './http'
-import type { AccountRow, LinkRow, MemberRow, MembershipRow, SpaceRow } from './store/types'
+import type { AccountRow, LinkRow, MemberRow, MembershipRow, SpaceRow, Store } from './store/types'
 
-const ROLES: SpaceRole[] = ['owner', 'admin', 'editor', 'commenter', 'viewer']
+const ROLES: SpaceRole[] = ['owner', 'admin', 'editor', 'commenter', 'guest', 'viewer']
+
+/**
+ * Gäste sehen genau ein Projekt: Hat ein Bereich einen Gast und schon ein (anderes) lebendes Objekt, nimmt er kein
+ * weiteres auf. Prüfung vor dem Schreiben (nicht in derselben Transaktion) – der Client legt ohnehin je geteiltem
+ * Projekt einen eigenen Bereich an; das hier verhindert nur, dass ein Gast später mehr zu sehen bekommt.
+ */
+export async function guestBlocksObject(store: Store, spaceId: string, objectId: string): Promise<boolean> {
+  const members = await store.listMembers(spaceId)
+  if (!members.some((x) => x.role === 'guest')) return false
+  return (await store.listObjects(spaceId)).some((o) => o.id !== objectId && !Number(o.deleted))
+}
 /** Konto-IDs: UUIDs und Pseudo-Konten der Notfall-Identität (org-recovery:<org>) */
 const ACCOUNT = /^[A-Za-z0-9_:-]{1,160}$/
 /** Link-IDs sind Teil einer öffentlichen Adresse: lang genug, um nicht erraten zu werden */
@@ -153,9 +164,13 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
 
   // ---------- Mitglieder ----------
   app.get<{ Params: { space: string } }>('/v1/spaces/:space/members', auth, async (req) => {
-    const m = await rc.membership(id(req.params.space, 'Bereichs-ID'), rc.ctx(req).accountId)
+    const accountId = rc.ctx(req).accountId
+    const m = await rc.membership(id(req.params.space, 'Bereichs-ID'), accountId)
     const due = Boolean(Number(m.rotation_due))
-    return (await store.listMembers(m.id)).map((r) => memberWire(r, due))
+    const rows = await store.listMembers(m.id)
+    // Gäste sehen keine Mitgliederliste mit E-Mail-Adressen – nur die Besitzer (Ansprechpartner) und sich selbst
+    const visible = m.role === 'guest' ? rows.filter((r) => r.role === 'owner' || r.account_id === accountId) : rows
+    return visible.map((r) => memberWire(r, due))
   })
 
   app.post<{ Params: { space: string } }>('/v1/spaces/:space/members', auth, async (req, reply) => {
@@ -164,6 +179,10 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     if (m.kind === 'private') throw forbidden('Private Bereiche lassen sich nicht teilen')
     const g = await readGrant(bodyOf(req), m.id, await signer(c.accountId))
     if (rank(g.role) > rank(m.role)) throw forbidden('Niemand vergibt eine Rolle über seiner eigenen')
+    if (g.role === 'guest') {
+      if (m.kind !== 'shared') throw forbidden('Gäste gibt es nur in einzeln geteilten Projekten, nicht in Organisations- oder Team-Bereichen')
+      if ((await store.listObjects(m.id)).filter((o) => !Number(o.deleted)).length > 1) throw conflict('Ein Gast sieht genau ein Projekt – dieser Bereich enthält mehrere')
+    }
     const target = await store.getAccount(g.account)
     if (!target || !identityOf(target)) throw notFound('Konto nicht gefunden oder noch ohne Schlüssel')
     const before = await store.listMembers(m.id)
@@ -254,6 +273,7 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     if (rank(from.role) < ROLE_RANK.admin || rank(to.role) < ROLE_RANK.admin) throw forbidden('Verschieben dürfen nur owner und admin beider Bereiche')
     if (from.org_id && from.org_id !== to.org_id && !policiesOf((await store.getOrg(from.org_id))?.policies).allowExternalSharing)
       throw forbidden('Die Organisation erlaubt nicht, Projekte nach außen zu geben')
+    if (await guestBlocksObject(store, to.id, o.id)) throw conflict('Im Zielbereich ist ein Gast – er darf nur das eine geteilte Projekt sehen')
     const before = await store.memberAccounts(from.id)
     const r = await store.moveObject({ objectId: o.id, toSpace: to.id, wrappedKey, keyVersion })
     if (r === 'not_found') throw notFound('Objekt nicht gefunden')

@@ -1,5 +1,5 @@
 // Teilen-Dialog am Projekt: Person per E-Mail hinzufügen (Sicherheitscode vergleichen → Rolle → teilen),
-// Mitglieder (Rolle ändern, entfernen), Lese-Links (Momentaufnahme) anlegen, kopieren, aktualisieren, löschen.
+// Mitglieder (Rolle ändern, entfernen), Organisation (verschieben, MoveProject.tsx), Lese-Links (Momentaufnahme) anlegen, kopieren, aktualisieren, löschen.
 // Ohne eingerichteten Speicherort/Schlüssel nur ein Hinweis mit Weg in die Einstellungen.
 import { useState } from 'react'
 import { Copy, Link2, LogOut, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react'
@@ -11,9 +11,11 @@ import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { Select, confirmDialog } from '../controls'
 import { Button, IconButton, Modal, Spinner, inputCls } from '../ui'
+import { MoveProject } from './MoveProject'
 import { NeedsSetup, SafetyCode, SafetyStatus } from './parts'
+import { ScopeNote, ThreadCopy } from './ShareScope'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
-import { ASSIGNABLE_ROLES, EXPIRY_OPTIONS, ROLE_HINTS, ROLE_LABELS, canEditMember, canManage, dateText, expiryDays, expiryText, type ExpiryChoice } from './shareModel'
+import { ASSIGNABLE_ROLES, EXPIRY_OPTIONS, ROLE_HINTS, ROLE_LABELS, canEditMember, canManage, dateText, expiryDays, expiryText, linkScopeText, type ExpiryChoice } from './shareModel'
 
 const roleOptions = ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], description: ROLE_HINTS[r] }))
 /** Besitzer können die Rolle Besitzer weitergeben (sonst kommt ein alleiniger Besitzer nie aus dem Projekt) */
@@ -22,8 +24,8 @@ const ownerRoleOptions: { value: ShareRole; label: string; description: string }
   { value: 'owner', label: ROLE_LABELS.owner, description: 'Verwaltet alles, auch andere Besitzer.' }
 ]
 
-/** Knopf im Projektkopf; im schmalen Kopf nur das Symbol */
-export function ShareButton({ projectId, compact }: { projectId: string; compact?: boolean }) {
+/** Knopf im Projekt-, Thread- oder Artefaktkopf; im schmalen Kopf nur das Symbol. threadId: bietet „Als Kopie teilen“ an */
+export function ShareButton({ projectId, threadId, compact }: { projectId: string; threadId?: string | null; compact?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -36,25 +38,25 @@ export function ShareButton({ projectId, compact }: { projectId: string; compact
         <Users size={15} strokeWidth={1.8} className="flex-none" />
         {!compact && <span className="hidden @[560px]:inline">Teilen</span>}
       </button>
-      {open && <ShareDialog projectId={projectId} onClose={() => setOpen(false)} />}
+      {open && <ShareDialog projectId={projectId} threadId={threadId} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-export function ShareDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+export function ShareDialog({ projectId, threadId, onClose }: { projectId: string; threadId?: string | null; onClose: () => void }) {
   const s = useStore()
   const name = s.projects.find((p) => p.id === projectId)?.name
   const sync = useSyncReady()
   return (
     <Modal title={name ? `„${name}“ teilen` : 'Projekt teilen'} onClose={onClose} width={600}>
       <div className="@container flex flex-col gap-5 pb-1">
-        {!sync.loaded ? <Spinner /> : !sync.ready ? <NeedsSetup /> : <ShareBody projectId={projectId} onClose={onClose} />}
+        {!sync.loaded ? <Spinner /> : !sync.ready ? <NeedsSetup /> : <ShareBody projectId={projectId} threadId={threadId ?? null} onClose={onClose} />}
       </div>
     </Modal>
   )
 }
 
-function ShareBody({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+function ShareBody({ projectId, threadId, onClose }: { projectId: string; threadId: string | null; onClose: () => void }) {
   const share = useApi('share.get', [projectId], onShareEvent)
   const d = share.data ?? null
   // Die Aufrufe liefern den neuen Stand mit; neu geladen wird trotzdem, damit nichts Veraltetes stehen bleibt
@@ -64,9 +66,12 @@ function ShareBody({ projectId, onClose }: { projectId: string; onClose: () => v
   const manage = canManage(d.myRole)
   return (
     <>
+      <ScopeNote projectId={projectId} fromThread={!!threadId} />
       {manage && <AddPerson projectId={projectId} onShared={update} />}
       <Members share={d} onChange={update} onLeft={onClose} />
+      <MoveProject share={d} onMoved={() => share.reload()} />
       {manage && <Links share={d} onChange={() => share.reload()} />}
+      {manage && threadId && <ThreadCopy projectId={projectId} threadId={threadId} onCreated={() => share.reload()} />}
     </>
   )
 }
@@ -294,8 +299,10 @@ function MemberRow({ m, share, onChange }: { m: ShareMember; share: ProjectShare
 function Links({ share, onChange }: { share: ProjectShare; onChange: () => void }) {
   const call = useShareAct()
   const [expiry, setExpiry] = useState<ExpiryChoice>('7')
+  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState<Record<string, ShareLink>>({})
+  const passwordTooShort = password.length > 0 && password.length < 8
   const links = share.links.map((l) => fresh[l.id] ?? l)
   return (
     <div className="flex flex-col gap-2">
@@ -315,16 +322,33 @@ function Links({ share, onChange }: { share: ProjectShare; onChange: () => void 
           ))}
         </div>
       )}
+      <div className="flex flex-col gap-1">
+        <input
+          type="password"
+          autoComplete="new-password"
+          className={cx(inputCls, 'h-8 @[480px]:max-w-[320px]')}
+          placeholder="Passwort festlegen (optional)"
+          aria-label="Passwort für den Link (optional)"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <span className={cx('text-[12px]', passwordTooShort ? 'text-danger' : 'text-muted')}>
+          {passwordTooShort
+            ? 'Mindestens 8 Zeichen.'
+            : 'Mit Passwort reicht die Adresse allein nicht. Das Passwort getrennt weitergeben – es lässt sich später nicht anzeigen.'}
+        </span>
+      </div>
       <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
         <Select label="Ablauf des Links" value={expiry} onChange={setExpiry} options={EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : `Läuft nach ${o.days === 1 ? 'einem Tag' : `${o.days} Tagen`} ab` }))} className="@[480px]:max-w-[240px]" />
         <Button
-          disabled={busy}
+          disabled={busy || passwordTooShort}
           className="self-start @[480px]:self-auto"
           onClick={async () => {
             setBusy(true)
-            const r = await call('share.linkCreate', share.projectId, expiryDays(expiry))
+            const r = await call('share.linkCreate', share.projectId, expiryDays(expiry), null, password || null)
             setBusy(false)
             if (r) {
+              setPassword('')
               setFresh({ ...fresh, [r.id]: r })
               if (r.url) void navigator.clipboard.writeText(r.url).then(() => toast.success('Link angelegt und kopiert'))
               onChange()
@@ -346,7 +370,9 @@ function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l:
     <div className="flex flex-col gap-1.5 border-b border-line-soft py-2.5 last:border-0">
       <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px]">
         <span className="text-text2">Stand vom {dateText(l.updatedAt)}</span>
+        {l.threadId && <span className="text-muted">{linkScopeText(l)}</span>}
         <span className={cx(expired ? 'text-danger' : 'text-muted')}>{expiryText(l.expiresAt)}</span>
+        {l.hasPassword && <span className="text-muted">Mit Passwort</span>}
       </span>
       {l.url ? (
         <input readOnly className={cx(inputCls, 'h-8 font-mono text-[12px]')} value={l.url} aria-label="Adresse des Links" onFocus={(e) => e.currentTarget.select()} />

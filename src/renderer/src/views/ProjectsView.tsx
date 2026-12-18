@@ -5,7 +5,6 @@ import { ArrowUpDown, ChevronDown, FolderGit2, FolderOpen, MoreHorizontal, Pin, 
 import type { Project } from '@shared/types'
 import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from '../components/Menu'
 import { projectMenuItems } from '../components/projectMenu'
-import { SharedWithMe } from '../components/share/SharedWithMe'
 import { Empty, ProjectIcon } from '../components/ui'
 import { act, invoke } from '../lib/api'
 import { cx } from '../lib/format'
@@ -189,7 +188,6 @@ export function ProjectsView() {
               </div>
             </div>
           ))}
-          {!q && <SharedWithMe />}
         </div>
       </div>
     </main>

@@ -14,14 +14,24 @@ import {
   isOrgAdmin,
   isUpgradeError,
   limitLines,
+  locationText,
+  moveAvailability,
+  moveConsequences,
+  moveErrorText,
+  sameTarget,
+  adminOrgs,
+  leavingOrgBlocked,
+  linkScopeText,
+  localFilesText,
   safetyGroups,
   usagePercent,
-  usageTone
+  usageTone,
+  waitingText
 } from '../src/renderer/src/components/share/shareModel'
 
 describe('Rollen', () => {
   it('Beschriftungen auf Deutsch, vergebbar sind genau die vier Stufen', () => {
-    expect(ASSIGNABLE_ROLES.map((r) => ROLE_LABELS[r])).toEqual(['Lesen', 'Kommentieren', 'Bearbeiten', 'Verwalten'])
+    expect(ASSIGNABLE_ROLES.map((r) => ROLE_LABELS[r])).toEqual(['Lesen', 'Gast', 'Kommentieren', 'Bearbeiten', 'Verwalten'])
     expect(ROLE_LABELS.owner).toBe('Eigentümer')
     expect(ORG_ROLE_LABELS.member).toBe('Mitglied')
   })
@@ -104,5 +114,89 @@ describe('Fehler', () => {
   it('erkennt Upgrade-Hinweise', () => {
     expect(isUpgradeError('Mehr Links gibt es mit einem Upgrade auf Pro.')).toBe(true)
     expect(isUpgradeError('Kein Konto gefunden.')).toBe(false)
+  })
+})
+
+describe('Projekt in Organisation verschieben', () => {
+  const member = { role: 'member' as const }
+  const admin = { role: 'admin' as const }
+
+  it('verfügbar nur mit Verwaltungsrecht und einer Organisation, in der man verwaltet', () => {
+    expect(moveAvailability('viewer', 'private', [admin])).toBe('notManager')
+    expect(moveAvailability('owner', 'private', [])).toBe('noOrgs')
+    expect(moveAvailability('owner', 'private', [member])).toBe('notOrgAdmin')
+    expect(moveAvailability('owner', 'shared', [member, admin])).toBe('ok')
+    // Schon in einer Organisation: zurück in privat geht auch ohne weitere
+    expect(moveAvailability('admin', 'org', [])).toBe('ok')
+    expect(adminOrgs([{ role: 'owner' as const }, member, admin])).toHaveLength(2)
+  })
+
+  it('gleiches Ziel erkennen – bei privat zählt das Team nicht', () => {
+    expect(sameTarget({ orgId: 'a', teamId: null }, { orgId: 'a', teamId: null })).toBe(true)
+    expect(sameTarget({ orgId: 'a', teamId: 't1' }, { orgId: 'a', teamId: null })).toBe(false)
+    expect(sameTarget({ orgId: null, teamId: 'x' }, { orgId: null, teamId: null })).toBe(true)
+  })
+
+  it('Ort in Worten', () => {
+    expect(locationText('private')).toBe('Privat – nur deine Geräte')
+    expect(locationText('shared')).toBe('Mit einzelnen Personen geteilt')
+    expect(locationText('org', 'Agentur', 'Design')).toBe('Organisation „Agentur“ · Team „Design“')
+    expect(locationText('org', 'Agentur')).toBe('Organisation „Agentur“')
+  })
+
+  it('wer Zugriff hat und wer ihn verliert', () => {
+    const into = moveConsequences({ orgId: 'o', teamId: null }, { orgName: 'Agentur' }, ['a@example.invalid', 'B@example.invalid'], ['b@example.invalid', 'c@example.invalid'])
+    expect(into.access).toContain('alle Mitglieder der Organisation „Agentur“')
+    expect(into.losing).toEqual(['a@example.invalid'])
+    const team = moveConsequences({ orgId: 'o', teamId: 't' }, { orgName: 'Agentur', teamName: 'Design' }, ['c@example.invalid'], ['c@example.invalid'])
+    expect(team.access).toContain('Teams „Design“')
+    expect(team.losing).toEqual([])
+    const back = moveConsequences({ orgId: null, teamId: null }, {}, ['b@example.invalid', 'c@example.invalid'], ['b@example.invalid'])
+    expect(back.access).toBe('Danach haben nur noch deine eigenen Geräte Zugriff.')
+    expect(back.losing).toEqual(['b@example.invalid', 'c@example.invalid'])
+  })
+
+  it('Richtlinie „Teilen nach außen“ sperrt das Herausnehmen aus der Organisation', () => {
+    expect(leavingOrgBlocked('o', null, false)).toBe(true)
+    expect(leavingOrgBlocked('o', 'p', false)).toBe(true)
+    expect(leavingOrgBlocked('o', 'o', false)).toBe(false)
+    expect(leavingOrgBlocked('o', null, true)).toBe(false)
+    expect(leavingOrgBlocked(null, 'o', false)).toBe(false)
+  })
+
+  it('Serverfehler in Klartext', () => {
+    expect(moveErrorText('Das Objekt hat Einträge unter älteren Schlüsseln (vor einem Schlüsselwechsel) und lässt sich deshalb nicht verschieben')).toMatch(
+      /^Nach einem Schlüsselwechsel .* nicht mehr verschieben/
+    )
+    expect(moveErrorText('Die Schlüssel-Version des Zielbereichs ist nicht die aktuelle – bitte neu laden')).toMatch(/noch einmal versuchen/)
+    expect(moveErrorText('Die Organisation erlaubt nicht, Projekte nach außen zu geben')).toMatch(/herauszunehmen/)
+    expect(moveErrorText('Verschieben dürfen nur owner und admin beider Bereiche')).toMatch(/Eigentümer und Verwaltende/)
+    expect(moveErrorText('Netz weg')).toBe('Netz weg')
+  })
+})
+
+describe('Mit mir geteilt: wartet auf Freigabe', () => {
+  it('nennt die Person, die den Sicherheitscode bestätigen muss', () => {
+    expect(waitingText({ by: 'chefin@example.invalid', reason: 'code', safetyCode: '1'.repeat(30) })).toBe('Wartet, bis chefin@example.invalid deinen Sicherheitscode bestätigt')
+    expect(waitingText({ by: null, reason: 'code', safetyCode: null })).toBe('Wartet, bis jemand mit Verwaltungsrecht deinen Sicherheitscode bestätigt')
+  })
+  it('nach einem Schlüsselwechsel: wartet auf ein Gerät der Person', () => {
+    expect(waitingText({ by: 'a@example.invalid', reason: 'online', safetyCode: null })).toBe('Wartet, bis ein Gerät von a@example.invalid online ist')
+    expect(waitingText({ by: null, reason: 'online', safetyCode: null })).toBe('Wartet auf den neuen Schlüssel')
+  })
+})
+
+describe('Teilen: Dateien und Thread-Kopie', () => {
+  it('Hinweis nur, wenn Dateien auf dem Rechner bleiben', () => {
+    expect(localFilesText(undefined)).toBeNull()
+    expect(localFilesText({ attachments: 0, resultFiles: 0 })).toBeNull()
+    expect(localFilesText({ attachments: 1, resultFiles: 0 })).toMatch(/^Eine Datei auf deinem Rechner wird nicht mitgeteilt – nur der Text/)
+    expect(localFilesText({ attachments: 2, resultFiles: 3 })).toMatch(/^5 Dateien auf deinem Rechner werden nicht mitgeteilt/)
+    expect(localFilesText({ attachments: 1, resultFiles: 0 }, 'link')).toBe('Eine Datei auf deinem Rechner wird nicht mitgeteilt – nur der Text.')
+  })
+  it('Link zeigt ganzes Projekt oder nur einen Thread', () => {
+    expect(linkScopeText({ threadId: null })).toBe('Ganzes Projekt')
+    expect(linkScopeText({ threadId: 't1', threadTitle: 'Angebot' })).toBe('Nur Thread „Angebot“')
+    expect(linkScopeText({ threadId: 't1', threadTitle: null })).toBe('Nur ein Thread (inzwischen gelöscht)')
   })
 })

@@ -1,9 +1,11 @@
 // Lese-Links (Phase 2): verschlossene Momentaufnahme eines Projekts. Der Link-Schlüssel steht nur im Fragment der
 // Adresse (#…) und liegt sonst nur im Tresor dieses Geräts – der Server sieht ihn nie.
 // Die Momentaufnahme enthält nur Texte: Projekt-Titel, Thread-Titel, Nachrichtentext. Keine Pfade, keine Metadaten.
+// Variante „Als Kopie teilen“: nur ein Thread (threadId) – welcher, merkt sich nur dieses Gerät (wie den Schlüssel).
 import { randomBytes } from 'node:crypto'
-import { b64, linkUrl as protocolLinkUrl, newKey, sealLink, unb64, type LinkSnapshot, type LinkWire } from '@protocol'
+import { b64, isPasswordLink, linkUrl as protocolLinkUrl, newKey, resealPasswordLink, sealLink, sealLinkWithPassword, unb64, type LinkSnapshot, type LinkWire } from '@protocol'
 import type { ShareLink } from '@shared/api/share'
+import { withoutLocalPaths } from '@shared/attachments'
 import type { Repo } from '../db/repo'
 import type { SyncEngine } from './engine'
 import { vaultGet, vaultSet } from './vault'
@@ -25,26 +27,46 @@ const isStreaming = (meta: string): boolean => {
   }
 }
 
-/** Momentaufnahme nur aus Texten (Titel, Thread-Titel, fertige Text-Nachrichten von Mensch und Agent) */
-export function buildSnapshot(repo: Repo, projectId: string, now = new Date().toISOString()): LinkSnapshot {
+
+/**
+ * Momentaufnahme nur aus Texten (Titel, Thread-Titel, fertige Text-Nachrichten von Mensch und Agent).
+ * threadId: nur dieser Thread („Als Kopie teilen“); Titel ist dann der Thread-Titel.
+ */
+export function buildSnapshot(repo: Repo, projectId: string, now = new Date().toISOString(), threadId: string | null = null): LinkSnapshot {
   const p = repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) as { name: string } | undefined
   if (!p) throw new Error('Projekt nicht gefunden')
-  const threads = repo.db.prepare('SELECT id, title FROM threads WHERE project_id = ? ORDER BY created_at').all(projectId) as { id: string; title: string }[]
+  const threads = (
+    threadId
+      ? repo.db.prepare('SELECT id, title FROM threads WHERE project_id = ? AND id = ?').all(projectId, threadId)
+      : repo.db.prepare('SELECT id, title FROM threads WHERE project_id = ? ORDER BY created_at').all(projectId)
+  ) as { id: string; title: string }[]
+  if (threadId && !threads.length) throw new Error('Thread nicht gefunden')
   const msgs = repo.db
     .prepare("SELECT thread_id, role, content, meta, created_at FROM messages WHERE project_id = ? AND kind = 'text' AND thread_id IS NOT NULL ORDER BY created_at")
     .all(projectId) as { thread_id: string; role: string; content: string; meta: string; created_at: string }[]
   const by = new Map<string, LinkSnapshot['threads'][number]['messages']>()
   for (const m of msgs) {
+    if (threadId && m.thread_id !== threadId) continue
     const role = ROLE_MAP[m.role]
-    if (!role || isStreaming(m.meta) || !m.content.trim()) continue
+    const text = withoutLocalPaths(m.content)
+    if (!role || isStreaming(m.meta) || !text.trim()) continue
     const list = by.get(m.thread_id) ?? []
-    list.push({ role, text: m.content, at: m.created_at })
+    list.push({ role, text, at: m.created_at })
     by.set(m.thread_id, list)
   }
-  return { v: 1, title: p.name, createdAt: now, threads: threads.map((t) => ({ id: t.id, title: t.title, messages: by.get(t.id) ?? [] })) }
+  const title = threadId ? threads[0].title : p.name
+  return { v: 1, title, createdAt: now, threads: threads.map((t) => ({ id: t.id, title: t.title, messages: by.get(t.id) ?? [] })) }
 }
 
-type KeyStore = Record<string, string>
+/** Tresor-Eintrag je Link: Fragment-Schlüssel, bei Passwort-Links als { k, c } mit dem Inhalts-Schlüssel C fürs Aktualisieren */
+type KeyEntry = string | { k: string; c: string }
+type KeyStore = Record<string, KeyEntry>
+const fragmentKey = (e: KeyEntry | undefined): string | undefined => (typeof e === 'object' && e ? e.k : e)
+/** Mindestlänge eines Link-Passworts (das Fragment bleibt der eigentliche Schlüssel; das Passwort ist die zweite Hürde) */
+export const MIN_LINK_PASSWORD = 8
+type ThreadStore = Record<string, string>
+/** Link → Thread, wenn der Link nur einen Thread als Kopie zeigt (nur dieses Gerät; keine Geheimnisse, daher nicht im Tresor) */
+const THREADS_KEY = 'share.linkThreads'
 
 export class LinkService {
   constructor(private engine: SyncEngine, private repo: Repo, private emit: () => void) {}
@@ -58,17 +80,36 @@ export class LinkService {
     }
   }
 
-  private setKey(id: string, key: string | null): void {
+  private setKey(id: string, key: KeyEntry | null): void {
     const all = this.keys()
     if (key) all[id] = key
     else delete all[id]
     vaultSet(this.repo, 'links', JSON.stringify(all))
   }
 
+  private threads(): ThreadStore {
+    return this.repo.getSetting<ThreadStore>(THREADS_KEY, {})
+  }
+
+  private setThread(id: string, threadId: string | null): void {
+    const all = this.threads()
+    if (threadId) all[id] = threadId
+    else if (id in all) delete all[id]
+    else return
+    this.repo.setSetting(THREADS_KEY, all)
+  }
+
   private toShare(l: LinkWire): ShareLink {
-    const k = this.keys()[l.id]
+    const e = this.keys()[l.id]
+    const k = fragmentKey(e)
     const server = this.engine.serverUrl()
-    return { id: l.id, url: k && server ? linkUrl(server, l.id, unb64(k)) : null, createdAt: l.createdAt, updatedAt: l.updatedAt, expiresAt: l.expiresAt }
+    const threadId = this.threads()[l.id] ?? null
+    const t = threadId ? (this.repo.db.prepare('SELECT title FROM threads WHERE id = ?').get(threadId) as { title: string } | undefined) : undefined
+    return {
+      id: l.id, url: k && server ? linkUrl(server, l.id, unb64(k)) : null, createdAt: l.createdAt, updatedAt: l.updatedAt, expiresAt: l.expiresAt,
+      hasPassword: typeof e === 'object' && e !== null,
+      threadId, threadTitle: t?.title ?? null
+    }
   }
 
   async listFor(objectId: string): Promise<ShareLink[]> {
@@ -76,21 +117,33 @@ export class LinkService {
     return all.filter((l) => l.object === objectId).map((l) => this.toShare(l))
   }
 
-  async create(projectId: string, expiresInDays: number | null): Promise<ShareLink> {
+  /** threadId: nur dieser Thread als Kopie; password: optional, dann braucht der Empfänger zusätzlich das Passwort */
+  async create(projectId: string, expiresInDays: number | null, threadId: string | null = null, password: string | null = null): Promise<ShareLink> {
     if (expiresInDays !== null && !(Number.isFinite(expiresInDays) && expiresInDays > 0 && expiresInDays <= 3650)) throw new Error('Ungültige Laufzeit')
+    if (password && password.length < MIN_LINK_PASSWORD) throw new Error(`Das Passwort braucht mindestens ${MIN_LINK_PASSWORD} Zeichen`)
     // Ein Link hängt an einem Objekt auf dem Server: Projekt dafür abgleichen (privat, falls noch lokal)
+    // Erst die Momentaufnahme (prüft auch, ob der Thread zum Projekt gehört), dann erst etwas auf dem Server anlegen
+    const snapshot = buildSnapshot(this.repo, projectId, undefined, threadId)
     const row = await this.engine.ensureObject(projectId)
     const id = newLinkId()
     const key = await newKey()
-    const body = await sealLink(b64(key), id, buildSnapshot(this.repo, projectId))
+    let body: string
+    let entry: KeyEntry = b64(key)
+    if (password) {
+      const sealed = await sealLinkWithPassword(b64(key), id, snapshot, password)
+      body = sealed.body
+      entry = { k: b64(key), c: sealed.contentKey }
+    } else body = await sealLink(b64(key), id, snapshot)
     const expiresAt = expiresInDays === null ? null : new Date(Date.now() + expiresInDays * 86_400_000).toISOString()
     // Schlüssel vor dem Hochladen sichern: sonst gäbe es einen Link, dessen Adresse niemand mehr kennt
-    this.setKey(id, b64(key))
+    this.setKey(id, entry)
+    this.setThread(id, threadId)
     let l: LinkWire
     try {
       l = await this.engine.http().req<LinkWire>('POST', '/v1/links', { id, object: row.object_id, body, expiresAt })
     } catch (e) {
       this.setKey(id, null)
+      this.setThread(id, null)
       throw e
     }
     this.emit()
@@ -98,13 +151,20 @@ export class LinkService {
   }
 
   async refresh(linkId: string): Promise<ShareLink> {
-    const k = this.keys()[linkId]
-    if (!k) throw new Error('Dieser Link wurde auf einem anderen Gerät angelegt – nur dort lässt er sich aktualisieren')
+    const e = this.keys()[linkId]
+    if (!e) throw new Error('Dieser Link wurde auf einem anderen Gerät angelegt – nur dort lässt er sich aktualisieren')
     const cur = (await this.engine.http().req<LinkWire[]>('GET', '/v1/links')).find((l) => l.id === linkId)
     if (!cur) throw new Error('Link nicht gefunden')
     const row = this.repo.db.prepare('SELECT local_id FROM sync_objects WHERE object_id = ?').get(cur.object) as { local_id: string } | undefined
     if (!row) throw new Error('Das Projekt zu diesem Link wird hier nicht abgeglichen')
-    const body = await sealLink(k, linkId, buildSnapshot(this.repo, row.local_id))
+    const snapshot = buildSnapshot(this.repo, row.local_id, undefined, this.threads()[linkId] ?? null)
+    let body: string
+    if (typeof e === 'object') {
+      // Passwort-Link: Salt und verschlossenes C bleiben, nur der Inhalt wird neu verschlossen
+      const prev = await this.engine.http().req<{ body: string }>('GET', `/v1/links/${encodeURIComponent(linkId)}/body`)
+      if (!isPasswordLink(prev.body)) throw new Error('Der Link auf dem Server passt nicht zum Eintrag in diesem Gerät')
+      body = await resealPasswordLink(prev.body, e.c, linkId, snapshot)
+    } else body = await sealLink(e, linkId, snapshot)
     const l = await this.engine.http().req<LinkWire>('PUT', `/v1/links/${encodeURIComponent(linkId)}`, { body })
     this.emit()
     return this.toShare(l)
@@ -113,6 +173,7 @@ export class LinkService {
   async remove(linkId: string): Promise<boolean> {
     await this.engine.http().req('DELETE', `/v1/links/${encodeURIComponent(linkId)}`)
     this.setKey(linkId, null)
+    this.setThread(linkId, null)
     this.emit()
     return true
   }

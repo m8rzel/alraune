@@ -10,6 +10,7 @@ import { invoke } from '../lib/api'
 import { cx, relTime } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, Popover, type MenuEntry } from './Menu'
+import { MessageAuthorLine } from './MessageAuthor'
 
 const FREQUENT = ['👍', '👎', '❤️', '😂', '🎉', '🤔', '👀', '🙏']
 
@@ -229,6 +230,8 @@ export function MessageShell({
   const when = relTime(m.createdAt)
   return (
     <div className={cx('msg-shell group/msg relative flex flex-col gap-1.5', align === 'end' ? 'items-end' : 'items-stretch')}>
+      {/* Jede Rolle: auch Agent- und Koordinator-Nachrichten anderer Personen bekommen Zeile und Warnungen (eigene zeigen nichts) */}
+      <MessageAuthorLine m={m} align={align} />
       {children}
       <ReactionPills m={m} align={align} locked={locked} onAdd={openPicker} />
       <div

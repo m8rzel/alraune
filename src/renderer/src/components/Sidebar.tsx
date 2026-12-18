@@ -24,6 +24,7 @@ import {
   SquareStack,
   BookOpen,
   Puzzle,
+  Users,
   WifiOff
 } from 'lucide-react'
 import { INBOX_PROJECT_ID, type Project } from '@shared/types'
@@ -47,6 +48,7 @@ import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
 import { createTileEntries, TypeIcon } from './library/types'
 import { useStableOrder } from '../lib/stableOrder'
 import { PRODUCT_NAME } from '@shared/brand'
+import { useSyncReady } from './share/shareApi'
 
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left text-[14px] text-ink transition-colors hover:bg-hover'
 const rowActive = 'bg-active hover:bg-active'
@@ -339,6 +341,8 @@ function SubscriptionsToday() {
 /** overlay: eingeklappte Seitenleiste, die über dem Inhalt aufgleitet (TitleBar/usePeek). */
 export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean } = {}) {
   const s = useStore()
+  // „Mit mir geteilt“ nur mit eingerichtetem Speicherort und Schlüssel
+  const sync = useSyncReady()
   // Neu zeichnen, wenn die Reihenfolge der angepinnten Projekte geändert wird
   usePref<string[]>(PREF.projectOrder, [])
   usePref<Record<string, boolean>>(PREF.projectUnread, {})
@@ -397,6 +401,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label="Neu" active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
         <NavItem icon={<Search size={16} strokeWidth={1.8} />} label="Suchen" onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
         <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label="Projekte" active={s.view === 'projects'} onClick={() => s.go('projects')} />
+        {sync.ready && <NavItem icon={<Users size={16} strokeWidth={1.8} />} label="Mit mir geteilt" active={s.view === 'shared'} onClick={() => s.go('shared')} />}
         <NavItem
           icon={<Library size={16} strokeWidth={1.8} />}
           label="Deine Bibliothek"

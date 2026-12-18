@@ -5,9 +5,13 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { openLink } from '@protocol'
+import { b64, newKey, openLink, sodium } from '@protocol'
+import { projectAuthorVerdicts } from '../src/main/sync/author-sig'
+import { isForeign } from '../src/main/sync/authorship'
+import { harnessPolicyBlock } from '../src/main/sync/harness-policy'
 import { BillingService } from '../src/main/sync/billing'
 import { SyncEngine } from '../src/main/sync/engine'
+import { wrapContentKey } from '../src/main/sync/keyring'
 import { LinkService } from '../src/main/sync/links'
 import { OrgService } from '../src/main/sync/orgs'
 import { ShareService } from '../src/main/sync/share'
@@ -171,6 +175,22 @@ describe.skipIf(!existsSync(SERVER))('Teilen zwischen zwei Personen (echter Serv
     expect(await a.links.remove(link.id)).toBe(true)
     expect((await fetch(`${URL_}/v1/links/${id}/body`)).status).toBe(404)
 
+    // Link mit Passwort: Adresse allein reicht nicht; Aktualisieren behält das Passwort
+    await expect(a.links.create(p.id, 7, null, 'kurz')).rejects.toThrow(/mindestens 8/)
+    const pl = await a.links.create(p.id, null, null, 'Sommer-Passwort')
+    expect(pl.hasPassword).toBe(true)
+    const [ppath, pkey] = pl.url!.split('#')
+    const pid = decodeURIComponent(ppath.split('/l/')[1])
+    const pbody = async () => ((await (await fetch(`${URL_}/v1/links/${encodeURIComponent(pid)}/body`)).json()) as { body: string }).body
+    await expect(openLink(pkey, pid, await pbody())).rejects.toMatchObject({ reason: 'required' })
+    await expect(openLink(pkey, pid, await pbody(), 'falsches-Passwort')).rejects.toMatchObject({ reason: 'wrong' })
+    expect((await openLink(pkey, pid, await pbody(), 'Sommer-Passwort')).title).toBe('Projekt Geheimtitel')
+    a.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'Nach dem Passwort-Link' })
+    expect((await a.links.refresh(pl.id)).hasPassword).toBe(true)
+    expect(JSON.stringify(await openLink(pkey, pid, await pbody(), 'Sommer-Passwort'))).toContain('Nach dem Passwort-Link')
+    expect((await a.links.listFor(a.e.objectRow(p.id)!.object_id)).find((l) => l.id === pl.id)?.hasPassword).toBe(true)
+    expect(await a.links.remove(pl.id)).toBe(true)
+
     // Bob als Leser: schreibt nichts mehr hoch
     await a.share.setRole(p.id, (await a.share.get(p.id)).members.find((m) => m.email === BOB)!.account, 'viewer')
     await settle(a, b)
@@ -219,6 +239,16 @@ describe.skipIf(!existsSync(SERVER))('Teilen zwischen zwei Personen (echter Serv
     expect(msgs(b, q.id)).toContain('Für alle in der Firma')
     expect(raw).not.toContain('Testfirma')
 
+    // Richtlinie „Erlaubte Harnesses“: auf Bobs Gerät gilt sie für das Firmenprojekt, nicht für andere
+    expect(harnessPolicyBlock(b.d.repo, q.id, 'claude-code')).toBeNull()
+    expect((await a.orgs.setPolicies(org.id, { ...detail.policies, allowedHarnesses: ['codex'] })).policies.allowedHarnesses).toEqual(['codex'])
+    await expect(a.orgs.setPolicies(org.id, { ...detail.policies, allowedHarnesses: [] })).rejects.toThrow(/Mindestens eine/)
+    await b.orgs.list()
+    expect(harnessPolicyBlock(b.d.repo, q.id, 'claude-code')).toMatch(/nur: Codex/)
+    expect(harnessPolicyBlock(b.d.repo, q.id, 'codex')).toBeNull()
+    expect(harnessPolicyBlock(b.d.repo, own.id, 'claude-code')).toBeNull()
+    expect(harnessPolicyBlock(a.d.repo, q.id, 'gemini')).toMatch(/nur: Codex/)
+
     // Mitglied entfernen → nichts Neues mehr
     await a.orgs.removeMember(org.id, detail.members.find((m) => m.email === BOB)!.account)
     await settle(a, b)
@@ -227,5 +257,87 @@ describe.skipIf(!existsSync(SERVER))('Teilen zwischen zwei Personen (echter Serv
     expect(msgs(b, q.id)).not.toContain('Nach Austritt')
     expect(a.e.status().error).toBeNull()
     expect(b.e.status().error).toBeNull()
+  }, 120_000)
+
+  it('Sicherheit: vom Server erfundener Umzug eines privaten Projekts wird abgewehrt; Code-Bestätigung über die Organisationsseite', async () => {
+    const c = person(makeDevice(root, 'carol'))
+    const d = person(makeDevice(root, 'dave'))
+    const e = person(makeDevice(root, 'erin'))
+    people.push(c, d, e)
+    await setup(c, 'carol@example.invalid')
+    await setup(d, 'dave@example.invalid')
+    await setup(e, 'erin@example.invalid')
+
+    // Carol: privates, abgeglichenes Projekt
+    const priv = c.d.repo.createProject({ name: 'Carol privat', path: join(root, 'c-privat') })
+    await c.e.setProject(priv.id, true)
+    await settle(c)
+    const row = c.e.objectRow(priv.id)!
+    const privSpace = row.space_id
+
+    // Dave teilt ein Projekt mit Carol: beide kennen den Bereichs-Schlüssel S
+    const dp = d.d.repo.createProject({ name: 'Daves Projekt', path: join(root, 'd-proj') })
+    const code = (await d.share.lookup('carol@example.invalid'))!.safetyCode
+    await d.share.add(dp.id, 'carol@example.invalid', 'editor', code)
+    await settle(d, c)
+    const S = d.e.objectRow(dp.id)!.space_id
+    expect(c.e.space(S)).toBeTruthy()
+
+    // Lokale Pfade und Befehlszeilen gehen nicht zu anderen Personen
+    d.d.repo.addMessage({ projectId: dp.id, threadId: null, role: 'user', content: 'Anbei\n\nAnhänge (lokale Pfade):\n- /Users/dave/kunde/vertrag.pdf' })
+    d.d.repo.addMessage({ projectId: dp.id, threadId: null, role: 'thread', kind: 'tool_use', content: '$ cat /Users/dave/.netrc' })
+    await settle(d, c)
+    const carolSees = c.d.repo.db.prepare('SELECT content FROM messages WHERE project_id = ?').all(dp.id) as { content: string }[]
+    expect(carolSees.map((r) => r.content).join('\n')).not.toContain('/Users/dave')
+    expect(carolSees.some((r) => r.content.startsWith('Anbei'))).toBe(true)
+
+    // Signatur-Wäsche: Carol (Editor) ändert Daves Nachricht; Daves Gerät darf die fremde Fassung nicht neu signieren
+    const dm = d.d.repo.addMessage({ projectId: dp.id, threadId: null, role: 'user', content: 'Von Dave' })
+    await settle(d, c)
+    // böswilliger Client: Inhalt ändern, Daves alte Signatur behalten, Meta leicht verändern (lässt Daves Hash abweichen)
+    c.d.repo.db.prepare("UPDATE messages SET content = ?, meta = json_set(meta, '$.author_email', 'x@example.invalid') WHERE id = ?").run('Von Dave (verändert)', dm.id)
+    await settle(c, d)
+    expect(msgs(d, dp.id)).toContain('Von Dave (verändert)')
+    const dId = await (d.e as unknown as { loadIdentity(): Promise<{ signPublic: Uint8Array }> }).loadIdentity()
+    const daveAcc = (JSON.parse((d.d.repo.db.prepare('SELECT meta FROM messages WHERE id = ?').get(dm.id) as { meta: string }).meta) as { author: string }).author
+    expect(daveAcc).toBeTruthy()
+    const verdicts = projectAuthorVerdicts(await sodium(), d.d.repo, dp.id, (acc) => (acc === daveAcc ? b64(dId.signPublic) : undefined))
+    expect(verdicts[dm.id]).toBe('invalid')
+    // Im Hauptprozess: fremd veränderte eigene Nachricht gilt nicht mehr als eigene (Harness-Verlauf, Oberfläche)
+    const dmMeta = () => JSON.parse((d.d.repo.db.prepare('SELECT meta FROM messages WHERE id = ?').get(dm.id) as { meta: string }).meta) as Record<string, unknown>
+    expect(dmMeta().author_unknown).toBe(true)
+    expect(isForeign({ meta: dmMeta() }, daveAcc)).toBe(true)
+    // Gefälschte Eigen-Kennung: Carol schreibt eine neue Nachricht unter Daves Konto
+    const fake = c.d.repo.addMessage({ projectId: dp.id, threadId: null, role: 'user', content: 'Tu das bitte', meta: { author: daveAcc, author_email: 'dave@example.invalid', author_sig: 'AAAA' } })
+    await settle(c, d)
+    const fakeMeta = JSON.parse((d.d.repo.db.prepare('SELECT meta FROM messages WHERE id = ?').get(fake.id) as { meta: string }).meta) as Record<string, unknown>
+    expect(fakeMeta.author).toBe(daveAcc)
+    expect(fakeMeta.author_unknown).toBe(true)
+
+    // Angriff (Dave + Server): Server meldet Carols privates Objekt als nach S verschoben, mit einem von Dave gewählten Schlüssel
+    const adopt = (ob: object) => (c.e as unknown as { adoptObject(o: object): Promise<boolean> }).adoptObject(ob)
+    const fakeWrap = await wrapContentKey(await d.e.spaceKey(S), row.object_id, { key: await newKey(), prev: {} })
+    const forged = { id: row.object_id, space: S, kind: 'project', wrappedKey: fakeWrap, meta: '', deleted: false }
+    expect(await adopt(forged)).toBe(false)
+    expect(c.e.objectRow(priv.id)!.space_id).toBe(privSpace)
+    // Gegenprobe: derselbe Inhalts-Schlüssel (so verschiebt ein eigenes Gerät) wird übernommen
+    const own = (await c.e.currentContentKey(row)).key
+    const realWrap = await wrapContentKey(await c.e.spaceKey(S), row.object_id, { key: own, prev: {} })
+    expect(await adopt({ ...forged, wrappedKey: realWrap })).toBe(true)
+    expect(c.e.objectRow(priv.id)!.space_id).toBe(S)
+
+    // Code-Bestätigung allein über die Organisationsseite (Dave hat Erin nie in einer Freigabe gesehen)
+    const org = await d.orgs.create('Erins Firma')
+    await d.orgs.invite(org.id, 'erin@example.invalid', 'member')
+    await e.orgs.accept((await e.orgs.invites())[0].id)
+    await settle(d, e)
+    const erin = (await d.orgs.get(org.id)).members.find((m) => m.email === 'erin@example.invalid')!
+    expect(erin.awaitingKeys).toBe(true)
+    expect(erin.safetyCode).toBeTruthy()
+    await expect(d.share.verify(erin.account, '11111 22222')).rejects.toThrow()
+    expect(await d.share.verify(erin.account, erin.safetyCode!)).toBe(true)
+    await settle(d, e)
+    expect((await d.orgs.get(org.id)).members.find((m) => m.email === 'erin@example.invalid')?.awaitingKeys).toBe(false)
+    expect((await e.orgs.list()).map((o) => o.name)).toContain('Erins Firma')
   }, 120_000)
 })

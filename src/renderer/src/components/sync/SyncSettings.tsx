@@ -10,8 +10,8 @@ import { cx } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { confirmDialog } from '../controls'
-import { Button, ProjectIcon, Spinner, Switch, inputCls, textareaCls } from '../ui'
-import { WordCheck, WordGrid } from './RecoveryWords'
+import { Button, ProjectIcon, Spinner, Switch, inputCls } from '../ui'
+import { WordCheck, WordGrid, WordsInput, cleanWords, wordsReady } from './RecoveryWords'
 
 function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -149,7 +149,85 @@ function SignIn({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
           Code schicken
         </Button>
       </div>
+      <CompanySignIn onChange={onChange} />
     </form>
+  )
+}
+
+/** „Mit Firmenkonto anmelden“ (OpenID Connect) – nur, wenn der eigene Server das anbietet */
+function CompanySignIn({ onChange }: { onChange: () => void }) {
+  const [offered, setOffered] = useState(false)
+  const [userCode, setUserCode] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    invoke('sync.authMethods')
+      .then((m) => live && setOffered(m.includes('oidc')))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [])
+  useEffect(() => {
+    if (!userCode) return
+    let stop = false
+    const tick = async (): Promise<void> => {
+      while (!stop) {
+        await new Promise((r) => setTimeout(r, 2000))
+        if (stop) return
+        try {
+          if ((await invoke('sync.oidcPoll')).done) {
+            setUserCode(null)
+            onChange()
+            return
+          }
+        } catch (x) {
+          toast.error(x instanceof Error ? x.message : String(x))
+          setUserCode(null)
+          return
+        }
+      }
+    }
+    void tick()
+    return () => {
+      stop = true
+    }
+  }, [userCode, onChange])
+  if (!offered) return null
+  if (userCode)
+    return (
+      <div className="flex flex-col gap-2 rounded-lg border border-line2 p-3">
+        <span className="text-[13.5px]">Melde dich im Browser an. Dort erscheint dieser Code – bestätige nur, wenn er gleich ist:</span>
+        <span className="font-mono text-lg tracking-widest">{userCode}</span>
+        <div className="flex items-center gap-2 text-xs text-muted">
+          <Spinner /> Wartet auf die Anmeldung …
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              void invoke('sync.oidcCancel').catch(() => undefined)
+              setUserCode(null)
+            }}
+          >
+            Abbrechen
+          </Button>
+        </div>
+      </div>
+    )
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs text-muted">oder</span>
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={() =>
+          void invoke('sync.oidcStart')
+            .then((r) => setUserCode(r.userCode))
+            .catch((x) => toast.error(x instanceof Error ? x.message : String(x)))
+        }
+      >
+        Mit Firmenkonto anmelden
+      </Button>
+    </div>
   )
 }
 
@@ -301,7 +379,7 @@ function NeedsKey({ onChange }: { onChange: () => void }) {
         onSubmit={async (e) => {
           e.preventDefault()
           setBusy(true)
-          const r = await act('sync.restore', words)
+          const r = await act('sync.restore', cleanWords(words))
           setBusy(false)
           if (r) {
             setWords('')
@@ -310,9 +388,12 @@ function NeedsKey({ onChange }: { onChange: () => void }) {
           }
         }}
       >
-        <textarea className={cx(textareaCls, 'h-[96px] font-mono text-[13px]')} value={words} onChange={(e) => setWords(e.target.value)} placeholder="Die 24 Wörter, durch Leerzeichen getrennt" spellCheck={false} autoComplete="off" autoFocus />
+        <span className="text-[13.5px] leading-relaxed text-text2">
+          Gib die 24 Wörter aus deinem Wiederherstellungs-Kit ein. Daraus entsteht hier derselbe Schlüssel wie auf deinem alten Gerät – dein Konto und alles Geteilte bleiben erhalten.
+        </span>
+        <WordsInput value={words} onChange={setWords} autoFocus />
         <div className="flex gap-2">
-          <Button type="submit" variant="primary" disabled={busy || words.trim().split(/\s+/).length < 24}>
+          <Button type="submit" variant="primary" disabled={busy || !wordsReady(words)}>
             {busy ? <Spinner /> : null} Wiederherstellen
           </Button>
           <Button type="button" variant="ghost" onClick={() => setMode(null)}>
@@ -341,7 +422,7 @@ function NeedsKey({ onChange }: { onChange: () => void }) {
           <Laptop size={14} /> Mit einem anderen Gerät koppeln
         </Button>
         <Button onClick={() => setMode('words')}>
-          <KeyRound size={14} /> Wiederherstellungs-Wörter eingeben
+          <KeyRound size={14} /> Ich habe kein altes Gerät mehr
         </Button>
       </div>
     </div>
@@ -483,10 +564,9 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   const [switching, setSwitching] = useState<string | null>(null)
   return (
     <>
-      <Row label="Konto" hint="Die Kennung deines Schlüssels – zum Vergleichen mit Kollegen.">
+      <Row label="Konto" hint="Beim Teilen vergleichst du mit der anderen Person einen Sicherheitscode – den zeigt der Teilen-Dialog.">
         <div className="flex flex-col gap-1 text-[14px]">
           <span>{st.email}</span>
-          <span className="font-mono text-[12.5px] text-muted">{st.identityId}</span>
           <Button
             size="sm"
             variant="ghost"
@@ -546,7 +626,7 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
               </div>
             ))}
           </div>
-          <span className="text-[12px] text-muted">Mit geht: Projekt, Chats und Nachrichten. Nie dabei: Dateien aus deinen Ordnern, Logins, Schlüssel und lokale Pfade.</span>
+          <span className="text-[12px] text-muted">Mit geht: Projekt, Chats und Nachrichten. Nie dabei: Dateien aus deinen Ordnern, Logins und Schlüssel. Teilst du ein Projekt mit anderen, fallen dort auch lokale Pfade und Befehlszeilen weg.</span>
         </div>
       </Row>
     </>

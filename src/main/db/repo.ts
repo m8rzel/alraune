@@ -406,8 +406,12 @@ export class Repo {
     return row ? mapMessage(row) : null
   }
   updateMessage(id: string, patch: { content?: string; meta?: Record<string, unknown> }): void {
-    if (patch.content !== undefined) this.db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(patch.content, id)
     if (patch.meta !== undefined) this.db.prepare('UPDATE messages SET meta = ? WHERE id = ?').run(JSON.stringify(patch.meta), id)
+    if (patch.content !== undefined) {
+      this.db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(patch.content, id)
+      // Lokale Bearbeitung merken: nur dann signiert der Abgleich eine eigene Nachricht neu (nie eine empfangene Fassung)
+      this.db.prepare("UPDATE messages SET meta = json_set(COALESCE(NULLIF(meta, ''), '{}'), '$.author_resign', json('true')) WHERE id = ?").run(id)
+    }
   }
 
   // ---------- Checkliste ----------

@@ -23,6 +23,7 @@ import { HomeView } from './views/HomeView'
 import { LibraryView } from './views/LibraryView'
 import { ProjectView } from './views/project/ProjectView'
 import { ProjectsView } from './views/ProjectsView'
+import { SharedView } from './views/SharedView'
 import { ScheduleView } from './views/ScheduleView'
 import { SettingsView } from './views/SettingsView'
 
@@ -197,6 +198,7 @@ function Shell() {
         {s.view === 'home' && <HomeView />}
         {s.view === 'project' && <ProjectView />}
         {s.view === 'projects' && <ProjectsView />}
+        {s.view === 'shared' && <SharedView />}
         {s.view === 'library' && <LibraryView />}
         {s.view === 'harness' && <HarnessView />}
         {s.view === 'docs' && <DocsView />}

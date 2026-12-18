@@ -17,6 +17,8 @@ import { agoShort, cx } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { HeaderLead } from '../components/HeaderLead'
+import { ShareButton } from '../components/share/ShareDialog'
+import { INBOX_PROJECT_ID } from '@shared/types'
 
 export function ArtifactPage({
   artifact: initial,
@@ -217,7 +219,7 @@ export function ArtifactPage({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface" data-artifact-page>
-      <header className="drag flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2">
+      <header className="drag @container flex h-12 flex-none items-center gap-1 border-b border-line-soft px-2">
         <HeaderLead />
         <IconButton label={`Zurück zu ${backLabel}`} className="h-8 w-8 text-muted" onClick={onBack}>
           <ChevronLeft size={16} />
@@ -242,6 +244,8 @@ export function ArtifactPage({
           {viewing !== null ? <Eye size={11} /> : null}v{viewing ?? artifact.version} <ChevronDown size={11} />
         </MenuButton>
         <span className="flex-1" />
+        {/* Teilen gilt dem ganzen Projekt des Artefakts; aus dem Thread, in dem es entstand, auch „Als Kopie teilen“ */}
+        {project && project.id !== INBOX_PROJECT_ID && <ShareButton projectId={project.id} threadId={artifact.threadId} />}
         <button
           type="button"
           aria-pressed={commentsOpen}

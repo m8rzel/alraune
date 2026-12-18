@@ -7,18 +7,21 @@ import {
   seal, startPairing, verifyReveal, wipe, normalizeWords, sodium, deviceBindProof, unb64,
   type Account, type AuthPending, type AuthSession, type DeviceWire, type FeedPage, type Identity, type LiveMessage, type ObjectWire,
   type PairingAnswer, type PairingNonce, type PairingOffer, type PairingSecret, type SpaceWire,
-  type LiveShareMessage, type MemberWire, type ObjectKeyWire, type SpaceShareInfo
+  type LiveShareMessage, type MemberWire, type ObjectKeyWire, type SpaceShareInfo,
+  type OidcBegin, type OidcPollResult, type ServerInfo
 } from '@protocol'
 import { PRODUCT_NAME } from '@shared/brand'
+import { sharedContent } from '@shared/attachments'
 import type { Repo } from '../db/repo'
 import type { StorageSetting, SyncDevice, SyncPhase, SyncStatus } from '@shared/api/sync'
 import { SyncClient, SyncHttpError, normalizeServerUrl } from './client'
+import { authorSigner, verifyAuthorSig, type AuthorSigner } from './author-sig'
 import { acceptGrant, canWrite, unwrapContentKey } from './keyring'
-import { applyRecord, collectProject, localHash, recordHash, recordId, recordKey, stampAuthors, type SyncRecord } from './records'
+import { applyRecord, collectProject, localHash, recordHash, recordId, recordKey, stampAuthors, type SyncRecord, checkOwnAuthor, markUnknownAuthor } from './records'
 import { vaultGet, vaultSet } from './vault'
 
 const STORAGE_KEY = 'sync.storage'
-const ACCOUNT_KEY = 'sync.account'
+export const ACCOUNT_KEY = 'sync.account'
 const CURSOR_KEY = 'sync.cursor'
 const PUSH_CHUNK = 200
 
@@ -41,6 +44,8 @@ export interface SyncEngineDeps {
   emitApplied(projectId: string, threadIds: string[], newProject: boolean): void
   /** Adresse der gehosteten Cloud, falls es den Dienst schon gibt */
   cloudUrl?: string | null
+  /** Adresse im System-Browser öffnen (Electron: shell.openExternal); fehlt sie, öffnet die Oberfläche selbst */
+  openExternal?: (url: string) => Promise<void>
 }
 
 /** Nur ISO-Zeitpunkte; was mehr als 5 Minuten in der Zukunft liegt (falsch gehende Uhr), zählt als jetzt */
@@ -56,6 +61,8 @@ type Touched = Map<string, { threads: Set<string>; created: boolean }>
 export class SyncEngine {
   private client: SyncClient | null = null
   private pending: { pending: string; email: string } | null = null
+  /** laufende Anmeldung über den Firmen-Identitätsanbieter: geheimer Abholcode */
+  private oidc: { poll: string; expiresAt: number } | null = null
   private recovery: { entropy: Uint8Array; words: string } | null = null
   private pairing: { secret: PairingSecret; offer: PairingOffer; code: string | null; confirmed: boolean } | null = null
   /** Altes Gerät während einer Kopplung: gesendete Zufallszahl und (nach dem Aufdecken) der Code */
@@ -206,6 +213,59 @@ export class SyncEngine {
     this.pending = null
     await this.adoptSession(s)
     return this.status()
+  }
+
+  /** Anmeldewege des eingestellten Servers ('email', 'oidc' …) */
+  async authMethods(): Promise<ServerInfo['auth']> {
+    const i = await this.api().info().catch((x) => this.fail(x))
+    return Array.isArray(i.auth) ? i.auth : ['email']
+  }
+
+  /** „Mit Firmenkonto anmelden“: Vorgang anlegen, Browser öffnen; der Code wird in der App zum Vergleich angezeigt */
+  async oidcStart(): Promise<{ url: string; userCode: string }> {
+    const base = this.serverUrl()
+    if (!base) throw new Error('Kein Server eingestellt')
+    const b = await this.api().req<OidcBegin>('POST', '/v1/auth/oidc/begin').catch((x) => this.fail(x))
+    // nur Adressen des eingestellten Servers öffnen – nie ein beliebiges Ziel, das ein Server vorgibt
+    let target: URL
+    try {
+      target = new URL(b.url)
+    } catch {
+      throw new Error('Der Server liefert keine gültige Anmeldeadresse')
+    }
+    if (target.origin !== new URL(base).origin || !target.pathname.endsWith('/v1/auth/oidc/start'))
+      throw new Error('Die Anmeldeadresse des Servers passt nicht zur eingestellten Adresse (PUBLIC_URL prüfen)')
+    this.oidc = { poll: b.poll, expiresAt: Date.parse(b.expiresAt) || Date.now() + 10 * 60_000 }
+    if (this.deps.openExternal) await this.deps.openExternal(target.toString())
+    return { url: target.toString(), userCode: b.userCode }
+  }
+
+  /** Abholen (die Oberfläche ruft das alle 2 s): done = angemeldet; Fehler beenden den Vorgang */
+  async oidcPoll(): Promise<{ done: boolean }> {
+    const o = this.oidc
+    if (!o) throw new Error('Keine Anmeldung über das Firmenkonto offen')
+    if (Date.now() > o.expiresAt) {
+      this.oidc = null
+      throw new Error('Anmeldung abgelaufen – bitte neu starten')
+    }
+    let r: OidcPollResult
+    try {
+      r = await this.api().req<OidcPollResult>('POST', '/v1/auth/oidc/poll', { poll: o.poll })
+    } catch (x) {
+      // vorübergehend nicht erreichbar: weiter warten; alles andere (abgelehnt, abgelaufen) beendet den Vorgang
+      if (x instanceof SyncHttpError && x.status === 0) return { done: false }
+      this.oidc = null
+      this.fail(x)
+    }
+    if (r.status !== 'done') return { done: false }
+    this.oidc = null
+    this.pending = null
+    await this.adoptSession({ token: r.token, account: r.account })
+    return { done: true }
+  }
+
+  oidcCancel(): void {
+    this.oidc = null
   }
 
   private async adoptSession(s: AuthSession): Promise<void> {
@@ -499,6 +559,7 @@ export class SyncEngine {
     this.deps.repo.db.prepare('DELETE FROM sync_objects').run()
     this.deps.repo.db.prepare('DELETE FROM sync_pushed').run()
     this.pending = null
+    this.oidc = null
     this.cancelKey()
     this.pairCancel()
     this.forgetKeys()
@@ -837,6 +898,12 @@ export class SyncEngine {
     const rows = db.prepare("SELECT * FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as ObjectRow[]
     const a = this.account()
     const priv = (await this.privateSpace()).id
+    // Autorenangaben signieren (Identitäts-Schlüssel); nur nötig, wenn es geteilte Projekte gibt
+    let signer: AuthorSigner | undefined
+    if (a && rows.some((o) => o.space_id !== priv)) {
+      const id = await this.loadIdentity()
+      signer = authorSigner(await sodium(), a.id, id.signSecret, id.signPublic)
+    }
     for (const o of rows) {
       const sp = this.spaceStates.get(o.space_id)
       // viewer/commenter lesen nur: keine Sendeversuche
@@ -845,13 +912,13 @@ export class SyncEngine {
       if (o.space_id !== priv && a) {
         // Nur eigene, noch nie abgeglichene Nachrichten: was von anderen kam, steht schon in sync_pushed
         const seen = new Set((db.prepare("SELECT record_id FROM sync_pushed WHERE object_id = ? AND record_id LIKE 'message:%'").all(o.object_id) as { record_id: string }[]).map((r) => r.record_id.slice(8)))
-        stampAuthors(this.deps.repo, o.local_id, { account: a.id, email: a.email }, (id) => !seen.has(id))
+        stampAuthors(this.deps.repo, o.local_id, { account: a.id, email: a.email }, (id) => !seen.has(id), signer)
       }
       const known = new Map(
         (db.prepare('SELECT record_id, hash FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash])
       )
       // Nur, was der Server in dieser Fassung noch nicht hat (neu, geändert, fertig gestreamt, umbenannt)
-      const records = collectProject(this.deps.repo, o.local_id).filter((r) => known.get(recordId(r)) !== recordHash(r))
+      const records = collectProject(this.deps.repo, o.local_id, o.space_id !== priv).filter((r) => known.get(recordId(r)) !== recordHash(r))
       if (!records.length) continue
       // Zeitpunkt dieser Fassung: bei konkurrierenden Änderungen gewinnt überall die zuletzt hochgeladene
       const at = new Date().toISOString()
@@ -893,8 +960,8 @@ export class SyncEngine {
       .run(objectId, recordId(r), recordHash(r), normalizeAt(r.at))
   }
 
-  private hasUnsentChange(objectId: string, r: SyncRecord): boolean {
-    const mine = localHash(this.deps.repo, r)
+  private hasUnsentChange(objectId: string, r: SyncRecord, shared: boolean): boolean {
+    const mine = localHash(this.deps.repo, r, shared)
     if (mine === null || mine === recordHash(r)) return false
     const kn = this.deps.repo.db.prepare('SELECT hash FROM sync_pushed WHERE object_id = ? AND record_id = ?').get(objectId, recordId(r)) as { hash: string } | undefined
     return !!kn && kn.hash !== mine
@@ -955,13 +1022,25 @@ export class SyncEngine {
     // Ältere Fassung (z. B. eine Umbenennung, die hier schon überholt ist): nicht zurückdrehen
     if (!this.isNewer(row.object_id, rec)) return
     // Hier gibt es eine eigene, noch nicht hochgeladene Änderung: sie bleibt und geht beim nächsten Senden mit neuerem Zeitpunkt hinaus
-    if (this.hasUnsentChange(row.object_id, rec)) return
+    if (this.hasUnsentChange(row.object_id, rec, row.space_id !== (await this.privateSpace()).id)) return
     const res = applyRecord(this.deps.repo, this.deps.dataDir, rec)
     // Projekt/Thread fehlt noch (kommt beim Nachladen): nicht als bekannt merken, sonst gilt die Fassung als überholt
     if (res.orphan) return
     // Geholte Fassung gilt als bekannt: wird nicht als Echo zurückgeschickt
     this.markKnown(row.object_id, rec)
     if (!res.changed) return
+    // Geteilt und ohne Autor (ehrliche Geräte stempeln immer): nur lokal als „unbekannt“ markieren, damit die Nachricht
+    // weder als eigene erscheint noch als Anweisung des Nutzers in einen Harness-Verlauf geht (geht nicht mit: kein META_KEY)
+    if (rec.t === 'message' && row.space_id !== (await this.privateSpace()).id) {
+      markUnknownAuthor(this.deps.repo, rec.v.id)
+      // Trägt sie das eigene Konto, muss die eigene Signatur passen (sonst gefälscht oder von anderen verändert)
+      const acc = this.deps.repo.getSetting<{ id: string } | null>(ACCOUNT_KEY, null)
+      if (acc) {
+        const s = await sodium()
+        const pub = (await this.loadIdentity()).signPublic
+        checkOwnAuthor(this.deps.repo, rec.v.id, acc.id, (m, sig) => verifyAuthorSig(s, pub, m.id, m.project_id, acc.id, sharedContent(m.kind, m.content), sig))
+      }
+    }
     const t = touched.get(res.projectId) ?? { threads: new Set<string>(), created: false }
     if (res.threadId) t.threads.add(res.threadId)
     if (rec.t === 'project') t.created = true

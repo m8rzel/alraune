@@ -5,9 +5,13 @@ import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { BillingService } from './billing'
+import { blockedHarnesses } from './harness-policy'
 import type { SyncEngine } from './engine'
 import { LinkService } from './links'
+import { countLocalFiles } from './local-files'
 import { OrgService } from './orgs'
+import { SHARE_COUNT, SHARE_THRESHOLD } from './org-shares'
+import { orgKitHtml, saveKitPdf } from './recovery-kit'
 import { ShareService } from './share'
 
 export function registerShareIpc(e: SyncEngine): void {
@@ -31,7 +35,10 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('share.verify', async (account, shownCode) => share.verify(account, shownCode))
   handle('share.leave', async (projectId) => share.leave(projectId))
   handle('share.withMe', async () => share.withMe())
-  handle('share.linkCreate', async (projectId, days) => links.create(projectId, days))
+  handle('share.waiting', async () => orgs.waiting())
+  handle('share.localFiles', async (projectId, threadId) => countLocalFiles(repo, projectId, threadId ?? null))
+  handle('share.blockedHarnesses', async (projectId) => blockedHarnesses(repo, projectId))
+  handle('share.linkCreate', async (projectId, days, threadId, password) => links.create(projectId, days, threadId ?? null, typeof password === 'string' ? password : null))
   handle('share.linkRefresh', async (linkId) => links.refresh(linkId))
   handle('share.linkDelete', async (linkId) => links.remove(linkId))
 
@@ -56,5 +63,16 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('org.setTeamMember', async (orgId, teamId, account, on) => orgs.setTeamMember(orgId, teamId, account, on))
   handle('org.moveProject', async (projectId, orgId, teamId) => orgs.moveProject(projectId, orgId, teamId))
   handle('org.createRecovery', async (orgId) => orgs.createRecovery(orgId))
-  handle('org.confirmRecovery', async (orgId, check) => orgs.confirmRecovery(orgId, check))
+  handle('org.confirmRecovery', async (orgId, check, part) => orgs.confirmRecovery(orgId, check, part ?? undefined))
+  handle('org.splitRecovery', async (orgId) => orgs.splitRecovery(orgId))
+  handle('org.restoreRecovery', async (orgId, parts) => orgs.restoreRecovery(orgId, parts))
+  // Kit nur während des Einrichtens: part null = die 24 Wörter, sonst Teil 0–2
+  handle('org.saveRecoveryPdf', async (orgId, part) => {
+    const words = part === null ? orgs.recoveryWords(orgId) : orgs.recoveryPart(orgId, part)?.words
+    if (!words) throw new Error('Das Kit gibt es nur während des Einrichtens')
+    const name = (await orgs.get(orgId)).name
+    const p = part === null ? null : { number: part + 1, of: SHARE_COUNT, needed: SHARE_THRESHOLD, tag: orgs.recoveryPart(orgId, part)!.tag }
+    const file = p ? `Notfall-Zugang-Teil-${p.number}.pdf` : 'Notfall-Zugang.pdf'
+    return saveKitPdf(orgKitHtml(name, words, p), 'Notfall-Zugang sichern', file)
+  })
 }

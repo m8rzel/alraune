@@ -1,12 +1,12 @@
 // Teilen (Phase 2): signierte Freigaben von Bereichs-Schlüsseln und verschlossene Link-Momentaufnahmen.
 // Nur Bausteine aus sodium.ts/envelope.ts/keys.ts – keine eigene Krypto. Vertrag: wire-share.ts.
-import { newKey, openJson, sealJson, signBytes, verifyBytes } from './envelope'
+import { newKey, open, openJson, seal, sealJson, signBytes, verifyBytes } from './envelope'
 import { identityId, type Identity } from './keys'
-import { b64, sodium, unb64, utf8 } from './sodium'
+import { b64, fromUtf8, sodium, unb64, utf8, wipe } from './sodium'
 import type { SpaceRole } from './wire'
 import type { LinkSnapshot, MemberGrant } from './wire-share'
 
-const ROLES: SpaceRole[] = ['owner', 'admin', 'editor', 'commenter', 'viewer']
+const ROLES: SpaceRole[] = ['owner', 'admin', 'editor', 'commenter', 'guest', 'viewer']
 
 /**
  * Bytes, über die der Gewährende signiert:
@@ -73,18 +73,137 @@ export async function sealLink(key: string, id: string, snapshot: LinkSnapshot):
   return sealJson(linkKeyBytes(key), snapshot, linkAad(id))
 }
 
-/** Momentaufnahme öffnen und grob auf Form prüfen (sie kommt von außen) */
-export async function openLink(key: string, id: string, body: string): Promise<LinkSnapshot> {
-  const snap = await openJson<LinkSnapshot>(linkKeyBytes(key), body, linkAad(id))
+/**
+ * Momentaufnahme öffnen und grob auf Form prüfen (sie kommt von außen). Links ohne Passwort („a1.“) wie bisher;
+ * Passwort-Links („p1.“) brauchen zusätzlich das Passwort, sonst LinkPasswordError('required'|'wrong').
+ */
+export async function openLink(key: string, id: string, body: string, password?: string): Promise<LinkSnapshot> {
+  if (!isPasswordLink(body)) return checkSnapshot(await openJson<LinkSnapshot>(linkKeyBytes(key), body, linkAad(id)))
+  const f = linkKeyBytes(key)
+  const h = parseHeader(body)
+  if (!password) throw new LinkPasswordError('required')
+  // Außen F: ohne die Adresse lässt sich kein Passwort-Versuch prüfen (auch nicht vom Server mit dem Rumpf)
+  const inner = await open(f, h.key, `link/${id}/key`)
+  const p = await passwordKey(password, unb64(h.salt), h.ops, h.mem)
+  let c: Uint8Array
+  try {
+    c = await open(p, fromUtf8(inner), `link/${id}/pw`)
+  } catch {
+    throw new LinkPasswordError('wrong')
+  } finally {
+    wipe(p)
+  }
+  try {
+    return checkSnapshot(await openJson<LinkSnapshot>(c, h.data, linkAad(id)))
+  } finally {
+    wipe(c)
+  }
+}
+
+/** Vollständige Link-Adresse: https://<server>/l/<id>#<schlüssel> */
+export function linkUrl(server: string, id: string, key: string): string {
+  return `${server.replace(/\/+$/, '')}/l/${encodeURIComponent(id)}#${key}`
+}
+
+// ---------- Links mit Passwort ----------
+// Format "p1." + base64url(JSON LinkPasswordHeader). Der Inhalt liegt unter einem zufälligen Inhalts-Schlüssel C
+// (data = seal(C, Momentaufnahme, AAD `link/<id>`)). C ist doppelt verschlossen: innen mit dem Passwort-Schlüssel
+// P = Argon2id(Passwort, salt) (AAD `link/<id>/pw`), außen mit dem Fragment-Schlüssel F (AAD `link/<id>/key`).
+// Wer nur das Fragment hat, kommt nicht an C; wer nur das Passwort hat, ebenso nicht. Weil F außen liegt, kann der
+// Server (er kennt den Rumpf, nicht F) Passwörter nicht offline durchprobieren.
+
+export const LINK_PASSWORD_PREFIX = 'p1.'
+/** Obergrenzen für Parameter aus einem fremden Rumpf (schützt die Web-Ansicht vor absichtlich teuren Werten) */
+const PW_MAX_OPS = 10
+const PW_MAX_MEM = 256 * 1024 * 1024
+
+export interface LinkPasswordHeader {
+  v: 1
+  alg: 'argon2id13'
+  salt: string
+  ops: number
+  mem: number
+  /** C, innen mit P, außen mit F verschlossen */
+  key: string
+  data: string
+}
+
+/** Fehler beim Öffnen eines Passwort-Links: 'required' = Passwort fehlt, 'wrong' = Passwort falsch */
+export class LinkPasswordError extends Error {
+  constructor(readonly reason: 'required' | 'wrong') {
+    super(reason === 'required' ? 'Dieser Link ist mit einem Passwort geschützt' : 'Das Passwort ist falsch')
+    this.name = 'LinkPasswordError'
+  }
+}
+
+export const isPasswordLink = (body: string): boolean => body.startsWith(LINK_PASSWORD_PREFIX)
+
+function parseHeader(body: string): LinkPasswordHeader {
+  let h: LinkPasswordHeader
+  try {
+    h = JSON.parse(fromUtf8(unb64(body.slice(LINK_PASSWORD_PREFIX.length)))) as LinkPasswordHeader
+  } catch {
+    throw new Error('Unbekanntes Format des Links')
+  }
+  if (!h || h.v !== 1 || h.alg !== 'argon2id13' || typeof h.salt !== 'string' || typeof h.key !== 'string' || typeof h.data !== 'string')
+    throw new Error('Unbekanntes Format des Links')
+  if (!Number.isSafeInteger(h.ops) || h.ops < 1 || h.ops > PW_MAX_OPS || !Number.isSafeInteger(h.mem) || h.mem < 8192 || h.mem > PW_MAX_MEM)
+    throw new Error('Unzulässige Parameter im Link')
+  return h
+}
+
+async function passwordKey(password: string, salt: Uint8Array, ops: number, mem: number): Promise<Uint8Array> {
+  const s = await sodium()
+  if (salt.length !== s.crypto_pwhash_SALTBYTES) throw new Error('Salt hat die falsche Länge')
+  return s.crypto_pwhash(32, utf8(password.normalize('NFC')), salt, ops, mem, s.crypto_pwhash_ALG_ARGON2ID13)
+}
+
+/**
+ * Momentaufnahme mit Passwort verschließen. Liefert den Rumpf und den Inhalts-Schlüssel C (base64url) –
+ * C bleibt im Tresor des Geräts, damit „Aktualisieren“ ohne erneute Passwort-Eingabe geht (resealPasswordLink).
+ */
+export async function sealLinkWithPassword(
+  key: string,
+  id: string,
+  snapshot: LinkSnapshot,
+  password: string,
+): Promise<{ body: string; contentKey: string }> {
+  if (!password) throw new Error('Passwort fehlt')
+  const s = await sodium()
+  const f = linkKeyBytes(key)
+  const c = await newKey()
+  const salt = s.randombytes_buf(s.crypto_pwhash_SALTBYTES)
+  const ops = s.crypto_pwhash_OPSLIMIT_INTERACTIVE
+  const mem = s.crypto_pwhash_MEMLIMIT_INTERACTIVE
+  const p = await passwordKey(password, salt, ops, mem)
+  const inner = await seal(p, c, `link/${id}/pw`)
+  const header: LinkPasswordHeader = {
+    v: 1,
+    alg: 'argon2id13',
+    salt: b64(salt),
+    ops,
+    mem,
+    key: await seal(f, utf8(inner), `link/${id}/key`),
+    data: await sealJson(c, snapshot, linkAad(id)),
+  }
+  wipe(p)
+  const contentKey = b64(c)
+  wipe(c)
+  return { body: LINK_PASSWORD_PREFIX + b64(utf8(JSON.stringify(header))), contentKey }
+}
+
+/** Neue Momentaufnahme in einen bestehenden Passwort-Link legen (Salt, Parameter und verschlossenes C bleiben) */
+export async function resealPasswordLink(previousBody: string, contentKey: string, id: string, snapshot: LinkSnapshot): Promise<string> {
+  const h = parseHeader(previousBody)
+  const header: LinkPasswordHeader = { ...h, data: await sealJson(linkKeyBytes(contentKey), snapshot, linkAad(id)) }
+  return LINK_PASSWORD_PREFIX + b64(utf8(JSON.stringify(header)))
+}
+
+function checkSnapshot(snap: LinkSnapshot): LinkSnapshot {
   if (!snap || snap.v !== 1 || typeof snap.title !== 'string' || !Array.isArray(snap.threads)) throw new Error('Unbekanntes Format der Momentaufnahme')
   for (const t of snap.threads) {
     if (!t || typeof t.title !== 'string' || !Array.isArray(t.messages)) throw new Error('Unbekanntes Format der Momentaufnahme')
     for (const m of t.messages) if (!m || typeof m.text !== 'string' || (m.role !== 'user' && m.role !== 'assistant')) throw new Error('Unbekanntes Format der Momentaufnahme')
   }
   return snap
-}
-
-/** Vollständige Link-Adresse: https://<server>/l/<id>#<schlüssel> */
-export function linkUrl(server: string, id: string, key: string): string {
-  return `${server.replace(/\/+$/, '')}/l/${encodeURIComponent(id)}#${key}`
 }

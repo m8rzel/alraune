@@ -2,8 +2,9 @@
 // Genutzt vom eigenen Schlüssel (SyncSettings) und vom Notfall-Zugang einer Organisation (share/OrgSettings).
 import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
+import { checkWordInput } from '@shared/recovery-words'
 import { cx } from '../../lib/format'
-import { Button, Spinner, inputCls } from '../ui'
+import { Button, Spinner, inputCls, textareaCls } from '../ui'
 
 /** Drei zufällige Stellen zum Abfragen */
 export function pickCheck(count = 24): number[] {
@@ -29,7 +30,7 @@ export function WordGrid({ words }: { words: string[] }) {
 }
 
 /** Abfrage an drei Stellen; onConfirm liefert true bei Erfolg */
-export function WordCheck({ onConfirm, onBack }: { onConfirm: (check: Record<number, string>) => Promise<boolean>; onBack: () => void }) {
+export function WordCheck({ onConfirm, onBack, prompt }: { onConfirm: (check: Record<number, string>) => Promise<boolean>; onBack: () => void; prompt?: string }) {
   const check = useMemo(() => pickCheck(), [])
   const [answers, setAnswers] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(false)
@@ -43,7 +44,7 @@ export function WordCheck({ onConfirm, onBack }: { onConfirm: (check: Record<num
         setBusy(false)
       }}
     >
-      <span className="text-[13.5px] text-text2">Zur Kontrolle: Welche Wörter stehen an diesen Stellen?</span>
+      <span className="text-[13.5px] text-text2">{prompt ?? 'Zur Kontrolle: Welche Wörter stehen an diesen Stellen?'}</span>
       <div className="flex flex-wrap gap-2">
         {check.map((i) => (
           <label key={i} className="flex items-center gap-2 text-[13px]">
@@ -62,4 +63,64 @@ export function WordCheck({ onConfirm, onBack }: { onConfirm: (check: Record<num
       </div>
     </form>
   )
+}
+
+/**
+ * Eingabe der 24 Wörter mit Tipphilfe: zählt mit, markiert Wörter, die nicht in der Liste stehen, und schlägt
+ * ähnliche vor (Klick ersetzt). onChange liefert den Text; fertig ist er, wenn `wordsReady(text)` gilt.
+ */
+export function WordsInput({ value, onChange, autoFocus, label }: { value: string; onChange: (text: string) => void; autoFocus?: boolean; label?: string }) {
+  const { words, issues } = useMemo(() => checkWordInput(value), [value])
+  const replace = (index: number, word: string) => {
+    const next = [...words]
+    next[index] = word
+    onChange(next.join(' '))
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <textarea
+        className={cx(textareaCls, 'h-[96px] font-mono text-[13px]')}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Die 24 Wörter, durch Leerzeichen getrennt (Nummern dürfen mit eingefügt werden)"
+        aria-label={label ?? 'Wiederherstellungs-Wörter'}
+        spellCheck={false}
+        autoComplete="off"
+        autoFocus={autoFocus}
+      />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
+        <span className={cx(words.length === 24 && issues.length === 0 ? 'text-ok' : words.length > 24 ? 'text-danger' : 'text-muted')}>{words.length} von 24 Wörtern</span>
+        {issues.length === 0 && words.length === 24 && <span className="text-ok">alle Wörter bekannt</span>}
+      </div>
+      {issues.length > 0 && (
+        <ul className="flex flex-col gap-1 text-[12.5px]" aria-label="Unbekannte Wörter">
+          {issues.slice(0, 6).map((i) => (
+            <li key={i.index} className="flex flex-wrap items-center gap-1.5">
+              <span className="text-danger">
+                Wort {i.index + 1} „{i.word}“ steht nicht in der Liste
+              </span>
+              {i.suggestions.length > 0 && <span className="text-muted">– gemeint:</span>}
+              {i.suggestions.map((sug) => (
+                <button key={sug} type="button" className="rounded-md border border-line2 px-1.5 py-0.5 font-mono text-[12px] hover:bg-hover" onClick={() => replace(i.index, sug)}>
+                  {sug}
+                </button>
+              ))}
+            </li>
+          ))}
+          {issues.length > 6 && <li className="text-muted">… und {issues.length - 6} weitere</li>}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/** 24 bekannte Wörter eingegeben (die Prüfsumme prüft erst der Hauptprozess) */
+export function wordsReady(text: string): boolean {
+  const { words, issues } = checkWordInput(text)
+  return words.length === 24 && issues.length === 0
+}
+
+/** Gesäuberter Text zum Absenden (ohne Nummern, einfache Leerzeichen) */
+export function cleanWords(text: string): string {
+  return checkWordInput(text).words.join(' ')
 }

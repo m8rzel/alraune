@@ -16,6 +16,7 @@ import {
 } from '@alraune/protocol'
 import {
   DEFAULT_POLICIES,
+  HARNESS_ID,
   EMAIL,
   bodyOf,
   conflict,
@@ -63,6 +64,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     space: o.space_id,
     createdAt: isoReq(o.created_at),
     tier: (await rc.limits?.orgTier?.(o.id)) ?? 'enterprise',
+    policies: policiesOf(o.policies),
   })
 
   /** Organisation samt eigener Rolle; Nicht-Mitglieder erfahren nicht, ob es sie gibt */
@@ -141,6 +143,13 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
         if (p[k] === undefined) continue
         if (typeof p[k] !== 'boolean') throw invalid(`Richtlinie „${k}“ muss wahr oder falsch sein`)
         next[k] = p[k]
+      }
+      if (p.allowedHarnesses !== undefined) {
+        const list = p.allowedHarnesses
+        if (list === null) next.allowedHarnesses = null
+        else if (!Array.isArray(list) || list.length === 0 || list.length > 32 || !list.every((x) => typeof x === 'string' && HARNESS_ID.test(x)))
+          throw invalid('„allowedHarnesses“ muss null (alle) oder eine nicht-leere Liste von Harness-Kennungen sein')
+        else next.allowedHarnesses = [...new Set(list as string[])]
       }
       patch.policies = JSON.stringify(next)
     }

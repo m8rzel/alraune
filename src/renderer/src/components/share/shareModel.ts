@@ -1,8 +1,9 @@
 // Reine Helfer für Teilen, Links, Abo und Organisation (ohne React, getestet in tests/share-model.test.ts).
-import type { OrgRole, PlanLimits, ShareRole, Tier } from '@shared/api/share'
+import type { LocalFilesInfo, OrgRole, PlanLimits, ShareLink, ShareRole, ShareWaiting, Tier } from '@shared/api/share'
 
 export const ROLE_LABELS: Record<ShareRole, string> = {
   viewer: 'Lesen',
+  guest: 'Gast',
   commenter: 'Kommentieren',
   editor: 'Bearbeiten',
   admin: 'Verwalten',
@@ -11,6 +12,7 @@ export const ROLE_LABELS: Record<ShareRole, string> = {
 
 export const ROLE_HINTS: Record<ShareRole, string> = {
   viewer: 'Sieht Projekt, Chats und Ergebnisse.',
+  guest: 'Nur dieses Projekt: liest und kommentiert, sieht von den Mitgliedern nur den Eigentümer. Keine Organisation nötig.',
   commenter: 'Sieht alles und kann kommentieren.',
   editor: 'Kann Chats führen und Inhalte ändern.',
   admin: 'Kann zusätzlich Personen und Links verwalten.',
@@ -18,7 +20,7 @@ export const ROLE_HINTS: Record<ShareRole, string> = {
 }
 
 /** Rollen, die man beim Teilen vergeben kann (Eigentümer wird man nicht per Auswahl) */
-export const ASSIGNABLE_ROLES: ShareRole[] = ['viewer', 'commenter', 'editor', 'admin']
+export const ASSIGNABLE_ROLES: ShareRole[] = ['viewer', 'guest', 'commenter', 'editor', 'admin']
 
 /** Darf Personen und Links verwalten */
 export function canManage(role: ShareRole): boolean {
@@ -65,6 +67,33 @@ export function expiryText(expiresAt: string | null, now: Date = new Date()): st
 
 export function dateText(iso: string): string {
   return dateFmt(iso)
+}
+
+/** Was ein Link zeigt: ganzes Projekt oder nur ein Thread als Kopie */
+export function linkScopeText(l: Pick<ShareLink, 'threadId' | 'threadTitle'>): string {
+  if (!l.threadId) return 'Ganzes Projekt'
+  return l.threadTitle ? `Nur Thread „${l.threadTitle}“` : 'Nur ein Thread (inzwischen gelöscht)'
+}
+
+// ---- Wartet auf Freigabe ----
+
+/** Zustand beim Empfänger, solange der Schlüssel fehlt */
+export function waitingText(w: ShareWaiting): string {
+  if (w.reason === 'code') return w.by ? `Wartet, bis ${w.by} deinen Sicherheitscode bestätigt` : 'Wartet, bis jemand mit Verwaltungsrecht deinen Sicherheitscode bestätigt'
+  return w.by ? `Wartet, bis ein Gerät von ${w.by} online ist` : 'Wartet auf den neuen Schlüssel'
+}
+
+// ---- Dateien auf diesem Rechner ----
+
+/**
+ * Hinweis vor dem Teilen: Dateien gehen nicht mit, nur Text. null = es gibt keine.
+ * 'share' (Personen): der Text der Nachricht nennt die Datei noch; 'link': Lese-Links lassen auch die Dateinamen weg.
+ */
+export function localFilesText(info: LocalFilesInfo | null | undefined, via: 'share' | 'link' = 'share'): string | null {
+  const n = (info?.attachments ?? 0) + (info?.resultFiles ?? 0)
+  if (n <= 0) return null
+  const what = n === 1 ? 'Eine Datei auf deinem Rechner wird' : `${n} Dateien auf deinem Rechner werden`
+  return `${what} nicht mitgeteilt – nur der Text.${via === 'share' ? ' Die anderen sehen höchstens den Dateinamen.' : ''}`
 }
 
 // ---- Sicherheitscode ----
@@ -140,4 +169,87 @@ export const BILLING_STATUS_LABELS: Record<'active' | 'trialing' | 'past_due' | 
 /** Fehlertexte, die auf eine höhere Stufe verweisen („… Upgrade …“) */
 export function isUpgradeError(message: string): boolean {
   return /upgrade/i.test(message)
+}
+
+// ---- Projekt in eine Organisation verschieben ----
+
+/** Ziel der Verschiebung: Organisation (optional Team) oder zurück in den privaten Bereich */
+export interface MoveTarget {
+  orgId: string | null
+  teamId: string | null
+}
+
+/** Wert der Auswahl „Ziel“ für den privaten Bereich (Organisationen haben eigene Kennungen, nie dieses Wort) */
+export const PRIVATE_TARGET = 'private'
+
+export type MoveAvailability = 'ok' | 'notManager' | 'noOrgs' | 'notOrgAdmin'
+
+/** Organisationen, in die man Projekte verschieben darf (Eigentümer oder Verwaltende) */
+export function adminOrgs<T extends { role: OrgRole }>(orgs: T[]): T[] {
+  return orgs.filter((o) => isOrgAdmin(o.role))
+}
+
+/**
+ * Darf man das Projekt verschieben? Verschieben braucht Verwaltungsrecht am Projekt und – wohin auch immer –
+ * eine Organisation, in der man verwaltet. Liegt es schon in einer Organisation, geht zurück in privat auch ohne weitere.
+ */
+export function moveAvailability(myRole: ShareRole, scope: 'local' | 'private' | 'shared' | 'org', orgs: { role: OrgRole }[]): MoveAvailability {
+  if (!canManage(myRole)) return 'notManager'
+  if (scope === 'org') return 'ok'
+  if (orgs.length === 0) return 'noOrgs'
+  return adminOrgs(orgs).length > 0 ? 'ok' : 'notOrgAdmin'
+}
+
+export function sameTarget(a: MoveTarget, b: MoveTarget): boolean {
+  return a.orgId === b.orgId && (a.orgId === null || a.teamId === b.teamId)
+}
+
+/** Wo liegt das Projekt gerade – in Worten */
+export function locationText(scope: 'local' | 'private' | 'shared' | 'org', orgName?: string | null, teamName?: string | null): string {
+  if (scope === 'local') return 'Nur auf diesem Gerät'
+  if (scope === 'private') return 'Privat – nur deine Geräte'
+  if (scope === 'shared') return 'Mit einzelnen Personen geteilt'
+  const org = orgName ? `Organisation „${orgName}“` : 'In einer Organisation'
+  return teamName ? `${org} · Team „${teamName}“` : org
+}
+
+/**
+ * Wer hat nach dem Verschieben Zugriff, wer verliert ihn?
+ * currentOthers: E-Mails der anderen Personen, die jetzt Zugriff haben; targetMembers: Mitglieder des Ziels (ohne Bedeutung bei privat).
+ */
+export function moveConsequences(
+  target: MoveTarget,
+  names: { orgName?: string | null; teamName?: string | null },
+  currentOthers: string[],
+  targetMembers: string[]
+): { access: string; losing: string[] } {
+  const norm = (e: string) => e.trim().toLowerCase()
+  const keep = new Set(target.orgId === null ? [] : targetMembers.map(norm))
+  const losing = [...new Set(currentOthers.filter((e) => !keep.has(norm(e))))]
+  let access: string
+  if (target.orgId === null) access = 'Danach haben nur noch deine eigenen Geräte Zugriff.'
+  else if (target.teamId) access = `Danach haben alle Mitglieder des Teams „${names.teamName ?? 'Team'}“ Zugriff – auch wer später ins Team kommt.`
+  else access = `Danach haben alle Mitglieder der Organisation „${names.orgName ?? 'Organisation'}“ Zugriff – auch wer später dazukommt.`
+  return { access, losing }
+}
+
+/** Fehler beim Verschieben in Klartext (der Server antwortet technisch) */
+export function moveErrorText(message: string): string {
+  if (/älteren Schlüsseln|Schlüsselwechsel/i.test(message))
+    return 'Nach einem Schlüsselwechsel (zum Beispiel weil jemand entfernt wurde) lässt sich dieses Projekt nicht mehr verschieben. Es bleibt, wo es ist.'
+  if (/Schlüssel-Version/i.test(message)) return 'In der Organisation hat sich gerade etwas geändert. Bitte gleich noch einmal versuchen.'
+  if (/nach außen/i.test(message)) return 'Die Organisation erlaubt nicht, Projekte aus ihr herauszunehmen.'
+  if (/Verschieben dürfen nur|Nur Besitzer und Admins|fehlen in der Organisation die Rechte/i.test(message))
+    return 'Verschieben dürfen nur Eigentümer und Verwaltende – im Projekt und in der Organisation.'
+  if (/schon in diesem Bereich/i.test(message)) return 'Das Projekt liegt schon dort.'
+  if (/Team nicht gefunden/i.test(message)) return 'Dieses Team gibt es nicht mehr. Bitte die Auswahl neu treffen.'
+  return message
+}
+
+/** Hinweis, wenn die Richtlinie „Teilen nach außen“ das Herausnehmen aus der Organisation sperrt (wie der Server prüft) */
+export const LEAVE_ORG_BLOCKED = 'Die Organisation erlaubt das nicht (Richtlinie „Teilen nach außen“ ist aus).'
+
+/** Gesperrt: Projekt liegt in einer Organisation, das Ziel ist eine andere oder privat, und Teilen nach außen ist aus */
+export function leavingOrgBlocked(currentOrgId: string | null, targetOrgId: string | null, allowExternalSharing: boolean | undefined): boolean {
+  return currentOrgId !== null && targetOrgId !== currentOrgId && allowExternalSharing === false
 }

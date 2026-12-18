@@ -140,7 +140,11 @@ export const recoveryAccount = (orgId: string): string => RECOVERY_PREFIX + orgI
 /** E-Mail für die Ausgabe: Pseudo-Konten haben keine */
 export const publicEmail = (accountId: string, email: string): string => (accountId.startsWith(RECOVERY_PREFIX) ? '' : email)
 
-export const DEFAULT_POLICIES: OrgPolicies = { requireSafetyCode: true, allowLinks: true, allowExternalSharing: false }
+export const DEFAULT_POLICIES: OrgPolicies = { requireSafetyCode: true, allowLinks: true, allowExternalSharing: false, allowedHarnesses: null }
+/** Kennung einer Harness in der Richtlinie (der Server kennt die Liste der Harnesses nicht, nur die Form) */
+export const HARNESS_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+const harnessList = (v: unknown): string[] | null =>
+  Array.isArray(v) && v.length > 0 && v.length <= 32 && v.every((x) => typeof x === 'string' && HARNESS_ID.test(x)) ? [...new Set(v as string[])] : null
 export function policiesOf(json: string | null | undefined): OrgPolicies {
   let p: Partial<OrgPolicies> = {}
   try {
@@ -152,5 +156,6 @@ export function policiesOf(json: string | null | undefined): OrgPolicies {
     requireSafetyCode: typeof p.requireSafetyCode === 'boolean' ? p.requireSafetyCode : DEFAULT_POLICIES.requireSafetyCode,
     allowLinks: typeof p.allowLinks === 'boolean' ? p.allowLinks : DEFAULT_POLICIES.allowLinks,
     allowExternalSharing: typeof p.allowExternalSharing === 'boolean' ? p.allowExternalSharing : DEFAULT_POLICIES.allowExternalSharing,
+    allowedHarnesses: harnessList(p.allowedHarnesses),
   }
 }

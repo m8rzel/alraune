@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Artifact, Decision, Project, RoutingRule, RoutingSuggestion, Thread } from '@shared/types'
 import { onUiEvent, useApi } from '../../lib/api'
+import { MessageAuthorsProvider } from '../../components/MessageAuthor'
 
 interface ProjectData {
   project: Project
@@ -64,7 +65,7 @@ export function ProjectDataProvider({ project, children }: { project: Project; c
         }
       }}
     >
-      {children}
+      <MessageAuthorsProvider projectId={pid}>{children}</MessageAuthorsProvider>
     </Ctx.Provider>
   )
 }

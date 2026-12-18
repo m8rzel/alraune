@@ -4,6 +4,7 @@
 //
 // Harness-Wechsel: Der Projekt-Chat bleibt. Gab es mit der neuen Harness schon eine Sitzung, wird sie fortgesetzt
 // (mit Kurzfassung dessen, was inzwischen passiert ist); sonst startet eine neue Sitzung mit dem Verlauf als Übergabe.
+import { neutralizeForeign } from '../sync/authorship'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -24,6 +25,7 @@ import { buildCatchUpNote } from '../routing/handover'
 import { markHarnessLimited } from '../routing/availability'
 import { buildProjectContext } from '../services/memory'
 import { assertProjectUnlocked } from '../services/locks'
+import { harnessPolicyBlock } from '../sync/harness-policy'
 import { postMessage, pushCoordinatorNote, takeCoordinatorNotes } from './chat'
 import { takeReactionHints } from '../messages/reactions'
 import { buildCoordinatorSystemContext } from './prompt'
@@ -297,7 +299,7 @@ function planTurn(projectId: string, harness: HarnessId, pending: string[]): Tur
   const sessions = loadSessions(projectId)
   const last = repo.getSetting<HarnessId | null>(lastHarnessKey(projectId), null)
   // Die gerade gesendeten Nachrichten sind der Auftrag selbst, nicht Teil des Verlaufs (die jüngsten passenden entfernen)
-  const history = repo.listMessages(projectId, null, 100_000)
+  const history = neutralizeForeign(repo.listMessages(projectId, null, 100_000))
   const open = [...pending]
   for (let i = history.length - 1; i >= 0 && open.length; i--) {
     const m = history[i]
@@ -363,6 +365,7 @@ export function prewarmChat(projectId: string): void {
   const choice = coordinatorChoiceFor(project)
   const adapter = getAdapter(choice.harness)
   if (!adapter.prewarm || !harnessPickability(choice.harness, cachedHarness(choice.harness)).pickable) return
+  if (harnessPolicyBlock(getRepo(), projectId, choice.harness)) return
   let mcp: { url: string; token: string }
   try {
     mcp = getMcpEndpoint({ projectId, role: 'coordinator' })
@@ -385,6 +388,12 @@ async function runTurn(projectId: string, texts: string[]): Promise<void> {
   const pick = harnessPickability(harness, cachedHarness(harness))
   if (!pick.pickable) {
     postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator kann nicht antworten: ${pick.reason}. ${pick.hint ?? ''}`.trim(), meta: { harness } })
+    return
+  }
+  // Organisations-Richtlinie „Erlaubte Harnesses“
+  const policyBlock = harnessPolicyBlock(repo, projectId, harness)
+  if (policyBlock) {
+    postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator kann nicht antworten: ${HARNESS_LABELS[harness]} ist gesperrt. ${policyBlock}. Bitte für dieses Projekt eine erlaubte Harness wählen.`, meta: { harness } })
     return
   }
 

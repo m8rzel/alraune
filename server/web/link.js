@@ -1,7 +1,7 @@
 // Web-Ansicht eines Links: holt die verschlossene Momentaufnahme und entschlüsselt sie hier im Browser.
 // Der Schlüssel steht nur im Fragment (#…) und verlässt den Browser nie. Inhalte werden ausschließlich per
 // textContent eingesetzt – nie als HTML. Gebündelt von build.mjs nach web/dist/link.js.
-import { openLink } from '../../packages/protocol/src/share.ts'
+import { LinkPasswordError, isPasswordLink, openLink } from '../../packages/protocol/src/share.ts'
 
 const app = document.getElementById('app')
 
@@ -53,12 +53,51 @@ async function main() {
   if (res.status === 404) return showStatus('Dieser Link ist abgelaufen oder wurde gelöscht.', true)
   if (res.status === 429) return showStatus('Zu viele Abrufe – bitte kurz warten und neu laden.', true)
   if (!res.ok) return showStatus('Der Link ließ sich nicht laden.', true)
+  let body
   try {
-    const { body } = await res.json()
+    body = (await res.json()).body
+  } catch {
+    return showStatus('Der Link ließ sich nicht laden.', true)
+  }
+  if (isPasswordLink(body)) return askPassword(key, id, body)
+  try {
     render(await openLink(key, id, body))
   } catch {
     showStatus('Entschlüsseln fehlgeschlagen – ist der Link vollständig und unverändert?', true)
   }
+}
+
+/** Passwort-Link: Passwort abfragen; die Ableitung (Argon2id) und das Entschlüsseln laufen nur hier im Browser */
+function askPassword(key, id, body, hint) {
+  const form = el('form', 'unlock')
+  const label = el('label', '', 'Passwort')
+  const input = el('input')
+  input.type = 'password'
+  input.id = 'link-password'
+  input.name = 'password'
+  input.autocomplete = 'current-password'
+  input.required = true
+  label.htmlFor = input.id
+  const button = el('button', '', 'Öffnen')
+  button.type = 'submit'
+  const parts = [el('h1', '', 'Geschützter Link'), el('p', 'meta', 'Dieser Link ist zusätzlich mit einem Passwort geschützt. Das Passwort bekommst du getrennt von der Adresse.')]
+  if (hint) parts.push(el('p', 'status error', hint))
+  form.append(label, input, button)
+  parts.push(form)
+  app.replaceChildren(...parts)
+  input.focus()
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    button.disabled = true
+    input.disabled = true
+    button.textContent = 'Wird entschlüsselt …'
+    try {
+      render(await openLink(key, id, body, input.value))
+    } catch (err) {
+      if (err instanceof LinkPasswordError) return askPassword(key, id, body, 'Das Passwort ist falsch.')
+      showStatus('Entschlüsseln fehlgeschlagen – ist der Link vollständig und unverändert?', true)
+    }
+  })
 }
 
 main()
