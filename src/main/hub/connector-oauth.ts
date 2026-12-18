@@ -7,8 +7,9 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { auth, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
+import { auth, extractWWWAuthenticateParams, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
+import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
 import type { ConnectorView } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { nowIso } from '../db/db'
@@ -30,6 +31,37 @@ const SIGN_IN_TIMEOUT_MS = 5 * 60_000
 export const REFRESH_MARGIN_MS = 5 * 60_000
 
 type StoredTokens = OAuthTokens & { issuer?: string; expires_at?: number }
+
+/**
+ * Unangemeldete MCP-Anfrage (initialize) an den Server: bei 401 die Angaben aus WWW-Authenticate (resource_metadata,
+ * scope). Nur dieselbe Herkunft wie der Server oder https – sonst wird der Hinweis ignoriert.
+ */
+export async function probeChallenge(serverUrl: string, fetchFn: typeof fetch = fetch): Promise<{ resourceMetadataUrl?: URL; scope?: string }> {
+  try {
+    const res = await fetchFn(serverUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: PRODUCT_NAME, version: '1' } } }),
+      signal: AbortSignal.timeout(15_000)
+    })
+    await res.body?.cancel().catch(() => undefined)
+    if (res.status !== 401) return {}
+    const { resourceMetadataUrl, scope } = extractWWWAuthenticateParams(res)
+    const server = new URL(serverUrl)
+    const okMeta = resourceMetadataUrl && (resourceMetadataUrl.protocol === 'https:' || resourceMetadataUrl.origin === server.origin) ? resourceMetadataUrl : undefined
+    return { ...(okMeta ? { resourceMetadataUrl: okMeta } : {}), ...(scope && /^[\x21-\x7e ]{1,500}$/.test(scope) ? { scope } : {}) }
+  } catch {
+    return {}
+  }
+}
+
+/** Eigene Client-ID (beim Anbieter angelegt), mit Secret, falls hinterlegt (vertraulicher Client). */
+function ownClient(id: string): OAuthClientInformationMixed | undefined {
+  const clientId = getAuthMeta(id).clientId
+  if (!clientId) return undefined
+  const secret = getConnectorSecret(id, 'client', 'secret')
+  return secret ? { client_id: clientId, client_secret: secret } : { client_id: clientId }
+}
 
 /** Öffnet die Anmeldeseite (im Hauptprozess shell.openExternal, in Tests ein fetch). */
 export type OpenUrl = (url: string) => void | Promise<void>
@@ -106,10 +138,10 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 
   clientInformation(): OAuthClientInformationMixed | undefined {
     if (this.staged?.client) return this.staged.client
-    const own = getAuthMeta(this.id).clientId
+    const own = ownClient(this.id)
     const raw = getConnectorSecret(this.id, 'oauth', 'client')
     const stored = raw ? (JSON.parse(raw) as OAuthClientInformationMixed & { redirect_uris?: string[] }) : undefined
-    if (own) return stored && stored.client_id === own ? stored : { client_id: own }
+    if (own) return stored && stored.client_id === own.client_id ? { ...stored, ...own } : own
     if (!stored) return undefined
     // Dynamisch registrierte Clients gelten nur für ihre Weiterleitung (Loopback-Port wechselt je Anmeldung)
     if (this.redirect && Array.isArray(stored.redirect_uris) && !stored.redirect_uris.includes(this.redirect)) return undefined
@@ -247,7 +279,10 @@ async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }
   const provider = new ConnectorOAuthProvider(id, lb.url, true, opts.open ?? defaultOpenUrl, true, state)
   let timer: ReturnType<typeof setTimeout> | null = null
   try {
-    const first = await auth(provider, { serverUrl: r.url })
+    // Reihenfolge nach MCP-Autorisierung: erst ohne Token fragen; die 401-Antwort nennt im WWW-Authenticate die
+    // Protected-Resource-Metadaten (RFC 9728) und den nötigen scope. Fehlt das, sucht auth() unter /.well-known/.
+    const challenge = await probeChallenge(r.url)
+    const first = await auth(provider, { serverUrl: r.url, ...challenge })
     if (first === 'REDIRECT') {
       const timeout = new Promise<never>((_, rej) => {
         timer = setTimeout(() => {
@@ -257,7 +292,7 @@ async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }
       })
       const cb = await Promise.race([lb.wait, timeout])
       if (cb.state !== provider.expectedState) throw new Error('Anmeldung abgelehnt: state passt nicht (möglicher Fremdaufruf)')
-      const second = await auth(provider, { serverUrl: r.url, authorizationCode: cb.code })
+      const second = await auth(provider, { serverUrl: r.url, authorizationCode: cb.code, ...challenge })
       if (second !== 'AUTHORIZED') throw new Error('Anmeldung nicht abgeschlossen')
     }
     provider.commit()
@@ -281,6 +316,8 @@ function safeMessage(err: unknown, id?: string): string {
     try {
       const t = JSON.parse(getConnectorSecret(id, 'oauth', 'tokens') ?? '{}') as StoredTokens
       for (const v of [t.access_token, t.refresh_token]) if (v) secrets.push(v)
+      const cs = getConnectorSecret(id, 'client', 'secret')
+      if (cs) secrets.push(cs)
     } catch {
       /* egal */
     }
@@ -325,8 +362,8 @@ async function doRefresh(id: string): Promise<void> {
   const provider = new ConnectorOAuthProvider(id, 'http://127.0.0.1/unused', false, defaultOpenUrl)
   const tokens = provider.tokens() as StoredTokens | undefined
   const rawClient = getConnectorSecret(id, 'oauth', 'client')
-  const own = getAuthMeta(id).clientId
-  const client = rawClient ? (JSON.parse(rawClient) as OAuthClientInformationMixed) : own ? { client_id: own } : undefined
+  const own = ownClient(id)
+  const client = own ?? (rawClient ? (JSON.parse(rawClient) as OAuthClientInformationMixed) : undefined)
   // Ohne Refresh-Token oder Client-Daten würde auth() neu registrieren → nur eine neue Anmeldung hilft
   if (!tokens?.refresh_token || !client) throw new NeedsSignInError()
   // Der gespeicherte Client gilt für eine frühere Loopback-Adresse – fürs Auffrischen egal

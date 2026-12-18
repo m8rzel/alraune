@@ -1,6 +1,6 @@
 // Connectors: eigene MCP-Server (http oder stdio), gelten für alle Harnesses. Werte nur maskiert, nie zurückgelesen.
 import { useState } from 'react'
-import { Download, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
+import { ChevronRight, Download, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
 import type { ConnectorAuth, ConnectorImportCandidate, ConnectorInput, ConnectorScope, ConnectorView as Connector } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
@@ -77,6 +77,11 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
   const [env, setEnv] = useState<EntryDraft[]>((initial?.env ?? []).map((h) => ({ key: h.key, value: '', hasValue: h.hasValue })))
   const [auth, setAuth] = useState<ConnectorAuth>(initial?.auth ?? 'none')
   const [clientId, setClientId] = useState(initial?.oauth?.clientId ?? '')
+  // leer = gespeichertes Secret behalten; „clearSecret“ löscht es
+  const [clientSecret, setClientSecret] = useState('')
+  const [clearSecret, setClearSecret] = useState(false)
+  // Wie in Claude: Name und Adresse vorn, Anmeldung und Kopfzeilen unter „Erweiterte Einstellungen“
+  const [advanced, setAdvanced] = useState(!!initial && (initial.auth === 'oauth' || initial.headers.length > 0))
   const [scope, setScope] = useState<ConnectorScope>(initial?.scope ?? 'all')
   const [onlyIn, setOnlyIn] = useState<string[]>(initial?.onlyIn ?? [])
   const [busy, setBusy] = useState(false)
@@ -92,7 +97,8 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
       headers: web ? toInput(headers) : [],
       env: transport === 'stdio' ? toInput(env) : [],
       auth: transport === 'http' ? auth : 'none',
-      oauthClientId: transport === 'http' && auth === 'oauth' ? clientId.trim() || null : null
+      oauthClientId: transport === 'http' && auth === 'oauth' ? clientId.trim() || null : null,
+      oauthClientSecret: transport === 'http' && auth === 'oauth' && clientId.trim() ? (clientSecret.trim() ? clientSecret.trim() : clearSecret ? null : undefined) : null
     }
     setBusy(true)
     const saved = await act('hub.connectors.save', input)
@@ -145,7 +151,15 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
             <Field label="URL" hint={transport === 'sse' ? `${PRODUCT_NAME} verbindet sich selbst und reicht den Server an jede Harness weiter.` : undefined}>
               <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={transport === 'sse' ? 'https://mcp.example.com/sse' : 'https://mcp.example.com/mcp'} />
             </Field>
-            {transport === 'http' && (
+            <button
+              type="button"
+              aria-expanded={advanced}
+              onClick={() => setAdvanced((v) => !v)}
+              className="flex items-center gap-1 self-start rounded-md text-[13px] font-medium text-text2 hover:text-ink"
+            >
+              <ChevronRight size={14} className={cx('transition-transform', advanced && 'rotate-90')} /> Erweiterte Einstellungen
+            </button>
+            {advanced && transport === 'http' && (
               <>
                 <Field label="Anmeldung" hint={auth === 'oauth' ? 'Nach dem Speichern „Anmelden“ klicken – die Anmeldung läuft in deinem Browser.' : undefined}>
                   <Select
@@ -159,13 +173,36 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
                   />
                 </Field>
                 {auth === 'oauth' && (
-                  <Field label="Client-ID (optional)" hint="Nur nötig, wenn der Anbieter keine automatische Registrierung kennt. Weiterleitung dann: http://127.0.0.1:33418/callback">
-                    <input className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="leer = automatisch registrieren" />
-                  </Field>
+                  <div className="flex gap-3">
+                    <Field label="OAuth-Client-ID (optional)" hint="Nur nötig, wenn der Anbieter keine automatische Registrierung kennt. Weiterleitung dann: http://127.0.0.1:33418/callback">
+                      <input className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="leer = automatisch registrieren" />
+                    </Field>
+                    <Field
+                      label="OAuth-Client-Secret (optional)"
+                      hint={initial?.oauth?.hasClientSecret && !clearSecret ? 'Gespeichert – leer lassen, um es zu behalten.' : 'Nur für vertrauliche Clients; wird verschlüsselt gespeichert.'}
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          className={inputCls}
+                          value={clientSecret}
+                          disabled={!clientId.trim()}
+                          onChange={(e) => setClientSecret(e.target.value)}
+                          placeholder={initial?.oauth?.hasClientSecret && !clearSecret ? '••••••••' : clientId.trim() ? '' : 'erst Client-ID eintragen'}
+                        />
+                        {initial?.oauth?.hasClientSecret && !clearSecret && (
+                          <IconButton label="Gespeichertes Secret löschen" onClick={() => (setClearSecret(true), setClientSecret(''))}>
+                            <X size={14} />
+                          </IconButton>
+                        )}
+                      </div>
+                    </Field>
+                  </div>
                 )}
               </>
             )}
-            <EntryEditor label="Kopfzeilen" keyPlaceholder="Authorization" entries={headers} onChange={setHeaders} />
+            {advanced && <EntryEditor label="Kopfzeilen" keyPlaceholder="Authorization" entries={headers} onChange={setHeaders} />}
           </>
         ) : (
           <>

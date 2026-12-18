@@ -36,6 +36,8 @@ export interface LibraryConnector {
   auth: string
   /** Öffentliche Client-ID (OAuth), kein Geheimnis. */
   clientId: string | null
+  /** Zur Client-ID gab es ein Client-Secret (der Wert wandert nie; am Ziel neu eintragen). Fehlt bei älteren Quellen. */
+  clientSecret?: boolean
   scope: 'all' | 'only'
   disabledTools: string[]
   offHarnesses: string[]
@@ -252,6 +254,7 @@ export function exportLibrary(repo: Repo, projectId: string, threadIds: string[]
         masked,
         auth: r.auth === 'oauth' ? 'oauth' : 'none',
         clientId,
+        clientSecret: !!clientId && keysOf(r.id, 'client').length > 0,
         scope: r.scope === 'only' ? 'only' : 'all',
         disabledTools: list(r.disabled_tools),
         offHarnesses: list(r.off_harnesses),
@@ -369,7 +372,7 @@ export function importLibrary(
           now,
           now
         )
-        const note: ConnectorHandoffNote = { from: o.sourceDevice, at: now, headers: c.headerKeys, env: c.envKeys, masked: c.masked ?? [] }
+        const note: ConnectorHandoffNote = { from: o.sourceDevice, at: now, headers: c.headerKeys, env: c.envKeys, masked: [...(c.masked ?? []), ...(c.clientSecret ? ['OAuth-Client-Secret'] : [])] }
         repo.setSetting(connectorHandoffNoteKey(id), note)
         idByName.set(c.name, id)
         res.addedConnectors.push(c.name)

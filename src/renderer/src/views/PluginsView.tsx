@@ -131,7 +131,7 @@ function AddMarketplaceDialog({ onClose, onDone }: { onClose: () => void; onDone
         </>
       }
     >
-      <Field label="GitHub-Repo oder Git-Adresse" hint="z. B. anthropics/claude-plugins-official – nur öffentliche Repos, ohne Anmeldung">
+      <Field label="GitHub-Repo oder Git-Adresse" hint="z. B. anthropics/claude-plugins-official, eine https- oder SSH-Adresse (git@…). Private Repos gehen über deine Git-Anmeldung (z. B. gh auth login oder SSH-Schlüssel).">
         <input autoFocus className={inputCls} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && input.trim() && void add()} placeholder="besitzer/repo" />
       </Field>
     </Modal>

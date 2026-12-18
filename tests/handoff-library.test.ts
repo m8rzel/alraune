@@ -63,6 +63,7 @@ function addConnector(
   put.run(id, 'header', 'Authorization', 'GEHEIM-HEADER')
   put.run(id, 'env', 'API_KEY', 'GEHEIM-ENV')
   if (o.oauth) put.run(id, 'oauth', 'tokens', 'GEHEIM-TOKEN')
+  if (o.oauth) put.run(id, 'client', 'secret', 'GEHEIM-CLIENT-SECRET')
 }
 
 async function transfer(from: Device, to: Device, projectId: string, resumeThreadIds: string[] = []) {
@@ -136,6 +137,8 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(String(lokal.command)).toBe(join(B.home, 'bin', 'server'))
     expect(JSON.parse(String(lokal.args))).toEqual([join(B.home, 'cfg.json'), '--port', '3'])
     expect(JSON.parse(String(cons[0].auth_meta))).toEqual({ clientId: 'oeffentlich-123' })
+    // Client-Secret wandert nicht, der Hinweis nennt es aber
+    expect(setting(B, `connectors.handoffNote.${cons[0].id}`)).toMatchObject({ masked: ['OAuth-Client-Secret'] })
     expect(JSON.parse(String(cons[0].disabled_tools))).toEqual(['loeschen'])
     expect(B.repo.db.prepare('SELECT COUNT(*) AS n FROM hub_connector_secrets').get()).toEqual({ n: 0 })
     expect(setting(B, `connectors.handoffNote.${lokal.id}`)).toMatchObject({ from: 'A', headers: ['Authorization'], env: ['API_KEY'] })

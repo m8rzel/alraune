@@ -82,12 +82,22 @@ beforeAll(() => {
 })
 
 describe('Plugins', () => {
-  it('Quellen: nur öffentliche https-Adressen', () => {
+  it('Quellen: selbst eingetragene auch privat (https/SSH), Plugin-Quellen nur öffentlich, nie mit Zugangsdaten', () => {
     expect(parseMarketplaceInput('anthropics/claude-plugins-official')).toEqual({ source: 'github', repo: 'anthropics/claude-plugins-official' })
     expect(parseMarketplaceInput('https://github.com/a/b.git')).toEqual({ source: 'github', repo: 'a/b' })
-    expect(() => parseMarketplaceInput('git@github.com:a/b.git')).toThrow()
-    expect(() => gitUrlOf({ source: 'url', url: 'https://nutzer:geheim@example.com/r.git' })).toThrow()
-    expect(() => gitUrlOf({ source: 'url', url: 'file:///etc' })).toThrow()
+    // SSH-Adressen für eigene (private) Marktplätze
+    expect(parseMarketplaceInput('git@github.com:firma/intern.git')).toEqual({ source: 'url', url: 'git@github.com:firma/intern.git' })
+    expect(parseMarketplaceInput('ssh://git@git.example.com:2222/team/markt.git')).toEqual({ source: 'url', url: 'ssh://git@git.example.com:2222/team/markt.git' })
+    expect(gitUrlOf({ source: 'url', url: 'git@github.com:firma/intern.git' }, true)).toBe('git@github.com:firma/intern.git')
+    // … aber nie als Quelle eines Plugins aus einem fremden Katalog
+    expect(() => gitUrlOf({ source: 'url', url: 'git@github.com:firma/intern.git' })).toThrow(/öffentliche/)
+    // Zugangsdaten in der Adresse, fremde Transporte und Optionen als Host bleiben verboten
+    expect(() => parseMarketplaceInput('https://nutzer:geheim@example.com/r.git')).toThrow(/ohne Zugangsdaten/)
+    expect(() => gitUrlOf({ source: 'url', url: 'https://nutzer:geheim@example.com/r.git' }, true)).toThrow()
+    expect(() => gitUrlOf({ source: 'url', url: 'file:///etc' }, true)).toThrow()
+    expect(() => gitUrlOf({ source: 'url', url: 'ext::sh -c touch% /tmp/x' }, true)).toThrow()
+    expect(() => parseMarketplaceInput('git@-oProxyCommand=touch:x')).toThrow()
+    expect(() => parseMarketplaceInput('git@github.com:-u/x')).toThrow()
   })
 
   it('Marktplatz aus Claude übernehmen, Katalog lesen', () => {

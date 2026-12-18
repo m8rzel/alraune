@@ -2,7 +2,7 @@
 // Marktplätze (.claude-plugin/marketplace.json). Leitstand hält eigene Kopien unter <dataDir>/marketplaces und
 // <dataDir>/plugins und gibt aktive Plugins jedem Claude-Lauf per --plugin-dir mit. Skills aus Plugins bekommen auch die
 // übrigen Harnesses (über die Skill-Übersicht). Die Konfiguration von Claude Code wird nur gelesen, nie geschrieben.
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -95,42 +95,74 @@ function inside(root: string, p: string): boolean {
   return r === '' || (!r.startsWith('..') && !r.startsWith(sep) && !/^[A-Za-z]:/.test(r))
 }
 
-// ---------- Git (nur öffentliche https-Quellen, nie mit Anmeldung) ----------
+// ---------- Git ----------
+// Quellen, die du selbst einträgst (Marktplätze), dürfen privat sein: dann gilt deine vorhandene Git-Anmeldung
+// (Credential-Helfer bzw. SSH-Schlüssel), nie mit Dialog. Quellen, die ein Marktplatz für seine Plugins nennt, bleiben
+// öffentlich und ohne Anmeldung – ein fremder Katalog soll deine Zugangsdaten nicht benutzen können.
 
-export function gitUrlOf(src: Source): string {
+/** git@host:pfad oder ssh://… (nur mit Anmeldung, also nur für selbst eingetragene Quellen) */
+const SSH_URL_RE = /^(?:ssh:\/\/[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?\/[^\s]+|[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*:[^\s/-][^\s]*)$/
+
+export function gitUrlOf(src: Source, auth = false): string {
   const url = src.source === 'github' ? `https://github.com/${src.repo}.git` : src.source === 'local' ? '' : src.url
-  if (!/^https:\/\/[^\s@]+$/.test(url)) throw new Error('Nur öffentliche https-Adressen (ohne Zugangsdaten) werden unterstützt')
   if (src.source === 'github' && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(src.repo)) throw new Error('GitHub-Quelle bitte als „besitzer/repo“')
-  return url
+  if (/^https:\/\/[^\s@]+$/.test(url)) return url
+  if (auth && SSH_URL_RE.test(url) && !url.startsWith('-')) return url
+  throw new Error(auth ? 'Bitte „besitzer/repo“, eine https-Adresse (ohne Zugangsdaten) oder eine SSH-Adresse (git@…) angeben' : 'Nur öffentliche https-Adressen (ohne Zugangsdaten) werden unterstützt')
 }
 
-function git(args: string[], cwd?: string): Promise<void> {
+/** SSH ohne Rückfragen – aber nur, wenn du nicht selbst einen SSH-Befehl eingestellt hast (Umgebung oder core.sshCommand). */
+function batchSsh(): Record<string, string> {
+  if (process.env.GIT_SSH_COMMAND || process.env.GIT_SSH) return {}
+  try {
+    if (execFileSync('git', ['config', '--get', 'core.sshCommand'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()) return {}
+  } catch {
+    /* nicht gesetzt */
+  }
+  return { GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=20' }
+}
+
+function git(args: string[], cwd?: string, auth = false): Promise<void> {
+  // nie ein Dialog oder eine Passwortabfrage; nur https und ssh als Transport (kein ext::, file:// o. Ä.)
+  // Ohne Anmeldung nur https: sonst könnte ein „insteadOf“ in deiner gitconfig eine fremde https-Adresse auf SSH (mit
+  // deinem Schlüssel) umschreiben. Mit Anmeldung bleibt deine eigene SSH-Einrichtung (core.sshCommand, Agent) unangetastet.
+  const quiet = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ALLOW_PROTOCOL: auth ? 'https:ssh' : 'https' }
+  const env = auth ? { ...process.env, ...quiet, ...batchSsh() } : { ...process.env, ...quiet, GIT_ASKPASS: 'echo' }
   return new Promise((ok, fail) => {
-    execFile(
-      'git',
-      args,
-      // keine Anmeldedialoge, keine Zugangsdaten aus Helfern: nur öffentliche Repos
-      { cwd, timeout: GIT_TIMEOUT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'echo', GCM_INTERACTIVE: 'never' }, maxBuffer: 4 * 1024 * 1024 },
-      (err, _out, errOut) => (err ? fail(new Error(`git ${args[0]}: ${String(errOut || err.message).trim().split('\n').slice(-2).join(' ')}`)) : ok())
-    )
+    execFile('git', args, { cwd, timeout: GIT_TIMEOUT_MS, env, maxBuffer: 4 * 1024 * 1024 }, (err, _out, errOut) => {
+      if (!err) return ok()
+      const text = String(errOut || err.message).trim()
+      const denied = /Authentication failed|could not read Username|Permission denied|Repository not found|terminal prompts disabled|returned error: 40[134]/i.test(text)
+      if (auth && /Host key verification failed/i.test(text))
+        return fail(new Error('Der SSH-Server ist auf diesem Mac noch unbekannt. Verbinde dich einmal im Terminal (z. B. „ssh -T git@github.com“) und bestätige ihn, dann noch einmal versuchen.'))
+      fail(
+        new Error(
+          denied
+            ? auth
+              ? 'Kein Zugriff auf das Repo. Ist es privat, melde dich in Git an (z. B. „gh auth login“ oder ein SSH-Schlüssel) und versuche es noch einmal.'
+              : 'Kein Zugriff auf das Repo – Plugin-Quellen eines Marktplatzes müssen öffentlich sein.'
+            : `git ${args[0]}: ${text.split('\n').slice(-2).join(' ')}`
+        )
+      )
+    })
   })
 }
 
 /** Holt eine Quelle in einen frischen temporären Ordner (flach, ohne Verlauf) und gibt ihn zurück. */
-async function fetchSource(src: Source): Promise<string> {
-  const url = gitUrlOf(src)
+async function fetchSource(src: Source, auth = false): Promise<string> {
+  const url = gitUrlOf(src, auth)
   const tmp = mkdtempSync(join(tmpdir(), 'leitstand-git-'))
   const dest = join(tmp, 'repo')
   try {
     const ref = 'ref' in src ? src.ref : undefined
-    await git(['clone', '--depth', '1', '--quiet', '-c', 'credential.helper=', ...(ref ? ['--branch', ref] : []), '--', url, dest])
+    await git(['clone', '--depth', '1', '--quiet', ...(auth ? [] : ['-c', 'credential.helper=']), ...(ref ? ['--branch', ref] : []), '--', url, dest], undefined, auth)
     const sha = 'sha' in src ? src.sha?.toLowerCase() : undefined
     if (sha) {
       // fest angegebener Stand: genau diesen holen, sonst abbrechen (nie still den aktuellen nehmen)
       if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Angegebener Stand (sha) ist ungültig')
-      await git(['checkout', '--quiet', sha], dest).catch(async () => {
-        await git(['fetch', '--depth', '1', '--quiet', 'origin', sha], dest)
-        await git(['checkout', '--quiet', sha], dest)
+      await git(['checkout', '--quiet', sha], dest, auth).catch(async () => {
+        await git(['fetch', '--depth', '1', '--quiet', 'origin', sha], dest, auth)
+        await git(['checkout', '--quiet', sha], dest, auth)
       })
     }
     return dest
@@ -210,14 +242,15 @@ export function listMarketplaces(): MarketplaceView[] {
   return (db().prepare('SELECT * FROM hub_marketplaces ORDER BY name').all() as MarketRow[]).map(marketView)
 }
 
-/** „besitzer/repo“ oder https-Adresse eines Git-Repos. */
+/** „besitzer/repo“, https-Adresse oder SSH-Adresse (git@host:pfad) eines Git-Repos, öffentlich oder privat. */
 export function parseMarketplaceInput(input: string): Source {
   const s = input.trim().replace(/\/+$/, '')
   if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(s)) return { source: 'github', repo: s.replace(/\.git$/, '') }
   const gh = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(\.git)?$/.exec(s)
   if (gh) return { source: 'github', repo: gh[1] }
-  if (/^https:\/\/[^\s@]+$/.test(s)) return { source: 'url', url: s }
-  throw new Error('Bitte „besitzer/repo“ (GitHub) oder eine https-Adresse eines Git-Repos angeben')
+  if (/^https:\/\/[^\s@]+$/.test(s) || SSH_URL_RE.test(s)) return { source: 'url', url: s }
+  if (/^https:\/\/[^\s]*@/.test(s)) throw new Error('Bitte die Adresse ohne Zugangsdaten angeben – angemeldet wird über deine Git-Anmeldung')
+  throw new Error('Bitte „besitzer/repo“ (GitHub), eine https-Adresse oder eine SSH-Adresse (git@…) eines Git-Repos angeben')
 }
 
 function storeMarketplace(fromDir: string, src: Source, origin: string, replace = false): MarketplaceView {
@@ -245,7 +278,7 @@ function storeMarketplace(fromDir: string, src: Source, origin: string, replace 
 
 export async function addMarketplace(input: string): Promise<MarketplaceView> {
   const src = parseMarketplaceInput(input)
-  const repo = await fetchSource(src)
+  const repo = await fetchSource(src, true)
   try {
     return storeMarketplace(repo, src, 'hinzugefügt')
   } finally {
@@ -258,7 +291,8 @@ export async function updateMarketplace(name: string): Promise<MarketplaceView> 
   if (!r) throw new Error('Marktplatz nicht gefunden')
   const src = JSON.parse(r.source) as Source
   if (src.source === 'local') throw new Error('Dieser Marktplatz wurde lokal übernommen – zum Aktualisieren erneut übernehmen')
-  const repo = await fetchSource(src)
+  // selbst eingetragen bzw. aus Claude Code übernommen: mit deiner Git-Anmeldung
+  const repo = await fetchSource(src, true)
   try {
     const m = readMarketplace(repo)
     if (m && m.name !== name) throw new Error(`Das Repo heißt jetzt „${m.name}“ – bitte neu hinzufügen`)

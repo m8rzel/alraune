@@ -17,7 +17,7 @@ import { redact } from './redact'
 import { PRODUCT_NAME } from '@shared/brand'
 
 type Row = Record<string, any>
-type SecretKind = 'header' | 'env' | 'oauth'
+type SecretKind = 'header' | 'env' | 'oauth' | 'client'
 const db = () => getRepo().db
 const CHECK_TIMEOUT_MS = 15_000
 const RESERVED_NAMES = new Set(['leitstand'])
@@ -145,6 +145,7 @@ function oauthState(r: Row): ConnectorOAuthState {
     hasRefreshToken: !!m.hasRefreshToken,
     issuer: m.issuer ?? null,
     clientId: m.clientId ?? null,
+    hasClientSecret: !!m.clientId && !!db().prepare("SELECT 1 FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'client' AND key = 'secret'").get(r.id),
     redirectUrl: m.clientId ? oauthFixedRedirectUrl() : null,
     error: m.error ?? null
   }
@@ -301,6 +302,8 @@ export function saveConnector(input: ConnectorInput): ConnectorView {
   const auth: ConnectorAuth = input.transport !== 'http' ? 'none' : (input.auth ?? (prev?.auth as ConnectorAuth | undefined) ?? 'none')
   const clientId = input.oauthClientId === undefined ? undefined : input.oauthClientId?.trim() || null
   if (clientId && !/^[\x21-\x7e]{1,200}$/.test(clientId)) throw new Error('Ungültige Client-ID')
+  const clientSecret = input.oauthClientSecret === undefined ? undefined : input.oauthClientSecret?.trim() || null
+  if (clientSecret && !/^[\x21-\x7e]{1,500}$/.test(clientSecret)) throw new Error('Ungültiges Client-Secret')
   db().transaction(() => {
     if (id) {
       db()
@@ -326,6 +329,10 @@ export function saveConnector(input: ConnectorInput): ConnectorView {
     else if (clientChanged) db().prepare("DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'").run(id!)
     const meta: OAuthMeta = auth !== 'oauth' ? {} : urlChanged || clientChanged ? { clientId: clientId ?? prevMeta.clientId ?? null } : { ...prevMeta, ...(clientId !== undefined ? { clientId } : {}) }
     db().prepare('UPDATE hub_connectors SET auth = ?, auth_meta = ? WHERE id = ?').run(auth, JSON.stringify(meta), id!)
+    // Client-Secret gehört zur eigenen Client-ID: ohne sie (oder ohne OAuth) weg, sonst nur auf Wunsch ändern
+    if (auth !== 'oauth' || !meta.clientId) setConnectorSecret(id!, 'client', 'secret', null)
+    else if (clientSecret !== undefined) setConnectorSecret(id!, 'client', 'secret', clientSecret)
+    else if (clientChanged) setConnectorSecret(id!, 'client', 'secret', null)
   })()
   getRepo().addEvent('connector.saved', { connectorId: id, name, transport: input.transport })
   // Laufende Brücken-Sitzungen arbeiten noch mit den alten Werten: beenden, die Harness verbindet sich neu

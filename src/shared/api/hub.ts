@@ -613,6 +613,8 @@ export interface ConnectorOAuthState {
   issuer: string | null
   /** Eigene Client-ID (Server ohne dynamische Registrierung); sonst null. */
   clientId: string | null
+  /** Zur eigenen Client-ID ist ein Secret gespeichert (Wert nie sichtbar). */
+  hasClientSecret: boolean
   /** Weiterleitungs-Adresse für eine eigene Client-ID (zum Eintragen beim Anbieter). */
   redirectUrl: string | null
   /** Letzter Fehler (z. B. Auffrischen fehlgeschlagen → neu anmelden). */
@@ -731,6 +733,8 @@ export interface ConnectorInput {
   auth?: ConnectorAuth
   /** Nur OAuth: eigene Client-ID, falls der Server keine dynamische Registrierung anbietet (leer = dynamisch). */
   oauthClientId?: string | null
+  /** Nur OAuth mit eigener Client-ID: Client-Secret (vertrauliche Clients). undefined = behalten, null/leer = löschen. */
+  oauthClientSecret?: string | null
 }
 
 /** Datei unter .leitstand/artifacts/ im Arbeitsordner eines Threads (Ablage für Harnesses ohne Leitstand-Werkzeuge). */

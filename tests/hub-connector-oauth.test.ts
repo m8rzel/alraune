@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getRepo, initContext } from '../src/main/context'
-import { needsRefresh, refreshConnectorToken, refreshExpiringTokens, signInConnector, signOutConnector } from '../src/main/hub/connector-oauth'
+import { needsRefresh, probeChallenge, refreshConnectorToken, refreshExpiringTokens, signInConnector, signOutConnector } from '../src/main/hub/connector-oauth'
 import { checkConnector, getActiveConnectors, getConnector, probeMcpServer, saveConnector } from '../src/main/hub/connectors'
 
 const FIXTURE = resolve(__dirname, 'fixtures/echo-mcp.mjs')
@@ -179,5 +179,32 @@ describe('Connector-OAuth', () => {
     expect(new URL(opened).searchParams.get('client_id')).toBe('mein-client')
     expect(new URL(opened).searchParams.get('redirect_uri')).toBe('http://127.0.0.1:33418/callback')
     expect((await stats()).registrations).toBe(regBefore)
+  })
+
+  it('Reihenfolge nach Spezifikation: 401 mit WWW-Authenticate nennt die Metadaten; fremde http-Adressen zählen nicht', async () => {
+    const c = await probeChallenge(mcpUrl)
+    expect(c.resourceMetadataUrl?.href).toBe(`${base}/.well-known/oauth-protected-resource/mcp`)
+    const fake = (header: string) => (async () => new Response('{}', { status: 401, headers: { 'WWW-Authenticate': header } })) as unknown as typeof fetch
+    expect(await probeChallenge('https://mcp.example.com/mcp', fake('Bearer resource_metadata="http://boese.example/meta", scope="files:read files:write"'))).toEqual({ scope: 'files:read files:write' })
+    expect((await probeChallenge('https://mcp.example.com/mcp', fake('Bearer resource_metadata="https://auth.example.com/meta"'))).resourceMetadataUrl?.href).toBe('https://auth.example.com/meta')
+    expect(await probeChallenge('https://mcp.example.com/mcp', (async () => new Response('{}', { status: 200 })) as unknown as typeof fetch)).toEqual({})
+  })
+
+  it('Client-Secret zur eigenen Client-ID: verschlüsselt, nie sichtbar, fällt mit der Client-ID weg', () => {
+    const c = saveConnector({ name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'vertraulich', oauthClientSecret: 's3cr3t-wert' })
+    expect(c.oauth?.hasClientSecret).toBe(true)
+    expect(JSON.stringify(c)).not.toContain('s3cr3t-wert')
+    const enc = getRepo().db.prepare("SELECT value_enc FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'client'").get(c.id) as { value_enc: string }
+    expect(enc.value_enc).not.toContain('s3cr3t-wert')
+    // leer lassen = behalten
+    expect(saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'vertraulich' }).oauth?.hasClientSecret).toBe(true)
+    // andere Client-ID: altes Secret passt nicht mehr
+    expect(saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'anderer' }).oauth?.hasClientSecret).toBe(false)
+    saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'anderer', oauthClientSecret: 'zwei' })
+    // ausdrücklich löschen, ebenso ohne OAuth
+    expect(saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'anderer', oauthClientSecret: null }).oauth?.hasClientSecret).toBe(false)
+    saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'anderer', oauthClientSecret: 'drei' })
+    saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'none' })
+    expect(getRepo().db.prepare("SELECT 1 FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'client'").get(c.id)).toBeUndefined()
   })
 })
