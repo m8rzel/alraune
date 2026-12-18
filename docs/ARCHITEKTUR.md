@@ -199,8 +199,8 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
 ## Offene Aufräumpunkte
 
 - `src/renderer/src/components/phase2/ModelEffortPicker.tsx` ist seit f0f38e9 unbenutzt (ersetzt durch `components/composer/HarnessPicker.tsx`). Löschung offen, wartet auf Marcels Ja.
-- `src/renderer/src/components/LocationSettings.tsx` ist unbenutzt, seit Arbeitsort samt Prüfstatus in den Projekteinstellungen
-  (`components/project/ProjectSettingsDialog.tsx`, Bereich Umgebung) liegt. Löschung offen, wartet auf Marcels Ja.
+- `src/renderer/src/components/hub/PageComments.tsx` (`PageWithPins`) ist seit f8e2583 unbenutzt: alte HTML-Entwürfe öffnen
+  in der Bearbeitungsfläche (`DesignViewer` mit `asDraft`). Löschung offen, wartet auf Marcels Ja.
 
 ## Bibliothek gegen den Entwurf (docs/design/Library.dc.html)
 

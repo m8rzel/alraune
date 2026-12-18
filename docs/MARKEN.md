@@ -47,7 +47,7 @@ werden dürfen und welche Mindestabstände, Farben und Hinweise vorgeschrieben s
 
 Die App heißt **Alraune** (Entscheidung vom 18.12.2026; davor „Konrad“ ab 17.12.2026, ursprünglich „Leitstand“). Zeichen ist
 **K1**, der Knoten aus drei Schlaufen in der Originalfassung (Design-Canvas „Namen und Logos“, Seite
-„Knoten & Blende“, Wahl vom 18.12.2026). Layout und Bedienung orientieren sich weiter an claude.ai; ein
+„Knoten & Blende“, Wahl vom 18.12.2026, von Marcel am selben Tag als endgültig bestätigt). Layout und Bedienung orientieren sich weiter an claude.ai; ein
 Claude- oder Anthropic-Logo wird nicht als App-Identität verwendet.
 
 ### Zeichen K1
