@@ -83,7 +83,7 @@ import {
 } from './library-browse'
 import { artifactCardInfo } from './artifact-card'
 import { renderedThumbnail } from './thumbnail-render'
-import { downloadFileName, downloadToProjectFolder, writeDownload } from './download'
+import { downloadFileName, downloadToProjectFolder, projectZip, projectZipName, writeDownload } from './download'
 import { DOWNLOAD_FORMATS } from '@shared/download'
 import { getLibraryPrefs, importLocalLibraryPrefs, setLibraryFolder, setLibraryPin } from './library-prefs'
 import { deleteSchedule, listSchedules, runScheduleNow, saveSchedule, setScheduleEnabled } from './scheduler'
@@ -190,6 +190,15 @@ export function registerHubIpc(): void {
     const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
     if (res.canceled || !res.filePath) return null
     return writeDownload(id, format, res.filePath, opts?.version)
+  })
+  handle('hub.projects.downloadZip', async (projectId) => {
+    // Erst fragen, dann packen: ein abgebrochener Dialog kostet keine Arbeit
+    const win = BrowserWindow.getFocusedWindow()
+    const o: Electron.SaveDialogOptions = { title: 'Projekt als ZIP herunterladen', defaultPath: projectZipName(projectId), filters: [{ name: 'ZIP', extensions: ['zip'] }] }
+    const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
+    if (res.canceled || !res.filePath) return null
+    writeFileSync(res.filePath, projectZip(projectId).data)
+    return res.filePath
   })
   handle('hub.artifacts.copy', async (id) => {
     const p = clipboardPayload(id)

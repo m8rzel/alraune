@@ -924,6 +924,8 @@ export interface HubApi {
   'hub.artifacts.delete': (artifactId: string) => ArtifactDeleteResult
   /** Herunterladen in einem Format: Speichern-Dialog, oder mit toProjectFolder in den Ordner „Exporte“ des Projekts. null = abgebrochen. */
   'hub.artifacts.download': (artifactId: string, format: DownloadFormat | null, opts?: { version?: number; toProjectFolder?: boolean }) => string | null
+  /** Alle Artefakte eines Projekts als ein ZIP (Speichern-Dialog); null bei Abbruch. */
+  'hub.projects.downloadZip': (projectId: string) => string | null
   /** In die Zwischenablage: Text/HTML-Quelle, Bild oder Link. */
   'hub.artifacts.copy': (artifactId: string) => 'text' | 'image' | 'link'
   /** Aktuelle Versionsdatei im Finder zeigen (Links: Fehler). */

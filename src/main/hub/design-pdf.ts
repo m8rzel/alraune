@@ -37,8 +37,23 @@ export async function exportDesignPdf(artifactId: string, dest: string, version?
   }
 }
 
-/** Ein Board als PNG (in doppelter Auflösung, wenn der Bildschirm sie hat) */
-export async function exportBoardPng(artifactId: string, boardId: string, dest: string, version?: number): Promise<string> {
+/**
+ * Sichtbaren Bereich width×height (CSS-px) als PNG in genau scale-facher Auflösung. Die Seite rendert dafür mit
+ * devicePixelRatio = scale; capturePage liefert je nach Bildschirm (Retina oder nicht) eine andere Größe, deshalb wird
+ * am Ende auf die Zielgröße gebracht – so ist 1× immer 1× und 2× immer 2×, auf jedem Gerät.
+ */
+export async function capturePng(win: BrowserWindow, width: number, height: number, scale: 1 | 2): Promise<Buffer> {
+  win.webContents.enableDeviceEmulation({ screenPosition: 'desktop', screenSize: { width, height }, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: scale, viewSize: { width, height }, scale: 1 })
+  await win.webContents.executeJavaScript('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 120))))').catch(() => undefined)
+  const img = await win.webContents.capturePage({ x: 0, y: 0, width, height })
+  if (img.isEmpty()) throw new Error('Die Seite ließ sich nicht abbilden')
+  const want = { width: Math.round(width * scale), height: Math.round(height * scale) }
+  const got = img.getSize()
+  return got.width === want.width && got.height === want.height ? img.toPNG() : img.resize({ ...want, quality: 'best' }).toPNG()
+}
+
+/** Ein Board als PNG, standardmäßig in doppelter Auflösung */
+export async function exportBoardPng(artifactId: string, boardId: string, dest: string, version?: number, scale: 1 | 2 = 2): Promise<string> {
   const { version: v, boards } = designPrintBoards(artifactId, version)
   const b = boards.find((x) => x.id === boardId)
   if (!b) throw new Error(`Board „${boardId}“ gibt es nicht`)
@@ -67,9 +82,7 @@ export async function exportBoardPng(artifactId: string, boardId: string, dest: 
     } finally {
       clearTimeout(timer)
     }
-    const img = await win.webContents.capturePage({ x: 0, y: 0, width, height })
-    if (img.isEmpty()) throw new Error('Board ließ sich nicht abbilden')
-    writeFileSync(dest, img.toPNG())
+    writeFileSync(dest, await capturePng(win, width, height, scale))
     return dest
   } finally {
     win.destroy()

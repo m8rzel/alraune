@@ -1,7 +1,7 @@
 // Herunterladen: welche Formate es je Artefakt-Art gibt (eine Liste für Menüs, IPC und das Harness-Werkzeug)
 import type { Artifact } from './types'
 
-export type DownloadFormat = 'html' | 'zip' | 'pdf' | 'png' | 'md' | 'original'
+export type DownloadFormat = 'html' | 'zip' | 'pdf' | 'png' | 'png2x' | 'md' | 'original'
 
 export interface DownloadOption {
   format: DownloadFormat
@@ -10,7 +10,7 @@ export interface DownloadOption {
   ext: string
 }
 
-export const DOWNLOAD_FORMATS: readonly DownloadFormat[] = ['html', 'zip', 'pdf', 'png', 'md', 'original']
+export const DOWNLOAD_FORMATS: readonly DownloadFormat[] = ['html', 'zip', 'pdf', 'png', 'png2x', 'md', 'original']
 
 export function downloadOptions(kind: Artifact['kind'], isDesign: boolean): DownloadOption[] {
   if (isDesign)
@@ -18,14 +18,16 @@ export function downloadOptions(kind: Artifact['kind'], isDesign: boolean): Down
       { format: 'html', label: 'HTML-Datei', description: 'Eine Datei mit allen Boards, Pfeiltasten blättern', ext: 'html' },
       { format: 'zip', label: 'ZIP mit allem', description: 'Quelldateien, Bilder, index.html und README', ext: 'zip' },
       { format: 'pdf', label: 'PDF', description: 'Ein Board je Seite', ext: 'pdf' },
-      { format: 'png', label: 'PNG', description: 'Jedes Board als Bild, zusammen in einem ZIP', ext: 'zip' }
+      { format: 'png', label: 'PNG (1×)', description: 'Jedes Board als Bild in Originalgröße, zusammen in einem ZIP', ext: 'zip' },
+      { format: 'png2x', label: 'PNG (2×)', description: 'Doppelte Auflösung, scharf auf Retina-Bildschirmen', ext: 'zip' }
     ]
   if (kind === 'html')
     return [
       { format: 'html', label: 'HTML-Datei', description: 'Eine Datei, eigene Bilder und Stile eingebettet', ext: 'html' },
       { format: 'zip', label: 'ZIP mit allem', description: 'Seite mit allen Dateien und README', ext: 'zip' },
       { format: 'pdf', label: 'PDF', description: 'Die Seite zum Drucken', ext: 'pdf' },
-      { format: 'png', label: 'PNG', description: 'Die ganze Seite als Bild', ext: 'png' }
+      { format: 'png', label: 'PNG (1×)', description: 'Die ganze Seite als Bild, 1280 px breit', ext: 'png' },
+      { format: 'png2x', label: 'PNG (2×)', description: 'Doppelte Auflösung, 2560 px breit', ext: 'png' }
     ]
   if (kind === 'markdown')
     return [

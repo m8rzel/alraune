@@ -11,12 +11,13 @@ const ICON: Record<DownloadFormat, React.ReactNode> = {
   zip: <FileArchive size={14} />,
   pdf: <FileText size={14} />,
   png: <FileImage size={14} />,
+  png2x: <FileImage size={14} />,
   md: <FileText size={14} />,
   original: <FileIcon size={14} />
 }
 
 export async function downloadArtifact(id: string, format: DownloadFormat | null, opts: { version?: number; toProjectFolder?: boolean } = {}): Promise<void> {
-  if (format === 'pdf' || format === 'png') toast.info('Wird vorbereitet …')
+  if (format === 'pdf' || format === 'png' || format === 'png2x') toast.info('Wird vorbereitet …')
   try {
     const path = await invoke('hub.artifacts.download', id, format, opts)
     if (path) toast.success(opts.toProjectFolder ? `Im Projektordner abgelegt: Exporte/${path.split('/').pop()}` : 'Heruntergeladen')

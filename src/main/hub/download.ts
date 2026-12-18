@@ -13,7 +13,7 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { ARTIFACT_SCHEME } from '../artifact-protocol'
 import { getCtx, getRepo } from '../context'
 import { designExportBase, readDesign } from './design'
-import { exportBoardPng, exportDesignPdf } from './design-pdf'
+import { capturePng, exportBoardPng, exportDesignPdf } from './design-pdf'
 import { designDirOf, getVersionPath } from './library'
 import { exportArtifact } from './library-browse'
 import { buildZip } from './zip'
@@ -247,7 +247,11 @@ function walkFiles(dir: string): { rel: string; data: Buffer }[] {
 }
 
 function zipAll(a: Artifact, version: number): Buffer {
-  const base = designExportBase(a.title)
+  return buildZip(zipEntries(a, version, designExportBase(a.title)))
+}
+
+/** Einträge für das ZIP eines Artefakts unter dem Ordner base (auch für das ZIP eines ganzen Projekts). */
+function zipEntries(a: Artifact, version: number, base: string): { name: string; data: Buffer }[] {
   const { dir, main } = versionFiles(a, version)
   const design = !!designDirOf(a.kind, getVersionPath(a.id, version))
   // Die eigene Übersichtsseite des Designs bzw. die erzeugte Markdown-Seite ersetzt eine eigenständige index.html
@@ -267,7 +271,62 @@ function zipAll(a: Artifact, version: number): Buffer {
     extra = `${basename(main)} im Browser öffnen. Alle Dateien liegen daneben, die Seite braucht die App nicht.`
   }
   entries.push({ name: `${base}/README.md`, data: Buffer.from(readme(a, version, [...names, 'README.md'].sort(), extra)) })
-  return buildZip(entries)
+  return entries
+}
+
+/** Dateiname des Projekt-ZIPs (für den Speichern-Dialog, bevor gepackt wird). */
+export function projectZipName(projectId: string): string {
+  const project = getRepo().getProject(projectId)
+  if (!project) throw new Error('Projekt nicht gefunden')
+  return `${designExportBase(project.name)}.zip`
+}
+
+/**
+ * Alle Artefakte eines Projekts (jeweils aktueller Stand) in einem ZIP: je Artefakt ein Ordner wie beim einzelnen ZIP,
+ * Dateien und Bilder als Original, Links in der README. Höchstens 200 MB.
+ */
+export function projectZip(projectId: string): { name: string; data: Buffer } {
+  const repo = getRepo()
+  const project = repo.getProject(projectId)
+  if (!project) throw new Error('Projekt nicht gefunden')
+  const root = designExportBase(project.name)
+  const entries: { name: string; data: Buffer }[] = []
+  const used = new Set<string>(['readme.md'])
+  const listed: string[] = []
+  const missing: string[] = []
+  const links: string[] = []
+  let total = 0
+  for (const a of repo.listArtifacts(projectId)) {
+    if (a.kind === 'link') {
+      links.push(`- ${a.title}: ${a.path}`)
+      continue
+    }
+    let dir = designExportBase(a.title)
+    for (let n = 2; used.has(dir.toLowerCase()); n++) dir = `${designExportBase(a.title)} ${n}`
+    let part: { name: string; data: Buffer }[]
+    try {
+      const design = !!designDirOf(a.kind, getVersionPath(a.id, a.version))
+      if (a.kind === 'html' || a.kind === 'markdown' || design) part = zipEntries(a, a.version, `${root}/${dir}`)
+      else {
+        const { main } = versionFiles(a, a.version)
+        part = [{ name: `${root}/${dir}/${basename(main)}`, data: readFileSync(main) }]
+      }
+    } catch (err) {
+      // Ein Artefakt, das sich nicht packen lässt, hält das ganze ZIP nicht auf – es steht mit Grund in der README unter „Fehlt“
+      missing.push(`- ${a.title} (v${a.version}): ${(err as Error).message}`)
+      continue
+    }
+    used.add(dir.toLowerCase())
+    total += part.reduce((n, e) => n + e.data.length, 0)
+    if (total > MAX_TOTAL) throw new Error('Das Projekt ist zu groß für ein ZIP (über 200 MB)')
+    entries.push(...part)
+    listed.push(`- ${dir}/ – ${a.title} (v${a.version})`)
+  }
+  if (!listed.length && !links.length) throw new Error(missing.length ? 'Die Dateien der Artefakte dieses Projekts fehlen' : 'Das Projekt hat noch keine Artefakte')
+  const date = new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' })
+  const readmeText = [`# ${project.name}`, '', `Alle Artefakte, exportiert aus ${PRODUCT_NAME} am ${date} (jeweils der aktuelle Stand).`, '', '## Artefakte', '', ...listed, ...(links.length ? ['', '## Links', '', ...links] : []), ...(missing.length ? ['', '## Fehlt', '', ...missing] : []), ''].join('\n')
+  entries.push({ name: `${root}/README.md`, data: Buffer.from(readmeText) })
+  return { name: `${root}.zip`, data: buildZip(entries) }
 }
 
 /** Seite in einem versteckten Fenster laden (Sandbox, keine Navigation, keine Fenster). */
@@ -304,18 +363,18 @@ async function pagePdf(a: Artifact, version: number): Promise<Buffer> {
   return withPage(a, version, 1200, 900, (win) => win.webContents.printToPDF({ printBackground: true, margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 } }))
 }
 
-async function pagePng(a: Artifact, version: number): Promise<Buffer> {
+async function pagePng(a: Artifact, version: number, scale: 1 | 2): Promise<Buffer> {
   return withPage(a, version, 1280, 900, async (win) => {
     const h = Number(await win.webContents.executeJavaScript('Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)').catch(() => 900))
-    const height = Math.max(400, Math.min(16000, Math.round(h) || 900))
+    // Bildhöhe in Pixeln bleibt unter 16 000 (Grenze der Bildfläche)
+    const height = Math.max(400, Math.min(Math.floor(16000 / scale), Math.round(h) || 900))
     win.setContentSize(1280, height)
     await new Promise((r) => setTimeout(r, 400))
-    const img = await win.webContents.capturePage({ x: 0, y: 0, width: 1280, height })
-    return img.toPNG()
+    return capturePng(win, 1280, height, scale)
   })
 }
 
-async function designPngs(a: Artifact, version: number): Promise<Buffer> {
+async function designPngs(a: Artifact, version: number, scale: 1 | 2): Promise<Buffer> {
   const d = readDesign(a.id, version)
   const tmp = mkdtempSync(join(tmpdir(), 'alraune-png-'))
   try {
@@ -324,7 +383,7 @@ async function designPngs(a: Artifact, version: number): Promise<Buffer> {
     const used = new Set<string>()
     for (const [i, b] of d.manifest.boards.entries()) {
       const file = join(tmp, `${i}.png`)
-      await exportBoardPng(a.id, b.id, file, version)
+      await exportBoardPng(a.id, b.id, file, version, scale)
       let name = `${String(i + 1).padStart(2, '0')} ${designExportBase(b.name)}`
       while (used.has(name)) name += ' 2'
       used.add(name)
@@ -356,8 +415,11 @@ export async function writeDownload(artifactId: string, format: DownloadFormat, 
       else writeFileSync(dest, await pagePdf(a, v))
       break
     case 'png':
-      writeFileSync(dest, design ? await designPngs(a, v) : await pagePng(a, v))
+    case 'png2x': {
+      const scale = format === 'png2x' ? 2 : 1
+      writeFileSync(dest, design ? await designPngs(a, v, scale) : await pagePng(a, v, scale))
       break
+    }
     case 'md':
       writeFileSync(dest, markdownSource(versionFiles(a, v).dir)) // die Quelle selbst, ungekürzt
       break
@@ -378,7 +440,7 @@ export function downloadFileName(artifactId: string, format: DownloadFormat, ver
     const ext = extname(getVersionPath(a.id, v))
     return downloadBaseName(a, v) + ext
   }
-  const suffix = format === 'png' && opt?.ext === 'zip' ? ' (PNG)' : ''
+  const suffix = format === 'png2x' ? (opt?.ext === 'zip' ? ' (PNG @2x)' : '@2x') : format === 'png' && opt?.ext === 'zip' ? ' (PNG)' : ''
   return `${downloadBaseName(a, v)}${suffix}.${opt?.ext ?? format}`
 }
 

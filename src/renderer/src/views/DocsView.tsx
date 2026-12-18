@@ -11,6 +11,7 @@ import { agoShort, cx } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { keysOf } from '../lib/shortcuts'
+import { keyBelongsElsewhere } from '../lib/keys'
 import { confirmDialog, Select } from '../components/controls'
 
 type Side = 'comments' | 'versions'
@@ -361,6 +362,21 @@ export function DocsView() {
     if (list.some((d) => d.id === focus.id)) setDocId(focus.id)
     clearFocus()
   }, [focus, projectId, docs.data, docs.loading, list, clearFocus])
+
+  // ← / → blättert zum vorigen/nächsten Doc der Liste (wie in Folien), solange kein Textfeld den Fokus hat
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.shiftKey || keyBelongsElsewhere(e) || list.length < 2) return
+      const i = list.findIndex((d) => d.id === docId)
+      const next = list[Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))]
+      if (!next || next.id === docId) return
+      e.preventDefault()
+      setDocId(next.id)
+      setLocal(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [list, docId])
 
   const create = async () => {
     const d = await act('hub.docs.create', projectId, 'Neues Doc')

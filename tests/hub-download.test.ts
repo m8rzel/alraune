@@ -1,13 +1,14 @@
 // Herunterladen: eigenständige HTML-Datei, ZIP mit allem, Projektordner – ohne interne Kennungen, Pfade oder Alraune-Verweise
-import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
-import { downloadFileName, downloadToProjectFolder, inlineHtml, selfContainedHtml, writeDownload } from '../src/main/hub/download'
+import { downloadFileName, downloadToProjectFolder, inlineHtml, projectZip, selfContainedHtml, writeDownload } from '../src/main/hub/download'
 import { createDesignForTool, exportArtifactForTool, publishArtifact } from '../src/main/mcp/tools'
 import { downloadOptions } from '../src/shared/download'
+import { getVersionPath } from '../src/main/hub/library'
 
 let projectId: string
 let folder: string
@@ -23,7 +24,8 @@ const unzipList = (file: string) => execFileSync('unzip', ['-Z1', file], { encod
 
 describe('Herunterladen', () => {
   it('Formate je Art', () => {
-    expect(downloadOptions('html', true).map((o) => o.format)).toEqual(['html', 'zip', 'pdf', 'png'])
+    expect(downloadOptions('html', true).map((o) => o.format)).toEqual(['html', 'zip', 'pdf', 'png', 'png2x'])
+    expect(downloadOptions('html', false).map((o) => o.format)).toContain('png2x')
     expect(downloadOptions('markdown', false).map((o) => o.format)).toContain('md')
     expect(downloadOptions('link', false)).toEqual([])
     expect(downloadOptions('image', false).map((o) => o.format)).toEqual(['original'])
@@ -100,5 +102,31 @@ describe('Herunterladen', () => {
     await expect(writeDownload(a.id, 'png', join(folder, 'x.png'))).rejects.toThrow(/Format/)
     const other = getRepo().createProject({ name: 'Anderes', path: folder }).id
     await expect(exportArtifactForTool(other, a.id)).rejects.toThrow(/gibt es in diesem Projekt nicht/)
+  })
+
+  it('Ganzes Projekt als ZIP: je Artefakt ein Ordner, gleiche Titel getrennt, README mit Übersicht', () => {
+    const pid = getRepo().createProject({ name: 'Website', path: folder }).id
+    publishArtifact({ projectId: pid, threadId: null }, { title: 'Notiz', markdown: '# A' })
+    publishArtifact({ projectId: pid, threadId: null }, { title: 'Notiz', markdown: '# B' })
+    const d = createDesignForTool({ projectId: pid, threadId: null }, { title: 'Shop', boards: [{ name: 'Start', html: '<h1>S</h1>' }] })
+    const { name, data } = projectZip(pid)
+    expect(name).toBe('Website.zip')
+    const zip = join(folder, name)
+    writeFileSync(zip, data)
+    const names = unzipList(zip)
+    expect(names).toContain('Website/README.md')
+    expect(names).toContain('Website/Notiz/index.md')
+    expect(names).toContain('Website/Notiz 2/index.md')
+    expect(names).toContain('Website/Shop/boards/start.html')
+    const readme = execFileSync('unzip', ['-p', zip, 'Website/README.md'], { encoding: 'utf8' })
+    expect(readme).toContain('Shop/ – Shop (v1)')
+    expect(readme).not.toContain(d.id)
+    expect(() => projectZip(getRepo().createProject({ name: 'Leer', path: folder }).id)).toThrow(/noch keine Artefakte/)
+    // Fehlende Dateien eines Artefakts: das ZIP entsteht trotzdem, die README nennt es
+    const kaputt = publishArtifact({ projectId: pid, threadId: null }, { title: 'Weg', markdown: '# W' })
+    rmSync(join(getCtx().dataDir, 'artifacts', getVersionPath(kaputt.id, 1)), { force: true })
+    writeFileSync(zip, projectZip(pid).data)
+    expect(execFileSync('unzip', ['-p', zip, 'Website/README.md'], { encoding: 'utf8' })).toContain('## Fehlt')
+    expect(downloadFileName(d.id, 'png2x')).toBe('Shop (PNG @2x).zip')
   })
 })

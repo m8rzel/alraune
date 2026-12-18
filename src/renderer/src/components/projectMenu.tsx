@@ -1,5 +1,5 @@
 // Gemeinsames Projektmenü (Rechtsklick, „···“ in Seitenleiste, Karten und Projektkopf) mit Kürzeln wie claude.ai.
-import { Archive, ArchiveRestore, Eye, EyeOff, FolderOpen, ListOrdered, Pencil, Pin, PinOff, Settings, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Download, Eye, EyeOff, FolderOpen, ListOrdered, Pencil, Pin, PinOff, Settings, Trash2 } from 'lucide-react'
 import type { Project } from '@shared/types'
 import { act, invoke } from '../lib/api'
 import { getPref, PREF, setPref } from '../lib/prefs'
@@ -69,6 +69,11 @@ export function projectMenuItems(p: Project, ctx: Ctx): MenuEntry[] {
       label: 'Im Finder zeigen',
       icon: <FolderOpen size={15} />,
       onSelect: () => void invoke('ui.openFolder', p.path).then((ok) => !ok && toast.error('Ordner nicht gefunden: ' + p.path))
+    },
+    {
+      label: 'Als ZIP herunterladen',
+      icon: <Download size={15} />,
+      onSelect: () => void act('hub.projects.downloadZip', p.id).then((path) => path && toast.success('Alle Artefakte des Projekts als ZIP gespeichert'))
     },
     {
       label: p.archived ? 'Wiederherstellen' : 'Archivieren',
