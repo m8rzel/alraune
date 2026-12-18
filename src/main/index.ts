@@ -1,5 +1,6 @@
 import { app, BrowserWindow, nativeTheme, shell } from 'electron'
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { UI_EVENT_CHANNEL } from '@shared/ipc'
@@ -118,8 +119,16 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(async () => {
-  // Ungepackt (Entwicklung, Test-Instanz) zeigt das Dock sonst das Electron-Symbol
-  if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png'))
+  // Ungepackt (Entwicklung) zeigt das Dock sonst das Electron-Symbol. Fehlt das Bild (z. B. nur out/ kopiert),
+  // darf das den Start nie aufhalten – ein Fehler hier bräche sonst den ganzen whenReady-Block ab.
+  const devIcon = join(__dirname, '../../build/icon.png')
+  if (!app.isPackaged && !IS_TEST_INSTANCE && process.platform === 'darwin' && existsSync(devIcon)) {
+    try {
+      app.dock?.setIcon(devIcon)
+    } catch (err) {
+      console.warn('[app] Dock-Symbol:', (err as Error).message)
+    }
+  }
   // Test-Instanz: kein Dock-Symbol, holt die App nicht in den Vordergrund
   if (IS_TEST_INSTANCE && process.platform === 'darwin') app.setActivationPolicy('accessory')
   nativeTheme.themeSource = 'light'
