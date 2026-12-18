@@ -13,7 +13,7 @@ import { Button, IconButton, Spinner, Switch, inputCls } from '../ui'
 import { WordCheck, WordGrid, WordsInput, cleanWords, wordsReady } from '../sync/RecoveryWords'
 import { NeedsSetup, SafetyStatus, SettingsRow } from './parts'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
-import { LEAVE_ORG_BLOCKED, ORG_ROLE_LABELS, dateText, isOrgAdmin, moveErrorText } from './shareModel'
+import { HARNESS_POLICY_HINT, LEAVE_ORG_BLOCKED, ORG_ROLE_LABELS, dateText, isOrgAdmin, moveErrorText } from './shareModel'
 
 const INVITE_ROLES: OrgRole[] = ['member', 'admin']
 const roleOptions = INVITE_ROLES.map((r) => ({ value: r, label: ORG_ROLE_LABELS[r] }))
@@ -503,9 +503,7 @@ function AllowedHarnesses({ o, admin, busy, setBusy, onChanged }: { o: OrgDetail
       <div className="flex items-start gap-3">
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="text-[14px]">Alle Harnesses erlaubt</span>
-          <span className="text-[12.5px] leading-snug text-muted">
-            Aus: Projekte der Organisation laufen nur mit den angehakten Harnesses – auf allen Geräten der Mitglieder.
-          </span>
+          <span className="text-[12.5px] leading-snug text-muted">{HARNESS_POLICY_HINT}</span>
         </span>
         <Switch checked={list === null} label="Alle Harnesses erlaubt" disabled={disabled} onChange={(on) => void save(on ? null : [...HARNESS_IDS])} />
       </div>
@@ -538,7 +536,7 @@ type RecoveryView =
   | { kind: 'parts'; words: string[]; parts: OrgRecoveryPart[] }
   | { kind: 'check'; back: RecoveryView; part: number | null }
   | { kind: 'restore' }
-  | { kind: 'restored'; words: string[] }
+  | { kind: 'restored'; words: string[]; regained: { spaces: number; projects: number } }
 
 const PART_COUNT = 3
 
@@ -563,7 +561,8 @@ function Recovery({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
   if (view.kind === 'idle')
     return (
       <div className="flex flex-col items-start gap-2">
-        <span className={cx('text-[13.5px]', o.hasRecovery ? 'text-ok' : 'text-text2')}>{o.hasRecovery ? 'Eingerichtet.' : 'Noch nicht eingerichtet.'}</span>
+        <span className={cx('text-[13.5px]', o.hasRecovery ? (o.recoveryProblem ? 'text-text2' : 'text-ok') : 'text-text2')}>{o.hasRecovery ? 'Eingerichtet.' : 'Noch nicht eingerichtet.'}</span>
+        {o.recoveryProblem && <p className="rounded-lg bg-danger-bg px-3 py-2 text-[12.5px] leading-relaxed text-danger">{o.recoveryProblem}</p>}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant={o.hasRecovery ? 'secondary' : 'primary'} onClick={() => void start()}>
             <KeyRound size={13} /> {o.hasRecovery ? 'Neu einrichten' : 'Notfall-Zugang einrichten'}
@@ -594,15 +593,34 @@ function Recovery({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
       />
     )
 
-  if (view.kind === 'restore') return <RestoreFromParts o={o} onDone={(words) => setView({ kind: 'restored', words })} onBack={() => setView({ kind: 'idle' })} />
+  if (view.kind === 'restore')
+    return (
+      <RestoreFromParts
+        o={o}
+        onDone={(r) => {
+          setView({ kind: 'restored', words: r.words, regained: r.regained })
+          onChanged()
+        }}
+        onBack={() => setView({ kind: 'idle' })}
+      />
+    )
 
   if (view.kind === 'restored')
     return (
       <div className="flex flex-col gap-3">
-        <span className="text-[13.5px] text-ok">Die Teile passen zum Notfall-Zugang dieser Organisation. Das sind die 24 Notfall-Wörter:</span>
+        <span className="text-[13.5px] font-medium text-ok">Zugriff wiederhergestellt.</span>
+        <ul className="list-disc pl-5 text-[13px] leading-relaxed text-text2">
+          <li>
+            Dein Konto hat wieder die Schlüssel für {view.regained.spaces === 1 ? 'einen Bereich' : `${view.regained.spaces} Bereiche`} der Organisation
+            {view.regained.projects > 0 ? ` – ${view.regained.projects === 1 ? 'ein Projekt ist' : `${view.regained.projects} Projekte sind`} wieder lesbar und werden abgeglichen.` : '.'}
+          </li>
+          <li>Wartende Mitglieder bekommen ihre Schlüssel jetzt von diesem Gerät (bei bestätigtem Sicherheitscode).</li>
+          <li>Du kannst wieder Mitglieder entfernen, Teams anlegen und Schlüssel wechseln.</li>
+        </ul>
+        <span className="text-[13px] text-text2">Zur Kontrolle die 24 Notfall-Wörter, aus den Teilen zusammengesetzt:</span>
         <WordGrid words={view.words} />
         <p className="rounded-lg bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-text2">
-          Die Wörter werden nirgends gespeichert. Wer sie hat, kommt an alle Projekte der Organisation.
+          Die Wörter werden nirgends gespeichert. Wer sie hat, kommt an alle Projekte der Organisation. Waren Teile in falschen Händen, richte der Besitzer den Notfall-Zugang neu ein.
         </p>
         <Button className="self-start" onClick={() => setView({ kind: 'idle' })}>
           Fertig
@@ -667,7 +685,7 @@ function Recovery({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
   )
 }
 
-function RestoreFromParts({ o, onDone, onBack }: { o: OrgDetail; onDone: (words: string[]) => void; onBack: () => void }) {
+function RestoreFromParts({ o, onDone, onBack }: { o: OrgDetail; onDone: (r: { words: string[]; regained: { spaces: number; projects: number } }) => void; onBack: () => void }) {
   const call = useShareAct()
   const [parts, setParts] = useState([
     { tag: '', words: '' },
@@ -686,11 +704,13 @@ function RestoreFromParts({ o, onDone, onBack }: { o: OrgDetail; onDone: (words:
         setBusy(false)
         if (r) {
           setParts(parts.map(() => ({ tag: '', words: '' })))
-          onDone(r.words)
+          onDone(r)
         }
       }}
     >
-      <span className="text-[13.5px] leading-relaxed text-text2">Trag zwei beliebige der {PART_COUNT} Teile ein – je Kennziffer und 24 Wörter.</span>
+      <span className="text-[13.5px] leading-relaxed text-text2">
+        Trag zwei beliebige der {PART_COUNT} Teile ein – je Kennziffer und 24 Wörter. Danach hat dein Konto wieder die Schlüssel der Organisation, auch wenn kein anderes Admin-Gerät mehr da ist.
+      </span>
       {parts.map((p, i) => (
         <div key={i} className="flex flex-col gap-2 rounded-xl border border-line2 p-3">
           <label className="flex items-center gap-2 text-[13px]">

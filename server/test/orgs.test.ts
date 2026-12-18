@@ -1,6 +1,6 @@
 // Organisationen (Phase 4): Einladungen, Mitglieder, Teams, Richtlinien, Notfall-Zugang – SQLite und Postgres.
 import { randomBytes } from 'node:crypto'
-import { deriveIdentity, linkKey, newKey, publicIdentity, sealForPerson, sealLink, unb64 } from '@alraune/protocol'
+import { deriveIdentity, endorseRecovery, linkKey, newKey, openForPerson, publicIdentity, sealForPerson, sealLink, signGrant, signRecoveryClaim, unb64 } from '@alraune/protocol'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { harness, PG_URL, type Harness } from './helpers'
 import { grantFor, person, requester, rid, sharedSpace, target, type Person } from './share-helpers'
@@ -340,13 +340,18 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     await join(anna, orgId, ben, 'admin')
     const rec = await deriveIdentity(randomBytes(32))
     const recPub = await publicIdentity(rec)
-    expect((await req(ben.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub })).statusCode).toBe(403)
-    expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: { ...recPub, id: 'falsch' } })).statusCode).toBe(400)
-    const r = await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub })
+    const endorsement = await endorseRecovery(anna.id, orgId, recPub)
+    expect((await req(ben.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub, endorsement: await endorseRecovery(ben.id, orgId, recPub) })).statusCode).toBe(403)
+    expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: { ...recPub, id: 'falsch' }, endorsement })).statusCode).toBe(400)
+    // ohne, mit fremder oder für eine andere Organisation ausgestellter Signatur: abgelehnt
+    expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub })).statusCode).toBe(400)
+    expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub, endorsement: await endorseRecovery(ben.id, orgId, recPub) })).statusCode).toBe(403)
+    expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub, endorsement: await endorseRecovery(anna.id, 'andere-org', recPub) })).statusCode).toBe(400)
+    const r = await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub, endorsement })
     expect(r.statusCode).toBe(200)
     const account = r.json().account as string
     expect(account).toBe(`org-recovery:${orgId}`)
-    expect((await req(anna.s, 'GET', `/v1/orgs/${orgId}`)).json().hasRecovery).toBe(true)
+    expect((await req(anna.s, 'GET', `/v1/orgs/${orgId}`)).json()).toMatchObject({ hasRecovery: true, recovery: { identity: recPub, endorsement } })
     const recTarget = { account, boxPublic: recPub.boxPublic }
     const g = await grantFor(anna.id, space, recTarget, 'admin', 1, key)
     expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, g)).statusCode).toBe(201)
@@ -358,13 +363,62 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     // per E-Mail nicht auffindbar
     expect((await req(anna.s, 'GET', `/v1/accounts/lookup?email=${encodeURIComponent(account)}`)).statusCode).toBe(400)
     // gleiche Identität erneut → nichts ändert sich; neue Identität → aus den Bereichen entfernt, Schlüsselwechsel fällig
-    expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub })).statusCode).toBe(200)
+    expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub, endorsement })).statusCode).toBe(200)
     expect((await req(anna.s, 'GET', `/v1/spaces/${space}/members`)).json()).toHaveLength(2)
     const rec2 = await publicIdentity(await deriveIdentity(randomBytes(32)))
-    expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: rec2 })).statusCode).toBe(200)
+    expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: rec2, endorsement: await endorseRecovery(anna.id, orgId, rec2) })).statusCode).toBe(200)
     const after = (await req(anna.s, 'GET', `/v1/spaces/${space}/members`)).json()
     expect(after.map((x: { account: string }) => x.account)).not.toContain(account)
     expect(after[0].rotationDue).toBe(true)
+  })
+
+  it('Notfall-Zugang übernehmen: nur mit Nachweis der Notfall-Identität, nur das eigene Konto, nur Bereiche der Organisation', async () => {
+    const anna = await person(h, 'anna@example.org')
+    const ben = await person(h, 'ben@example.org')
+    const cara = await person(h, 'cara@example.org')
+    const { orgId, space, key } = await org(anna)
+    await join(anna, orgId, ben, 'admin')
+    await join(anna, orgId, cara, 'member')
+    const rec = await deriveIdentity(randomBytes(32))
+    const recPub = await publicIdentity(rec)
+    expect((await req(anna.s, 'PUT', `/v1/orgs/${orgId}/recovery`, { identity: recPub, endorsement: await endorseRecovery(anna.id, orgId, recPub) })).statusCode).toBe(200)
+    const recAcc = `org-recovery:${orgId}`
+    expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, await grantFor(anna.id, space, { account: recAcc, boxPublic: recPub.boxPublic }, 'admin', 1, key))).statusCode).toBe(201)
+    const proof = async (by: Person, signer = rec, at = h.clock.t) => ({ at, sig: await signRecoveryClaim(signer, orgId, by.s.accountId, at) })
+
+    // ben (admin, wartet auf Schlüssel) mit gültigem Nachweis: bekommt die versiegelte Freigabe der Notfall-Identität
+    const keys = await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/keys`, await proof(ben))
+    expect(keys.statusCode).toBe(200)
+    const entry = keys.json().spaces.find((x: { space: string }) => x.space === space)
+    expect(entry.grant.account).toBe(recAcc)
+    expect(Buffer.from(await openForPerson(rec, entry.grant.sealedKey))).toEqual(Buffer.from(key))
+    // falscher Signierer, fremdes Konto im Nachweis, abgelaufen, Mitglied ohne Admin-Rolle
+    const other = await deriveIdentity(randomBytes(32))
+    expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/keys`, await proof(ben, other))).statusCode).toBe(403)
+    expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/keys`, await proof(anna))).statusCode).toBe(403)
+    expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/keys`, await proof(ben, rec, h.clock.t - 10 * 60_000))).statusCode).toBe(400)
+    expect((await req(cara.s, 'POST', `/v1/orgs/${orgId}/recovery/keys`, await proof(cara))).statusCode).toBe(403)
+
+    // eintragen: eigene, selbst signierte Freigabe
+    const self = await signGrant(ben.id, { space, account: ben.s.accountId, role: 'admin', keyVersion: 1, sealedKey: await sealForPerson(unb64(ben.pub.boxPublic), key) })
+    // Rolle über der eigenen Org-Rolle, fremdes Konto, fremde Signatur, Bereich außerhalb: abgelehnt
+    const asOwner = await signGrant(ben.id, { space, account: ben.s.accountId, role: 'owner', keyVersion: 1, sealedKey: self.sealedKey })
+    expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/claim`, { ...(await proof(ben)), grants: [{ space, grant: asOwner }] })).statusCode).toBe(403)
+    const forCara = await signGrant(ben.id, { space, account: cara.s.accountId, role: 'editor', keyVersion: 1, sealedKey: self.sealedKey })
+    expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/claim`, { ...(await proof(ben)), grants: [{ space, grant: forCara }] })).statusCode).toBe(403)
+    const byAnna = await signGrant(anna.id, { space, account: ben.s.accountId, role: 'admin', keyVersion: 1, sealedKey: self.sealedKey })
+    expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/claim`, { ...(await proof(ben)), grants: [{ space, grant: byAnna }] })).statusCode).toBe(403)
+    const own = await sharedSpace(req, ben)
+    const outside = await signGrant(ben.id, { space: own.space, account: ben.s.accountId, role: 'admin', keyVersion: 1, sealedKey: self.sealedKey })
+    expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/claim`, { ...(await proof(ben)), grants: [{ space: own.space, grant: outside }] })).statusCode).toBe(403)
+    expect((await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/claim`, { ...(await proof(ben, other)), grants: [{ space, grant: self }] })).statusCode).toBe(403)
+    expect((await req(ben.s, 'GET', `/v1/orgs/${orgId}`)).json().members.find((m: { account: string }) => m.account === ben.s.accountId).awaitingKeys).toBe(true)
+
+    const ok = await req(ben.s, 'POST', `/v1/orgs/${orgId}/recovery/claim`, { ...(await proof(ben)), grants: [{ space, grant: self }] })
+    expect(ok.statusCode).toBe(200)
+    expect(ok.json().spaces).toEqual([space])
+    expect((await req(ben.s, 'GET', `/v1/orgs/${orgId}`)).json().members.find((m: { account: string }) => m.account === ben.s.accountId).awaitingKeys).toBe(false)
+    expect((await req(ben.s, 'GET', `/v1/spaces/${space}`)).json()).toMatchObject({ role: 'admin', grant: self })
   })
 
   it('ruft den Haken für Stufen-Grenzen auf (Organisationen, Plätze)', async () => {

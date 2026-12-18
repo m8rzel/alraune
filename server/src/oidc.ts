@@ -5,18 +5,19 @@
 //   1. App: POST /v1/auth/oidc/begin → { url, poll, userCode }. App öffnet url im System-Browser, zeigt userCode.
 //   2. Browser: GET /v1/auth/oidc/start?flow=… → Cookie (Bindung an diesen Browser) + Weiterleitung zum Anbieter.
 //   3. Anbieter → GET /v1/auth/oidc/callback?code&state → Code tauschen, id_token prüfen, Konto per E-Mail,
-//      Bestätigungsseite mit userCode (gegen „Link untergeschoben“: ohne Klick im eigenen Browser keine Sitzung).
-//   4. Browser: POST /v1/auth/oidc/confirm → Vorgang freigegeben.
+//      Eingabeseite: die Person tippt den userCode aus IHRER App ein. Die Seite zeigt ihn nicht – wer einen fremd
+//      gestarteten Link untergeschoben bekommt, kennt den Code nicht, und ein Klick allein gibt nichts frei.
+//   4. Browser: POST /v1/auth/oidc/confirm { code } → bei passendem Code freigegeben; nach 5 Fehlversuchen beendet.
+// Vorgänge liegen in der Datenbank (Tabelle oidc_flows, Ablauf 10 Minuten): ein Neustart mitten im Ablauf verliert nichts.
 //   5. App: POST /v1/auth/oidc/poll { poll } → Sitzung (wie nach dem E-Mail-Code), danach ist der Vorgang verbraucht.
 import { constants, createHash, createPublicKey, randomBytes, timingSafeEqual, verify as cryptoVerify, type JsonWebKey, type KeyObject } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { AuthSession, OidcBegin, OidcPollResult } from '@alraune/protocol'
 import { isEmailAllowed, type OidcConfig } from './config'
-import { EMAIL, bodyOf, invalid, isoReq, sha256, str, unauth } from './http'
+import { EMAIL, bodyOf, invalid, isoReq, limited, sha256, str, unauth } from './http'
+import type { OidcFlowPatch, OidcFlowRow, Store } from './store/types'
 
 export const OIDC_FLOW_TTL_MS = 10 * 60_000
-/** so viele offene Vorgänge höchstens (Schutz des Speichers; ältere fallen heraus) */
-const MAX_FLOWS = 5000
 const CLOCK_SKEW_S = 60
 const DISCOVERY_TTL_MS = 60 * 60_000
 const JWKS_MIN_REFRESH_MS = 60_000
@@ -234,29 +235,24 @@ export class OidcProvider {
   }
 }
 
-// ---------- Vorgänge (im Speicher dieses Prozesses) ----------
+// ---------- Vorgänge (in der Datenbank, siehe Store.createOidcFlow) ----------
 
-interface Flow {
-  id: string
-  pollHash: string
-  userCode: string
-  expiresAt: number
-  /** nach /start: Bindung an den Browser (Hash des Cookies), state, nonce, PKCE */
-  bindingHash: string | null
-  stateHash: string | null
-  nonce: string | null
-  verifier: string | null
-  /** nach /callback */
-  accountEmail: string | null
-  confirmHash: string | null
-  confirmed: boolean
-  error: string | null
+/** so viele offene Vorgänge höchstens; darüber lehnt /begin ab, statt laufende fremde Vorgänge zu verdrängen */
+const MAX_FLOWS = 5000
+/** so oft darf der Code auf der Server-Seite falsch eingetippt werden, dann ist der Vorgang beendet */
+export const OIDC_MAX_CODE_ATTEMPTS = 5
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+/** Eingabe der Person normalisieren: Großbuchstaben, ohne Leerzeichen und Bindestriche */
+export function normalizeUserCode(raw: string): string {
+  return raw.toUpperCase().replace(/[\s-]+/g, '')
 }
 
 export interface OidcRouteDeps {
   cfg: OidcConfig
   allowedEmails: string[]
   publicUrl: string
+  store: Store
   now: () => number
   rate: (key: string, max: number, windowMs: number) => void
   ip: (req: FastifyRequest) => string
@@ -273,16 +269,33 @@ function page(reply: FastifyReply, status: number, title: string, body: string):
     .type('text/html; charset=utf-8')
     .header('cache-control', 'no-store')
     .header('referrer-policy', 'no-referrer')
-    .header('x-frame-options', 'DENY') // Bestätigungsknopf nicht in fremde Rahmen (Clickjacking)
+    .header('x-frame-options', 'DENY') // Formular nicht in fremde Rahmen (Clickjacking)
     .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     .header('x-robots-tag', 'noindex')
     .send(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>` +
         `<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5;color:#1d2a20}` +
-        `.code{font:600 1.6rem ui-monospace,monospace;letter-spacing:.15em;padding:.5rem 1rem;background:#eef3ee;border-radius:.5rem;display:inline-block}` +
-        `button{font:inherit;padding:.5rem 1.2rem;border-radius:.4rem;border:1px solid #2f6b3c;background:#2f6b3c;color:#fff;cursor:pointer;margin-right:.5rem}` +
+        `input.code{font:600 1.4rem ui-monospace,monospace;letter-spacing:.15em;padding:.4rem .8rem;border:1px solid #9bb3a0;border-radius:.5rem;width:12rem;text-transform:uppercase}` +
+        `.err{color:#a3261b}` +
+        `button{font:inherit;padding:.5rem 1.2rem;border-radius:.4rem;border:1px solid #2f6b3c;background:#2f6b3c;color:#fff;cursor:pointer;margin:.8rem .5rem 0 0}` +
         `button.secondary{background:#fff;color:#2f6b3c}</style></head><body><h1>${esc(title)}</h1>${body}</body></html>`,
     )
+}
+
+/** Eingabeseite nach dem Anbieter: Code aus der App abtippen (nicht nur „Bestätigen“ klicken) */
+function codePage(reply: FastifyReply, status: number, f: { id: string; email: string; confirm: string }, error: string | null): FastifyReply {
+  return page(
+    reply,
+    status,
+    'Code aus der App eingeben',
+    `<p>Angemeldet beim Identitätsanbieter als <strong>${esc(f.email)}</strong>.</p>` +
+      `<p>Tippe den Code ein, den die App gerade anzeigt. Hast du die Anmeldung nicht selbst in der App gestartet, ` +
+      `brich ab – auch wenn dich jemand bittet, einen Code einzugeben.</p>` +
+      (error ? `<p class="err">${esc(error)}</p>` : '') +
+      `<form method="post" action="confirm"><input type="hidden" name="flow" value="${esc(f.id)}"><input type="hidden" name="confirm" value="${esc(f.confirm)}">` +
+      `<p><label>Code aus der App<br><input class="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" placeholder="XXXX-XXXX" autofocus></label></p>` +
+      `<button type="submit" name="answer" value="yes">App anmelden</button><button class="secondary" type="submit" name="answer" value="no">Abbrechen</button></form>`,
+  )
 }
 
 function cookieOf(req: FastifyRequest): string | null {
@@ -297,37 +310,19 @@ function cookieOf(req: FastifyRequest): string | null {
 
 export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): OidcProvider {
   const provider = new OidcProvider(deps.cfg, deps.now)
-  const flows = new Map<string, Flow>()
-  const byPoll = new Map<string, string>()
-  const byState = new Map<string, string>()
+  const store = deps.store
   const secure = deps.cfg.redirectUri.startsWith('https:')
   // Pfad aus PUBLIC_URL: hinter einem Proxy mit Präfix (https://host/sync) gilt das Cookie für /sync/v1/auth/oidc
   const cookiePath = `${new URL(deps.publicUrl).pathname.replace(/\/+$/, '')}/v1/auth/oidc`
   const cookieAttrs = `Path=${cookiePath}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
+  const clearCookie = `${COOKIE}=; Max-Age=0; ${cookieAttrs}`
 
-  const drop = (f: Flow): void => {
-    flows.delete(f.id)
-    byPoll.delete(f.pollHash)
-    if (f.stateHash) byState.delete(f.stateHash)
-  }
-  const sweep = (): void => {
-    const t = deps.now()
-    for (const f of flows.values()) if (f.expiresAt <= t) drop(f)
-    // Map behält die Einfügereihenfolge: die ältesten zuerst verwerfen
-    while (flows.size >= MAX_FLOWS) drop(flows.values().next().value as Flow)
-  }
-  const live = (id: string | undefined): Flow | null => {
-    const f = id ? flows.get(id) : undefined
-    if (!f) return null
-    if (f.expiresAt <= deps.now()) {
-      drop(f)
-      return null
-    }
-    return f
-  }
-  const boundTo = (f: Flow, req: FastifyRequest): boolean => {
+  /** Vorgang mit Fehler beenden: die App erfährt ihn beim nächsten Abholen */
+  const failFlow = (f: OidcFlowRow, error: string, extra: OidcFlowPatch = {}): Promise<boolean> =>
+    store.updateOidcFlow(f.id, { error, confirm_hash: null, nonce: null, verifier: null, ...extra }, { error: null }, deps.now())
+  const boundTo = (f: OidcFlowRow, req: FastifyRequest): boolean => {
     const c = cookieOf(req)
-    return !!c && !!f.bindingHash && SECRET43.test(c) && safeEq(sha256(c), f.bindingHash)
+    return !!c && !!f.binding_hash && SECRET43.test(c) && safeEq(sha256(c), f.binding_hash)
   }
   const failPage = (reply: FastifyReply, msg: string): FastifyReply =>
     page(reply, 400, 'Anmeldung nicht möglich', `<p>${esc(msg)}</p><p>Bitte in der App erneut „Mit Firmenkonto anmelden“ wählen.</p>`)
@@ -335,22 +330,15 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
   // 1. App startet den Vorgang
   app.post('/v1/auth/oidc/begin', async (req) => {
     deps.rate(`oidc-begin:${deps.ip(req)}`, 20, 15 * 60_000)
-    sweep()
+    const t = deps.now()
+    if ((await store.countOidcFlows(t)) >= MAX_FLOWS) throw limited()
     const id = rand(16)
     const poll = rand(32)
-    // 8 Zeichen ohne verwechselbare Zeichen, nur zum Vergleichen mit dem Browser
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    const bytes = randomBytes(8)
-    const raw = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('')
+    // 8 Zeichen ohne verwechselbare Zeichen; die Person tippt sie auf der Server-Seite ein
+    const raw = Array.from(randomBytes(8), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('')
     const userCode = `${raw.slice(0, 4)}-${raw.slice(4)}`
-    const expiresAt = deps.now() + OIDC_FLOW_TTL_MS
-    const f: Flow = {
-      id, pollHash: sha256(poll), userCode, expiresAt,
-      bindingHash: null, stateHash: null, nonce: null, verifier: null,
-      accountEmail: null, confirmHash: null, confirmed: false, error: null,
-    }
-    flows.set(id, f)
-    byPoll.set(f.pollHash, id)
+    const expiresAt = t + OIDC_FLOW_TTL_MS
+    await store.createOidcFlow({ id, poll_hash: sha256(poll), user_code_hash: sha256(raw), created_at: t, expires_at: expiresAt })
     return { url: `${deps.publicUrl}/v1/auth/oidc/start?flow=${id}`, poll, userCode, expiresAt: isoReq(expiresAt) } satisfies OidcBegin
   })
 
@@ -359,10 +347,10 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
     deps.rate(`oidc-start:${deps.ip(req)}`, 30, 15 * 60_000)
     const q = req.query as Record<string, unknown>
     const flowId = typeof q.flow === 'string' && FLOW_ID.test(q.flow) ? q.flow : undefined
-    const f = live(flowId)
-    if (!f) return failPage(reply, 'Dieser Anmeldelink ist abgelaufen oder unbekannt.')
+    const f = flowId ? await store.findOidcFlow('id', flowId, deps.now()) : null
+    if (!f || f.error) return failPage(reply, 'Dieser Anmeldelink ist abgelaufen oder unbekannt.')
     // nur einmal: ein zweiter Aufruf (z. B. weitergeleiteter Link) bekommt keine neue Bindung
-    if (f.bindingHash) return failPage(reply, 'Dieser Anmeldelink wurde schon geöffnet.')
+    if (f.binding_hash) return failPage(reply, 'Dieser Anmeldelink wurde schon geöffnet.')
     let meta
     try {
       meta = await provider.metadata()
@@ -372,17 +360,17 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
     }
     const binding = rand(32)
     const state = rand(32)
-    f.bindingHash = sha256(binding)
-    f.stateHash = sha256(state)
-    f.nonce = rand(32)
-    f.verifier = rand(32)
-    byState.set(f.stateHash, f.id)
-    const maxAge = Math.max(1, Math.floor((f.expiresAt - deps.now()) / 1000))
+    const nonce = rand(32)
+    const verifier = rand(32)
+    // nur, wenn noch niemand anders gebunden hat (zwei Aufrufe gleichzeitig)
+    const ok = await store.updateOidcFlow(f.id, { binding_hash: sha256(binding), state_hash: sha256(state), nonce, verifier }, { binding_hash: null, error: null }, deps.now())
+    if (!ok) return failPage(reply, 'Dieser Anmeldelink wurde schon geöffnet.')
+    const maxAge = Math.max(1, Math.floor((f.expires_at - deps.now()) / 1000))
     return reply
       .header('set-cookie', `${COOKIE}=${binding}; Max-Age=${maxAge}; ${cookieAttrs}`)
       .header('cache-control', 'no-store')
       .header('referrer-policy', 'no-referrer')
-      .redirect(provider.authorizeUrl({ state, nonce: f.nonce, challenge: s256(f.verifier) }, meta), 302)
+      .redirect(provider.authorizeUrl({ state, nonce, challenge: s256(verifier) }, meta), 302)
   })
 
   // 3. Rückkehr vom Anbieter
@@ -390,65 +378,59 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
     deps.rate(`oidc-callback:${deps.ip(req)}`, 30, 15 * 60_000)
     const q = req.query as Record<string, unknown>
     const state = typeof q.state === 'string' && q.state.length <= 128 ? q.state : ''
-    const f = state ? live(byState.get(sha256(state))) : null
-    if (!f || !f.nonce || !f.verifier) return failPage(reply, 'Unbekannter oder abgelaufener Anmeldevorgang.')
-    // state ist nur einmal einlösbar, gleich ob es klappt
-    byState.delete(f.stateHash!)
+    const stateHash = state ? sha256(state) : ''
+    const f = stateHash ? await store.findOidcFlow('state_hash', stateHash, deps.now()) : null
+    if (!f || !f.nonce || !f.verifier || f.error) return failPage(reply, 'Unbekannter oder abgelaufener Anmeldevorgang.')
+    // state ist nur einmal einlösbar, gleich ob es klappt – wer die Spalte leert, darf weiter
+    if (!(await store.updateOidcFlow(f.id, { state_hash: null, nonce: null, verifier: null }, { state_hash: stateHash }, deps.now())))
+      return failPage(reply, 'Unbekannter oder abgelaufener Anmeldevorgang.')
     // Login-CSRF: der Rücksprung muss in dem Browser landen, der den Vorgang gestartet hat
     if (!boundTo(f, req)) {
-      f.error = 'Die Anmeldung wurde in einem anderen Browser abgeschlossen als begonnen'
+      await failFlow(f, 'Die Anmeldung wurde in einem anderen Browser abgeschlossen als begonnen')
       return failPage(reply, 'Die Anmeldung muss im selben Browser abgeschlossen werden, in dem sie begonnen wurde.')
     }
     if (typeof q.error === 'string') {
-      f.error = 'Der Identitätsanbieter hat die Anmeldung abgelehnt'
+      await failFlow(f, 'Der Identitätsanbieter hat die Anmeldung abgelehnt')
       return failPage(reply, 'Der Identitätsanbieter hat die Anmeldung abgelehnt oder abgebrochen.')
     }
     const code = typeof q.code === 'string' && q.code.length > 0 && q.code.length <= 4096 ? q.code : null
-    if (!code) return failPage(reply, 'Antwort des Anbieters ohne Code.')
-    const nonce = f.nonce
-    const verifier = f.verifier
-    f.nonce = null
-    f.verifier = null
+    if (!code) {
+      await failFlow(f, 'Antwort des Identitätsanbieters ohne Code')
+      return failPage(reply, 'Antwort des Anbieters ohne Code.')
+    }
     let claims: IdTokenClaims
     try {
-      claims = await provider.exchange(code, verifier, nonce)
+      claims = await provider.exchange(code, f.verifier, f.nonce)
     } catch (e) {
       deps.log(`OIDC-Anmeldung abgelehnt: ${(e as Error).message}`)
-      f.error = 'Die Antwort des Identitätsanbieters war ungültig'
+      await failFlow(f, 'Die Antwort des Identitätsanbieters war ungültig')
       return failPage(reply, 'Die Antwort des Identitätsanbieters ließ sich nicht prüfen.')
     }
     const email = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : ''
     const verified = claims.email_verified === true || claims.email_verified === 'true'
     if (!email || email.length > 254 || !EMAIL.test(email)) {
-      f.error = 'Der Identitätsanbieter liefert keine E-Mail-Adresse'
+      await failFlow(f, 'Der Identitätsanbieter liefert keine E-Mail-Adresse')
       return failPage(reply, 'Der Identitätsanbieter liefert keine E-Mail-Adresse (Scope „email“ freigeben).')
     }
-    // Konto hängt an der E-Mail: nur vom Anbieter bestätigte Adressen, sonst könnte man fremde Konten übernehmen
+    // Konto hängt an der E-Mail: nur vom Anbieter bestätigte Adressen, sonst könnte man fremde Konten übernehmen.
+    // Ausnahme OIDC_TRUST_UNVERIFIED_EMAIL – laut Konfiguration nur zusammen mit OIDC_ALLOWED_DOMAINS (unten geprüft).
     if (!verified && !deps.cfg.trustUnverifiedEmail) {
-      f.error = 'Die E-Mail-Adresse ist beim Identitätsanbieter nicht bestätigt'
+      await failFlow(f, 'Die E-Mail-Adresse ist beim Identitätsanbieter nicht bestätigt')
       return failPage(reply, 'Die E-Mail-Adresse ist beim Identitätsanbieter nicht bestätigt.')
     }
     const domain = email.slice(email.lastIndexOf('@') + 1)
     if ((deps.cfg.allowedDomains.length > 0 && !deps.cfg.allowedDomains.includes(domain)) || !isEmailAllowed(deps.allowedEmails, email)) {
-      f.error = 'Diese E-Mail-Adresse ist auf diesem Server nicht zugelassen'
+      await failFlow(f, 'Diese E-Mail-Adresse ist auf diesem Server nicht zugelassen')
       return failPage(reply, 'Diese E-Mail-Adresse ist auf diesem Server nicht zugelassen.')
     }
     const confirm = rand(32)
-    f.accountEmail = email
-    f.confirmHash = sha256(confirm)
-    return page(
-      reply,
-      200,
-      'Anmeldung bestätigen',
-      `<p>Angemeldet beim Identitätsanbieter als <strong>${esc(email)}</strong>.</p>` +
-        `<p>Steht in der App derselbe Code?</p><p class="code">${esc(f.userCode)}</p>` +
-        `<p>Nur bestätigen, wenn du die Anmeldung gerade selbst in der App gestartet hast.</p>` +
-        `<form method="post" action="confirm"><input type="hidden" name="flow" value="${esc(f.id)}"><input type="hidden" name="confirm" value="${esc(confirm)}">` +
-        `<button type="submit" name="answer" value="yes">Ja, App anmelden</button><button class="secondary" type="submit" name="answer" value="no">Abbrechen</button></form>`,
-    )
+    if (!(await store.updateOidcFlow(f.id, { account_email: email, confirm_hash: sha256(confirm) }, { error: null, account_email: null }, deps.now())))
+      return failPage(reply, 'Unbekannter oder abgelaufener Anmeldevorgang.')
+    // Den Code der App zeigt diese Seite nicht: die Person muss ihn aus der eigenen App abtippen
+    return codePage(reply, 200, { id: f.id, email, confirm }, null)
   })
 
-  // 4. Bestätigung im selben Browser (Formular, daher eigener Parser nur in diesem Bereich)
+  // 4. Code-Eingabe im selben Browser (Formular, daher eigener Parser nur in diesem Bereich)
   void app.register(async (sub) => {
     sub.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (_req, body, done) => {
       done(null, Object.fromEntries(new URLSearchParams(body as string)))
@@ -457,17 +439,30 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
       deps.rate(`oidc-confirm:${deps.ip(req)}`, 30, 15 * 60_000)
       const b = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
       const flowId = typeof b.flow === 'string' && FLOW_ID.test(b.flow) ? b.flow : undefined
-      const f = live(flowId)
+      const f = flowId ? await store.findOidcFlow('id', flowId, deps.now()) : null
       const confirm = typeof b.confirm === 'string' ? b.confirm : ''
-      if (!f || !f.confirmHash || f.confirmed || !SECRET43.test(confirm) || !safeEq(sha256(confirm), f.confirmHash) || !boundTo(f, req))
+      if (!f || f.error || !f.confirm_hash || f.confirmed || !f.account_email || !SECRET43.test(confirm) || !safeEq(sha256(confirm), f.confirm_hash) || !boundTo(f, req))
         return failPage(reply, 'Unbekannter oder abgelaufener Anmeldevorgang.')
-      f.confirmHash = null
-      reply.header('set-cookie', `${COOKIE}=; Max-Age=0; ${cookieAttrs}`)
       if (b.answer !== 'yes') {
-        f.error = 'Die Anmeldung wurde im Browser abgebrochen'
+        await failFlow(f, 'Die Anmeldung wurde im Browser abgebrochen')
+        reply.header('set-cookie', clearCookie)
         return page(reply, 200, 'Abgebrochen', '<p>Die Anmeldung wurde abgebrochen. Du kannst dieses Fenster schließen.</p>')
       }
-      f.confirmed = true
+      const typed = typeof b.code === 'string' && b.code.length <= 32 ? normalizeUserCode(b.code) : ''
+      if (!/^[A-Z2-9]{8}$/.test(typed) || !safeEq(sha256(typed), f.user_code_hash)) {
+        const attempts = await store.bumpOidcAttempts(f.id)
+        if (attempts >= OIDC_MAX_CODE_ATTEMPTS) {
+          await failFlow(f, 'Der Code wurde zu oft falsch eingegeben')
+          reply.header('set-cookie', clearCookie)
+          return failPage(reply, 'Der Code wurde zu oft falsch eingegeben. Die Anmeldung ist beendet.')
+        }
+        const left = OIDC_MAX_CODE_ATTEMPTS - attempts
+        return codePage(reply, 400, { id: f.id, email: f.account_email, confirm }, `Der Code stimmt nicht. Noch ${left} ${left === 1 ? 'Versuch' : 'Versuche'}.`)
+      }
+      // genau einmal freigeben: nur, wenn der Bestätigungswert noch der gelesene ist
+      if (!(await store.updateOidcFlow(f.id, { confirmed: 1, confirm_hash: null }, { confirm_hash: f.confirm_hash, error: null }, deps.now())))
+        return failPage(reply, 'Unbekannter oder abgelaufener Anmeldevorgang.')
+      reply.header('set-cookie', clearCookie)
       return page(reply, 200, 'Angemeldet', '<p>Fertig. Du kannst dieses Fenster schließen und zur App zurückkehren.</p>')
     })
   })
@@ -477,19 +472,18 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
     deps.rate(`oidc-poll:${deps.ip(req)}`, 300, 15 * 60_000)
     const poll = str(bodyOf(req), 'poll', 64)
     if (!SECRET43.test(poll)) throw invalid('Ungültiger Abholcode')
-    const f = live(byPoll.get(sha256(poll)))
+    const f = await store.findOidcFlow('poll_hash', sha256(poll), deps.now())
     if (!f) throw unauth('Anmeldevorgang abgelaufen – bitte neu starten')
     if (f.error) {
-      drop(f)
+      await store.deleteOidcFlow(f.id)
       throw unauth(f.error)
     }
-    if (!f.confirmed || !f.accountEmail) return { status: 'pending' } satisfies OidcPollResult
-    // einmal einlösbar
-    drop(f)
-    const s = await deps.issueSession(f.accountEmail)
+    if (!f.confirmed || !f.account_email) return { status: 'pending' } satisfies OidcPollResult
+    // einmal einlösbar: nur wer den Vorgang tatsächlich löscht, bekommt die Sitzung
+    if (!(await store.deleteOidcFlow(f.id))) throw unauth('Anmeldevorgang abgelaufen – bitte neu starten')
+    const s = await deps.issueSession(f.account_email)
     return { status: 'done', ...s } satisfies OidcPollResult
   })
 
   return provider
 }
-

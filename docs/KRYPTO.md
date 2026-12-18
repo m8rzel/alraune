@@ -76,20 +76,79 @@ Konflikte löst die App:
   gewinnt die später hochgeladene Fassung als Ganzes.
 - Der Status eines Threads (läuft, wartet …) bleibt je Gerät; ein neuer Thread kommt angehalten an.
 - Nachrichten: Text und geteilte Metadaten werden übernommen; eigene Felder (Reaktionen, Lesestand) bleiben.
-- Artefakte: ab Phase 2 mit einem CRDT (Yjs).
+- Docs und Designs (auch Whiteboards): gleichzeitiges Bearbeiten mit dem CRDT Yjs, siehe nächster Abschnitt.
+
+## Gleichzeitiges Bearbeiten (Docs, Designs, Whiteboards)
+
+Code: `src/main/sync/collab*.ts`. Je Doc bzw. Design führt jedes Gerät ein Yjs-Dokument (Yjs 13.6, MIT, mitgebündelt):
+
+| Teil | Typ | Inhalt | Zusammenführen |
+|---|---|---|---|
+| `meta` | Y.Map | `kind` (`doc`/`design`), `title`, `mode` | je Feld gewinnt eine Fassung |
+| `text` | Y.Text | Markdown des Docs | zeichengenau |
+| `boards` | Y.Map | Board-ID → JSON der Eigenschaften | je Board gewinnt eine Fassung |
+| `html` | Y.Map → Y.Text | HTML je Board | zeichengenau |
+| `notes` | Y.Map | Element-ID → JSON (Notiz, Form, Verbinder …) | je Element gewinnt eine Fassung |
+| `order` | Y.Map → Y.Array | Reihenfolge der Boards und Elemente | Verschieben verschiedener Elemente bleibt erhalten |
+
+**Format im Log.** Yjs-Änderungen liegen als eigene Einträge im Änderungs-Log *des Projekts* – gleicher Inhalts-Schlüssel,
+gleicher Bereich, gleiche Schlüsselwechsel und Verschiebungen wie die übrigen Datensätze. Der Datensatz (verschlossen wie
+jeder andere, AAD `<objekt-id>/<eintrag-id>`):
+
+```
+{ t: 'crdt', v: { project_id, doc: 'doc:<id>' | 'design:<id>', u: base64url(Yjs-Update), snap?: true, by?: <E-Mail> } }
+```
+
+Eintrags-Kennung: `yjs-` + base64url(BLAKE2b-128(`<doc>\n` ‖ Update, Schlüssel = Inhalts-Schlüssel)). Am Präfix erkennt
+der Server verdichtbare Einträge – und damit, dass es sich um eine Änderung an einem Doc/Design handelt (nicht an welchem).
+
+**Ablauf.** Vor dem Holen übernimmt das Gerät eigene Änderungen ins Yjs-Dokument (Unterschied zum zuletzt übernommenen
+Stand; Text als kleinste zusammenhängende Änderung). Eintreffende Updates werden angewendet, der zusammengeführte Stand
+wird als **neue Version** geschrieben (Verlauf bleibt). Danach gehen eigene Updates hinaus. Speichert der Doc-Editor auf
+einem Stand, der inzwischen überholt ist (`baseVersion`), führt die App beide Fassungen dreifach zusammen statt zu
+überschreiben. Legen zwei Geräte denselben Inhalt unabhängig an (z. B. nach einer Übergabe), nutzen sie dafür dieselbe
+Yjs-Kennung (aus Doc-ID und Inhalt) – nichts entsteht doppelt.
+
+**Verdichten.** Hat ein Doc ≥ 200 Einträge, hängt ein schreibberechtigtes Gerät eine Momentaufnahme
+(`Y.encodeStateAsUpdate`, `snap: true`) per `POST /v1/objects/:id/compact` an und lässt genau die Einträge löschen, die
+es selbst angewendet hat (höchstens 5000, nur Kennungen mit `yjs-`). Wer sie noch nicht geholt hatte, bekommt ihren
+Inhalt über die Momentaufnahme. Grenze: Der Server kann nicht prüfen, ob die Momentaufnahme die gelöschten Einträge
+wirklich enthält – ein bösartiges Mitglied mit Schreibrecht kann den Doc-Verlauf beim Server so durch einen leeren Stand
+ersetzen. Die lokalen Versionen der anderen Geräte bleiben. Gewöhnliche Datensätze kann der Server dabei nie löschen (Route und Speicher prüfen das
+Präfix). Das Kontingent gilt wie beim Anhängen.
+
+**Prüfungen beim Schreiben.** Ein Eintrag gilt nur für das Projekt seines Objekts; ein Doc/Design mit derselben ID in
+einem anderen lokalen Projekt bleibt unberührt. Board- und Element-IDs müssen dem festen Muster entsprechen (sie werden
+zu Dateinamen), Boards höchstens 60 und je 2 MB.
+
+**Grenzen.**
+
+- Gleichzeitige Änderung desselben Boards (Name, Größe, Lage) oder desselben Elements: eine Fassung gewinnt als Ganzes.
+  Texte (Doc, Board-HTML) werden zeichengenau zusammengeführt – das HTML kann an Nahtstellen ungültig werden.
+- Legen zwei Personen gleichzeitig ein Board mit derselben ID an (gleicher Name), gewinnt ein HTML.
+- „Live“ heißt: beim nächsten Abgleich (nach dem Speichern ca. 1,5 s, Anstoß per WebSocket, sonst jede Minute) – kein
+  Tastendruck-für-Tastendruck-Abgleich. Der Design-Editor lehnt wie bisher Änderungen auf einem überholten Stand ab
+  („bitte neu laden“).
+- `by` (wer gerade bearbeitet) ist nicht signiert, nur Anzeige.
+- Bilder und andere Dateien neben den Boards gehen nicht mit. Ein einzelnes Update über ca. 2,9 MB (ein riesiges
+  Board-HTML) wird nicht hochgeladen; eine Momentaufnahme über dieser Grenze verdichtet nicht (das Log wächst weiter).
+- Der Yjs-Stand liegt auf dem Gerät unverschlüsselt in der Datenbank – wie die Docs selbst.
 
 Was mitgeht: Projekt (Name, Farbe, Anweisungen), Threads (Titel, Stand, Harness, Modell) und Nachrichten der Arten
 Text, Status, Fehler und Werkzeug (nur der Werkzeugname). Aus den Metadaten gehen nur `harness`, `model` und `name` mit.
+Dazu Docs und Designs/Whiteboards des Projekts als Yjs-Stand (Titel, Inhalt, Boards, Elemente; ohne Bilddateien).
 
 Was nie mitgeht:
 
 - lokale Pfade, Arbeitsordner und Worktrees
 - Harness-Sitzungen und -Logins
 - Sperren
-- Anhänge, Ergebnis-Dateien und Werkzeug-Eingaben (sie enthalten Pfade und Befehle)
+- Ergebnis-Dateien, Dateien aus Projektordnern und Werkzeug-Eingaben (sie enthalten Pfade und Befehle)
 - Schlüssel
 
 Ein Projekt, das von einem anderen Gerät kommt, bekommt hier einen leeren Ordner unter `<Datenordner>/geteilt/<id>`.
+
+Angehängte Dateien gehen getrennt als verschlüsselte Blobs mit (Abschnitt „Angehängte Dateien“).
 
 ## Neues Gerät
 
@@ -114,12 +173,56 @@ Ein Projekt, das von einem anderen Gerät kommt, bekommt hier einen leeren Ordne
 **Ohne die Wörter und ohne ein eingerichtetes Gerät sind die privaten Daten auf dem Server verloren.** Das sagt die
 App beim Einrichten und im Kit. Die Daten auf den Geräten selbst bleiben davon unberührt.
 
+## Angehängte Dateien
+
+Was mitgeht: nur Dateien, die ausdrücklich an eine **eigene Nachricht** (Rolle Nutzer) gehängt wurden und als Kopie im
+Anhang-Ordner der App liegen (`<Datenordner>/attachments/…`, so legt „Anhängen“ sie ab), höchstens 30 MB und 20 je
+Nachricht, und nur in Projekten, die abgeglichen oder geteilt werden. Nie: Projektordner, Ergebnis-Dateien, Dateien
+außerhalb des Anhang-Ordners (auch nicht über symbolische Links: maßgeblich ist der echte Pfad), Anhänge von Agent-
+oder Koordinator-Nachrichten. Ältere Nachrichten, die noch auf das Original statt auf eine Kopie verweisen, bleiben lokal.
+
+Ablauf (`src/main/sync/files.ts`):
+
+1. Vor dem Senden eines Projekts: je Datei ein frischer Schlüssel (32 Byte), SHA-256 des Klartexts, zufällige
+   Blob-Kennung (16 Byte). Die Datei wird in Teile zu 4 MB zerlegt; jedes Teil einzeln mit XChaCha20-Poly1305 und
+   zufälliger Nonce verschlossen (`nonce ‖ chiffrat`, 40 Byte mehr als der Klartext). Zusatzdaten:
+   `alraune-blob:1:<blob>:<nummer>:<teilzahl>` – ein Teil passt nur an genau diese Stelle genau dieser Datei;
+   Vertauschen, Weglassen und Kürzen fallen auf.
+2. Hochladen: `POST /v1/objects/:id/blobs` (Kennung, Größe des Chiffrats, Teilzahl), dann Teil für Teil
+   `PUT /v1/blobs/:id/parts/:n`, zuletzt `…/complete`. Erst danach trägt die Nachricht den Verweis in `meta.files`
+   (Kennung, Schlüssel, Name, Größe, Prüfsumme, Teilgröße) und geht damit – verschlossen mit dem Inhalts-Schlüssel des
+   Projekts wie jede Nachricht – zum Server. Der Schlüssel der Datei liegt also nie offen beim Server.
+3. Holen: ein empfangendes Gerät prüft den Verweis (feste Form, Grenzen), vergleicht Größe und Teilzahl mit der
+   Angabe des Servers, entschlüsselt Teil für Teil in eine `.teil`-Datei, prüft am Ende die SHA-256 und legt die Datei
+   unter `<Datenordner>/attachments/<projekt>/sync/<blob>/<name>` ab (Name ohne Pfadanteile). Vermerkt wird das nur
+   lokal (`meta.files_local`, geht nicht mit, ändert die Prüfsumme der Nachricht nicht); die Oberfläche zeigt dann
+   diese Kopien als Kacheln.
+4. Wiederaufnahme: Der Server meldet beim erneuten Anlegen, welche Teile er schon hat; Herunterladen setzt nach dem
+   zuletzt vermerkten Teil fort. Netzfehler lassen die Übertragung offen (nächster Abgleich), Abbrechen (`sync.cancelTransfer`)
+   verwirft einen Upload auch beim Server; „Wiederholen“ (`sync.retryTransfer`) setzt beides wieder an. Eine
+   veränderte oder falsch verschlossene Datei wird verworfen (Zustand „fehlgeschlagen“), nichts Halbes bleibt liegen.
+
+Der Server sieht je Datei: Projekt (Objekt), hochladendes Konto, Größe des Chiffrats (≈ Dateigröße), Teilzahl,
+Zeitpunkte. Nicht: Name, Inhalt, Schlüssel, Prüfsumme, zu welcher Nachricht sie gehört.
+
+Grenzen:
+
+- Der Verweis steht in den Metadaten der Nachricht, die Autorensignatur deckt aber nur den Text. Ein Mitglied mit
+  Schreibrecht kann einer fremden Nachricht eine eigene Datei unterschieben (wie es heute auch andere Metadaten ändern
+  kann). Die Datei wird nur abgelegt und angezeigt, nie ausgeführt; Öffnen geht wie bei jedem Anhang über die
+  Freigabeliste der Endungen.
+- Wer einmal Mitglied war, kennt die Schlüssel der bis dahin geteilten Dateien. Nach dem Entfernen verweigert der
+  Server den Abruf; ein Schlüsselwechsel des Bereichs verschlüsselt alte Dateien nicht neu.
+- Der Schlüssel jeder Datei liegt auf den Geräten in der lokalen Datenbank (wie die Datei selbst im Klartext daneben).
+- Ein abgebrochener Anhang geht nicht mit; die Nachricht trägt dann nur die übrigen Dateien.
+
 ## Was der Server sieht
 
 - Konto: E-Mail-Adresse, öffentliche Schlüssel, Zeitpunkt der Anlage
 - Geräte: Namen (vom Nutzer gewählt, z. B. „MacBook“), Zertifikate, letzter Kontakt
 - Bereiche und Mitgliedschaften samt Rollen
 - Objekte: Art (Projekt …), Zeitpunkte, Größen, Anzahl der Einträge
+- Angehängte Dateien: Größe des Chiffrats, Teilzahl, Projekt und hochladendes Konto (nicht Name oder Inhalt)
 - Wer wann wie viel geschrieben hat
 
 Nicht sichtbar für ihn: Namen und Titel, Inhalte, Nachrichten, Dateinamen und Schlüssel.
@@ -176,6 +279,26 @@ Bausteine bleiben libsodium; nichts selbst erfunden.
   das Gerät hält sie selbst fest (Standard: an).
 - **Notfall-Zugang**: 24 eigene Wörter je Organisation, abgeleitete Identität als Pseudo-Konto `org-recovery:<org>`
   (nicht anmeldbar). Die Wörter liegen nach dem Einrichten nirgends.
+- **Notfall-Identität vom Besitzer signiert** (H-3, geschlossen): Beim Einrichten signiert der Besitzer mit seinem
+  Identitäts-Schlüssel (Ed25519) `alraune-org-recovery-v1\n` + Org + `\n` + Kennung + `\n` + boxPublic + `\n` + signPublic
+  (`endorseRecovery`, `packages/protocol/src/share.ts`). Der Server nimmt nur eine Signatur der eigenen Identität des
+  anfragenden Besitzers an und liefert sie in `GET /v1/orgs/:org` mit. Ein Admin-Gerät gibt der Notfall-Identität erst
+  Schlüssel, wenn sie schon bekannt ist (selbst eingerichtet, aus den Wörtern abgeleitet, früher geprüft) oder die
+  Signatur gültig ist **und** vom Schlüssel eines Besitzers stammt, dem dieses Gerät traut: Sicherheitscode bestätigt,
+  selbst Schlüssel an ihn gegeben oder als Aussteller der Org-Schlüssel festgehalten (`orgs.trustedRecovery`). Sonst
+  bekommt sie nichts, und die Einstellungen zeigen den Grund. Eine ersetzte Identität mit gültiger Signatur eines
+  vertrauten Besitzers ersetzt die gemerkte (Neu-Einrichten). Die ersetzte merkt sich das Gerät als widerrufen: liefert
+  der Server später wieder sie (samt ihrer alten, gültigen Signatur), wird sie abgelehnt.
+- **Zugriff mit dem Notfall-Zugang übernehmen** (`orgs.restoreRecovery`): Aus 2 Teilen (oder später den 24 Wörtern)
+  wird die Notfall-Identität abgeleitet und gegen die hinterlegte geprüft. Dann weist sich das Gerät beim Server aus:
+  Ed25519-Signatur der Notfall-Identität über `alraune-org-recovery-claim-v1\n` + Org + `\n` + eigenes Konto + `\n` +
+  Zeitpunkt (höchstens 5 Minuten alt; nur owner/admin der Organisation). Der Server liefert die versiegelten Freigaben an
+  die Notfall-Identität (`POST …/recovery/keys`); das Gerät prüft deren Signatur, öffnet sie mit dem Box-Schlüssel der
+  Notfall-Identität, versiegelt die Bereichs-Schlüssel neu an das eigene Konto und trägt sich mit selbst signierten
+  Freigaben ein (`POST …/recovery/claim`; Server: nur das eigene Konto, nur Bereiche dieser Organisation, Rolle höchstens
+  die zur Org-Rolle). Danach gleicht es ab und kann wieder freigeben, entfernen und Schlüssel wechseln. Der Server sieht
+  dabei nur versiegelte Schlüssel und Signaturen; die Schlüssel der Notfall-Identität verlassen das Gerät nie und werden
+  danach gelöscht.
 - **Autorenangaben** (`src/main/sync/author-sig.ts`): In geteilten Bereichen trägt jede eigene Nachricht neben Konto und
   E-Mail `author_sig` = Ed25519 (Identitäts-Signaturschlüssel) über `alraune-author-v1\n` + Nachricht + `\n` + Projekt +
   `\n` + Konto + `\n` + BLAKE2b-256(Inhalt). Ändert sich der eigene Inhalt später, wird vor dem Hochladen neu signiert.
@@ -198,12 +321,21 @@ Bausteine bleiben libsodium; nichts selbst erfunden.
   kann der Server (kennt den Rumpf, nicht F) Passwörter nicht offline durchprobieren. Beim Öffnen werden die Parameter aus dem Rumpf begrenzt
   (ops ≤ 10, mem ≤ 256 MiB, nur Argon2id13). Das anlegende Gerät hält F und C im Tresor; „Aktualisieren“ verschließt nur
   den Inhalt neu. Links ohne Passwort (`a1.`) bleiben lesbar.
-- **Thread-Kopie** als Lese-Link: dieselbe Hülle, die Momentaufnahme enthält nur den gewählten Thread; lokale Pfade
-  werden aus Lese-Links entfernt.
+- **Thread-Kopie** als Lese-Link: dieselbe Hülle, die Momentaufnahme enthält nur den gewählten Thread (Merkmal
+  `copy: true`); lokale Pfade werden aus Lese-Links entfernt.
+- **Link übernehmen** (`src/main/sync/link-import.ts`): Die App holt nur den verschlossenen Rumpf vom Server der Adresse
+  (ohne Anmeldung, ohne Cookies, keine Umleitungen) und entschlüsselt lokal mit dem Fragment-Schlüssel – gleiche Prüfung wie
+  die Web-Ansicht (`openLink`, Passwort-Parameter begrenzt). Ergebnis ist ein neues, nur lokales Projekt ohne Bezug zum
+  Original; der Server erfährt nur, dass der Rumpf abgerufen wurde.
+- **Ablauf** setzt der Server durch (410 nach Ablauf, Inhalt beim Aufräumen sofort entfernt). Er ist kein kryptografischer
+  Schutz: Wer den Link vor dem Ablauf geöffnet oder übernommen hat, behält den Inhalt.
 - **Gast** ist eine eigene Rolle (Rang wie Kommentieren), nur in Bereichen mit genau einem Projekt; die Mitgliederliste
-  zeigt einem Gast nur Besitzer und ihn selbst.
+  zeigt einem Gast nur Besitzer und ihn selbst. Gäste legen keine Links an (Server 403, App blendet es aus); wird jemand
+  zum Gast (oder Leser) herabgestuft, liefern seine bestehenden Links nichts mehr, solange er kein Schreibrecht hat.
 - **Anmeldung mit Firmenkonto (OIDC)** am eigenen Server: Authorization Code mit PKCE, id_token-Prüfung im Server
-  (`server/src/oidc.ts`). Sie ersetzt nur die E-Mail-Anmeldung; die Ende-zu-Ende-Schlüssel bleiben unberührt.
+  (`server/src/oidc.ts`). Sie ersetzt nur die E-Mail-Anmeldung; die Ende-zu-Ende-Schlüssel bleiben unberührt. Die App
+  zeigt einen Code, den die Person nach der Anmeldung beim Anbieter auf der Server-Seite eintippt (5 Versuche,
+  10 Minuten); erst dann geht die Sitzung an das wartende Gerät. Laufende Vorgänge liegen in der Server-Datenbank.
 - **Fremde Bereiche** legen sich nie auf ein schon vorhandenes lokales Projekt (sonst ließe sich ein verlassenes, privat
   weitergeführtes Projekt abziehen).
 
@@ -222,27 +354,62 @@ Bekannte Grenzen von Phase 2–4:
   eines anderen Mitglieds läuft. Vorsicht bei Personen, denen man nicht traut.
 - Zwischen Entfernen und Schlüsselwechsel schreiben andere Geräte noch mit der alten Version, bis ein Admin-Gerät online ist.
 - Nach einem Schlüsselwechsel lässt sich ein Projekt nicht mehr verschieben (Server: 409 `history`).
-- Aus den Notfall-Wörtern (oder 2 Teilen) lassen sich die Wörter zurückgewinnen und prüfen. Den Zugriff damit wieder
-  übernehmen (Bereichs-Schlüssel der Notfall-Identität öffnen und an ein neues Konto freigeben) kann die App noch nicht;
-  dafür fehlt ein Server-Weg, mit dem die Notfall-Identität sich ausweist.
+- Notfall-Zugang übernehmen (auf jedem Gerät, nicht nur auf neuen): Die Freigaben an die Notfall-Identität sind
+  signiert, ihr Aussteller wird aber nicht gegen bestätigte Personen geprüft – sonst ginge die Übernahme gerade dann
+  nicht, wenn der Besitzer weg ist und nie verglichen wurde. Schon vorhandene Bereichs-Schlüssel ersetzt sie nie. Ein bösartiger Server könnte einen selbst erzeugten
+  Bereichs-Schlüssel an die (öffentlich bekannte) Notfall-Identität versiegeln und mit einem eigenen Schlüssel signieren.
+  Echte Inhalte öffnet ein solcher Schlüssel nicht – neue Projekte, die man danach in diesen Bereich legt, könnte der
+  Server aber lesen. Abhilfe ist der Sicherheitscode-Vergleich mit den übrigen Mitgliedern nach dem Übernehmen.
+- Übernehmen geht nur über 2 Teile; für die vollständigen 24 Wörter gibt es noch keinen eigenen Knopf.
+- Privat → geteilt: Die privaten Fassungen löscht der Server nur, wenn jeder Eintrag des Projekts von Geräten des
+  verschiebenden Kontos stammt (sonst könnte ein Admin über den Umweg „erst privat, dann zurück“ fremden Verlauf löschen).
+  Lag das Projekt schon einmal geteilt, bleibt das Log, und ältere private Fassungen darin können für die neuen Mitglieder
+  lesbar sein.
+- Notzugang: Liegen auf dem Gerät schon alle Bereichs-Schlüssel, meldet es Erfolg ohne Anfrage beim Server – auch wenn das
+  Konto inzwischen entfernt und der Schlüsselwechsel noch nicht gelaufen ist. Das Eintragen beim Server (`/recovery/claim`)
+  läuft ohne Transaktion: scheitert ein Bereich, bleiben die vorher eingetragenen stehen (nur das eigene Konto, selbst signiert).
+- Firmenkonto-Anmeldung: Die Obergrenze offener Anmeldungen (5000) gilt für den ganzen Server; wer sehr viele Adressen
+  hat, kann sie für 10 Minuten ausschöpfen.
+- Sperre echter Harnesses in Test-Instanzen ist ein Sicherheitsnetz, keine Grenze: sie erkennt die CLIs am Dateinamen
+  (ohne Endungen wie `.exe`) und deckt den Fernlauf über SSH nur über das Prüfskript ab.
+- Der Nachweis mit der Notfall-Identität ist 5 Minuten gültig und nicht an eine Server-Zufallszahl gebunden; abfangen
+  ließe er sich nur ohne TLS, und er erlaubt ohnehin nur dem angemeldeten Konto selbst etwas.
 - Teile werden nicht einzeln signiert; wer einen Teil fälscht, erreicht nur, dass das Zusammensetzen scheitert.
-- Notfall-Identität einer Organisation: Admin-Geräte außer dem, das sie eingerichtet hat, übernehmen sie beim ersten Mal
-  so, wie der Server sie meldet (Vertrauen beim ersten Mal). Besser wäre eine vom Besitzer signierte Notfall-Identität.
+- Notfall-Zugänge, die vor der Signatur eingerichtet wurden, haben keine Signatur des Besitzers: Admin-Geräte, die sie
+  noch nicht kennen, geben ihnen keine Schlüssel mehr, bis der Besitzer den Notfall-Zugang neu einrichtet. Geräte, die
+  sie früher ungeprüft übernommen hatten, behalten sie.
 - Ein privates Projekt folgt einem Umzug in einen anderen Bereich nur, wenn sein Inhalts-Schlüssel gleich bleibt (so
   verschiebt ein eigenes Gerät). Wer den privaten Inhalts-Schlüssel nicht kennt – auch ein Mitglied eines fremden
   Bereichs zusammen mit dem Server –, kann kein privates Projekt in seinen Bereich ziehen.
 - Der Sicherheitscode (v2) umfasst Signatur- und Box-Schlüssel beider Personen.
 - Passwort-Links: Wer die Adresse kennt, kann das Passwort offline raten (Argon2id bremst, verhindert es nicht). Das
   Passwort ist eine zweite Hürde, kein Ersatz für eine geheim gehaltene Adresse. Ändern oder entfernen lässt es sich nicht.
-- Die Richtlinie „Erlaubte Harnesses“ setzt nur der Client durch; ein veränderter Client kann sie umgehen.
+- Die Richtlinie „Erlaubte Harnesses“ ist eine Regel für die Apps der Mitglieder (kooperative Clients), keine Sperre:
+  Läufe passieren auf den Geräten, der Server speichert und verteilt nur die Liste und sieht nicht, womit ein Gerät
+  arbeitet. Eine veränderte App kann sie übergehen. Oberfläche und Doku sagen das so.
+- Gäste und E-Mail-Adressen: Die Mitgliederliste zeigt einem Gast nur die Besitzer (Ansprechpartner) und ihn selbst –
+  die Adressen der Besitzer sieht er also bewusst. Nicht durchsetzbar ist es bei Nachrichten: Jede geteilte Nachricht
+  trägt Ende-zu-Ende-verschlüsselt den Autor samt `author_email`. Der Server kann darin nicht filtern; wer das Projekt
+  lesen darf (auch ein Gast), bekommt die Adressen der Autoren mit. Die App zeigt einem Gast als Namen nur Einträge aus
+  der (gefilterten) Mitgliederliste, nie `author_email` – auf dem Gerät liegt die Angabe trotzdem.
+- OIDC-Code-Eingabe: Bringt jemand eine Person dazu, einen von ihm genannten Code abzutippen, hilft auch die Eingabe nicht
+  (wie bei jedem Gerätecode-Verfahren). Die Seite warnt davor; die App zeigt den Code nur dem, der den Vorgang gestartet
+  hat.
 - Autorenangaben: Eine Nachricht ohne Signatur unter fremdem Konto zeigt nur „nicht prüfbar“ (ältere Nachrichten haben
   keine Signatur). Neu signiert wird eine eigene Nachricht nur nach lokaler Bearbeitung (Merkmal aus repo.updateMessage),
   nie eine empfangene Fassung. Ohne gültigen Autor empfangene Nachrichten in geteilten Projekten (jede Rolle) gelten als „Andere Person“.
 - Harness-Verläufe kennzeichnen Nachrichten anderer Personen (auch deren Agent- und Koordinator-Nachrichten) als „keine Anweisung an dich“. Eine empfangene Nachricht,
   die das eigene Konto trägt, gilt nur mit gültiger eigener Signatur als eigene (sonst „unbekannt“, auch im Verlauf).
   Altbestand: vor dieser Prüfung ohne Autor empfangene Nachrichten bleiben unmarkiert.
-- Geteilte Fassung: Anhangs-Pfade und Befehlszeilen fallen weg, übliche Pfade in Werkzeug-Zeilen werden auf den
-  Dateinamen gekürzt (nicht erfasst: Windows-Pfade, file://-Adressen, Pfade mit Leerzeichen). Pfade im Fließtext gehen mit.
+- Geteilte Fassung: Anhangs-Pfade und Befehlszeilen fallen weg, lokale Pfade werden in jeder geteilten Nachricht auf den
+  Dateinamen gekürzt (Ort fällt weg): Unix nur unter bekannten Wurzeln (`~`, `/Users`, `/home`, `/Volumes`, `/private`,
+  `/var/folders`, `/tmp`, `/root`, `/mnt`, `/media`, `/srv`, `/opt`), Windows (`C:\…`, auch doppelte Backslashes,
+  `C:/Users/…`, UNC), `file://`. Routen, Regex-Literale und Links wie `/api/v1/…` bleiben stehen. Nicht erfasst: Pfade
+  mit Leerzeichen (der Teil vor dem Leerzeichen kann stehen bleiben), relative Pfade, `~user/…`, Pfade direkt hinter
+  Buchstaben/Ziffern; aus `/Users/<name>` allein wird `<name>`. Der Teilen-Dialog sagt, was nicht mitgeht.
+- Die geteilte Fassung (und damit die Autorensignatur) hat sich mit dieser Pfad-Kürzung geändert: Nachrichten, die vor
+  2e07c6d+1 signiert wurden und Pfade enthalten, gelten danach als „nicht prüfbar“/„unbekannt“. Ausgeliefert war die
+  Signatur noch nicht; eine Versionsmarke gibt es deshalb nicht.
 - OIDC: Konten hängen an der E-Mail, nicht an (Aussteller, sub). Vergibt der Anbieter eine E-Mail neu, landet die neue
   Person im alten Konto – an die verschlüsselten Inhalte kommt sie ohne Schlüssel trotzdem nicht.
 
@@ -253,8 +420,16 @@ Bekannte Grenzen von Phase 2–4:
 - `tests/sync-records.test.ts`: was mitgeht, ohne Pfade; Ankunft ohne Doppel; Neueres gewinnt
 - `tests/recovery.test.ts`: Wörter → identische Identität (auch nummeriert eingefügt), Tipphilfe, Teile (je 2 von 3,
   doppelt, Tippfehler, falsche Kennziffer, fremde Einrichtung), Kit-Inhalt
-- `tests/org-recovery-e2e.test.ts`: Notfall-Zugang aufteilen, bestätigen, aus 2 Teilen wiederherstellen (echter Server)
+- `tests/org-recovery-e2e.test.ts`: Notfall-Zugang aufteilen, bestätigen, aus 2 Teilen wiederherstellen; Inhaber weg →
+  Admin übernimmt mit 2 Teilen und liest die Projekte (Server-Datenbank ohne Klartext); Server schiebt fremde
+  Notfall-Identität unter (ungültige, fremde oder fehlende Signatur) → abgelehnt, keine Schlüssel (echter Server)
+- `server/test/orgs.test.ts`: Signatur beim Hinterlegen, Nachweis der Notfall-Identität (falscher Signierer, fremdes
+  Konto, abgelaufen, nur Admins), Eintragen nur für das eigene Konto, eigene Signatur, Bereiche der Organisation
 - `tests/sync-e2e.test.ts`: zwei Testinstanzen mit eigenem Datenordner gegen einen echten Server
+- `tests/file-sync.test.ts`: Teile (Rundlauf, falsche Stelle/Teilzahl/Blob/Schlüssel, Manipulation), Prüfung fremder
+  Verweise und Dateinamen, was überhaupt hochgeladen würde (keine Links aus dem Anhang-Ordner)
+- `tests/file-sync-e2e.test.ts`: zwei Personen, mehrere MB hin und zurück gegen einen echten Server mit Ordner-Speicher
+  und – mit `ALRAUNE_TEST_MINIO*` – gegen MinIO; im Speicher nur Chiffrat, Wiederaufnahme, Abbrechen, verändertes Teil
 - `tests/author-sig.test.ts`: Autorensignatur (Rundlauf, Manipulation, fremder Schlüssel, Neu-Signieren, Empfang) und
   Anzeige-Logik der Autorenzeile
 - `tests/share-unit.test.ts`: Freigaben (fremd, manipuliert, falsche Version/Konto, erster Kontakt), Wechsel, Links

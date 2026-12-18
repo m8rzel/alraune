@@ -47,7 +47,7 @@ export function dirBlobStore(dir: string): BlobStore {
 // ---------- S3 ----------
 
 export interface S3Config {
-  /** z. B. https://s3.eu-central-1.amazonaws.com oder http://minio:9000; Standard: AWS-Endpunkt der Region */
+  /** z. B. https://s3.eu-central-1.amazonaws.com oder https://minio.example.org; http nur für localhost. Standard: AWS-Endpunkt der Region */
   endpoint: string
   region: string
   bucket: string
@@ -135,7 +135,8 @@ export function s3BlobStore(cfg: S3Config, opts: { fetch?: typeof fetch; now?: (
     const reqHeaders: Record<string, string> = { ...headers, authorization }
     if (body) reqHeaders['content-type'] = 'application/octet-stream'
     try {
-      return await doFetch(url, { method, headers: reqHeaders, body: body as BodyInit | undefined, signal: AbortSignal.timeout(timeoutMs) })
+      // keine Umleitungen: das Session-Token ginge sonst an einen anderen Host mit (und https könnte zu http werden)
+      return await doFetch(url, { method, headers: reqHeaders, body: body as BodyInit | undefined, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
     } catch (e) {
       throw new Error(`S3 nicht erreichbar (${(e as Error).message})`)
     }
@@ -173,6 +174,22 @@ export function s3BlobStore(cfg: S3Config, opts: { fetch?: typeof fetch; now?: (
 
 export type BlobConfig = { kind: 'dir'; dir: string } | { kind: 's3'; s3: S3Config }
 
+/** BLOB_S3_PREFIX: Ordner im Bucket. Segmente aus A–Z, a–z, 0–9, „_“, „-“, „.“, getrennt durch „/“; kein führender
+ *  Schrägstrich, keine leeren Segmente, keine „.“/„..“-Segmente (kein Ausbruch aus dem Ordner). Ein abschließender
+ *  Schrägstrich wird weggelassen. */
+export function parseS3Prefix(raw: string | undefined): string {
+  const v = (raw ?? '').trim().replace(/\/+$/, '')
+  if (!v) return ''
+  if (v.startsWith('/')) throw new Error('BLOB_S3_PREFIX darf nicht mit „/“ beginnen')
+  if (v.length > 200) throw new Error('BLOB_S3_PREFIX ist zu lang (höchstens 200 Zeichen)')
+  for (const seg of v.split('/')) {
+    if (seg === '') throw new Error('BLOB_S3_PREFIX enthält „//“')
+    if (seg === '.' || seg === '..') throw new Error('BLOB_S3_PREFIX darf keine „.“- oder „..“-Segmente enthalten')
+    if (!/^[A-Za-z0-9_.-]+$/.test(seg)) throw new Error('BLOB_S3_PREFIX enthält ungültige Zeichen (erlaubt: A–Z, a–z, 0–9, _ - . /)')
+  }
+  return v
+}
+
 /** BLOB_STORE=dir (Standard, BLOB_DIR) oder s3 (BLOB_S3_*) */
 export function parseBlobConfig(env: NodeJS.ProcessEnv): BlobConfig {
   const kind = (env.BLOB_STORE || 'dir').toLowerCase()
@@ -192,15 +209,18 @@ export function parseBlobConfig(env: NodeJS.ProcessEnv): BlobConfig {
   } catch {
     throw new Error(`BLOB_S3_ENDPOINT „${endpoint}“ ist keine gültige Adresse`)
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('BLOB_S3_ENDPOINT muss mit http:// oder https:// beginnen')
+  // Zugangsdaten und Signaturen gehen über diese Verbindung: nur https; http allein für einen Dienst auf demselben Rechner
+  const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]'
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local))
+    throw new Error('BLOB_S3_ENDPOINT muss https:// verwenden (http:// nur für localhost, 127.0.0.1 oder [::1])')
+  if (u.username || u.password) throw new Error('BLOB_S3_ENDPOINT darf keine Zugangsdaten enthalten (dafür BLOB_S3_ACCESS_KEY_ID/…_SECRET_ACCESS_KEY)')
   if (u.search || u.hash) throw new Error('BLOB_S3_ENDPOINT darf keine Abfrage (?…) oder Anker (#…) enthalten')
   const bucket = need('BLOB_S3_BUCKET')
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new Error(`BLOB_S3_BUCKET „${bucket}“ ist kein gültiger Bucket-Name`)
   const ps = env.BLOB_S3_PATH_STYLE?.trim()
   // eigener Endpunkt (MinIO u. a.): Standard Path-Style; AWS: virtuelle Hosts
   const pathStyle = ps ? /^(1|true|yes|ja)$/i.test(ps) : !!endpointRaw
-  const prefix = (env.BLOB_S3_PREFIX || '').replace(/^\/+|\/+$/g, '')
-  if (prefix && !/^[A-Za-z0-9_./-]{1,200}$/.test(prefix)) throw new Error('BLOB_S3_PREFIX enthält ungültige Zeichen')
+  const prefix = parseS3Prefix(env.BLOB_S3_PREFIX)
   return {
     kind: 's3',
     s3: {

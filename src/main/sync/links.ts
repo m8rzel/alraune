@@ -3,11 +3,12 @@
 // Die Momentaufnahme enthält nur Texte: Projekt-Titel, Thread-Titel, Nachrichtentext. Keine Pfade, keine Metadaten.
 // Variante „Als Kopie teilen“: nur ein Thread (threadId) – welcher, merkt sich nur dieses Gerät (wie den Schlüssel).
 import { randomBytes } from 'node:crypto'
-import { b64, isPasswordLink, linkUrl as protocolLinkUrl, newKey, resealPasswordLink, sealLink, sealLinkWithPassword, unb64, type LinkSnapshot, type LinkWire } from '@protocol'
+import { b64, isPasswordLink, linkUrl as protocolLinkUrl, newKey, resealPasswordLink, sealLink, sealLinkWithPassword, unb64, type LinkSnapshot, type LinkWire, type SpaceRole } from '@protocol'
 import type { ShareLink } from '@shared/api/share'
-import { withoutLocalPaths } from '@shared/attachments'
+import { neutralizePaths, withoutLocalPaths } from '@shared/attachments'
 import type { Repo } from '../db/repo'
 import type { SyncEngine } from './engine'
+import { canWrite } from './keyring'
 import { vaultGet, vaultSet } from './vault'
 
 /** Adresse eines Links: Schlüssel nur im Fragment (geht nie an den Server) */
@@ -48,14 +49,17 @@ export function buildSnapshot(repo: Repo, projectId: string, now = new Date().to
   for (const m of msgs) {
     if (threadId && m.thread_id !== threadId) continue
     const role = ROLE_MAP[m.role]
-    const text = withoutLocalPaths(m.content)
+    // wie beim Teilen mit Personen: Anhangs-Block weg, Pfade im Text auf den Dateinamen kürzen
+    const text = neutralizePaths(withoutLocalPaths(m.content))
     if (!role || isStreaming(m.meta) || !text.trim()) continue
     const list = by.get(m.thread_id) ?? []
     list.push({ role, text, at: m.created_at })
     by.set(m.thread_id, list)
   }
   const title = threadId ? threads[0].title : p.name
-  return { v: 1, title, createdAt: now, threads: threads.map((t) => ({ id: t.id, title: t.title, messages: by.get(t.id) ?? [] })) }
+  const snap: LinkSnapshot = { v: 1, title, createdAt: now, threads: threads.map((t) => ({ id: t.id, title: t.title, messages: by.get(t.id) ?? [] })) }
+  if (threadId) snap.copy = true
+  return snap
 }
 
 /** Tresor-Eintrag je Link: Fragment-Schlüssel, bei Passwort-Links als { k, c } mit dem Inhalts-Schlüssel C fürs Aktualisieren */
@@ -65,8 +69,18 @@ const fragmentKey = (e: KeyEntry | undefined): string | undefined => (typeof e =
 /** Mindestlänge eines Link-Passworts (das Fragment bleibt der eigentliche Schlüssel; das Passwort ist die zweite Hürde) */
 export const MIN_LINK_PASSWORD = 8
 type ThreadStore = Record<string, string>
+function checkDays(days: number | null): void {
+  if (days !== null && !(typeof days === 'number' && Number.isFinite(days) && days > 0 && days <= 3650)) throw new Error('Ungültige Laufzeit')
+}
 /** Link → Thread, wenn der Link nur einen Thread als Kopie zeigt (nur dieses Gerät; keine Geheimnisse, daher nicht im Tresor) */
 const THREADS_KEY = 'share.linkThreads'
+
+/** Warum diese Rolle keinen Link anlegen darf – null, wenn sie darf. Gäste nie; sonst nur mit Schreibrecht (wie der Server). */
+export function linkCreateBlock(role: SpaceRole | null | undefined): string | null {
+  if (role === 'guest') return 'Gäste können keine Links anlegen'
+  if (!canWrite(role)) return 'Links dürfen nur Mitglieder mit Schreibrecht anlegen'
+  return null
+}
 
 export class LinkService {
   constructor(private engine: SyncEngine, private repo: Repo, private emit: () => void) {}
@@ -119,12 +133,16 @@ export class LinkService {
 
   /** threadId: nur dieser Thread als Kopie; password: optional, dann braucht der Empfänger zusätzlich das Passwort */
   async create(projectId: string, expiresInDays: number | null, threadId: string | null = null, password: string | null = null): Promise<ShareLink> {
-    if (expiresInDays !== null && !(Number.isFinite(expiresInDays) && expiresInDays > 0 && expiresInDays <= 3650)) throw new Error('Ungültige Laufzeit')
+    checkDays(expiresInDays)
     if (password && password.length < MIN_LINK_PASSWORD) throw new Error(`Das Passwort braucht mindestens ${MIN_LINK_PASSWORD} Zeichen`)
     // Ein Link hängt an einem Objekt auf dem Server: Projekt dafür abgleichen (privat, falls noch lokal)
     // Erst die Momentaufnahme (prüft auch, ob der Thread zum Projekt gehört), dann erst etwas auf dem Server anlegen
     const snapshot = buildSnapshot(this.repo, projectId, undefined, threadId)
     const row = await this.engine.ensureObject(projectId)
+    // Rolle im Bereich bekannt (geteiltes Projekt): vorab prüfen, statt erst den Server ablehnen zu lassen
+    const role = this.engine.space(row.space_id)?.role
+    const blocked = role ? linkCreateBlock(role) : null
+    if (blocked) throw new Error(blocked)
     const id = newLinkId()
     const key = await newKey()
     let body: string
@@ -166,6 +184,15 @@ export class LinkService {
       body = await resealPasswordLink(prev.body, e.c, linkId, snapshot)
     } else body = await sealLink(e, linkId, snapshot)
     const l = await this.engine.http().req<LinkWire>('PUT', `/v1/links/${encodeURIComponent(linkId)}`, { body })
+    this.emit()
+    return this.toShare(l)
+  }
+
+  /** Ablauf nachträglich ändern (expiresInDays ab jetzt; null = ohne Ablauf). Abgelaufene Links lehnt der Server ab (410). */
+  async setExpiry(linkId: string, expiresInDays: number | null): Promise<ShareLink> {
+    checkDays(expiresInDays)
+    const expiresAt = expiresInDays === null ? null : new Date(Date.now() + expiresInDays * 86_400_000).toISOString()
+    const l = await this.engine.http().req<LinkWire>('PUT', `/v1/links/${encodeURIComponent(linkId)}`, { expiresAt })
     this.emit()
     return this.toShare(l)
   }

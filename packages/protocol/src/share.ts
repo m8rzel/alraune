@@ -3,8 +3,8 @@
 import { newKey, open, openJson, seal, sealJson, signBytes, verifyBytes } from './envelope'
 import { identityId, type Identity } from './keys'
 import { b64, fromUtf8, sodium, unb64, utf8, wipe } from './sodium'
-import type { SpaceRole } from './wire'
-import type { LinkSnapshot, MemberGrant } from './wire-share'
+import type { PublicIdentityWire, SpaceRole } from './wire'
+import type { LinkSnapshot, MemberGrant, RecoveryEndorsement } from './wire-share'
 
 const ROLES: SpaceRole[] = ['owner', 'admin', 'editor', 'commenter', 'guest', 'viewer']
 
@@ -48,6 +48,59 @@ export async function verifyGrant(g: MemberGrant, space: string): Promise<boolea
     if (signPublic.length !== 32) return false
     if ((await identityId(signPublic)) !== g.grantedBy) return false
     return await verifyBytes(signPublic, await grantBytes(space, g.account, g.role, g.keyVersion, g.sealedKey), g.sig)
+  } catch {
+    return false
+  }
+}
+
+// ---------- Notfall-Zugang einer Organisation ----------
+
+/** Bytes, über die der Besitzer die Notfall-Identität signiert: "alraune-org-recovery-v1\n" + org + "\n" + id + "\n" + boxPublic + "\n" + signPublic */
+export function recoveryEndorsementBytes(org: string, identity: PublicIdentityWire): Uint8Array {
+  return utf8(['alraune-org-recovery-v1', org, identity.id, identity.boxPublic, identity.signPublic].join('\n'))
+}
+
+/** Besitzer bestätigt mit seinem Identitäts-Schlüssel: Diese Notfall-Identität gehört zu genau dieser Organisation */
+export async function endorseRecovery(owner: Identity, org: string, identity: PublicIdentityWire): Promise<RecoveryEndorsement> {
+  return {
+    by: await identityId(owner.signPublic),
+    bySign: b64(owner.signPublic),
+    sig: await signBytes(owner.signSecret, recoveryEndorsementBytes(org, identity)),
+  }
+}
+
+/** Form und Signatur prüfen. Ob der Unterzeichner vertrauenswürdig ist, entscheidet der Aufrufer. */
+export async function verifyRecoveryEndorsement(e: RecoveryEndorsement | null | undefined, org: string, identity: PublicIdentityWire): Promise<boolean> {
+  try {
+    if (!e || typeof e !== 'object') return false
+    for (const k of ['by', 'bySign', 'sig'] as const) if (typeof e[k] !== 'string' || e[k].length === 0) return false
+    const signPublic = unb64(e.bySign)
+    if (signPublic.length !== 32) return false
+    if ((await identityId(signPublic)) !== e.by) return false
+    if ((await identityId(unb64(identity.signPublic))) !== identity.id) return false
+    return await verifyBytes(signPublic, recoveryEndorsementBytes(org, identity), e.sig)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Nachweis „ich habe die Notfall-Wörter“: signiert mit dem Schlüssel der Notfall-Identität, gebunden an Organisation,
+ * anfragendes Konto und Zeitpunkt (ms). Bytes: "alraune-org-recovery-claim-v1\n" + org + "\n" + account + "\n" + at
+ */
+export function recoveryClaimBytes(org: string, account: string, at: number): Uint8Array {
+  return utf8(['alraune-org-recovery-claim-v1', org, account, String(at)].join('\n'))
+}
+
+export async function signRecoveryClaim(recovery: Identity, org: string, account: string, at: number): Promise<string> {
+  return signBytes(recovery.signSecret, recoveryClaimBytes(org, account, at))
+}
+
+export async function verifyRecoveryClaim(signPublic: string, org: string, account: string, at: number, sig: string): Promise<boolean> {
+  try {
+    if (!Number.isSafeInteger(at) || typeof sig !== 'string') return false
+    const pk = unb64(signPublic)
+    return pk.length === 32 && (await verifyBytes(pk, recoveryClaimBytes(org, account, at), sig))
   } catch {
     return false
   }
@@ -201,9 +254,11 @@ export async function resealPasswordLink(previousBody: string, contentKey: strin
 
 function checkSnapshot(snap: LinkSnapshot): LinkSnapshot {
   if (!snap || snap.v !== 1 || typeof snap.title !== 'string' || !Array.isArray(snap.threads)) throw new Error('Unbekanntes Format der Momentaufnahme')
+  if (snap.copy !== undefined && snap.copy !== true) throw new Error('Unbekanntes Format der Momentaufnahme')
   for (const t of snap.threads) {
     if (!t || typeof t.title !== 'string' || !Array.isArray(t.messages)) throw new Error('Unbekanntes Format der Momentaufnahme')
-    for (const m of t.messages) if (!m || typeof m.text !== 'string' || (m.role !== 'user' && m.role !== 'assistant')) throw new Error('Unbekanntes Format der Momentaufnahme')
+    for (const m of t.messages)
+      if (!m || typeof m.text !== 'string' || typeof m.at !== 'string' || (m.role !== 'user' && m.role !== 'assistant')) throw new Error('Unbekanntes Format der Momentaufnahme')
   }
   return snap
 }

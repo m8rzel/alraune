@@ -5,6 +5,7 @@ import {
   EXPIRY_OPTIONS,
   ORG_ROLE_LABELS,
   ROLE_LABELS,
+  canCreateLinks,
   canEditMember,
   canManage,
   expiryDays,
@@ -44,6 +45,11 @@ describe('Rollen', () => {
     expect(canEditMember('owner', { role: 'owner', self: true })).toBe(false)
     expect(canEditMember('admin', { role: 'owner', self: false })).toBe(false)
     expect(canEditMember('viewer', { role: 'viewer', self: false })).toBe(false)
+    // Lese-Links: Gäste nie, sonst wie Verwalten
+    expect(canCreateLinks('guest')).toBe(false)
+    expect(canCreateLinks('viewer')).toBe(false)
+    expect(canCreateLinks('admin')).toBe(true)
+    expect(canCreateLinks('owner')).toBe(true)
     expect(isOrgAdmin('member')).toBe(false)
     expect(isOrgAdmin('admin')).toBe(true)
   })

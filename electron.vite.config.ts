@@ -29,8 +29,9 @@ function pdfjsAssets(): Plugin {
 
 export default defineConfig({
   main: {
-    // Krypto wird mitgebündelt: electron-builder findet die indirekte Abhängigkeit libsodium-sumo sonst nicht zuverlässig
-    plugins: [externalizeDepsPlugin({ exclude: ['libsodium-wrappers-sumo', 'libsodium-sumo', '@scure/bip39', '@noble/hashes', 'shamir-secret-sharing'] })],
+    // Krypto wird mitgebündelt: electron-builder findet die indirekte Abhängigkeit libsodium-sumo sonst nicht zuverlässig.
+    // Ebenso Yjs samt lib0 (gleichzeitiges Bearbeiten): eine einzige Kopie im Hauptprozess, nichts fehlt im Paket
+    plugins: [externalizeDepsPlugin({ exclude: ['libsodium-wrappers-sumo', 'libsodium-sumo', '@scure/bip39', '@noble/hashes', 'shamir-secret-sharing', 'yjs', 'lib0'] })],
     resolve: { alias: { '@shared': resolve('src/shared'), '@protocol': resolve('packages/protocol/src') } },
     build: { rollupOptions: { input: { index: resolve('src/main/index.ts') } } }
   },

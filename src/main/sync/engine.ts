@@ -8,22 +8,27 @@ import {
   type Account, type AuthPending, type AuthSession, type DeviceWire, type FeedPage, type Identity, type LiveMessage, type ObjectWire,
   type PairingAnswer, type PairingNonce, type PairingOffer, type PairingSecret, type SpaceWire,
   type LiveShareMessage, type MemberWire, type ObjectKeyWire, type SpaceShareInfo,
-  type OidcBegin, type OidcPollResult, type ServerInfo
+  type OidcBegin, type OidcPollResult, type ServerInfo, COMPACTABLE_PREFIX, COMPACT_MAX_REMOVE
 } from '@protocol'
 import { PRODUCT_NAME } from '@shared/brand'
 import { sharedContent } from '@shared/attachments'
 import type { Repo } from '../db/repo'
-import type { StorageSetting, SyncDevice, SyncPhase, SyncStatus } from '@shared/api/sync'
+import type { StorageSetting, SyncDevice, SyncPhase, SyncStatus, SyncTransfer } from '@shared/api/sync'
 import { SyncClient, SyncHttpError, normalizeServerUrl } from './client'
 import { authorSigner, verifyAuthorSig, type AuthorSigner } from './author-sig'
 import { acceptGrant, canWrite, unwrapContentKey } from './keyring'
+import { FileSync } from './files'
 import { applyRecord, collectProject, localHash, recordHash, recordId, recordKey, stampAuthors, type SyncRecord, checkOwnAuthor, markUnknownAuthor } from './records'
 import { vaultGet, vaultSet } from './vault'
+import { CollabSync, isCrdtRecord, MAX_UPDATE_BYTES, type Activity, type CrdtRecord, type PendingUpdate } from './collab'
+import type { DocKey } from './collab-local'
 
 const STORAGE_KEY = 'sync.storage'
 export const ACCOUNT_KEY = 'sync.account'
 const CURSOR_KEY = 'sync.cursor'
 const PUSH_CHUNK = 200
+/** Rohbytes je Anfrage beim Hochladen von Yjs-Änderungen (Server: 16 MiB je Anfrage, base64 und Hülle eingerechnet) */
+const CRDT_REQUEST_BYTES = 8 * 1024 * 1024
 
 interface StoredAccount { id: string; email: string; server: string; identityId: string | null; deviceId: string | null; lastSyncAt: string | null }
 export interface ObjectRow { object_id: string; space_id: string; local_kind: string; local_id: string; wrapped_key: string; active: number; created_at: string }
@@ -46,6 +51,8 @@ export interface SyncEngineDeps {
   cloudUrl?: string | null
   /** Adresse im System-Browser öffnen (Electron: shell.openExternal); fehlt sie, öffnet die Oberfläche selbst */
   openExternal?: (url: string) => Promise<void>
+  /** Übersichtsseite (index.html) eines gemeinsam bearbeiteten Designs */
+  designOverview?: (manifest: Record<string, unknown>) => string
 }
 
 /** Nur ISO-Zeitpunkte; was mehr als 5 Minuten in der Zukunft liegt (falsch gehende Uhr), zählt als jetzt */
@@ -57,6 +64,11 @@ function normalizeAt(at: unknown): string {
 /** Je Bereich festgehaltene Aussteller von Freigaben (öffentliche Signatur-Schlüssel, kein Geheimnis) */
 const GRANT_PINS_KEY = 'sync.grantPins'
 type Touched = Map<string, { threads: Set<string>; created: boolean }>
+
+/** Fehler beim Abholen der Firmenkonto-Anmeldung, nach denen weiter gewartet wird: Netz weg (0) oder Server/Proxy 5xx */
+export function oidcPollTransient(status: number): boolean {
+  return status === 0 || (status >= 500 && status <= 599)
+}
 
 export class SyncEngine {
   private client: SyncClient | null = null
@@ -86,7 +98,33 @@ export class SyncEngine {
   private chain: Promise<unknown> = Promise.resolve()
   private stopped = false
 
-  constructor(private deps: SyncEngineDeps) {}
+  /** Anhänge: verschlüsselt in Teilen hoch- und herunterladen */
+  private readonly files: FileSync
+
+  /** Gleichzeitiges Bearbeiten von Docs und Designs (Yjs) */
+  readonly collab: CollabSync
+
+  constructor(private deps: SyncEngineDeps) {
+    this.collab = new CollabSync({ repo: deps.repo, dataDir: deps.dataDir, overview: deps.designOverview })
+    this.files = new FileSync({
+      repo: deps.repo,
+      dataDir: deps.dataDir,
+      api: () => this.api(),
+      emit: () => this.changed(),
+      emitMessage: (projectId, threadId) => deps.emitApplied(projectId, threadId ? [threadId] : [], false)
+    })
+  }
+
+  /** Übertragungen von Anhängen (Fortschritt, Abbruch, Wiederholen) */
+  transfers(): SyncTransfer[] {
+    return this.files.list()
+  }
+  cancelTransfer(id: string): Promise<boolean> {
+    return this.files.cancel(id)
+  }
+  retryTransfer(id: string): boolean {
+    return this.files.retry(id)
+  }
 
   // ---------- Zustand ----------
 
@@ -221,7 +259,8 @@ export class SyncEngine {
     return Array.isArray(i.auth) ? i.auth : ['email']
   }
 
-  /** „Mit Firmenkonto anmelden“: Vorgang anlegen, Browser öffnen; der Code wird in der App zum Vergleich angezeigt */
+  /** „Mit Firmenkonto anmelden“: Vorgang anlegen, Browser öffnen. Die App zeigt den Code; die Person tippt ihn nach der
+   *  Anmeldung beim Anbieter auf der Seite des Servers ein – nur dann gibt der Server die Sitzung an dieses Gerät. */
   async oidcStart(): Promise<{ url: string; userCode: string }> {
     const base = this.serverUrl()
     if (!base) throw new Error('Kein Server eingestellt')
@@ -252,8 +291,9 @@ export class SyncEngine {
     try {
       r = await this.api().req<OidcPollResult>('POST', '/v1/auth/oidc/poll', { poll: o.poll })
     } catch (x) {
-      // vorübergehend nicht erreichbar: weiter warten; alles andere (abgelehnt, abgelaufen) beendet den Vorgang
-      if (x instanceof SyncHttpError && x.status === 0) return { done: false }
+      // vorübergehend nicht erreichbar (auch Neustart hinter einem Proxy): weiter warten – der Vorgang liegt in der
+      // Datenbank des Servers. Alles andere (abgelehnt, abgelaufen) beendet ihn.
+      if (x instanceof SyncHttpError && oidcPollTransient(x.status)) return { done: false }
       this.oidc = null
       this.fail(x)
     }
@@ -558,6 +598,7 @@ export class SyncEngine {
     this.deps.repo.deleteSetting(CURSOR_KEY)
     this.deps.repo.db.prepare('DELETE FROM sync_objects').run()
     this.deps.repo.db.prepare('DELETE FROM sync_pushed').run()
+    this.collab.forget()
     this.pending = null
     this.oidc = null
     this.cancelKey()
@@ -617,6 +658,16 @@ export class SyncEngine {
   /** Bestätigte Sicherheitscodes (Konto → Person) */
   verified(): VerifiedMap {
     return this.deps.repo.getSetting<VerifiedMap>(VERIFIED_KEY, {})
+  }
+
+  /** Festgehaltene Aussteller von Freigaben eines Bereichs (signPublic) – Personen, deren Schlüssel dieses Gerät dort angenommen hat */
+  grantPins(spaceId: string): string[] {
+    return this.deps.repo.getSetting<Record<string, string[]>>(GRANT_PINS_KEY, {})[spaceId] ?? []
+  }
+
+  /** Liegt der Bereichs-Schlüssel dieser Version hier schon (Zwischenspeicher oder Tresor)? */
+  hasSpaceKey(spaceId: string, version: number): boolean {
+    return this.spaceKeys.has(`${spaceId}:${version}`) || this.storedSpaceKey(spaceId, version) !== null
   }
 
   /** Geprüften Bereichs-Schlüssel merken (selbst erzeugt, gewechselt oder per gültiger Freigabe angenommen) */
@@ -688,6 +739,12 @@ export class SyncEngine {
     m.get(version)?.fill(0)
     m.set(version, key.slice())
     for (const [v, k] of Object.entries(prev)) if (!m.has(Number(v))) m.set(Number(v), k.slice())
+  }
+
+  /** Alles neu senden (nach frischem Inhalts-Schlüssel): Nachrichten, Threads, Projekt und den ganzen Stand der Docs/Designs */
+  resendAll(objectId: string): void {
+    this.deps.repo.db.prepare('DELETE FROM sync_pushed WHERE object_id = ?').run(objectId)
+    this.collab.reseed(objectId)
   }
 
   /** Objekt-Schlüssel verwerfen (nach Verschieben oder Schlüsselwechsel neu holen) */
@@ -764,6 +821,7 @@ export class SyncEngine {
   forgetObject(objectId: string): void {
     this.deps.repo.db.prepare('DELETE FROM sync_objects WHERE object_id = ?').run(objectId)
     this.deps.repo.db.prepare('DELETE FROM sync_pushed WHERE object_id = ?').run(objectId)
+    this.collab.forget(objectId)
     this.dropContentKeys(objectId)
   }
 
@@ -814,7 +872,9 @@ export class SyncEngine {
       this.changed()
       return this.status()
     }
+    let reactivated = false
     if (row) {
+      reactivated = !row.active
       db.prepare('UPDATE sync_objects SET active = 1 WHERE object_id = ?').run(row.object_id)
     } else {
       const p = db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) as { name: string } | undefined
@@ -835,6 +895,12 @@ export class SyncEngine {
       })
     }
     this.changed()
+    // Wieder eingeschaltet: was in der Zwischenzeit kam, wurde übersprungen – Geschichte nachladen, bevor Docs und
+    // Designs neu angelegt werden (sonst entstünde ein zweiter, unabhängiger Yjs-Stand)
+    if (reactivated && row) {
+      const own = this.account()?.deviceId ?? null
+      await this.serial(() => this.backfillObject(row.object_id, own)).catch(() => undefined)
+    }
     await this.syncNow().catch(() => undefined)
     return this.status()
   }
@@ -852,6 +918,8 @@ export class SyncEngine {
         // Erst holen, dann senden: eine Änderung vom anderen Gerät kommt an, bevor die eigene (ältere) Fassung sie überholt
         await this.pull()
         await this.push()
+        // Anhänge empfangener Nachrichten holen; Fehler dabei stören den übrigen Abgleich nicht (nächster Durchlauf versucht es neu)
+        await this.downloadFiles()
         this.error = null
         this.online = true
         const a = this.account()
@@ -887,6 +955,16 @@ export class SyncEngine {
     }
   }
 
+  private async downloadFiles(): Promise<void> {
+    const rows = this.deps.repo.db.prepare("SELECT local_id FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as { local_id: string }[]
+    for (const r of rows) {
+      await this.files.downloadFor(r.local_id).catch((e) => {
+        if (e instanceof SyncHttpError && e.status === 401) throw e
+        console.warn('[sync] Anhänge nicht geholt:', e instanceof Error ? e.message : e)
+      })
+    }
+  }
+
   /** Eintrags-Kennung mit dem Inhalts-Schlüssel verschlüsselt gehasht: der Server kann keine Vermutung über Inhalte bestätigen */
   private async entryId(r: SyncRecord, key: Uint8Array): Promise<string> {
     const s = await sodium()
@@ -914,12 +992,16 @@ export class SyncEngine {
         const seen = new Set((db.prepare("SELECT record_id FROM sync_pushed WHERE object_id = ? AND record_id LIKE 'message:%'").all(o.object_id) as { record_id: string }[]).map((r) => r.record_id.slice(8)))
         stampAuthors(this.deps.repo, o.local_id, { account: a.id, email: a.email }, (id) => !seen.has(id), signer)
       }
+      // Angehängte Dateien zuerst hochladen: erst danach trägt die Nachricht die Verweise (meta.files) und geht damit hinaus
+      await this.files.uploadFor(o.object_id, o.local_id).catch((e) => {
+        if (e instanceof SyncHttpError && e.status === 401) throw e
+        console.warn('[sync] Anhänge nicht hochgeladen:', e instanceof Error ? e.message : e)
+      })
       const known = new Map(
         (db.prepare('SELECT record_id, hash FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash])
       )
       // Nur, was der Server in dieser Fassung noch nicht hat (neu, geändert, fertig gestreamt, umbenannt)
       const records = collectProject(this.deps.repo, o.local_id, o.space_id !== priv).filter((r) => known.get(recordId(r)) !== recordHash(r))
-      if (!records.length) continue
       // Zeitpunkt dieser Fassung: bei konkurrierenden Änderungen gewinnt überall die zuletzt hochgeladene
       const at = new Date().toISOString()
       for (const r of records) r.at = at
@@ -928,22 +1010,101 @@ export class SyncEngine {
         await this.appendLog(o, part)
         for (const r of part) this.markKnown(o.object_id, r)
       }
+      // Docs und Designs: neue lokale Änderungen als Yjs-Updates, danach ggf. verdichten
+      this.collab.ingestProject(o.object_id, o.local_id)
+      await this.pushCrdt(o, a?.email ?? null)
+      await this.compactCrdt(o)
     }
+  }
+
+  /** Eintrags-Kennung für Yjs-Einträge: verdichtbar (Präfix), sonst wie bei Datensätzen verschlüsselt gehasht */
+  private async crdtEntryId(doc: DocKey, update: Uint8Array, key: Uint8Array): Promise<string> {
+    const s = await sodium()
+    const input = new Uint8Array([...new TextEncoder().encode(`${doc}\n`), ...update])
+    return COMPACTABLE_PREFIX + b64(s.crypto_generichash(16, input, key))
+  }
+
+  private async sealCrdt(o: ObjectRow, rec: CrdtRecord, update: Uint8Array, key: Uint8Array): Promise<{ id: string; body: string }> {
+    const id = await this.crdtEntryId(rec.v.doc, update, key)
+    return { id, body: await sealJson(key, rec, `${o.object_id}/${id}`) }
+  }
+
+  /** Ausgang der Yjs-Änderungen hochladen (in Teilen nach Größe) */
+  private async pushCrdt(o: ObjectRow, by: string | null): Promise<void> {
+    const items: PendingUpdate[] = []
+    for (const p of this.collab.outbox(o.object_id)) {
+      if (p.update.length <= MAX_UPDATE_BYTES) items.push(p)
+      else {
+        console.warn(`[sync] Änderung an ${p.doc} ist zu groß für einen Eintrag (${p.update.length} Byte) – nicht hochgeladen`)
+        this.collab.drop(p.rowid)
+      }
+    }
+    while (items.length) {
+      const part: PendingUpdate[] = []
+      let size = 0
+      while (items.length && part.length < PUSH_CHUNK && (part.length === 0 || size + items[0].update.length <= CRDT_REQUEST_BYTES)) {
+        const p = items.shift()!
+        part.push(p)
+        size += p.update.length
+      }
+      const res = await this.appendSealed(o, (key) =>
+        Promise.all(part.map((p) => this.sealCrdt(o, { t: 'crdt', v: { project_id: o.local_id, doc: p.doc, u: b64(p.update), ...(by ? { by } : {}) } }, p.update, key)))
+      )
+      this.collab.sent(o.object_id, part.map((p, i) => ({ rowid: p.rowid, doc: p.doc, entryId: res.entries[i].id, seq: res.seqs[i] })))
+    }
+  }
+
+  /** Viele Einträge eines Docs: Momentaufnahme anhängen und die enthaltenen Einträge löschen lassen */
+  private async compactCrdt(o: ObjectRow): Promise<void> {
+    for (const c of this.collab.compactable(o.object_id, COMPACT_MAX_REMOVE)) {
+      if (c.snapshot.length > MAX_UPDATE_BYTES) continue
+      const rec: CrdtRecord = { t: 'crdt', v: { project_id: o.local_id, doc: c.doc, u: b64(c.snapshot), snap: true } }
+      try {
+        for (let attempt = 0; ; attempt++) {
+          const { key, version } = await this.currentContentKey(o)
+          const entry = await this.sealCrdt(o, rec, c.snapshot, key)
+          try {
+            const r = await this.api().req<{ seq: number; removed: number }>('POST', `/v1/objects/${o.object_id}/compact`, { entry, remove: c.remove, keyVersion: version })
+            this.collab.compacted(o.object_id, c.doc, c.remove, { entryId: entry.id, seq: r.seq })
+            break
+          } catch (e) {
+            if (attempt > 0 || !(e instanceof SyncHttpError && e.status === 409)) throw e
+            await this.refreshSpaces()
+            this.dropContentKeys(o.object_id)
+          }
+        }
+      } catch (e) {
+        // Älterer Server ohne Verdichten (404) oder Grenze erreicht: das Log wächst weiter, der Abgleich läuft
+        console.warn('[sync] Verdichten übersprungen:', e instanceof Error ? e.message : e)
+        return
+      }
+    }
+  }
+
+  /** Wer gerade anderswo an Docs/Designs eines Projekts ändert (für die Oberfläche) */
+  collabActivity(projectId: string): Activity[] {
+    return this.collab.activity(projectId)
   }
 
   /** Einträge mit dem aktuellen Inhalts-Schlüssel anhängen; 409 (Schlüssel gewechselt) → neu holen und einmal wiederholen */
   private async appendLog(o: ObjectRow, part: SyncRecord[]): Promise<void> {
-    for (let attempt = 0; ; attempt++) {
-      const { key, version } = await this.currentContentKey(o)
-      const entries = await Promise.all(
+    await this.appendSealed(o, (key) =>
+      Promise.all(
         part.map(async (r) => {
           const id = await this.entryId(r, key)
           return { id, body: await sealJson(key, r, `${o.object_id}/${id}`) }
         })
       )
+    )
+  }
+
+  private async appendSealed(o: ObjectRow, make: (key: Uint8Array) => Promise<{ id: string; body: string }[]>): Promise<{ entries: { id: string; body: string }[]; seqs: number[] }> {
+    for (let attempt = 0; ; attempt++) {
+      const { key, version } = await this.currentContentKey(o)
+      const entries = await make(key)
       try {
-        await this.api().req('POST', `/v1/objects/${o.object_id}/log`, { entries, keyVersion: version })
-        return
+        const r = await this.api().req<{ seqs: number[] }>('POST', `/v1/objects/${o.object_id}/log`, { entries, keyVersion: version })
+        return { entries, seqs: r.seqs }
       } catch (e) {
         if (attempt > 0 || !(e instanceof SyncHttpError && e.status === 409)) throw e
         await this.refreshSpaces()
@@ -979,17 +1140,31 @@ export class SyncEngine {
     const own = this.account()?.deviceId ?? null
     // Neu übernommene oder verschobene Objekte: ihre ältere Geschichte liegt ggf. vor dem eigenen Feed-Stand
     const backfill = new Set<string>()
+    // Eigene, noch nicht übernommene Änderungen an Docs/Designs zuerst ins Yjs-Dokument: eintreffende Änderungen werden
+    // dann mit ihnen zusammengeführt statt sie beim Schreiben der neuen Version zu überdecken
+    const active = this.deps.repo.db.prepare("SELECT * FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as ObjectRow[]
+    for (const o of active) this.collab.ingestProject(o.object_id, o.local_id, true)
     for (let guard = 0; guard < 1000; guard++) {
       const after = this.deps.repo.getSetting<number>(CURSOR_KEY, 0)
       const page = await this.api().req<FeedPage>('GET', `/v1/feed?after=${after}&limit=500`)
       for (const ob of page.objects) if (await this.adoptObject(ob)) backfill.add(ob.id)
       const touched: Touched = new Map()
       for (const e of page.entries) await this.applyEntry(e, own, touched)
+      this.materializeCrdt(touched)
       this.deps.repo.setSetting(CURSOR_KEY, page.last)
       this.emitTouched(touched)
       if (!page.more) break
     }
     for (const id of backfill) await this.backfillObject(id, own)
+  }
+
+  /** Eingetroffene Yjs-Stände lokal als neue Version schreiben (auch nachgeholt, wenn das Projekt erst jetzt da ist) */
+  private materializeCrdt(touched: Touched): void {
+    const rows = this.deps.repo.db.prepare("SELECT * FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as ObjectRow[]
+    for (const o of rows) {
+      if (!this.collab.materialize(o.object_id, o.local_id)) continue
+      if (!touched.has(o.local_id)) touched.set(o.local_id, { threads: new Set<string>(), created: false })
+    }
   }
 
   /** Ganze Geschichte eines Objekts nachladen (bekannte Fassungen überspringt applyEntry) */
@@ -1001,6 +1176,7 @@ export class SyncEngine {
       )
       const touched: Touched = new Map()
       for (const e of page.entries) await this.applyEntry(e, own, touched)
+      this.materializeCrdt(touched)
       this.emitTouched(touched)
       after = page.last
       if (!page.more) break
@@ -1017,6 +1193,12 @@ export class SyncEngine {
     if (!row || !row.active) return
     const rec = await this.openEntry(row, e)
     if (!rec) return // verändert, fremd oder ohne Schlüssel: überspringen statt anwenden
+    // Docs und Designs: Yjs-Änderung zusammenführen (geschrieben wird nach der Seite, siehe materializeCrdt)
+    if (isCrdtRecord(rec)) {
+      this.collab.receive(row.object_id, row.local_id, e, rec, true)
+      return
+    }
+    if ((rec as { t?: unknown }).t === 'crdt') return
     if (rec.t !== 'project' && rec.v.project_id !== row.local_id) return
     if (rec.t === 'project' && rec.v.id !== row.local_id) return
     // Ältere Fassung (z. B. eine Umbenennung, die hier schon überholt ist): nicht zurückdrehen

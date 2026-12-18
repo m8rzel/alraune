@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, isAbsolute, sep } from 'node:path'
-import { childPathEnv, findBinary } from '../harness/util'
+import { childPathEnv, findBinary, testHarnessBinary } from '../harness/util'
 import type { WorkLocation } from '../harness/types'
 
 export type RemoteKind = 'ssh' | 'docker'
@@ -189,7 +189,10 @@ export function planRemoteRun(t: RemoteTarget, req: RemoteRunRequest): RemoteRun
     if (v === undefined || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) continue
     envLines.push(`${k}=${localTempFile(v) ? fileRef(v) : shq(rewrite(v))}; export ${k}`)
   }
-  const bin = basename(req.cmd)
+  // Test-Instanz: am Ziel nie die echte CLI, nur die Ersatz-Harness per absolutem Pfad (Test-sshd läuft auf diesem Rechner)
+  const fake = testHarnessBinary(basename(req.cmd))
+  if (fake === null) throw new Error('Test-Instanz: echte Harness gesperrt (LEITSTAND_FAKE_HARNESS_DIR fehlt)')
+  const bin = fake ?? basename(req.cmd)
   const boot = [
     REMOTE_PATH_EXPORT,
     ...files,

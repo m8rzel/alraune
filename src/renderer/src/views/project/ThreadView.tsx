@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { toolLabel } from '@shared/tool-labels'
 import { HarnessLogo } from '../../components/HarnessLogo'
 import { splitAttachments } from '@shared/attachments'
+import { withSyncedFiles } from '@shared/synced-files'
 import { splitTags } from '@shared/tags'
 import { MessageAttachments } from '../../components/Attachments'
 import { MessageTags } from '../../components/composer/Tags'
@@ -435,7 +436,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       // Anhänge als Kacheln, Aufträge (z. B. „Design“) als Pillen – beides nie als Rohtext
       const withTags = splitAttachments(content)
       const tagged = splitTags(withTags.text)
-      const parts = { text: tagged.text, attachments: withTags.attachments }
+      const parts = { text: tagged.text, attachments: withSyncedFiles(withTags.attachments, m.meta) }
       return (
         <MessageShell key={m.id} m={m} text={parts.text} align="end" locked={!!lockedBy} onReply={() => setDraft(quoteFor(parts.text))}>
           <MessageTags list={tagged.tags} />

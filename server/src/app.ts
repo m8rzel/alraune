@@ -14,6 +14,8 @@ import {
   verifyDeviceBindProof,
   verifyDeviceCertificate,
   type Account,
+  COMPACT_MAX_REMOVE,
+  COMPACTABLE_PREFIX,
   type AuthPending,
   type AuthSession,
   type DeviceCertificate,
@@ -32,6 +34,8 @@ import {
   type SpaceWire,
 } from '@alraune/protocol'
 import { LimitChecker } from './billing/limits'
+import { openBlobStore, type BlobStore } from './blob'
+import { registerBlobRoutes } from './blob-routes'
 import { isEmailAllowed, type Config } from './config'
 import {
   HttpError,
@@ -104,12 +108,18 @@ export interface AppDeps {
   shareLimits?: LimitsHook
   /** Ordner der Web-Ansicht für Links (Standard: server/web neben src/ bzw. dist/) */
   webDir?: string
+  /** Speicher für große Dateien (Standard: aus config.blob – Ordner oder S3) */
+  blobs?: BlobStore
 }
 
 
 declare module 'fastify' {
   interface FastifyRequest {
     ctx: Ctx | null
+  }
+  interface FastifyInstance {
+    /** nie abgeschlossene Uploads entfernen (läuft im Aufräum-Takt; Tests rufen es direkt) */
+    sweepBlobs(): Promise<void>
   }
 }
 
@@ -159,7 +169,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const hub = new LiveHub()
   const limits = deps.limits ?? new LimitChecker({ hosted: config.hosted, plans: config.billing.plans, store })
   // Zähler für Grenzen, deren Tabellen Teilen/Orgs anlegen
-  limits.setCounter('links', async (accountId) => (await store.listLinks(accountId)).length)
+  // abgelaufene Links (Grabstein bis zum endgültigen Löschen) zählen nicht
+  limits.setCounter('links', async (accountId) => (await store.listLinks(accountId)).filter((l) => l.expires_at === null || Number(l.expires_at) > now()).length)
   limits.setCounter('seats', async (_accountId, orgId) => (orgId ? await store.countOrgMembers(orgId) : 0))
   // Stufe einer Organisation = Stufe ihres zahlenden Kontos (des Anlegenden bzw. eines owners)
   const orgPayer = async (orgId: string): Promise<string | null> => (await store.orgOwners(orgId))[0] ?? null
@@ -347,6 +358,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       cfg: config.oidc,
       allowedEmails: config.allowedEmails,
       publicUrl: config.billing.publicUrl!, // parseOidcConfig verlangt PUBLIC_URL
+      store,
       now,
       rate,
       ip,
@@ -536,6 +548,38 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return { seqs }
   })
 
+  // Verdichten (Yjs-Änderungen eines Docs/Designs → eine Momentaufnahme). Der Server kennt die Inhalte nicht: er löscht
+  // nur Einträge mit dem verdichtbaren Präfix, die das Gerät ausdrücklich nennt. Rechte wie beim Anhängen.
+  app.post<{ Params: { id: string } }>('/v1/objects/:id/compact', { preHandler: requireAuth }, async (req) => {
+    const c = ctx(req)
+    const { o, m } = await objectFor(id(req.params.id, 'Objekt-ID'), c.accountId)
+    if (!WRITE_ROLES.includes(m.role)) throw forbidden('Nur Lesezugriff in diesem Bereich')
+    const b = bodyOf(req)
+    if (!b.entry || typeof b.entry !== 'object') throw invalid('„entry“ fehlt')
+    const eb = b.entry as Body
+    const entryId = id(eb.id, 'Eintrags-ID')
+    if (!entryId.startsWith(COMPACTABLE_PREFIX)) throw invalid('Nur verdichtbare Einträge')
+    const body = opaque(eb, 'body')
+    if (!Array.isArray(b.remove) || b.remove.length > COMPACT_MAX_REMOVE) throw invalid(`„remove“ muss eine Liste mit höchstens ${COMPACT_MAX_REMOVE} Einträgen sein`)
+    const remove = b.remove.map((x: unknown) => {
+      const r = id(x, 'Eintrags-ID')
+      if (!r.startsWith(COMPACTABLE_PREFIX)) throw invalid('Nur verdichtbare Einträge')
+      return r
+    })
+    let keyVersion: number | null = null
+    if (b.keyVersion !== undefined && b.keyVersion !== null) {
+      if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Ungültige Schlüssel-Version')
+      keyVersion = b.keyVersion as number
+    }
+    const quota = await limits.storageQuota(o.space_id, config.quotaBytes)
+    const r = await store.compactLog(o.id, c.deviceId, { id: entryId, body, size: Buffer.byteLength(body, 'utf8') }, remove, now(), quota.bytes, keyVersion)
+    if (r === 'quota' && quota.error) throw quota.error
+    if (r === 'quota') throw new HttpError(413, 'limit', 'Speicherkontingent ist erschöpft – der Bereich kann nicht weiter wachsen')
+    if (r === 'version') throw conflict('Der Schlüssel des Bereichs wurde gewechselt – bitte neu abgleichen und mit der aktuellen Version verschließen')
+    hub.notify(await store.memberAccounts(o.space_id), r.seq)
+    return r
+  })
+
   app.get<{ Params: { id: string }; Querystring: { after?: string; limit?: string } }>('/v1/objects/:id/log', { preHandler: requireAuth }, async (req) => {
     const { o } = await objectFor(id(req.params.id, 'Objekt-ID'), ctx(req).accountId)
     const after = intParam(req.query.after, 0, 0, Number.MAX_SAFE_INTEGER)
@@ -577,6 +621,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
   registerShareRoutes(app, rc)
   registerOrgRoutes(app, rc)
+  // ---------- Große Dateien (verschlüsselte Anhänge in Teilen) ----------
+  const blobRoutes = registerBlobRoutes(app, rc, {
+    blobs: deps.blobs ?? openBlobStore(config.blob),
+    storageQuota: (spaceId) => limits.storageQuota(spaceId, config.quotaBytes),
+  })
+  app.decorate('sweepBlobs', blobRoutes.sweep)
 
   // ---------- Kopplung ----------
   // Alle Aufrufe angemeldet und nur für das Konto, das die Kopplung angelegt hat. Fremde Konten bekommen 404 –
@@ -704,6 +754,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const sweep = setInterval(() => {
     limiter.sweep()
     store.cleanup(now()).catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen fehlgeschlagen'))
+    blobRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen der Uploads fehlgeschlagen'))
   }, 60_000)
   sweep.unref()
   app.addHook('preClose', async () => hub.closeAll())

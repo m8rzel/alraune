@@ -11,6 +11,7 @@ import { SyncEngine } from './engine'
 import { KNOWN_KEYS } from './share'
 import { recoveryKitHtml, saveKitPdf } from './recovery-kit'
 import { registerShareIpc } from './share-ipc'
+import { overviewHtml, parseManifest } from '../hub/design'
 import { setVaultCipher, testVaultCipher } from './vault'
 
 let engine: SyncEngine | null = null
@@ -68,6 +69,13 @@ export function registerSyncIpc(): void {
     deviceName: ctx.deviceName,
     cloudUrl: process.env.LEITSTAND_CLOUD_URL || null,
     openExternal: (u) => shell.openExternal(u),
+    designOverview: (m) => {
+      try {
+        return overviewHtml(parseManifest(JSON.stringify(m)))
+      } catch {
+        return '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"></head><body></body></html>\n'
+      }
+    },
     emitStatus: () => emitUi({ type: 'sync.updated' }),
     emitApplied: (projectId, threadIds, newProject) => {
       if (newProject) emitUi({ type: 'projects.changed' })
@@ -81,6 +89,8 @@ export function registerSyncIpc(): void {
   internal.on('ui', (ev: UiEvent) => {
     if (ev.type === 'message.created' || ev.type === 'thread.updated' || ev.type === 'project.updated') e.touched(ev.projectId)
   })
+  // Docs melden Speichern ohne Oberflächen-Ereignis (der Editor lädt sich sonst selbst neu)
+  internal.on('sync.touch', (projectId: string) => e.touched(projectId))
 
   handle('sync.status', async () => e.status())
   handle('sync.setStorage', async (s) => {
@@ -134,6 +144,14 @@ export function registerSyncIpc(): void {
   handle('sync.removeDevice', async (id) => e.removeDevice(id))
   handle('sync.setProject', async (id, on) => e.setProject(id, on))
   handle('sync.now', async () => e.syncNow())
+  handle('sync.transfers', async () => e.transfers())
+  handle('sync.cancelTransfer', async (id) => e.cancelTransfer(String(id)))
+  handle('sync.retryTransfer', async (id) => {
+    const ok = e.retryTransfer(String(id))
+    if (ok) void e.syncNow()
+    return ok
+  })
+  handle('sync.collabActivity', async (projectId) => (e.phase() === 'ready' ? e.collabActivity(projectId) : []))
   handle('sync.signOut', async () => {
     memberCache.clear()
     return e.signOut()

@@ -27,6 +27,16 @@ export function canManage(role: ShareRole): boolean {
   return role === 'admin' || role === 'owner'
 }
 
+/** Richtlinie „Erlaubte Harnesses“: was sie ist und was nicht (Regel für die Apps, keine Sperre) */
+export const HARNESS_POLICY_HINT =
+  'Aus: Die Apps der Mitglieder starten Projekte der Organisation nur mit den angehakten Harnesses. ' +
+  'Das ist eine Regel, an die sich die App hält – keine technische Sperre: eine veränderte App hält sie nicht auf.'
+
+/** Lese-Links anlegen und verwalten bietet die App nur, wer Personen verwaltet (der Server lässt Bearbeiter zu, Gäste nie) */
+export function canCreateLinks(role: ShareRole): boolean {
+  return role !== 'guest' && canManage(role)
+}
+
 /** Rolle einer anderen Person ändern bzw. sie entfernen: nur mit Verwaltungsrecht, nie sich selbst, nie den Eigentümer */
 export function canEditMember(myRole: ShareRole, member: { role: ShareRole; self: boolean }): boolean {
   return canManage(myRole) && !member.self && member.role !== 'owner'
@@ -84,6 +94,9 @@ export function waitingText(w: ShareWaiting): string {
 }
 
 // ---- Dateien auf diesem Rechner ----
+
+/** Was beim Teilen mit Personen wegfällt (siehe sharedContent in @shared/attachments); Logins/Schlüssel gehen nie in Nachrichten */
+export const SHARED_OMITTED = 'Was nicht mitgeht: der Ort von Dateien auf deinem Rechner (aus üblichen Pfaden bleibt nur der Dateiname) und ausgeführte Befehlszeilen.'
 
 /**
  * Hinweis vor dem Teilen: Dateien gehen nicht mit, nur Text. null = es gibt keine.

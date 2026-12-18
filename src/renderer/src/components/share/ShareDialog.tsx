@@ -15,7 +15,7 @@ import { MoveProject } from './MoveProject'
 import { NeedsSetup, SafetyCode, SafetyStatus } from './parts'
 import { ScopeNote, ThreadCopy } from './ShareScope'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
-import { ASSIGNABLE_ROLES, EXPIRY_OPTIONS, ROLE_HINTS, ROLE_LABELS, canEditMember, canManage, dateText, expiryDays, expiryText, linkScopeText, type ExpiryChoice } from './shareModel'
+import { ASSIGNABLE_ROLES, EXPIRY_OPTIONS, ROLE_HINTS, ROLE_LABELS, canCreateLinks, canEditMember, canManage, dateText, expiryDays, expiryText, linkScopeText, type ExpiryChoice } from './shareModel'
 
 const roleOptions = ASSIGNABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r], description: ROLE_HINTS[r] }))
 /** Besitzer können die Rolle Besitzer weitergeben (sonst kommt ein alleiniger Besitzer nie aus dem Projekt) */
@@ -64,14 +64,20 @@ function ShareBody({ projectId, threadId, onClose }: { projectId: string; thread
   if (share.error && !d) return <span className="text-[13.5px] text-text2">{share.error}</span>
   if (!d) return <Spinner />
   const manage = canManage(d.myRole)
+  const links = canCreateLinks(d.myRole)
   return (
     <>
       <ScopeNote projectId={projectId} fromThread={!!threadId} />
       {manage && <AddPerson projectId={projectId} onShared={update} />}
       <Members share={d} onChange={update} onLeft={onClose} />
       <MoveProject share={d} onMoved={() => share.reload()} />
-      {manage && <Links share={d} onChange={() => share.reload()} />}
-      {manage && threadId && <ThreadCopy projectId={projectId} threadId={threadId} onCreated={() => share.reload()} />}
+      {links && <Links share={d} onChange={() => share.reload()} />}
+      {links && threadId && <ThreadCopy projectId={projectId} threadId={threadId} onCreated={() => share.reload()} />}
+      {d.myRole === 'guest' && (
+        <span className="text-[12.5px] leading-relaxed text-muted">
+          Als Gast siehst du nur dieses Projekt und von den Mitgliedern nur den Eigentümer. Lese-Links nach außen kannst du nicht anlegen.
+        </span>
+      )}
     </>
   )
 }
@@ -339,7 +345,7 @@ function Links({ share, onChange }: { share: ProjectShare; onChange: () => void 
         </span>
       </div>
       <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
-        <Select label="Ablauf des Links" value={expiry} onChange={setExpiry} options={EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : `Läuft nach ${o.days === 1 ? 'einem Tag' : `${o.days} Tagen`} ab` }))} className="@[480px]:max-w-[240px]" />
+        <Select label="Ablauf des Links" value={expiry} onChange={setExpiry} options={EXPIRY_SELECT} className="@[480px]:max-w-[240px]" />
         <Button
           disabled={busy || passwordTooShort}
           className="self-start @[480px]:self-auto"
@@ -379,12 +385,18 @@ function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l:
       ) : (
         <span className="text-[12.5px] text-muted">Die Adresse kennt nur das Gerät, auf dem der Link angelegt wurde.</span>
       )}
+      {expired ? (
+        <span className="text-[12.5px] text-muted">Abgelaufen: Der Inhalt ist auf dem Server entfernt. Für einen neuen Stand einen neuen Link anlegen.</span>
+      ) : (
+        <ExpiryChange l={l} onChanged={onRefreshed} />
+      )}
       <div className="flex flex-wrap gap-1">
         {l.url && (
           <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(l.url ?? '').then(() => toast.success('Link kopiert'))}>
             <Copy size={13} /> Kopieren
           </Button>
         )}
+        {!expired && (
         <Button
           size="sm"
           variant="ghost"
@@ -401,6 +413,7 @@ function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l:
         >
           <RefreshCw size={13} className={busy ? 'animate-spin' : undefined} /> Aktualisieren
         </Button>
+        )}
         <Button
           size="sm"
           variant="ghost"
@@ -416,6 +429,38 @@ function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l:
           <Trash2 size={13} /> Löschen
         </Button>
       </div>
+    </div>
+  )
+}
+
+const EXPIRY_SELECT = EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : `Läuft nach ${o.days === 1 ? 'einem Tag' : `${o.days} Tagen`} ab` }))
+
+/** Ablauf nachträglich ändern: neue Laufzeit ab jetzt oder ohne Ablauf */
+function ExpiryChange({ l, onChanged }: { l: ShareLink; onChanged: (l: ShareLink) => void }) {
+  const call = useShareAct()
+  const [busy, setBusy] = useState(false)
+  const options = [{ value: 'keep' as const, label: 'Ablauf ändern …' }, ...EXPIRY_SELECT]
+  return (
+    <div className="flex items-center gap-2">
+      <Select<ExpiryChoice | 'keep'>
+        size="sm"
+        label="Ablauf des Links ändern"
+        value="keep"
+        disabled={busy}
+        options={options}
+        className="max-w-[240px]"
+        onChange={async (v) => {
+          if (v === 'keep') return
+          setBusy(true)
+          const r = await call('share.linkSetExpiry', l.id, expiryDays(v))
+          setBusy(false)
+          if (r) {
+            onChanged(r)
+            toast.success(r.expiresAt ? `Ablauf geändert: ${expiryText(r.expiresAt)}` : 'Der Link läuft nicht mehr ab')
+          }
+        }}
+      />
+      {busy && <Spinner />}
     </div>
   )
 }

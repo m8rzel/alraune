@@ -46,6 +46,11 @@ export interface ShareLink {
   threadTitle?: string | null
 }
 
+/** Ergebnis von „Aus Link übernehmen“: neues lokales Projekt oder Rückfrage nach dem Passwort */
+export type LinkImportResult =
+  | { status: 'imported'; projectId: string; title: string; threads: number; messages: number }
+  | { status: 'password'; wrong: boolean }
+
 /** Warum ein geteiltes Projekt hier noch nicht lesbar ist: Schlüssel fehlt, bis jemand ihn freigibt */
 export interface ShareWaiting {
   /** E-Mail der Person, die freigeben kann (null = unbekannt) */
@@ -121,6 +126,8 @@ export interface OrgDetail extends OrgSummary {
   invites: OrgInvite[]
   policies: OrgPolicies
   hasRecovery: boolean
+  /** Warum dieses Gerät der Notfall-Identität keine Schlüssel gibt (fehlende oder ungültige Signatur des Besitzers); null = in Ordnung */
+  recoveryProblem: string | null
   seats: { used: number; limit: number | null }
   /** Projekte im Bereich der Organisation */
   projects: { id: string; name: string; teamId: string | null }[]
@@ -157,6 +164,10 @@ export interface ShareApi {
   /** Momentaufnahme neu hochladen (gleiche Adresse) */
   'share.linkRefresh': (linkId: string) => ShareLink
   'share.linkDelete': (linkId: string) => boolean
+  /** Ablauf eines eigenen Links ändern (Tage ab jetzt; null = ohne Ablauf). Abgelaufene Links lassen sich nicht verlängern. */
+  'share.linkSetExpiry': (linkId: string, expiresInDays: number | null) => ShareLink
+  /** Link (auch fremder Server, ohne Konto) als eigenes, unabhängiges Projekt übernehmen; password bei Passwort-Links */
+  'share.linkImport': (url: string, password?: string | null) => LinkImportResult
   // ---- Phase 3: Abo ----
   'billing.get': () => BillingInfo
   /** Öffnet die Zahlungsseite im Browser; bei der Attrappe gleich auf der lokalen Testseite */
@@ -189,6 +200,6 @@ export interface ShareApi {
   'org.splitRecovery': (orgId: string) => { parts: OrgRecoveryPart[] }
   /** Kit als PDF über den Speichern-Dialog; part null = die 24 Wörter. false = abgebrochen */
   'org.saveRecoveryPdf': (orgId: string, part: number | null) => boolean
-  /** Aus mindestens 2 Teilen die 24 Notfall-Wörter zurückgewinnen (geprüft gegen die hinterlegte Notfall-Identität) */
-  'org.restoreRecovery': (orgId: string, parts: { tag: number; words: string }[]) => { words: string[] }
+  /** Aus mindestens 2 Teilen den Notfall-Zugang zusammensetzen (geprüft gegen die hinterlegte Notfall-Identität) und den Zugriff auf die Bereiche der Organisation übernehmen */
+  'org.restoreRecovery': (orgId: string, parts: { tag: number; words: string }[]) => { words: string[]; regained: { spaces: number; projects: number } }
 }

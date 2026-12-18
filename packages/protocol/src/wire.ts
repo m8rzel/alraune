@@ -84,6 +84,17 @@ export interface LogEntryWire {
   keyVersion: number
 }
 
+/**
+ * Gleichzeitiges Bearbeiten (Yjs, docs/KRYPTO.md): Änderungen an Docs und Designs liegen als eigene Einträge im Log des
+ * Projekts. Ihre Kennung beginnt mit COMPACTABLE_PREFIX – nur solche Einträge darf POST /v1/objects/:id/compact löschen.
+ * POST /v1/objects/:id/compact { entry: { id, body }, remove: string[], keyVersion? } → { seq, removed }
+ * hängt `entry` (die Momentaufnahme) an und löscht danach die genannten Einträge desselben Objekts (höchstens
+ * COMPACT_MAX_REMOVE, nur Kennungen mit dem Präfix). Rechte wie beim Anhängen.
+ */
+export const COMPACTABLE_PREFIX = 'yjs-'
+export const COMPACT_MAX_REMOVE = 5000
+export interface LogCompact { entry: { id: string; body: string }; remove: string[]; keyVersion?: number }
+
 /** GET /v1/feed?after=<seq>&limit=<n> – alle neuen Einträge aus allen erreichbaren Objekten, aufsteigend nach seq */
 export interface FeedPage { entries: LogEntryWire[]; objects: ObjectWire[]; last: number; more: boolean }
 
@@ -105,4 +116,25 @@ export interface PairingNonce { nonce: string }
 export interface PairingAnswer { sealed: string }
 
 // ---------- Fehler ----------
-export interface ErrorWire { error: string; code?: 'limit' | 'auth' | 'forbidden' | 'not_found' | 'conflict' | 'invalid' }
+export interface ErrorWire { error: string; code?: 'limit' | 'auth' | 'forbidden' | 'not_found' | 'conflict' | 'invalid' | 'expired' }
+
+// ---------- Große Dateien (verschlüsselte Anhänge in Teilen) ----------
+// POST   /v1/objects/:id/blobs          {id, size, parts} → BlobWire (201 neu, 200 gleiche Ankündigung: Wiederaufnahme)
+// PUT    /v1/blobs/:id/parts/:n         Rohbytes (application/octet-stream) → 204
+// POST   /v1/blobs/:id/complete         → BlobWire (alle Teile da, Summe = size)
+// GET    /v1/blobs/:id                  → BlobWire
+// GET    /v1/blobs/:id/parts/:n         → Rohbytes (nur abgeschlossene Blobs)
+// DELETE /v1/blobs/:id                  → 204 (hochladendes Konto, owner oder admin)
+// Schreiben wie beim Log: owner/admin/editor des Bereichs, dem das Objekt gehört; Lesen: jedes Mitglied.
+// Der Server sieht nur Chiffrat: Schlüssel, Name und Prüfsumme der Datei stehen verschlossen in der Nachricht.
+export interface BlobWire {
+  id: string
+  object: string
+  /** angekündigte Größe des Chiffrats in Byte (Summe aller Teile) */
+  size: number
+  parts: number
+  complete: boolean
+  /** Nummern der schon hochgeladenen Teile */
+  uploaded: number[]
+  createdAt: string
+}

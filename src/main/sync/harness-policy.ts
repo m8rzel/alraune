@@ -1,5 +1,7 @@
-// Richtlinie „Erlaubte Harnesses“ einer Organisation (OrgPolicies.allowedHarnesses). Der Server speichert sie nur;
-// durchgesetzt wird sie hier beim Start eines Laufs (Thread, Koordinator) und in der Harness-Auswahl.
+// Richtlinie „Erlaubte Harnesses“ einer Organisation (OrgPolicies.allowedHarnesses). Der Server speichert und verteilt
+// sie nur – Läufe passieren auf den Geräten. Diese App hält sich daran beim Start eines Laufs (Thread, Koordinator) und
+// in der Harness-Auswahl. Das ist eine Regel für kooperative Clients, keine Sperre: eine veränderte App kann sie
+// übergehen, und der Server kann das nicht erkennen (siehe docs/KRYPTO.md).
 // Zwischenspeicher in den Einstellungen, damit die Regel auch offline und direkt nach dem App-Start gilt:
 // Organisation → erlaubte Harnesses, Projekt → Organisation. Unbekannt = keine Einschränkung.
 import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
@@ -62,19 +64,6 @@ export function blockedHarnesses(repo: SettingsRepo, projectId: string): Partial
     if (why) out[h] = why
   }
   return out
-}
-
-/** Lauf verweigern, wenn die Richtlinie die Harness nicht erlaubt */
-export class HarnessPolicyError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'HarnessPolicyError'
-  }
-}
-
-export function assertHarnessAllowed(repo: SettingsRepo, projectId: string, harness: HarnessId): void {
-  const why = harnessPolicyBlock(repo, projectId, harness)
-  if (why) throw new HarnessPolicyError(`${HARNESS_LABELS[harness]} ist gesperrt. ${why}.`)
 }
 
 /** Verfügbarkeit fürs Routing: gesperrte Harnesses gelten als nicht verfügbar (Routing und Ausweich wählen dann eine erlaubte) */

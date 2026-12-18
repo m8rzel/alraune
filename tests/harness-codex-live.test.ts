@@ -1,5 +1,5 @@
-// Echter Kurztest gegen die installierte Codex-CLI (Login des Nutzers). Läuft nur mit LEITSTAND_LIVE=1:
-//   LEITSTAND_LIVE=1 npm test -- tests/harness-codex-live.test.ts
+// Echter Kurztest gegen die installierte Codex-CLI (Login des Nutzers). Läuft nur mit LEITSTAND_LIVE=1 und LEITSTAND_ALLOW_REAL_HARNESS=1:
+//   LEITSTAND_LIVE=1 LEITSTAND_ALLOW_REAL_HARNESS=1 npm test -- tests/harness-codex-live.test.ts
 // Zwei Züge: Datei anlegen, dann per resume nachfragen (prüft Sitzungs-Fortsetzung).
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -18,7 +18,7 @@ async function collect(run: { events: AsyncIterable<HarnessEvent> }): Promise<Ha
   return out
 }
 
-describe.skipIf(!process.env.LEITSTAND_LIVE)('Codex live', () => {
+describe.skipIf(!process.env.LEITSTAND_LIVE || process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1')('Codex live', () => {
   it('legt eine Datei an und setzt die Sitzung fort', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-codex-'))
     execFileSync('git', ['init', '-q'], { cwd: dir })

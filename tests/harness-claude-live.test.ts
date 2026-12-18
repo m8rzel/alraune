@@ -1,5 +1,5 @@
-// Echter Kurztest gegen die installierte Claude-Code-CLI. Läuft nur mit LEITSTAND_LIVE=1:
-//   LEITSTAND_LIVE=1 npm test -- tests/harness-claude-live.test.ts
+// Echter Kurztest gegen die installierte Claude-Code-CLI. Läuft nur mit LEITSTAND_LIVE=1 und LEITSTAND_ALLOW_REAL_HARNESS=1:
+//   LEITSTAND_LIVE=1 LEITSTAND_ALLOW_REAL_HARNESS=1 npm test -- tests/harness-claude-live.test.ts
 // Legt ein Temp-Git-Repo an, lässt Claude hallo.txt schreiben und gibt alle Events aus.
 // Ohne MCP-Server, deshalb --permission-mode acceptEdits für die Schreibrechte.
 import { execFileSync } from 'node:child_process'
@@ -12,7 +12,7 @@ import type { HarnessEvent } from '../src/main/harness/types'
 import { getRepo, initContext } from '../src/main/context'
 import { startThread, waitForThreadIdle } from '../src/main/threads/manager'
 
-describe.skipIf(!process.env.LEITSTAND_LIVE)('Claude Code live', () => {
+describe.skipIf(!process.env.LEITSTAND_LIVE || process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1')('Claude Code live', () => {
   it('legt hallo.txt an und antwortet mit fertig', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-live-'))
     execFileSync('git', ['init', '-q'], { cwd: dir })

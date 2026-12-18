@@ -162,9 +162,24 @@ describe('Konfiguration BLOB_STORE', () => {
   })
   it('s3 mit eigenem Endpunkt: Path-Style als Standard', () => {
     const c = parseBlobConfig({
-      BLOB_STORE: 's3', BLOB_S3_ENDPOINT: 'http://minio:9000/', BLOB_S3_BUCKET: 'alraune', BLOB_S3_ACCESS_KEY_ID: 'a', BLOB_S3_SECRET_ACCESS_KEY: 'b',
+      BLOB_STORE: 's3', BLOB_S3_ENDPOINT: 'https://minio.example.invalid:9000/', BLOB_S3_BUCKET: 'alraune', BLOB_S3_ACCESS_KEY_ID: 'a', BLOB_S3_SECRET_ACCESS_KEY: 'b',
     })
-    expect(c).toMatchObject({ kind: 's3', s3: { endpoint: 'http://minio:9000', pathStyle: true, region: 'us-east-1', prefix: '' } })
+    expect(c).toMatchObject({ kind: 's3', s3: { endpoint: 'https://minio.example.invalid:9000', pathStyle: true, region: 'us-east-1', prefix: '' } })
+  })
+  const s3env = (extra: Record<string, string>) => ({ BLOB_STORE: 's3', BLOB_S3_BUCKET: 'alraune', BLOB_S3_ACCESS_KEY_ID: 'a', BLOB_S3_SECRET_ACCESS_KEY: 'b', ...extra })
+  it('Endpunkt nur https; http allein für localhost, 127.0.0.1 und [::1]', () => {
+    for (const bad of ['http://minio:9000', 'http://s3.example.invalid', 'http://10.0.0.5:9000', 'http://localhost.example.invalid', 'ftp://s3.example.invalid'])
+      expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: bad })), bad).toThrow(/https/)
+    expect(() => parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: 'https://user:pw@s3.example.invalid' }))).toThrow(/Zugangsdaten/)
+    for (const ok of ['http://localhost:9000', 'http://127.0.0.1:9000', 'http://[::1]:9000', 'https://s3.example.invalid'])
+      expect(parseBlobConfig(s3env({ BLOB_S3_ENDPOINT: ok })).kind, ok).toBe('s3')
+  })
+  it('Präfix: ohne „..“, ohne führenden Schrägstrich, nur erlaubte Zeichen', () => {
+    for (const bad of ['../x', 'a/../b', 'a/..', '..', './a', 'a/./b', '/alraune', '//alraune', 'a//b', 'a b', 'a\\b', 'ä', 'a?b', 'a%2e%2e', 'x'.repeat(201)])
+      expect(() => parseBlobConfig(s3env({ BLOB_S3_PREFIX: bad })), bad).toThrow(/BLOB_S3_PREFIX/)
+    const c = parseBlobConfig(s3env({ BLOB_S3_PREFIX: 'alraune/blobs.v1_x-y/' }))
+    expect(c).toMatchObject({ s3: { prefix: 'alraune/blobs.v1_x-y' } })
+    expect(parseBlobConfig(s3env({ BLOB_S3_PREFIX: '' }))).toMatchObject({ s3: { prefix: '' } })
   })
   it('s3 ohne Endpunkt: AWS der Region, virtuelle Hosts', () => {
     const c = parseBlobConfig({ BLOB_STORE: 's3', BLOB_S3_REGION: 'eu-central-1', BLOB_S3_BUCKET: 'alraune', BLOB_S3_ACCESS_KEY_ID: 'a', BLOB_S3_SECRET_ACCESS_KEY: 'b' })

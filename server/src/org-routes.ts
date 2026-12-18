@@ -2,11 +2,19 @@
 // (kind 'org') und beliebige Team-Bereiche (kind 'team', spaces.org_id). Schlüssel verteilen Admin-Geräte über
 // POST /v1/spaces/:space/members; der Server führt nur Mitgliedschaften, Rollen, Einladungen und Richtlinien.
 import { randomBytes } from 'node:crypto'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import {
+  ROLE_RANK,
   identityId,
   unb64,
+  verifyGrant,
+  verifyRecoveryClaim,
+  verifyRecoveryEndorsement,
   type InviteWire,
+  type MemberGrant,
+  type OrgRecoveryWire,
+  type RecoveryEndorsement,
+  type RecoveryKeysWire,
   type OrgDetailWire,
   type OrgMemberWire,
   type OrgPolicies,
@@ -29,6 +37,7 @@ import {
   oneOf,
   policiesOf,
   publicEmail,
+  spaceRoleFor,
   str,
   type RouteContext,
 } from './http'
@@ -79,6 +88,19 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
   async function orgAccounts(orgId: string): Promise<string[]> {
     return (await store.listOrgMembers(orgId)).map((m) => m.account_id)
   }
+  /** Notfall-Identität samt Signatur des Besitzers, wie gespeichert (geprüft wird in der App) */
+  async function recoveryWire(org: OrgRow): Promise<OrgRecoveryWire | null> {
+    if (!org.recovery_account) return null
+    const a = await store.getAccount(org.recovery_account)
+    if (!a?.identity_id || !a.box_public || !a.sign_public) return null
+    let endorsement: RecoveryEndorsement | null = null
+    try {
+      endorsement = org.recovery_endorsement ? (JSON.parse(org.recovery_endorsement) as RecoveryEndorsement) : null
+    } catch {
+      endorsement = null
+    }
+    return { identity: { id: a.identity_id, boxPublic: a.box_public, signPublic: a.sign_public }, endorsement }
+  }
   const accountParam = (v: string): string => {
     if (!ACCOUNT.test(v)) throw invalid('Ungültige Konto-ID')
     return v
@@ -125,6 +147,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
       invites: invites.map(inviteWire),
       policies: policiesOf(org.policies),
       hasRecovery: Boolean(org.recovery_account),
+      recovery: await recoveryWire(org),
       seats: { used: members.length, limit: (await rc.limits?.seats?.(org.id)) ?? null },
     } satisfies OrgDetailWire
   })
@@ -307,11 +330,109 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
     key32(identity.boxPublic, 'boxPublic')
     key32(identity.signPublic, 'signPublic')
     if ((await identityId(unb64(identity.signPublic))) !== identity.id) throw invalid('Identitäts-ID passt nicht zum Signatur-Schlüssel')
-    const r = await store.setRecovery(org.id, identity, now())
+    // Signatur des Besitzers über die Notfall-Identität: von der eigenen Identität, gültig für genau diese Organisation
+    const e = bodyOf(req).endorsement
+    if (!e || typeof e !== 'object' || Array.isArray(e)) throw invalid('„endorsement“ fehlt – die Notfall-Identität muss vom Besitzer signiert sein')
+    const er = e as Record<string, unknown>
+    const endorsement: RecoveryEndorsement = { by: str(er, 'by', 64), bySign: str(er, 'bySign', 64), sig: str(er, 'sig', 128) }
+    const me = await store.getAccount(c.accountId)
+    if (!me?.sign_public || endorsement.bySign !== me.sign_public || endorsement.by !== me.identity_id) throw forbidden('Die Notfall-Identität muss mit der eigenen Identität signiert sein')
+    if (!(await verifyRecoveryEndorsement(endorsement, org.id, identity))) throw invalid('Signatur über die Notfall-Identität ist ungültig')
+    const r = await store.setRecovery(org.id, identity, JSON.stringify(endorsement), now())
     const affected = new Set<string>()
     for (const s of r.removedFrom) for (const a of await store.memberAccounts(s)) affected.add(a)
     if (affected.size) hub.push(affected, { type: 'spaces', reason: 'member' })
     hub.push(await orgAccounts(org.id), { type: 'orgs' })
     return { account: r.accountId, identity }
   })
+
+  /**
+   * Nachweis, dass die anfragende Person die Notfall-Wörter hat (Signatur der Notfall-Identität über Organisation,
+   * eigenes Konto und Zeitpunkt). Nur für owner/admin der Organisation; höchstens 5 Minuten alt.
+   */
+  async function recoveryProof(req: FastifyRequest, orgId: string, accountId: string): Promise<{ org: OrgRow; role: OrgRole; recovery: string }> {
+    const { org, role } = await orgOf(orgId, accountId)
+    requireAdmin(role)
+    rc.rate(`org-recovery:${accountId}`, 20, 60 * 60_000)
+    if (!org.recovery_account) throw notFound('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
+    const rec = await store.getAccount(org.recovery_account)
+    if (!rec?.sign_public) throw notFound('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
+    const b = bodyOf(req)
+    const at = b.at
+    const sig = str(b, 'sig', 128)
+    if (typeof at !== 'number' || !Number.isSafeInteger(at) || Math.abs(now() - at) > RECOVERY_PROOF_MS) throw invalid('Der Nachweis ist abgelaufen – bitte erneut versuchen')
+    if (!(await verifyRecoveryClaim(rec.sign_public, org.id, accountId, at, sig))) throw forbidden('Der Nachweis passt nicht zum Notfall-Zugang dieser Organisation')
+    return { org, role, recovery: org.recovery_account }
+  }
+
+  /** Bereiche der Organisation (eigener und Teams) */
+  async function orgSpaces(org: OrgRow): Promise<string[]> {
+    return [org.space_id, ...(await store.listTeams(org.id)).map((t) => t.id)]
+  }
+
+  // Freigaben an die Notfall-Identität abholen (sie sind an deren Schlüssel versiegelt; öffnen kann nur, wer die Wörter hat)
+  app.post<{ Params: { org: string } }>('/v1/orgs/:org/recovery/keys', auth, async (req) => {
+    const c = rc.ctx(req)
+    const { org, recovery } = await recoveryProof(req, id(req.params.org, 'Organisations-ID'), c.accountId)
+    const spaces: RecoveryKeysWire['spaces'] = []
+    for (const s of await orgSpaces(org)) {
+      const sp = await store.getSpace(s)
+      if (!sp) continue
+      const m = (await store.listMembers(s)).find((x) => x.account_id === recovery)
+      let grant: MemberGrant | null = null
+      try {
+        grant = m?.grant_json ? (JSON.parse(m.grant_json) as MemberGrant) : null
+      } catch {
+        grant = null
+      }
+      spaces.push({ space: s, keyVersion: Number(sp.key_version), grant: grant && Number(m!.key_version) === Number(sp.key_version) ? grant : null })
+    }
+    return { spaces } satisfies RecoveryKeysWire
+  })
+
+  // Sich selbst mit eigenen, signierten Freigaben wieder in die Bereiche eintragen (nach dem Öffnen der Notfall-Freigaben)
+  app.post<{ Params: { org: string } }>('/v1/orgs/:org/recovery/claim', auth, async (req) => {
+    const c = rc.ctx(req)
+    const { org, role } = await recoveryProof(req, id(req.params.org, 'Organisations-ID'), c.accountId)
+    const me = await store.getAccount(c.accountId)
+    if (!me?.sign_public || !me.identity_id || !me.box_public) throw conflict('Erst die Identität des Kontos hinterlegen')
+    const raw = bodyOf(req).grants
+    if (!Array.isArray(raw) || raw.length === 0 || raw.length > 200) throw invalid('„grants“ fehlt')
+    const allowed = new Set(await orgSpaces(org))
+    const cap = spaceRoleFor(role)
+    const checked: { space: string; g: MemberGrant }[] = []
+    for (const x of raw) {
+      if (!x || typeof x !== 'object' || Array.isArray(x)) throw invalid('Ungültige Freigabe')
+      const r = x as Record<string, unknown>
+      const space = id(r.space, 'Bereichs-ID')
+      if (!allowed.has(space)) throw forbidden('Nur Bereiche dieser Organisation')
+      const g = r.grant as MemberGrant
+      if (!g || typeof g !== 'object') throw invalid('Ungültige Freigabe')
+      if (g.account !== c.accountId) throw forbidden('Eintragen lässt sich nur das eigene Konto')
+      if (g.grantedBy !== me.identity_id || g.grantedBySign !== me.sign_public) throw forbidden('Die Freigabe muss mit der eigenen Identität signiert sein')
+      if (!(await verifyGrant(g, space))) throw invalid('Signatur der Freigabe ist ungültig')
+      if (g.role === 'guest' || ROLE_RANK[g.role] > ROLE_RANK[cap]) throw forbidden('Rolle über der eigenen Rolle in der Organisation')
+      rc.opaque(g as unknown as Record<string, unknown>, 'sealedKey')
+      // schon Mitglied mit mindestens dieser Rolle und dem aktuellen Schlüssel (z. B. owner eines selbst angelegten Teams):
+      // nichts schreiben – sonst würde die Rolle gesenkt oder der letzte owner abgelehnt
+      const cur = await store.getMembership(space, c.accountId)
+      if (cur && ROLE_RANK[cur.role] >= ROLE_RANK[g.role] && cur.member_key_version === cur.key_version) continue
+      if (cur && ROLE_RANK[cur.role] > ROLE_RANK[g.role]) throw conflict('Die Freigabe würde die eigene Rolle in einem Bereich senken')
+      checked.push({ space, g })
+    }
+    const done: string[] = []
+    for (const { space, g } of checked) {
+      const r = await store.grantMember({ spaceId: space, accountId: c.accountId, role: g.role, sealedKey: g.sealedKey, keyVersion: g.keyVersion, grantJson: JSON.stringify(g) })
+      if (r === 'not_found') throw notFound('Bereich nicht gefunden')
+      if (r === 'version') throw conflict('Die Schlüssel-Version ist nicht die aktuelle – bitte neu laden')
+      if (r === 'last_owner') throw conflict('Der letzte owner kann seine Rolle nicht abgeben')
+      done.push(space)
+      hub.push(await store.memberAccounts(space), { type: 'spaces', reason: 'member' })
+    }
+    hub.push(await orgAccounts(org.id), { type: 'orgs' })
+    return { spaces: done }
+  })
 }
+
+/** Wie lange ein Nachweis mit den Notfall-Wörtern gilt (Uhren von Gerät und Server dürfen etwas abweichen) */
+const RECOVERY_PROOF_MS = 5 * 60_000

@@ -103,10 +103,12 @@ export interface ObjectMove { space: string; wrappedKey: string; keyVersion: num
  * Ein Link ist eine verschlossene Momentaufnahme. Schlüssel nur im Fragment: https://<server>/l/<id>#<schlüssel>
  * (32 Byte base64url). Der Server sieht den Schlüssel nie.
  * POST   /v1/links { id, object, body, expiresAt|null } → LinkWire        (body = seal(linkKey, Snapshot, AAD `link/<id>`))
- * PUT    /v1/links/:id { body } → LinkWire                                (Aktualisieren, gleicher Schlüssel)
+ * PUT    /v1/links/:id { body, expiresAt? } → LinkWire                    (Aktualisieren, gleicher Schlüssel)
+ * PUT    /v1/links/:id { expiresAt|null } → LinkWire                      (nur Ablauf ändern; abgelaufen → 410)
  * GET    /v1/links → LinkWire[]                                           (eigene)
  * DELETE /v1/links/:id → 204                                              (sofort unerreichbar)
- * GET    /v1/links/:id/body  OHNE Anmeldung → { body } | 404 (abgelaufen/gelöscht). Ratenbegrenzt.
+ * GET    /v1/links/:id/body  OHNE Anmeldung → { body, expiresAt } | 410 (abgelaufen) | 404 (gelöscht/unbekannt). Ratenbegrenzt.
+ *        Abgelaufene Links verlieren beim Aufräumen sofort den Inhalt und verschwinden 30 Tage später ganz.
  * GET    /l/:id               OHNE Anmeldung → statische Web-Ansicht (server/web/), entschlüsselt im Browser.
  * Links nur, wenn die Organisations-Richtlinie es erlaubt (allowLinks), sonst 403.
  * Optional mit Passwort: body = "p1." + … (share.ts sealLinkWithPassword) statt "a1.…"; für den Server gleich undurchsichtig.
@@ -119,6 +121,8 @@ export interface LinkSnapshot {
   title: string
   createdAt: string
   threads: { id: string; title: string; messages: { role: 'user' | 'assistant'; text: string; at: string }[] }[]
+  /** „Als Kopie teilen“: nur ein Thread, gedacht zum Übernehmen in die eigene App (die Web-Ansicht hebt das hervor) */
+  copy?: true
 }
 
 // =====================================================================
@@ -181,9 +185,26 @@ export type OrgRole = 'owner' | 'admin' | 'member'
  * Team-Mitglieder werden über die Bereichs-Mitglieder gepflegt (nur Org-Mitglieder zulässig, sonst 403).
  *
  * Notfall-Zugang: eine eigene Identität der Organisation (24 Wörter, einmal angezeigt, ausdrucken, wie in Phase 1)
- * ist Mitglied (role admin) aller Bereiche der Organisation. PUT /v1/orgs/:org/recovery { identity: PublicIdentityWire }
- * (owner). Ihr Konto ist ein Pseudo-Konto ohne E-Mail ('org-recovery:<org>'); wiederhergestellt wird in der App.
+ * ist Mitglied (role admin) aller Bereiche der Organisation. Ihr Konto ist ein Pseudo-Konto ohne E-Mail
+ * ('org-recovery:<org>').
+ * PUT  /v1/orgs/:org/recovery { identity: PublicIdentityWire, endorsement: RecoveryEndorsement } (owner) – die
+ *      Signatur muss von der Identität des anfragenden Besitzers stammen (endorseRecovery). Mitglieder prüfen sie selbst
+ *      gegen den bei sich bestätigten Besitzer-Schlüssel, bevor sie der Notfall-Identität Schlüssel geben.
+ * POST /v1/orgs/:org/recovery/keys RecoveryProof → RecoveryKeysWire (admin+) – Freigaben an die Notfall-Identität.
+ * POST /v1/orgs/:org/recovery/claim RecoveryProof & { grants: MemberGrant[] } → { spaces: string[] } (admin+) – trägt
+ *      das anfragende Konto mit selbst signierten Freigaben in die Bereiche ein. Rolle höchstens die zur Org-Rolle.
+ * RecoveryProof = { at, sig }: sig = signRecoveryClaim(Notfall-Identität, org, eigenes Konto, at), höchstens 5 Minuten alt.
+ * Der Server sieht dabei nur versiegelte Schlüssel und Signaturen.
  */
+export interface RecoveryEndorsement {
+  /** Kennung und signPublic des unterzeichnenden Besitzers */
+  by: string
+  bySign: string
+  sig: string
+}
+export interface OrgRecoveryWire { identity: PublicIdentityWire; endorsement: RecoveryEndorsement | null }
+export interface RecoveryProof { at: number; sig: string }
+export interface RecoveryKeysWire { spaces: { space: string; keyVersion: number; grant: MemberGrant | null }[] }
 export interface OrgPolicies {
   /** Sicherheitscode muss bestätigt sein, bevor ein Admin-Gerät Schlüssel an neue Mitglieder gibt */
   requireSafetyCode: boolean
@@ -193,8 +214,8 @@ export interface OrgPolicies {
   allowExternalSharing: boolean
   /**
    * Harnesses, mit denen Projekte der Organisation laufen dürfen (Kennungen wie 'claude-code', 'codex'); null = alle.
-   * Der Server speichert und verteilt die Liste nur (Läufe passieren auf den Geräten) – die App setzt sie beim Start
-   * eines Laufs durch. Leere Liste ist unzulässig (400).
+   * Der Server speichert und verteilt die Liste nur (Läufe passieren auf den Geräten) – die App hält sich beim Start
+   * eines Laufs daran. Regel für kooperative Clients, keine Sperre gegen veränderte Apps. Leere Liste ist unzulässig (400).
    */
   allowedHarnesses: string[] | null
 }
@@ -209,6 +230,8 @@ export interface OrgDetailWire extends OrgWire {
   invites: InviteWire[]
   policies: OrgPolicies
   hasRecovery: boolean
+  /** Notfall-Identität samt Signatur des Besitzers (null = nicht eingerichtet) */
+  recovery: OrgRecoveryWire | null
   seats: { used: number; limit: number | null }
 }
 

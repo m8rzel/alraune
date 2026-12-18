@@ -18,7 +18,7 @@ import { grokPermissionArgs } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
-import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
+import { changedFileOf, extractVersion, findBinary, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
 import { PRODUCT_NAME } from '@shared/brand'
 
 /** Plugin-Ordner mit dem Leitstand-MCP für einen Lauf; null ohne MCP oder an entfernten Orten (planRemoteRun überträgt nur Einzeldateien, keinen Ordner). */
@@ -110,7 +110,9 @@ export class GrokStreamParser {
     this.finished.add(id)
     const fromContent = grokContentText(o.content)
     const output = fromContent || (o.rawOutput !== undefined ? toolOutputText(o.rawOutput) : '')
-    return [{ type: 'tool_result', id, output, isError: o.status === 'failed' }]
+    // ACP-Inhalt: {type:'content', content:{type:'image', data, mimeType}}
+    const blocks = Array.isArray(o.content) ? o.content.map((c: any) => (c?.type === 'content' ? c.content : c)) : []
+    return [withImages({ type: 'tool_result' as const, id, output, isError: o.status === 'failed' }, toolOutputImages(blocks))]
   }
 
   parse(o: Record<string, any>): HarnessEvent[] {

@@ -96,14 +96,39 @@ export function withoutLocalPaths(content: string): string {
   return joinAttachments(text, attachments.filter((a): a is ContextAttachment => a.kind === 'doc'))
 }
 
+/** Zeichen, an denen ein Pfad im Fließtext endet (Leerraum, Anführungszeichen, Klammern, Satzzeichen-Trenner) */
+const PATH_END = `\\s"'\`<>()\\[\\]{}|,;“”„`
+/** Wurzeln lokaler Pfade (nur diese werden gekürzt – „/api/v1/users“, Regex-Literale oder Routen bleiben stehen) */
+const UNIX_ROOTS = '~|\\/(?:Users|home|Volumes|private|var\\/folders|tmp|root|mnt|media|srv|opt)'
+const WIN_ROOTS = 'Users|Documents and Settings|ProgramData|Program Files'
+
+const LOCAL_PATH_RES: RegExp[] = [
+  // file://-Adressen (auch file:///C:/…)
+  new RegExp(`file:\\/\\/[^${PATH_END}]*\\/([^${PATH_END}/]+)`, 'gi'),
+  // Windows: C:\x\datei.txt (auch doppelte Backslashes wie in JSON), C:/Users/x/datei.txt, \\server\freigabe\datei
+  new RegExp(`(?:\\b[A-Za-z]:\\\\{1,2}|\\b[A-Za-z]:\\/(?=${WIN_ROOTS})|\\\\{2,4}[^${PATH_END}\\\\/]+\\\\{1,2})(?:[^${PATH_END}\\\\/]+(?:\\\\{1,2}|\\/))*([^${PATH_END}\\\\/]+)`, 'g'),
+  // Unix: ~/… oder unter einer bekannten Wurzel; nicht mitten in einem Wort, einer URL („//“) oder nach „.“
+  new RegExp(`(?<![A-Za-z0-9.~/-])(?:${UNIX_ROOTS})(?:\\/[^${PATH_END}/]+)*\\/([^${PATH_END}/]+)`, 'g')
+]
+
+/** Lokale Pfade im Text auf den Dateinamen kürzen (der Ort fällt weg); bis zum Fixpunkt, damit idempotent */
+export function neutralizePaths(text: string): string {
+  let out = text
+  let prev: string
+  do {
+    prev = out
+    for (const re of LOCAL_PATH_RES) out = out.replace(re, (_m, name: string) => name)
+  } while (out !== prev)
+  return out
+}
+
 /**
- * Fassung einer Nachricht für geteilte Bereiche (andere Personen): ohne lokale Pfade im Anhangs-Block, Werkzeug-Zeilen
- * ohne Befehlszeilen und Ordner (nur Dateiname). Idempotent – die Autorensignatur läuft über genau diese Fassung.
+ * Fassung einer Nachricht für geteilte Bereiche (andere Personen): ohne Anhangs-Block mit lokalen Pfaden, Werkzeug-Zeilen
+ * ohne Befehlszeilen, und überall lokale Pfade (Unix, Windows, file://) auf den Dateinamen gekürzt. Idempotent – die
+ * Autorensignatur läuft über genau diese Fassung. Nicht erfasst: Pfade mit Leerzeichen (nur der Teil nach dem letzten
+ * Leerzeichen bleibt als Name stehen, der Ort davor kann stehen bleiben).
  */
 export function sharedContent(kind: string, content: string): string {
-  if (kind === 'tool_use') {
-    if (content.startsWith('$')) return 'Befehl ausgeführt'
-    return content.replace(/(^|[\s"'`(=„“])(?:~|\/)[^\s"'`)“”]*\/([^\s"'`)/“”]+)/g, '$1$2')
-  }
-  return withoutLocalPaths(content)
+  if (kind === 'tool_use' && content.startsWith('$')) return 'Befehl ausgeführt'
+  return neutralizePaths(kind === 'tool_use' ? content : withoutLocalPaths(content))
 }

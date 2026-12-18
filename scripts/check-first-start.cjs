@@ -95,7 +95,7 @@ async function uiAudit(app, w, data) {
   const realBefore = existsSync(real)
   const app = await _electron.launch({
     executablePath: APP,
-    env: { HOME: homedir(), USER: process.env.USER, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LEITSTAND_TEST: '1', LEITSTAND_DATA_DIR: data, LEITSTAND_PEER_PORT: '47911' }
+    env: { HOME: homedir(), USER: process.env.USER, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LEITSTAND_TEST: '1', LEITSTAND_FAKE_HARNESS_DIR: join(__dirname, 'fake-harness'), LEITSTAND_DATA_DIR: data, LEITSTAND_PEER_PORT: '47911' }
   })
   try {
     const w = await app.firstWindow()

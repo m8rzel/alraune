@@ -321,6 +321,33 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(b, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'e2', body: 'a1.zwei' }] })).statusCode).toBe(200)
   })
 
+  it('verdichtet nur Yjs-Einträge: Momentaufnahme anhängen, genannte Einträge löschen, Rechte wie beim Anhängen', async () => {
+    const a = await setup('vera@example.org')
+    const { space, object } = await spaceWithObject(a.s)
+    await req(a.s, 'POST', `/v1/objects/${object}/log`, {
+      entries: [{ id: 'rec1', body: 'a1.datensatz' }, { id: 'yjs-u1', body: 'a1.u1' }, { id: 'yjs-u2', body: 'a1.u2' }, { id: 'yjs-u3', body: 'a1.u3' }],
+    })
+    // Gewöhnliche Datensätze lassen sich nie löschen – weder als Ziel noch als Momentaufnahme
+    expect((await req(a.s, 'POST', `/v1/objects/${object}/compact`, { entry: { id: 'yjs-s1', body: 'a1.snap' }, remove: ['rec1'] })).statusCode).toBe(400)
+    expect((await req(a.s, 'POST', `/v1/objects/${object}/compact`, { entry: { id: 'snap', body: 'a1.snap' }, remove: ['yjs-u1'] })).statusCode).toBe(400)
+    const r = await req(a.s, 'POST', `/v1/objects/${object}/compact`, { entry: { id: 'yjs-s1', body: 'a1.snap' }, remove: ['yjs-u1', 'yjs-u2', 'yjs-s1', 'yjs-gibtsnicht'] })
+    expect(r.statusCode).toBe(200)
+    expect(r.json().removed).toBe(2)
+    const ids = (await req(a.s, 'GET', `/v1/objects/${object}/log`)).json().entries.map((e: { id: string }) => e.id)
+    expect(ids).toEqual(['rec1', 'yjs-u3', 'yjs-s1'])
+    // Auch der Speicher selbst löscht nur verdichtbare Einträge (zweite Schranke hinter der Route)
+    expect(await h.store.compactLog(object, null, { id: 'yjs-s0', body: 'a1.s0', size: 5 }, ['rec1'], h.clock.t)).toMatchObject({ removed: 0 })
+    expect((await req(a.s, 'GET', `/v1/objects/${object}/log`)).json().entries.map((e: { id: string }) => e.id)).toEqual(['rec1', 'yjs-u3', 'yjs-s1', 'yjs-s0'])
+    // Leser dürfen nicht verdichten; Fremde sehen das Objekt nicht
+    const b = await login(h, 'wim@example.org')
+    expect((await req(b, 'POST', `/v1/objects/${object}/compact`, { entry: { id: 'yjs-s2', body: 'x' }, remove: [] })).statusCode).toBe(404)
+    await h.store.putMember({ spaceId: space, accountId: b.accountId, role: 'viewer', sealedKey: 'a1.for-wim', keyVersion: 1 })
+    expect((await req(b, 'POST', `/v1/objects/${object}/compact`, { entry: { id: 'yjs-s2', body: 'x' }, remove: ['yjs-u3'] })).statusCode).toBe(403)
+    // Veraltete Schlüssel-Version → 409
+    expect((await req(a.s, 'POST', `/v1/objects/${object}/compact`, { entry: { id: 'yjs-s3', body: 'x' }, remove: [], keyVersion: 7 })).statusCode).toBe(409)
+    expect((await req(a.s, 'GET', `/v1/objects/${object}/log`)).json().entries).toHaveLength(4)
+  })
+
   it('begrenzt die Größe undurchsichtiger Felder', async () => {
     await h.close()
     h = await harness(kind, { MAX_ENTRY_BYTES: '1024' })

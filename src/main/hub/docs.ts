@@ -1,6 +1,7 @@
 // Markdown-Docs je Projekt: Versionen, Kommentare an Textstellen (Anker = Zitat), Kommentar optional an einen Thread.
 import type { HubDoc, HubDocComment, HubDocVersion } from '@shared/api/hub'
-import { emitUi } from '../bus'
+import { emitUi, internal } from '../bus'
+import { mergeText } from '../sync/collab-model'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { getDispatcher } from './dispatch'
@@ -68,20 +69,33 @@ export function createDoc(projectId: string, title: string, content = ''): HubDo
     db().prepare('INSERT INTO hub_docs (id, project_id, title, content, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(id, projectId, t, content, now, now)
     addVersion(id, 1, t, content, 'user')
   })()
+  internal.emit('sync.touch', projectId)
   return getDoc(id)
 }
 
-/** Speichert nur, wenn sich Titel oder Inhalt ändern; jede Änderung ist eine neue Version. */
-export function saveDoc(docId: string, patch: { content?: string; title?: string }, author = 'user'): HubDoc {
+/**
+ * Speichert nur, wenn sich Titel oder Inhalt ändern; jede Änderung ist eine neue Version. Mit baseVersion älter als der
+ * jetzige Stand (inzwischen kam eine Fassung von anderswo): Text dreifach zusammenführen, Titel nur, wenn hier geändert.
+ */
+export function saveDoc(docId: string, patch: { content?: string; title?: string; baseVersion?: number }, author = 'user'): HubDoc {
   const cur = getDoc(docId)
-  const title = patch.title !== undefined ? patch.title.trim() || cur.title : cur.title
-  const content = patch.content ?? cur.content
+  const base =
+    patch.baseVersion !== undefined && patch.baseVersion < cur.version
+      ? (db().prepare('SELECT title, content FROM hub_doc_versions WHERE doc_id = ? AND version = ?').get(docId, patch.baseVersion) as { title: string; content: string } | undefined)
+      : undefined
+  let title = patch.title !== undefined ? patch.title.trim() || cur.title : cur.title
+  let content = patch.content ?? cur.content
+  if (base) {
+    if (patch.content !== undefined) content = mergeText(base.content, patch.content, cur.content)
+    if (patch.title !== undefined && patch.title.trim() === base.title) title = cur.title
+  }
   if (title === cur.title && content === cur.content) return cur
   const next = cur.version + 1
   db().transaction(() => {
     db().prepare('UPDATE hub_docs SET title = ?, content = ?, version = ?, updated_at = ? WHERE id = ?').run(title, content, next, nowIso(), docId)
     addVersion(docId, next, title, content, author)
   })()
+  internal.emit('sync.touch', cur.projectId)
   return getDoc(docId)
 }
 

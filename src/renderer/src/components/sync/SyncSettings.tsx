@@ -196,8 +196,9 @@ function CompanySignIn({ onChange }: { onChange: () => void }) {
   if (userCode)
     return (
       <div className="flex flex-col gap-2 rounded-lg border border-line2 p-3">
-        <span className="text-[13.5px]">Melde dich im Browser an. Dort erscheint dieser Code – bestätige nur, wenn er gleich ist:</span>
-        <span className="font-mono text-lg tracking-widest">{userCode}</span>
+        <span className="text-[13.5px]">Melde dich im Browser an und tippe dort diesen Code ein:</span>
+        <span className="select-all font-mono text-lg tracking-widest">{userCode}</span>
+        <span className="text-[12.5px] leading-snug text-muted">Gib den Code nur auf der Seite ein, die diese App gerade geöffnet hat – nie auf Bitten einer anderen Person.</span>
         <div className="flex items-center gap-2 text-xs text-muted">
           <Spinner /> Wartet auf die Anmeldung …
           <Button

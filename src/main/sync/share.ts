@@ -48,6 +48,8 @@ export interface ShareDeps {
   emit(): void
 }
 
+const RECOVERY_REVOKED_KEY = 'share.recoveryRevoked'
+
 export class ShareService {
   /** Zuletzt gesehene Identitäten (Konto → Kennung, signPublic), Grundlage für „Code stimmt“ */
   private seen = new Map<string, { identity: string; signPublic: string; boxPublic: string }>()
@@ -99,12 +101,37 @@ export class ShareService {
     this.deps.repo.setSetting(KNOWN_KEYS, { ...k, [account]: { signPublic: identity.signPublic, boxPublic: identity.boxPublic } })
   }
 
+  /** Auf diesem Gerät bekannter Schlüssel eines Kontos (selbst freigegeben oder bestätigt) */
+  knownKey(account: string): { signPublic: string; boxPublic: string } | null {
+    return this.known()[account] ?? null
+  }
+
   /**
-   * Notfall-Zugang neu eingerichtet: Die Identität hat dieses Gerät gerade selbst aus neuen Wörtern abgeleitet, sie ersetzt
-   * die hier gemerkte. Nur für Notfall-Pseudo-Konten – bei Personen bleibt ein Schlüsselwechsel ein Grund zum Abbruch.
+   * Traut dieses Gerät dem Signatur-Schlüssel einer Person? Ja, wenn ihr Sicherheitscode hier bestätigt ist, dieses Gerät
+   * ihr selbst Schlüssel gegeben hat oder sie die Freigabe für `spaceId` ausgestellt hat, die hier angenommen wurde.
    */
+  trustsSigner(account: string, signPublic: string, spaceId: string): boolean {
+    return this.isVerified(account, signPublic) || this.known()[account]?.signPublic === signPublic || this.engine.grantPins(spaceId).includes(signPublic)
+  }
+
+  /**
+   * Notfall-Identität merken: selbst aus den Wörtern abgeleitet oder mit gültiger Signatur eines hier bestätigten
+   * Besitzers (orgs.trustedRecovery); sie ersetzt eine früher gemerkte. Nur für Notfall-Pseudo-Konten – bei Personen
+   * bleibt ein Schlüsselwechsel ein Grund zum Abbruch.
+   */
+  /** Hier schon ersetzte Notfall-Identitäten (Signatur-Schlüssel) eines Notfall-Kontos */
+  recoveryRevoked(account: string): string[] {
+    return this.deps.repo.getSetting<Record<string, string[]>>(RECOVERY_REVOKED_KEY, {})[account] ?? []
+  }
+
   replaceRecoveryIdentity(account: string, identity: { signPublic: string; boxPublic: string }): void {
     if (!account.startsWith('org-recovery:')) throw new Error('Nur für den Notfall-Zugang einer Organisation')
+    // die bisherige als ersetzt merken: ein Server darf später nicht auf sie zurückstellen
+    const prev = this.known()[account]?.signPublic
+    const all = this.deps.repo.getSetting<Record<string, string[]>>(RECOVERY_REVOKED_KEY, {})
+    const list = (all[account] ?? []).filter((x) => x !== identity.signPublic)
+    if (prev && prev !== identity.signPublic && !list.includes(prev)) list.push(prev)
+    this.deps.repo.setSetting(RECOVERY_REVOKED_KEY, { ...all, [account]: list.slice(-20) })
     this.deps.repo.setSetting(KNOWN_KEYS, { ...this.known(), [account]: { signPublic: identity.signPublic, boxPublic: identity.boxPublic } })
   }
 
@@ -229,8 +256,9 @@ export class ShareService {
   /** Objekt in einen anderen Bereich verschieben; der Inhalts-Schlüssel wird neu gewickelt (Inhalt bleibt lesbar) */
   async moveObject(row: ObjectRow, target: string): Promise<void> {
     if (row.space_id === target) return
+    const fromPrivate = row.space_id === (await this.engine.privateSpaceId())
     // Aus dem privaten Bereich: alles bisher Geschriebene stammt von mir – vor dem Verschieben als meins kennzeichnen
-    if (row.space_id === (await this.engine.privateSpaceId())) {
+    if (fromPrivate) {
       const me = await this.engine.me()
       stampAuthors(this.deps.repo, row.local_id, { account: me.account, email: me.email })
     }
@@ -241,7 +269,11 @@ export class ShareService {
     const prev: Record<number, Uint8Array> = {}
     for (const [v, k] of all) if (v !== tv) prev[v] = k
     const wrappedKey = await wrapContentKey(await this.engine.spaceKey(target), row.object_id, { key, prev })
-    await this.engine.http().req('POST', `/v1/objects/${encodeURIComponent(row.object_id)}/move`, { space: target, wrappedKey, keyVersion: tv })
+    // Aus dem privaten Bereich löscht der Server die privaten Fassungen (mit lokalen Pfaden und Befehlszeilen); der Stand
+    // geht in der geteilten Fassung neu hinaus. Schon vor der Anfrage vormerken: geht die Antwort verloren, ist das Log
+    // beim Server trotzdem leer. Scheitert das Verschieben, gehen die Einträge nur doppelt in den privaten Bereich.
+    if (fromPrivate) this.engine.resendAll(row.object_id)
+    await this.engine.http().req('POST', `/v1/objects/${encodeURIComponent(row.object_id)}/move`, { space: target, wrappedKey, keyVersion: tv, ...(fromPrivate ? { purgeHistory: true } : {}) })
     this.engine.moveObjectRow(row.object_id, target, wrappedKey)
     this.engine.dropContentKeys(row.object_id)
     this.engine.setContentKey(row.object_id, tv, key, prev)

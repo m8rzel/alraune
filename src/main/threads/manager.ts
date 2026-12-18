@@ -23,7 +23,7 @@ import { refreshExpiringTokens } from '../hub/connector-oauth'
 import { getActiveConnectors, adoptDraftConnectors } from '../hub/connectors'
 import { activeSkills, adoptDraftSkills, skillsContextNote } from '../hub/skills'
 import { activePlugins, adoptDraftPlugins, managedPluginIds } from '../hub/plugins'
-import { assertLocationSupported, type HarnessEvent, type HarnessRun, type HarnessRunInput, type WorkLocation, workLocationFor } from '../harness/types'
+import { assertLocationSupported, type HarnessEvent, type HarnessRun, type HarnessRunInput, type ToolImage, type WorkLocation, workLocationFor } from '../harness/types'
 import { connectorProxyUrl, getMcpEndpoint, releaseMcpThread, reserveMcpThread } from '../mcp/endpoint'
 import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
 import { savedRemoteHarnesses } from '../locations/remote-harness'
@@ -48,6 +48,7 @@ import { stripArtifactLinks } from '@shared/artifact-links'
 import { withReactionHints } from '../messages/reactions'
 import { PRODUCT_NAME } from '@shared/brand'
 import { collectResultFiles, forgetAccessCache, resultFilesMeta, takeSnapshot } from './result-files'
+import { saveToolImages, toolImagesDir } from './tool-images'
 import { handoffContextKey } from '../handoff/resume'
 import { forgetRemoteCache, remoteCollect as collectRemoteResultFiles, remoteMark, remoteResultFilesMeta } from './remote-result-files'
 import type { ResultFilesMeta } from '@shared/result-files'
@@ -592,6 +593,20 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
   }
 
+  // Bilder aus Werkzeug-Ergebnissen: Datei im Datenordner des Threads, im Verlauf als Ergebnis-Kachel (kein Base64 in der DB)
+  const addToolImages = (toolId: string, name: string, images: ToolImage[]) => {
+    try {
+      const { files, rejected } = saveToolImages(toolImagesDir(getCtx().dataDir, t.projectId, t.id), toolId, images)
+      if (rejected.length) console.warn(`[threads] Bilder aus ${name || 'Werkzeug'} verworfen: ${rejected.join(', ')}`)
+      if (!files.length) return
+      forgetAccessCache()
+      const label = name.startsWith('mcp__') ? name.split('__').slice(1).join(': ') : name
+      addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'result_files', content: label ? `Bild aus ${label}` : '', meta: { ...resultFilesMeta(files, null), toolImages: true, toolId } })
+    } catch (err) {
+      console.error('[threads] Bild aus Werkzeug-Ergebnis nicht gespeichert:', err)
+    }
+  }
+
   const handle = (e: HarnessEvent) => {
     // Nach erfolgreicher Wiederholung geht es weiter: „Keine Verbindung“ nicht stehen lassen
     if (retrying && e.type !== 'retry' && e.type !== 'error' && e.type !== 'exit') {
@@ -652,15 +667,17 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       case 'tool_result': {
         const name = toolNames.get(e.id) ?? ''
         if (silentTools.has(e.id)) break
-        if (!e.output.trim() && !e.isError) break
-        addMsg({
-          projectId: t.projectId,
-          threadId: t.id,
-          role: 'thread',
-          kind: 'tool_result',
-          content: clip(e.output, TOOL_OUTPUT_MAX),
-          meta: { toolId: e.id, name, isError: !!e.isError, truncated: e.output.length > TOOL_OUTPUT_MAX }
-        })
+        if (e.output.trim() || e.isError)
+          addMsg({
+            projectId: t.projectId,
+            threadId: t.id,
+            role: 'thread',
+            kind: 'tool_result',
+            content: clip(e.output, TOOL_OUTPUT_MAX),
+            meta: { toolId: e.id, name, isError: !!e.isError, truncated: e.output.length > TOOL_OUTPUT_MAX }
+          })
+        // Nach dem Ergebnis, damit Aufruf und Ausgabe in der Werkzeug-Zeile zusammenbleiben
+        if (e.images?.length) addToolImages(e.id, name, e.images)
         break
       }
       case 'file_changed':

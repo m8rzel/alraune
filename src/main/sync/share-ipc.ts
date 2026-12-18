@@ -2,11 +2,12 @@
 // bei „Nur lokal“ gibt es keinen Netzverkehr (share.get liefert dann scope 'local', Listen sind leer).
 import { shell } from 'electron'
 import { emitUi } from '../bus'
-import { getRepo } from '../context'
+import { getCtx, getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { BillingService } from './billing'
 import { blockedHarnesses } from './harness-policy'
 import type { SyncEngine } from './engine'
+import { importLink } from './link-import'
 import { LinkService } from './links'
 import { countLocalFiles } from './local-files'
 import { OrgService } from './orgs'
@@ -41,6 +42,17 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('share.linkCreate', async (projectId, days, threadId, password) => links.create(projectId, days, threadId ?? null, typeof password === 'string' ? password : null))
   handle('share.linkRefresh', async (linkId) => links.refresh(linkId))
   handle('share.linkDelete', async (linkId) => links.remove(linkId))
+  handle('share.linkSetExpiry', async (linkId, days) => links.setExpiry(linkId, days))
+  // ohne Konto/Speicherort möglich: legt nur lokal ein Projekt an
+  handle('share.linkImport', async (url, password) => {
+    if (typeof url !== 'string') throw new Error('Adresse fehlt')
+    const r = await importLink(repo, getCtx().dataDir, url, typeof password === 'string' && password ? password : null)
+    if (r.status === 'imported') {
+      repo.addEvent('project.created', { name: r.title, importedFrom: 'link' }, r.projectId)
+      emitUi({ type: 'projects.changed' })
+    }
+    return r
+  })
 
   handle('billing.get', async () => billing.get())
   handle('billing.checkout', async (tier, interval) => billing.checkout(tier, interval))

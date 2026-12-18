@@ -40,6 +40,10 @@ export interface Config {
   liveAuthTimeoutMs: number
   /** Speicher für große Dateien: Ordner (BLOB_DIR) oder S3 (BLOB_S3_*) */
   blob: BlobConfig
+  /** größte Datei (Chiffrat) je Blob in Byte (BLOB_MAX_BYTES) */
+  blobMaxBytes: number
+  /** größtes Teilstück je Anfrage in Byte (BLOB_PART_MAX_BYTES) */
+  blobPartMaxBytes: number
   /** Anmeldung über den Firmen-Identitätsanbieter (OpenID Connect); null = aus */
   oidc: OidcConfig | null
   /** Stufen, Preise und Zahlungsanbieter (nur wirksam mit HOSTED=true) */
@@ -57,7 +61,7 @@ export interface OidcConfig {
   /** erlaubte Domains der E-Mail (klein, ohne @); leer = jede vom Anbieter bestätigte Adresse */
   allowedDomains: string[]
   scopes: string
-  /** E-Mail auch ohne `email_verified: true` übernehmen (nur für Anbieter, die das Feld nie liefern) */
+  /** E-Mail auch ohne `email_verified: true` übernehmen (nur für Anbieter, die das Feld nie liefern); nur mit allowedDomains */
   trustUnverifiedEmail: boolean
 }
 
@@ -132,6 +136,13 @@ export function parseOidcConfig(env: NodeJS.ProcessEnv, publicUrl: string | null
   for (const d of domains) if (!/^[a-z0-9.-]+\.[a-z0-9-]+$/.test(d)) throw new Error(`OIDC_ALLOWED_DOMAINS: „${d}“ ist keine Domain`)
   const scopes = env.OIDC_SCOPES?.trim() || 'openid email profile'
   if (!scopes.split(/\s+/).includes('openid')) throw new Error('OIDC_SCOPES muss „openid“ enthalten')
+  const trustUnverifiedEmail = bool(env.OIDC_TRUST_UNVERIFIED_EMAIL, false)
+  // Ohne Domain-Liste könnte jede beim Anbieter eingetragene (unbestätigte) Adresse ein fremdes Konto übernehmen
+  if (trustUnverifiedEmail && domains.length === 0)
+    throw new Error(
+      'OIDC_TRUST_UNVERIFIED_EMAIL=true braucht OIDC_ALLOWED_DOMAINS: unbestätigte E-Mail-Adressen werden nur für die eigenen ' +
+        'Domains des Anbieters übernommen (z. B. OIDC_ALLOWED_DOMAINS=firma.example)',
+    )
   return {
     // ohne abschließenden Schrägstrich vergleichen wir nicht: `iss` muss exakt dem konfigurierten Wert entsprechen
     issuer: issuerRaw,
@@ -140,7 +151,7 @@ export function parseOidcConfig(env: NodeJS.ProcessEnv, publicUrl: string | null
     redirectUri: `${publicUrl}/v1/auth/oidc/callback`,
     allowedDomains: domains,
     scopes,
-    trustUnverifiedEmail: bool(env.OIDC_TRUST_UNVERIFIED_EMAIL, false),
+    trustUnverifiedEmail,
   }
 }
 
@@ -187,6 +198,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     liveMaxPendingPerIp: int(env.LIVE_MAX_PENDING_PER_IP, 50),
     liveAuthTimeoutMs: int(env.LIVE_AUTH_TIMEOUT_MS, 10_000),
     blob: parseBlobConfig(env),
+    blobMaxBytes: int(env.BLOB_MAX_BYTES, 256 * 1024 * 1024),
+    blobPartMaxBytes: int(env.BLOB_PART_MAX_BYTES, 8 * 1024 * 1024),
     oidc: parseOidcConfig(env, billing.publicUrl),
     billing,
   }

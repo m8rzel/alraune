@@ -52,7 +52,8 @@ describe('OpenCode: Server-Passwort wird nicht vererbt (keine Grenze: per ps les
     expect('plugin' in opencodeConfig(input)).toBe(false)
   })
 
-  it.skipIf(!opencodeBin)(
+  // Startet die echte opencode-CLI (eigene Sitzung, Nutzer-Konfiguration): nur mit ausdrücklicher Freischaltung
+  it.skipIf(!opencodeBin || process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1')(
     'live: Shell-Befehl erbt das Passwort nicht, liest es aber per ps -E aus dem Server-Prozess; Basic-Auth bleibt aktiv',
     async () => {
       const s = new OpenCodeSecretFiles()

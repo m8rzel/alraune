@@ -1,9 +1,10 @@
 // Richtlinie „Erlaubte Harnesses“: Zwischenspeicher, Sperrgrund, Routing-Verfügbarkeit, Wählbarkeit.
 import { describe, expect, it } from 'vitest'
+import * as policyModule from '../src/main/sync/harness-policy'
+import { HARNESS_POLICY_HINT } from '../src/renderer/src/components/share/shareModel'
 import {
   allowedHarnessesFor,
   applyHarnessPolicy,
-  assertHarnessAllowed,
   blockedHarnesses,
   harnessPolicyBlock,
   normalizeAllowed,
@@ -36,8 +37,8 @@ describe('Erlaubte Harnesses (Organisation)', () => {
     expect(harnessPolicyBlock(repo, 'prj_a', 'claude-code')).toBe('Die Organisation erlaubt in diesem Projekt nur: Codex, Gemini CLI')
     expect(Object.keys(blockedHarnesses(repo, 'prj_a')).sort()).toEqual(['claude-code', 'grok', 'opencode'])
     expect(blockedHarnesses(repo, 'prj_b')).toEqual({})
-    expect(() => assertHarnessAllowed(repo, 'prj_a', 'grok')).toThrow(/Grok Build ist gesperrt/)
-    expect(() => assertHarnessAllowed(repo, 'prj_a', 'gemini')).not.toThrow()
+    expect(harnessPolicyBlock(repo, 'prj_a', 'grok')).toMatch(/nur: Codex, Gemini CLI/)
+    expect(harnessPolicyBlock(repo, 'prj_a', 'gemini')).toBeNull()
   })
 
   it('Routing: gesperrte Harnesses gelten als nicht verfügbar, der Rest bleibt unverändert', () => {
@@ -59,5 +60,17 @@ describe('Erlaubte Harnesses (Organisation)', () => {
     const repo = memRepo()
     writeHarnessPolicy(repo, { orgs: { org_a: normalizeAllowed(['zukunft']) }, projects: { prj_a: 'org_a' } })
     expect(harnessPolicyBlock(repo, 'prj_a', 'codex')).toMatch(/keine der hier verfügbaren/)
+  })
+})
+
+describe('Erlaubte Harnesses: ehrlicher Wortlaut', () => {
+  it('kein toter Sperr-Code, der eine Durchsetzung vortäuscht', () => {
+    expect(Object.keys(policyModule)).not.toContain('assertHarnessAllowed')
+    expect(Object.keys(policyModule)).not.toContain('HarnessPolicyError')
+  })
+  it('Hinweis in den Organisations-Einstellungen nennt die Grenze', () => {
+    expect(HARNESS_POLICY_HINT).toMatch(/Apps der Mitglieder/)
+    expect(HARNESS_POLICY_HINT).toMatch(/keine technische Sperre/)
+    expect(HARNESS_POLICY_HINT).toMatch(/veränderte App/)
   })
 })

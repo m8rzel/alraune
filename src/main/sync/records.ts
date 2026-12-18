@@ -1,7 +1,9 @@
 // Was von einem Projekt mitgeht und wie es am anderen Gerät ankommt. Reine Datenbank-Logik, ohne Netz.
-// Nie dabei: Harness-Sitzungen, Sperren, Anhänge und Ergebnis-Dateien (Dateien), Schlüssel. In geteilten Bereichen fallen
+// Nie dabei: Harness-Sitzungen, Sperren, Ergebnis-Dateien, Projektordner, Schlüssel. Ausdrücklich angehängte Dateien gehen
+// nicht hier mit, sondern verschlüsselt als Blob (files.ts); die Nachricht trägt nur den Verweis in meta.files. In geteilten Bereichen fallen
 // zusätzlich lokale Pfade und Befehlszeilen weg (sharedContent); zu den eigenen Geräten gehen sie mit.
 import { sharedContent } from '@shared/attachments'
+import { cleanFileRefs } from '@shared/synced-files'
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -35,6 +37,9 @@ export function cleanMeta(meta: string): string {
   }
   const out: Record<string, unknown> = {}
   for (const k of META_KEYS) if (typeof o[k] === 'string') out[k] = o[k]
+  // Verweise auf verschlüsselte Anhänge (geprüft, feste Form); files_local bleibt lokal
+  const files = cleanFileRefs(o.files)
+  if (files.length) out.files = files
   return JSON.stringify(out)
 }
 

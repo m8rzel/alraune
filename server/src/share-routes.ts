@@ -20,6 +20,7 @@ import {
   RECOVERY_PREFIX,
   bodyOf,
   conflict,
+  expired,
   forbidden,
   id,
   invalid,
@@ -275,7 +276,10 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
       throw forbidden('Die Organisation erlaubt nicht, Projekte nach außen zu geben')
     if (await guestBlocksObject(store, to.id, o.id)) throw conflict('Im Zielbereich ist ein Gast – er darf nur das eine geteilte Projekt sehen')
     const before = await store.memberAccounts(from.id)
-    const r = await store.moveObject({ objectId: o.id, toSpace: to.id, wrappedKey, keyVersion })
+    // Aus dem privaten Bereich auf Wunsch des Clients: bisherige Einträge löschen (private Fassungen mit lokalen Pfaden);
+    // der Client sendet danach den ganzen Stand neu. Ohne die Angabe (ältere Clients) bleibt das Log, wie es war.
+    const purgeLog = b.purgeHistory === true && from.kind === 'private' ? { accountId: c.accountId } : undefined
+    const r = await store.moveObject({ objectId: o.id, toSpace: to.id, wrappedKey, keyVersion, purgeLog })
     if (r === 'not_found') throw notFound('Objekt nicht gefunden')
     if (r === 'version') throw conflict('Die Schlüssel-Version des Zielbereichs ist nicht die aktuelle – bitte neu laden')
     if (r === 'history')
@@ -294,6 +298,8 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   }
   /** Links nur für Schreibberechtigte und nur, wenn eine Organisation sie erlaubt */
   async function checkLinkAllowed(m: MembershipRow): Promise<void> {
+    // Gäste ausdrücklich: sie sollen genau ein Projekt sehen, nicht es nach außen weitergeben
+    if (m.role === 'guest') throw forbidden('Gäste können keine Links anlegen')
     if (rank(m.role) < ROLE_RANK.editor) throw forbidden('Links dürfen nur Mitglieder mit Schreibrecht anlegen')
     if (m.org_id && !policiesOf((await store.getOrg(m.org_id))?.policies).allowLinks) throw forbidden('Die Organisation erlaubt keine Links nach außen')
   }
@@ -324,9 +330,17 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     if (!l || l.account_id !== c.accountId) throw notFound('Link nicht gefunden')
     const { m } = await rc.objectFor(l.object_id, c.accountId)
     await checkLinkAllowed(m)
+    // Abgelaufen: Inhalt ist (spätestens beim Aufräumen) weg – weder aktualisieren noch verlängern, neu anlegen
+    if (l.expires_at !== null && Number(l.expires_at) <= now()) throw expired('Der Link ist abgelaufen – lege einen neuen an')
     const b = bodyOf(req)
-    const body = rc.opaque(b, 'body')
     const expiresAt = 'expiresAt' in b ? expiry(b.expiresAt) : undefined
+    if (!('body' in b)) {
+      // nur den Ablauf ändern (verlängern, verkürzen, aufheben)
+      if (expiresAt === undefined) throw invalid('„body“ oder „expiresAt“ fehlt')
+      if (!(await store.setLinkExpiry(l.id, c.accountId, expiresAt))) throw notFound('Link nicht gefunden')
+      return linkWire((await store.getLink(l.id))!)
+    }
+    const body = rc.opaque(b, 'body')
     if (!(await store.updateLink(l.id, c.accountId, body, Buffer.byteLength(body, 'utf8'), expiresAt, now()))) throw notFound('Link nicht gefunden')
     return linkWire((await store.getLink(l.id))!)
   })
@@ -342,12 +356,17 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   app.get<{ Params: { id: string } }>('/v1/links/:id/body', async (req, reply) => {
     rc.rate(`link-ip:${rc.ip(req)}`, 120, LINK_BODY_WINDOW_MS)
     reply.header('Cache-Control', 'no-store').header('Referrer-Policy', 'no-referrer').header('X-Robots-Tag', 'noindex')
-    const gone = notFound('Link nicht gefunden oder abgelaufen')
+    const gone = notFound('Link nicht gefunden oder gelöscht')
     if (!LINK_ID.test(req.params.id)) throw gone
     const l = await store.publicLink(req.params.id)
-    if (!l || (l.expires_at !== null && Number(l.expires_at) <= now())) throw gone
+    if (!l) throw gone
+    // abgelaufen (auch bevor das Aufräumen den Inhalt entfernt hat): 410, nie den Rumpf
+    if (l.expires_at !== null && Number(l.expires_at) <= now()) throw expired()
     if (l.policies !== null && !policiesOf(l.policies).allowLinks) throw gone
-    return { body: l.body }
+    // nur solange der Ersteller noch Schreibrecht hat: wer zum Gast oder Leser herabgestuft wurde, dessen Links ruhen
+    if (rank(await rc.effectiveRole({ org_id: l.org_id }, l.role, l.account_id)) < ROLE_RANK.editor) throw gone
+    // Ablauf für den Hinweis in der Web-Ansicht (kein Geheimnis: der Server setzt ihn durch)
+    return { body: l.body, expiresAt: iso(l.expires_at) }
   })
 
   // ---------- Web-Ansicht (statisch, entschlüsselt im Browser) ----------

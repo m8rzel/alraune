@@ -2,11 +2,11 @@
 // Suche nach CLI-Binärdateien und kurze Zusammenfassungen von Werkzeug-Aufrufen.
 // Keine Electron-Abhängigkeit (wird in Tests geladen).
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
-import { accessSync, constants } from 'node:fs'
+import { accessSync, constants, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, delimiter, join } from 'node:path'
+import { basename, delimiter, isAbsolute, join, sep } from 'node:path'
 import { planRemoteRun, type RemoteRunPlan, targetOf } from '../locations/remote'
-import type { HarnessEvent, HarnessRun, WorkLocation } from './types'
+import type { HarnessEvent, HarnessRun, ToolImage, WorkLocation } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
 
 /** Zerlegt einen Byte-/Text-Strom in vollständige Zeilen; unvollständige Reste bleiben bis zum nächsten Stück liegen. */
@@ -105,8 +105,55 @@ export function setBinaryOverride(name: string, path: string | null): void {
   else binaryOverrides.delete(name)
 }
 
+/** Programmnamen echter Harness-CLIs (siehe harness/binaries.ts BINARY_NAMES) */
+const HARNESS_BINARIES = new Set(['claude', 'codex', 'gemini', 'opencode', 'grok'])
+
+/**
+ * Sperre für Test-Instanzen (LEITSTAND_TEST=1): Harness-CLIs nur aus LEITSTAND_FAKE_HARNESS_DIR (Ersatz-Harness),
+ * nie aus PATH oder einem gespeicherten Pfad. Echte Läufe nur mit ausdrücklicher Freischaltung
+ * LEITSTAND_ALLOW_REAL_HARNESS=1. Liefert undefined, wenn die Sperre nicht greift.
+ */
+export function testHarnessBinary(name: string, env: NodeJS.ProcessEnv = process.env): string | null | undefined {
+  if (env.LEITSTAND_TEST !== '1' || env.LEITSTAND_ALLOW_REAL_HARNESS === '1' || !HARNESS_BINARIES.has(name)) return undefined
+  const dir = env.LEITSTAND_FAKE_HARNESS_DIR
+  if (!dir || !isAbsolute(dir)) return null
+  const p = join(dir, name)
+  try {
+    accessSync(p, constants.X_OK)
+    return p
+  } catch {
+    return null
+  }
+}
+
+/** Befehl vor dem Start prüfen: in Test-Instanzen nie eine echte Harness-CLI (auch nicht über den Fallback „claude“ aus PATH) */
+export function guardHarnessCmd(cmd: string, env: NodeJS.ProcessEnv = process.env): string {
+  const t = testHarnessBinary(basename(cmd), env)
+  if (t === undefined || isTempFake(cmd)) return cmd
+  if (t === null) throw new Error(`Test-Instanz: echte Harness gesperrt (${basename(cmd)}); Ersatz-Harness über LEITSTAND_FAKE_HARNESS_DIR`)
+  return t
+}
+
+const TEMP_ROOTS = ['/private/var/folders', '/private/tmp', '/tmp', '/var/folders']
+
+/** Von Tests selbst angelegte Ersatz-CLI im Temp-Ordner (echte CLIs liegen nie dort): auch im Testmodus erlaubt */
+function isTempFake(p: string): boolean {
+  if (!isAbsolute(p)) return false
+  try {
+    const real = realpathSync(p)
+    // Feste Temp-Wurzeln (nicht $TMPDIR, das auf $HOME o. ä. zeigen könnte)
+    return TEMP_ROOTS.some((r) => real.startsWith(r + sep))
+  } catch {
+    return false
+  }
+}
+
 /** Sucht eine ausführbare Datei: zuerst ein selbst gewählter Pfad, dann der erweiterte PATH. */
 export function findBinary(name: string): string | null {
+  const own0 = binaryOverrides.get(name)
+  if (own0 && testHarnessBinary(name) !== undefined && isTempFake(own0)) return own0
+  const test = testHarnessBinary(name)
+  if (test !== undefined) return test
   const own = binaryOverrides.get(name)
   if (own) {
     try {
@@ -222,11 +269,59 @@ export function toolOutputText(content: unknown): string {
       .map((c) => (typeof c === 'string' ? c : c && typeof c === 'object' && 'text' in c ? String((c as any).text) : c?.type === 'image' ? '[Bild]' : ''))
       .filter(Boolean)
       .join('\n')
+  // MCP-Ergebnis {content:[…]}: wie ein Block-Array
+  if (typeof content === 'object' && Array.isArray((content as any).content)) return toolOutputText((content as any).content)
   try {
-    return JSON.stringify(content)
+    // Bildblöcke nie als Base64 in den Text (der landet in der DB-Nachricht)
+    return JSON.stringify(content, (_k, v) => (v && typeof v === 'object' && v.type === 'image' ? '[Bild]' : v))
   } catch {
     return String(content)
   }
+}
+
+/** Höchstens so viele Bilder je Werkzeug-Ergebnis werden übernommen */
+export const TOOL_IMAGES_MAX = 8
+
+/** data:image/…;base64,… → ToolImage (sonst null) */
+export function imageFromDataUrl(url: unknown): ToolImage | null {
+  if (typeof url !== 'string') return null
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(url.slice(0, 100))
+  return m ? { mediaType: m[1].toLowerCase(), data: url.slice(m[0].length) } : null
+}
+
+/** Ein Block als Bild: Claude-Format {type:'image', source:{type:'base64', media_type, data}} oder MCP-Format {type:'image', data, mimeType} */
+function imageOfBlock(c: any): ToolImage | null {
+  if (!c || typeof c !== 'object' || c.type !== 'image') return null
+  const src = c.source
+  if (src && typeof src === 'object' && src.type === 'base64' && typeof src.data === 'string')
+    return { mediaType: String(src.media_type ?? src.mediaType ?? ''), data: src.data }
+  if (typeof c.data === 'string') return { mediaType: String(c.mimeType ?? c.mime_type ?? c.mediaType ?? ''), data: c.data }
+  return null
+}
+
+/**
+ * Bilder aus einer Werkzeug-Ausgabe (Array aus Blöcken, auch verschachtelt in content oder als {content:[…]} wie bei
+ * MCP-Ergebnissen). Nur Base64-Blöcke; URLs werden nicht geholt.
+ */
+export function toolOutputImages(content: unknown): ToolImage[] {
+  const out: ToolImage[] = []
+  const walk = (v: unknown, depth: number): void => {
+    if (out.length >= TOOL_IMAGES_MAX || depth > 4 || v == null || typeof v !== 'object') return
+    if (Array.isArray(v)) {
+      for (const c of v) walk(c, depth + 1)
+      return
+    }
+    const img = imageOfBlock(v)
+    if (img) out.push(img)
+    else if (Array.isArray((v as any).content)) walk((v as any).content, depth + 1)
+  }
+  walk(content, 0)
+  return out
+}
+
+/** images nur anhängen, wenn es welche gibt (Events ohne Bild bleiben unverändert) */
+export function withImages<T extends object>(ev: T, images: ToolImage[]): T & { images?: ToolImage[] } {
+  return images.length ? { ...ev, images } : ev
 }
 
 export interface JsonlRunOptions {
@@ -330,7 +425,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
         stdio: ['pipe', 'pipe', 'pipe']
       })
     } else {
-      child = spawn(o.cmd, o.args, {
+      child = spawn(guardHarnessCmd(o.cmd), o.args, {
         cwd: o.cwd,
         env: { ...process.env, PATH: childPathEnv(), ...o.env } as NodeJS.ProcessEnv,
         stdio: [o.stdin !== undefined || o.deferStdin ? 'pipe' : 'ignore', 'pipe', 'pipe']

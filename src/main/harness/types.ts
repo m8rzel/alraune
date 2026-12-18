@@ -50,12 +50,20 @@ export interface HarnessRunInput {
 
 export const isCoordinatorRun = (input: Pick<HarnessRunInput, 'role'>): boolean => input.role === 'coordinator'
 
+/** Bild aus einem Werkzeug-Ergebnis, roh wie von der CLI geliefert (Base64). Geprüft und gespeichert wird im Thread-Manager. */
+export interface ToolImage {
+  /** Angegebener Typ (image/png …); maßgeblich ist beim Speichern der Dateikopf */
+  mediaType: string
+  /** Base64 ohne data:-Präfix */
+  data: string
+}
+
 /** Gemeinsames Event-Format aller Harnesses. */
 export type HarnessEvent =
   | { type: 'session'; sessionId: string }
   | { type: 'text'; text: string; /** true = Zwischenstand, der durch ein späteres text-Event ersetzt wird */ partial?: boolean }
   | { type: 'tool_use'; id: string; name: string; input: unknown; summary: string }
-  | { type: 'tool_result'; id: string; output: string; isError?: boolean }
+  | { type: 'tool_result'; id: string; output: string; isError?: boolean; /** Bilder aus dem Ergebnis (z. B. Screenshot-Werkzeug eines MCP-Servers), nur wenn vorhanden. */ images?: ToolImage[] }
   | { type: 'file_changed'; path: string }
   | { type: 'question'; text: string }
   | { type: 'result'; text: string; costUsd?: number; durationMs?: number; isError?: boolean; /** Token dieses Laufs, nur wenn die CLI sie meldet. */ inputTokens?: number; outputTokens?: number }

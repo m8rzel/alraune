@@ -18,8 +18,8 @@ import { askHarnessPermission } from '../permissions/bridge'
 import { opencodePermissionConfig, opencodeToolToMcp } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
-import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
-import { AsyncQueue, childPathEnv, extractVersion, findBinary, runQuiet, summarizeToolUse } from './util'
+import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput, type ToolImage } from './types'
+import { AsyncQueue, TOOL_IMAGES_MAX, childPathEnv, extractVersion, findBinary, guardHarnessCmd, imageFromDataUrl, runQuiet, summarizeToolUse, withImages } from './util'
 import { PRODUCT_NAME } from '@shared/brand'
 
 export interface OpenCodeConfigExtras {
@@ -224,7 +224,9 @@ export class OpenCodeEventParser {
           }
           if ((st.status === 'completed' || st.status === 'error') && !this.toolsDone.has(id)) {
             this.toolsDone.add(id)
-            out.push({ type: 'tool_result', id, output: String(st.status === 'error' ? (st.error ?? 'Fehler') : (st.output ?? '')), isError: st.status === 'error' })
+            // Bilder (z. B. von MCP-Werkzeugen) liefert OpenCode als Datei-Anhänge mit data:-URL
+            const images = Array.isArray(st.attachments) ? st.attachments.map((a: any) => imageFromDataUrl(a?.url)).filter((x: ToolImage | null): x is ToolImage => !!x).slice(0, TOOL_IMAGES_MAX) : []
+            out.push(withImages({ type: 'tool_result', id, output: String(st.status === 'error' ? (st.error ?? 'Fehler') : (st.output ?? '')), isError: st.status === 'error' }, images))
           }
         }
         break
@@ -422,7 +424,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
         // Passwort aus der Umgebung des Servers tilgen, bevor Shell-Befehle laufen (siehe OPENCODE_ENV_SCRUB_PLUGIN)
         plugins: [pathToFileURL(secrets.writeFile('leitstand-env-scrub.js', OPENCODE_ENV_SCRUB_PLUGIN)).href]
       }
-      child = spawn(bin, ['serve', '--port', String(port), '--hostname', '127.0.0.1'], {
+      child = spawn(guardHarnessCmd(bin), ['serve', '--port', String(port), '--hostname', '127.0.0.1'], {
         cwd: input.location.cwd,
         env: { ...process.env, PATH: childPathEnv(), ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(input, extras, secrets.ref)), OPENCODE_SERVER_PASSWORD: password },
         stdio: ['ignore', 'pipe', 'pipe']

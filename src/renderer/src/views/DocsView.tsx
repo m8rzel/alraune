@@ -107,6 +107,9 @@ function CommentItem({ c, content, threads, onSelect, onChanged }: { c: HubDocCo
 function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void }) {
   const [title, setTitle] = useState(doc.title)
   const [draft, setDraft] = useState(doc.content)
+  // Stand, von dem die Bearbeitung ausging: kommt eine neuere Fassung von anderswo, bleibt der Entwurf und wird beim
+  // Speichern mit ihr zusammengeführt (hub.docs.save mit baseVersion)
+  const [base, setBase] = useState({ version: doc.version, title: doc.title, content: doc.content })
   const [mode, setMode] = useState<Mode>('split')
   const [side, setSide] = useState<Side>('comments')
   const [pendingQuote, setPendingQuote] = useState<string | null>(null)
@@ -117,32 +120,43 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   const versions = useApi('hub.docs.versions', [doc.id])
   const threadsApi = useApi('threads.list', [doc.projectId], (e) => e.type === 'thread.updated' && e.projectId === doc.projectId)
   const threads = useMemo(() => (threadsApi.data ?? []).map((t) => ({ id: t.id, title: t.title })), [threadsApi.data])
-  const dirty = title !== doc.title || draft !== doc.content
+  const dirty = title !== base.title || draft !== base.content
+  const behind = dirty && doc.version > base.version
   const shownVersion = viewVersion !== null ? versions.data?.find((v) => v.version === viewVersion) : undefined
+  const activity = useApi('sync.collabActivity', [doc.projectId], (e) => e.type === 'project.updated' && e.projectId === doc.projectId)
+  const others = [...new Set((activity.data ?? []).filter((a) => a.doc === `doc:${doc.id}`).map((a) => a.by ?? 'einem anderen Gerät'))]
 
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
   useEffect(() => {
+    // Ohne eigene Änderung: neuere Fassung (z. B. gemeinsam bearbeitet) direkt übernehmen
+    if (dirtyRef.current) return
     setTitle(doc.title)
     setDraft(doc.content)
+    setBase({ version: doc.version, title: doc.title, content: doc.content })
   }, [doc.id, doc.version, doc.title, doc.content])
 
   const save = async () => {
     if (!dirty) return
-    const d = await act('hub.docs.save', doc.id, { content: draft, title })
+    const d = await act('hub.docs.save', doc.id, { content: draft, title, baseVersion: base.version })
     if (d) {
+      setTitle(d.title)
+      setDraft(d.content)
+      setBase({ version: d.version, title: d.title, content: d.content })
       onSaved(d)
       versions.reload()
     }
   }
   // Ungespeicherten Stand beim Verlassen sichern: Fenster zu, anderes Doc, andere Ansicht
-  const pending = useRef({ id: doc.id, title, draft, dirty, onSaved })
-  pending.current = { id: doc.id, title, draft, dirty, onSaved }
+  const pending = useRef({ id: doc.id, title, draft, dirty, onSaved, baseVersion: base.version })
+  pending.current = { id: doc.id, title, draft, dirty, onSaved, baseVersion: base.version }
   useEffect(() => {
     const flush = () => {
       const p = pending.current
       if (!p.dirty || p.id !== doc.id) return
       pending.current = { ...p, dirty: false }
       // Liste danach auffrischen, sonst zeigt das Doc beim Zurückkehren den alten Stand
-      invoke('hub.docs.save', p.id, { content: p.draft, title: p.title })
+      invoke('hub.docs.save', p.id, { content: p.draft, title: p.title, baseVersion: p.baseVersion })
         .then((d) => p.onSaved(d))
         .catch((e) => toast.error(`„${p.title}“ nicht gespeichert: ${friendlyError(e)}`))
     }
@@ -224,6 +238,8 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
         <div className="text-xs text-muted">
           Version {doc.version} · {agoShort(doc.updatedAt)}
           {dirty && ` · ungespeichert (${keysOf('saveDoc')})`}
+          {behind && ' · inzwischen neuere Fassung von anderswo – Speichern führt beide zusammen'}
+          {others.length > 0 && <span className="ml-1 rounded-md bg-[#E3F1EA] px-1.5 text-[11px] text-[#2E6B4C]">Gerade auch bearbeitet von {others.join(', ')}</span>}
         </div>
         {shownVersion ? (
           <div className="flex min-h-0 flex-1 flex-col gap-2 rounded-xl border border-line bg-[#FCFBF9] p-4">
@@ -334,11 +350,13 @@ export function DocsView() {
   const s = useStore()
   const projects = s.projects.filter((p) => !p.archived)
   const [projectId, setProjectId] = useState<string>(s.projectId ?? projects[0]?.id ?? '')
-  const docs = useApi('hub.docs.list', projectId ? [projectId] : null)
+  // Abgleich und gemeinsames Bearbeiten melden neue Fassungen als project.updated
+  const docs = useApi('hub.docs.list', projectId ? [projectId] : null, (e) => e.type === 'project.updated' && e.projectId === projectId)
   const [docId, setDocId] = useState<string | null>(null)
   const [local, setLocal] = useState<HubDoc | null>(null)
   const list = docs.data ?? []
-  const doc = local && local.id === docId ? local : (list.find((d) => d.id === docId) ?? null)
+  const listed = list.find((d) => d.id === docId) ?? null
+  const doc = local && local.id === docId && (!listed || local.version >= listed.version) ? local : listed
 
   useEffect(() => {
     if (!projectId && projects[0]) setProjectId(projects[0].id)

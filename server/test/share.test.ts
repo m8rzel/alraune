@@ -219,6 +219,35 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'POST', `/v1/objects/${obj}/move`, { space: priv, wrappedKey: 'a1.zurueck', keyVersion: 1 })).statusCode).toBe(409)
   })
 
+  it('purgeHistory: löscht beim Verlassen des privaten Bereichs nur einen ganz eigenen Verlauf', async () => {
+    const { anna, ben, space, object } = await duo('editor')
+    // Test-Sitzungen haben kein Gerät: Einträge hier den Geräten der Konten zuordnen
+    const sql = (h.store as unknown as { sql: { run(q: string, p: unknown[]): Promise<number> } }).sql
+    const dev = async (who: Person): Promise<string> => {
+      const d = rid()
+      await sql.run('INSERT INTO devices (id, account_id, name, certificate, created_at) VALUES (?, ?, ?, ?, ?)', [d, who.s.accountId, 'Gerät', 'x', 1])
+      return d
+    }
+    const [da, db] = [await dev(anna), await dev(ben)]
+    const write = async (who: Person, d: string, obj: string, entry: string): Promise<void> => {
+      await req(who.s, 'POST', `/v1/objects/${obj}/log`, { entries: [{ id: entry, body: 'a1.e' }] })
+      await sql.run('UPDATE log SET device_id = ? WHERE object_id = ? AND entry_id = ?', [d, obj, entry])
+    }
+    const priv = rid()
+    expect((await req(anna.s, 'POST', '/v1/spaces', { id: priv, kind: 'private', sealedKey: 'a1.k' })).statusCode).toBe(201)
+    // Privates Projekt nur mit eigenen Einträgen: die privaten Fassungen sind nach dem Verschieben weg (die App sendet neu)
+    const own = rid()
+    expect((await req(anna.s, 'POST', `/v1/spaces/${priv}/objects`, { id: own, kind: 'project', wrappedKey: 'a1.priv', meta: 'a1.m' })).statusCode).toBe(201)
+    await write(anna, da, own, 'p1')
+    expect((await req(anna.s, 'POST', `/v1/objects/${own}/move`, { space, wrappedKey: 'a1.s', keyVersion: 1, purgeHistory: true })).statusCode).toBe(200)
+    expect((await req(ben.s, 'GET', `/v1/objects/${own}/log`)).json().entries).toHaveLength(0)
+    // Umweg über den privaten Bereich: Einträge von ben bleiben, auch mit purgeHistory
+    await write(ben, db, object, 'b1')
+    expect((await req(anna.s, 'POST', `/v1/objects/${object}/move`, { space: priv, wrappedKey: 'a1.p2', keyVersion: 1 })).statusCode).toBe(200)
+    expect((await req(anna.s, 'POST', `/v1/objects/${object}/move`, { space, wrappedKey: 'a1.s2', keyVersion: 1, purgeHistory: true })).statusCode).toBe(200)
+    expect((await req(ben.s, 'GET', `/v1/objects/${object}/log`)).json().entries.map((e: { entry_id?: string; id?: string }) => e.id ?? e.entry_id)).toContain('b1')
+  })
+
   it('verschiebt ohne ältere Einträge auch zurück in den privaten Bereich', async () => {
     const { anna, space, object } = await duo('editor')
     const priv = rid()
@@ -267,7 +296,10 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'POST', '/v1/links', { id: lid2, object, body: await sealLink(lk, lid2, snapshot), expiresAt: exp })).json().expiresAt).toBe(exp)
     expect((await req(null, 'GET', `/v1/links/${lid2}/body`)).statusCode).toBe(200)
     h.clock.t += SHORT + 1
-    expect((await req(null, 'GET', `/v1/links/${lid2}/body`)).statusCode).toBe(404)
+    const gone = await req(null, 'GET', `/v1/links/${lid2}/body`)
+    expect(gone.statusCode).toBe(410)
+    expect(gone.json()).toMatchObject({ code: 'expired' })
+    expect(gone.body).not.toContain('a1.')
     expect((await req(anna.s, 'POST', '/v1/links', { id: rid(16), object, body, expiresAt: new Date(h.clock.t - 1).toISOString() })).statusCode).toBe(400)
     // Löschen → sofort unerreichbar
     expect((await req(anna.s, 'DELETE', `/v1/links/${lid}`)).statusCode).toBe(404)
@@ -282,6 +314,42 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'DELETE', `/v1/spaces/${space}/members/${ben.s.accountId}`)).statusCode).toBe(204)
     expect((await req(null, 'GET', `/v1/links/${lid3}/body`)).statusCode).toBe(404)
     expect((await req(null, 'GET', `/v1/links/unbekannt-0123456789/body`)).statusCode).toBe(404)
+  })
+
+  it('Links: Ablauf nachträglich ändern, abgelaufen → 410, Aufräumen entfernt den Inhalt, dann die Zeile', async () => {
+    const { ben, object } = await duo('editor')
+    const lid = rid(16)
+    const lk = await linkKey()
+    const body = await sealLink(lk, lid, snapshot)
+    const day = 86_400_000
+    const exp1 = new Date(h.clock.t + SHORT).toISOString()
+    const created = (await req(ben.s, 'POST', '/v1/links', { id: lid, object, body, expiresAt: exp1 })).json()
+    // nur den Ablauf ändern: verlängern, aufheben, verkürzen – der Stand (updatedAt) bleibt
+    const exp2 = new Date(h.clock.t + 30 * day).toISOString()
+    const ext = await req(ben.s, 'PUT', `/v1/links/${lid}`, { expiresAt: exp2 })
+    expect(ext.statusCode).toBe(200)
+    expect(ext.json()).toMatchObject({ expiresAt: exp2, updatedAt: created.updatedAt, size: body.length })
+    expect((await req(ben.s, 'PUT', `/v1/links/${lid}`, { expiresAt: null })).json().expiresAt).toBeNull()
+    expect((await req(ben.s, 'PUT', `/v1/links/${lid}`, { expiresAt: new Date(h.clock.t - 1).toISOString() })).statusCode).toBe(400)
+    expect((await req(ben.s, 'PUT', `/v1/links/${lid}`, {})).statusCode).toBe(400)
+    expect((await req(ben.s, 'PUT', `/v1/links/${lid}`, { expiresAt: exp1 })).json().expiresAt).toBe(exp1)
+    expect(await openLink(lk, lid, (await req(null, 'GET', `/v1/links/${lid}/body`)).json().body)).toEqual(snapshot)
+    // abgelaufen: öffentlich 410 (auch vor dem Aufräumen), nicht mehr verlängern oder aktualisieren
+    h.clock.t += SHORT + 1
+    expect((await req(null, 'GET', `/v1/links/${lid}/body`)).statusCode).toBe(410)
+    expect((await req(ben.s, 'PUT', `/v1/links/${lid}`, { expiresAt: exp2 })).statusCode).toBe(410)
+    expect((await req(ben.s, 'PUT', `/v1/links/${lid}`, { body })).statusCode).toBe(410)
+    // Aufräumen: Inhalt sofort weg, Grabstein bleibt (weiter 410), nach 30 Tagen ganz weg (404)
+    await h.store.cleanup(h.clock.t)
+    const row = await h.store.getLink(lid)
+    expect(row).toMatchObject({ body: '' })
+    expect(Number(row!.size)).toBe(0)
+    expect((await req(null, 'GET', `/v1/links/${lid}/body`)).statusCode).toBe(410)
+    expect((await req(ben.s, 'GET', '/v1/links')).json()).toEqual([expect.objectContaining({ id: lid, expiresAt: exp1 })])
+    h.clock.t += 31 * day
+    await h.store.cleanup(h.clock.t)
+    expect(await h.store.getLink(lid)).toBeNull()
+    expect((await req(null, 'GET', `/v1/links/${lid}/body`)).statusCode).toBe(404)
   })
 
   it('Links mit Passwort: Server speichert nur den Rumpf; ohne Passwort nicht lesbar', async () => {
@@ -312,7 +380,9 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(gina.s, 'GET', `/v1/spaces/${space}/objects`)).json().map((o: { id: string }) => o.id)).toEqual([object])
     expect((await req(gina.s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: 'g1', body: 'a1.x' }] })).statusCode).toBe(403)
     expect((await add(gina, space, await person(h, 'x@example.org'), 'guest', key)).statusCode).toBe(403)
-    expect((await req(gina.s, 'POST', '/v1/links', { id: rid(16), object, body: 'a1.x' })).statusCode).toBe(403)
+    const guestLink = await req(gina.s, 'POST', '/v1/links', { id: rid(16), object, body: 'a1.x' })
+    expect(guestLink.statusCode).toBe(403)
+    expect(guestLink.json().error).toMatch(/Gäste können keine Links/)
     // genau ein Projekt: kein zweites Objekt in einen Bereich mit Gast
     expect((await req(anna.s, 'POST', `/v1/spaces/${space}/objects`, { id: rid(), kind: 'project', wrappedKey: 'a1.w', meta: 'a1.m' })).statusCode).toBe(409)
     const other = await sharedSpace(req, anna)
@@ -323,6 +393,27 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     // … aber ein Bereich mit mehreren Projekten nimmt keinen Gast auf
     expect((await add(anna, space, gina, 'guest', key)).statusCode).toBe(409)
   })
+
+  it('Gast: zum Gast herabgestuft ruhen eigene Links, Mitgliederliste ohne fremde Adressen', async () => {
+    const { anna, ben, space, object, key } = await duo('editor')
+    const carl = await person(h, 'carl@example.org')
+    expect((await add(anna, space, carl, 'editor', key)).statusCode).toBe(201)
+    const lk = await linkKey()
+    const lid = rid(16)
+    expect((await req(ben.s, 'POST', '/v1/links', { id: lid, object, body: await sealLink(lk, lid, snapshot), expiresAt: null })).statusCode).toBe(201)
+    expect((await req(null, 'GET', `/v1/links/${lid}/body`)).statusCode).toBe(200)
+    // Ben wird Gast: sein Link liefert nichts mehr, ändern darf er ihn auch nicht
+    expect((await add(anna, space, ben, 'guest', key)).statusCode).toBe(200)
+    expect((await req(null, 'GET', `/v1/links/${lid}/body`)).statusCode).toBe(404)
+    expect((await req(ben.s, 'PUT', `/v1/links/${lid}`, { body: await sealLink(lk, lid, snapshot) })).statusCode).toBe(403)
+    // Mitgliederliste des Gasts: keine Adresse eines anderen Mitglieds außer der Besitzerin
+    const seen = (await req(ben.s, 'GET', `/v1/spaces/${space}/members`)).json() as { email: string; role: string }[]
+    expect(seen.map((m) => m.email).sort()).toEqual(['anna@example.org', 'ben@example.org'])
+    expect(JSON.stringify(seen)).not.toContain('carl@example.org')
+    // wieder Bearbeiter: der Link gilt wieder
+    expect((await add(anna, space, ben, 'editor', key)).statusCode).toBe(200)
+    expect((await req(null, 'GET', `/v1/links/${lid}/body`)).statusCode).toBe(200)
+  }, 30_000)
 
   it('begrenzt den öffentlichen Link-Abruf', async () => {
     await h.close()

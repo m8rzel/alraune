@@ -1,5 +1,6 @@
 // Karten im Projekt-Chat: Thread-Status, Routing, Entscheidungen, Artefakte.
 import { splitAttachments } from '@shared/attachments'
+import { withSyncedFiles } from '@shared/synced-files'
 import { splitTags, type MessageTag } from '@shared/tags'
 import { MessageAttachments } from '../../components/Attachments'
 import { MessageTags } from '../../components/composer/Tags'
@@ -71,7 +72,7 @@ export function ChatMessage({
   if (m.role === 'user' && m.kind === 'text') {
     const withTags = splitAttachments(m.content)
     const tagged = splitTags(withTags.text)
-    const parts = { text: tagged.text, attachments: withTags.attachments }
+    const parts = { text: tagged.text, attachments: withSyncedFiles(withTags.attachments, m.meta) }
     return (
       <MessageShell
         m={m}

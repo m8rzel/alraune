@@ -56,6 +56,18 @@ describe('Docs', () => {
     expect(listDocs(projectId).map((x) => x.id)).toContain(d.id)
   })
 
+  it('Speichern auf veraltetem Stand (inzwischen neuere Fassung von anderswo) führt zusammen statt zu überschreiben', () => {
+    const d = createDoc(projectId, 'Gemeinsam', 'eins\nzwei\ndrei\n')
+    // Neuere Fassung kommt an (z. B. gemeinsames Bearbeiten), während der Editor noch auf Version 1 steht
+    const remote = saveDoc(d.id, { content: 'eins\nzwei\nDREI von anderswo\n' }, 'Abgleich')
+    expect(remote.version).toBe(2)
+    const mine = saveDoc(d.id, { content: 'EINS hier\nzwei\ndrei\n', title: 'Gemeinsam', baseVersion: 1 })
+    expect(mine.version).toBe(3)
+    expect(mine.content).toBe('EINS hier\nzwei\nDREI von anderswo\n')
+    // Ohne baseVersion bleibt das alte Verhalten (Inhalt wird so gespeichert)
+    expect(saveDoc(d.id, { content: 'neu' }).content).toBe('neu')
+  })
+
   it('Kommentare mit Anker, erledigen, an Thread schicken', async () => {
     const d = createDoc(projectId, 'Plan', 'Wir bauen   zuerst\nden Login.')
     const c = await addDocComment({ docId: d.id, quote: 'zuerst den Login', body: 'Lieber zuerst Export' })

@@ -4,15 +4,19 @@ import { migrate } from './migrations'
 import { openPostgres } from './postgres'
 import { one, type Sql } from './sql'
 import { openSqlite } from './sqlite'
-import type { OrgRole, SpaceRole } from '@alraune/protocol'
+import { COMPACTABLE_PREFIX, type OrgRole, type SpaceRole } from '@alraune/protocol'
 import type {
   AccountRow,
+  BlobCreateResult,
+  BlobRow,
   DeviceRow,
   GrantResult,
   InviteRow,
   InviteViewRow,
   LinkRow,
   LogRow,
+  OidcFlowPatch,
+  OidcFlowRow,
   MemberRow,
   MembershipRow,
   ObjectKeyRow,
@@ -35,6 +39,8 @@ const MEMBERSHIP = `SELECT s.id, s.kind, s.created_at, s.key_version, s.meta, s.
        m.key_version AS member_key_version, m.grant_json,
        (SELECT COUNT(*) FROM space_members c WHERE c.space_id = s.id) AS member_count
   FROM spaces s JOIN space_members m ON m.space_id = s.id`
+/** So lange bleibt ein abgelaufener Link als Grabstein (ohne Inhalt) stehen */
+export const LINK_TOMBSTONE_MS = 30 * 86_400_000
 const LOG_COLS = 'l.seq, l.object_id, l.entry_id, l.body, l.device_id, l.size, l.at, l.key_version'
 const INVITE_VIEW = `SELECT i.*, g.meta AS org_meta, COALESCE(a.email, '') AS invited_by_email
   FROM invites i JOIN orgs g ON g.id = i.org_id LEFT JOIN accounts a ON a.id = i.invited_by`
@@ -52,6 +58,9 @@ async function dropMember(t: Sql, spaceId: string, accountId: string): Promise<v
   await t.run('UPDATE spaces SET rotation_due = 1 WHERE id = ? AND EXISTS (SELECT 1 FROM space_members WHERE space_id = ?)', [spaceId, spaceId])
   await t.run('DELETE FROM links WHERE account_id = ? AND object_id IN (SELECT id FROM objects WHERE space_id = ?)', [accountId, spaceId])
 }
+
+const OIDC_LOOKUP = { id: 'id', poll_hash: 'poll_hash', state_hash: 'state_hash' } as const
+const OIDC_PATCHABLE = new Set(['binding_hash', 'state_hash', 'nonce', 'verifier', 'account_email', 'confirm_hash', 'confirmed', 'error'])
 
 export class SqlStore implements Store {
   readonly kind: 'sqlite' | 'postgres'
@@ -268,6 +277,47 @@ export class SqlStore implements Store {
   usageBytes(accountId: string): Promise<number> {
     return usage(this.sql, accountId)
   }
+  compactLog(
+    objectId: string,
+    deviceId: string | null,
+    entry: { id: string; body: string; size: number },
+    remove: string[],
+    now: number,
+    quotaBytes = 0,
+    keyVersion: number | null = null,
+  ): Promise<{ seq: number; removed: number } | 'quota' | 'version'> {
+    return this.sql.tx(async (t) => {
+      // Gleiche Sperre wie beim Anhängen: seq steigt in Festschreib-Reihenfolge, die Schlüssel-Version bleibt fest
+      if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
+      const cur = await one<{ key_version: number }>(t, 'SELECT s.key_version FROM objects o JOIN spaces s ON s.id = o.space_id WHERE o.id = ?', [objectId])
+      if (!cur) throw new Error('Objekt fehlt beim Verdichten')
+      const version = Number(cur.key_version)
+      if (keyVersion !== null && keyVersion !== version) return 'version'
+      // Kontingent wie beim Anhängen (vor dem Löschen gezählt): Verdichten ist kein Weg an der Grenze vorbei
+      if (quotaBytes > 0 && !(await one(t, 'SELECT 1 AS x FROM log WHERE object_id = ? AND entry_id = ?', [objectId, entry.id]))) {
+        const owners = await t.all<{ account_id: string }>(
+          "SELECT m.account_id FROM objects o JOIN space_members m ON m.space_id = o.space_id AND m.role = 'owner' WHERE o.id = ?",
+          [objectId],
+        )
+        for (const o of owners) if ((await usage(t, o.account_id)) + entry.size > quotaBytes) return 'quota'
+      }
+      const r = await one<{ seq: number }>(
+        t,
+        'INSERT INTO log (object_id, entry_id, body, device_id, size, at, key_version) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (object_id, entry_id) DO NOTHING RETURNING seq',
+        [objectId, entry.id, entry.body, deviceId, entry.size, now, version],
+      )
+      const seq = r ?? (await one<{ seq: number }>(t, 'SELECT seq FROM log WHERE object_id = ? AND entry_id = ?', [objectId, entry.id]))
+      if (!seq) throw new Error('Momentaufnahme fehlt nach dem Anhängen')
+      // Nur verdichtbare Einträge (Präfix), nie die eben angehängte Momentaufnahme
+      const ids = [...new Set(remove)].filter((x) => x !== entry.id && x.startsWith(COMPACTABLE_PREFIX))
+      let removed = 0
+      for (let i = 0; i < ids.length; i += 500) {
+        const part = ids.slice(i, i + 500)
+        removed += await t.run(`DELETE FROM log WHERE object_id = ? AND entry_id IN (${part.map(() => '?').join(', ')})`, [objectId, ...part])
+      }
+      return { seq: Number(seq.seq), removed }
+    })
+  }
   readLog(objectId: string, after: number, limit: number): Promise<LogRow[]> {
     return this.sql.all<LogRow>(`SELECT ${LOG_COLS} FROM log l WHERE l.object_id = ? AND l.seq > ? ORDER BY l.seq LIMIT ?`, [objectId, after, limit])
   }
@@ -321,11 +371,130 @@ export class SqlStore implements Store {
     })
   }
 
+  // ---------- Firmenkonto-Anmeldung (OIDC) ----------
+  async createOidcFlow(f: Parameters<Store['createOidcFlow']>[0]): Promise<void> {
+    await this.sql.run('INSERT INTO oidc_flows (id, poll_hash, user_code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', [
+      f.id, f.poll_hash, f.user_code_hash, f.created_at, f.expires_at,
+    ])
+  }
+  findOidcFlow(by: 'id' | 'poll_hash' | 'state_hash', value: string, now: number): Promise<OidcFlowRow | null> {
+    const col = OIDC_LOOKUP[by]
+    return one<OidcFlowRow>(this.sql, `SELECT * FROM oidc_flows WHERE ${col} = ? AND expires_at > ?`, [value, now])
+  }
+  async updateOidcFlow(id: string, patch: OidcFlowPatch, expect: OidcFlowPatch, now: number): Promise<boolean> {
+    const set: string[] = []
+    const where: string[] = ['id = ?', 'expires_at > ?']
+    const setParams: unknown[] = []
+    const whereParams: unknown[] = [id, now]
+    for (const [k, v] of Object.entries(patch)) {
+      if (!OIDC_PATCHABLE.has(k)) throw new Error(`oidc_flows: Spalte ${k} nicht änderbar`)
+      set.push(`${k} = ?`)
+      setParams.push(typeof v === 'boolean' ? Number(v) : v)
+    }
+    for (const [k, v] of Object.entries(expect)) {
+      if (!OIDC_PATCHABLE.has(k)) throw new Error(`oidc_flows: Spalte ${k} nicht prüfbar`)
+      if (v === null) where.push(`${k} IS NULL`)
+      else {
+        where.push(`${k} = ?`)
+        whereParams.push(typeof v === 'boolean' ? Number(v) : v)
+      }
+    }
+    if (set.length === 0) return false
+    return (await this.sql.run(`UPDATE oidc_flows SET ${set.join(', ')} WHERE ${where.join(' AND ')}`, [...setParams, ...whereParams])) === 1
+  }
+  async bumpOidcAttempts(id: string): Promise<number> {
+    const r = await one<{ attempts: number }>(this.sql, 'UPDATE oidc_flows SET attempts = attempts + 1 WHERE id = ? RETURNING attempts', [id])
+    return Number(r?.attempts ?? 0)
+  }
+  async deleteOidcFlow(id: string): Promise<boolean> {
+    return (await this.sql.run('DELETE FROM oidc_flows WHERE id = ?', [id])) === 1
+  }
+  async countOidcFlows(now: number): Promise<number> {
+    return Number((await one<{ n: number }>(this.sql, 'SELECT COUNT(*) AS n FROM oidc_flows WHERE expires_at > ?', [now]))?.n ?? 0)
+  }
+
+  // ---------- Große Dateien ----------
+  createBlob(b: { id: string; objectId: string; accountId: string; size: number; parts: number; now: number }, quotaBytes = 0): Promise<BlobCreateResult> {
+    return this.sql.tx(async (t) => {
+      // dieselbe Sperre wie appendLog: Kontingent-Prüfung und Anlegen ohne Wettlauf mit anderen Schreibern
+      if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
+      const e = await one<{ object_id: string; account_id: string; size: number; parts: number }>(t, 'SELECT object_id, account_id, size, parts FROM blobs WHERE id = ?', [b.id])
+      if (e) return e.object_id === b.objectId && e.account_id === b.accountId && Number(e.size) === b.size && Number(e.parts) === b.parts ? 'exists' : 'conflict'
+      if (quotaBytes > 0) {
+        const owners = await t.all<{ account_id: string }>(
+          "SELECT m.account_id FROM objects o JOIN space_members m ON m.space_id = o.space_id AND m.role = 'owner' WHERE o.id = ?",
+          [b.objectId],
+        )
+        for (const o of owners) if ((await usage(t, o.account_id)) + b.size > quotaBytes) return 'quota'
+      }
+      await t.run('INSERT INTO blobs (id, object_id, account_id, size, parts, complete, created_at, completed_at) VALUES (?, ?, ?, ?, ?, 0, ?, NULL)', [
+        b.id,
+        b.objectId,
+        b.accountId,
+        b.size,
+        b.parts,
+        b.now,
+      ])
+      return 'created'
+    })
+  }
+  getBlob(id: string): Promise<BlobRow | null> {
+    return one<BlobRow>(
+      this.sql,
+      'SELECT b.*, (SELECT COALESCE(SUM(p.size), 0) FROM blob_parts p WHERE p.blob_id = b.id) AS stored FROM blobs b WHERE b.id = ?',
+      [id],
+    )
+  }
+  async blobParts(id: string): Promise<number[]> {
+    return (await this.sql.all<{ idx: number }>('SELECT idx FROM blob_parts WHERE blob_id = ? ORDER BY idx', [id])).map((r) => Number(r.idx))
+  }
+  putBlobPart(id: string, idx: number, size: number): Promise<'ok' | 'size' | 'complete' | 'not_found'> {
+    return this.sql.tx(async (t) => {
+      const b = await one<{ size: number; complete: number }>(t, `SELECT size, complete FROM blobs WHERE id = ?${t.dialect === 'postgres' ? ' FOR UPDATE' : ''}`, [id])
+      if (!b) return 'not_found'
+      if (Number(b.complete)) return 'complete'
+      const r = await one<{ stored: number | string }>(t, 'SELECT COALESCE(SUM(size), 0) AS stored FROM blob_parts WHERE blob_id = ? AND idx <> ?', [id, idx])
+      if (Number(r?.stored ?? 0) + size > Number(b.size)) return 'size'
+      await t.run('INSERT INTO blob_parts (blob_id, idx, size) VALUES (?, ?, ?) ON CONFLICT (blob_id, idx) DO UPDATE SET size = excluded.size', [id, idx, size])
+      return 'ok'
+    })
+  }
+  completeBlob(id: string, now: number): Promise<'ok' | 'missing' | 'size' | 'not_found'> {
+    return this.sql.tx(async (t) => {
+      const b = await one<{ size: number; parts: number; complete: number }>(t, `SELECT size, parts, complete FROM blobs WHERE id = ?${t.dialect === 'postgres' ? ' FOR UPDATE' : ''}`, [id])
+      if (!b) return 'not_found'
+      if (Number(b.complete)) return 'ok'
+      const r = await one<{ n: number | string; stored: number | string }>(t, 'SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS stored FROM blob_parts WHERE blob_id = ? AND idx < ?', [id, b.parts])
+      if (Number(r?.n ?? 0) !== Number(b.parts)) return 'missing'
+      if (Number(r?.stored ?? 0) !== Number(b.size)) return 'size'
+      await t.run('UPDATE blobs SET complete = 1, completed_at = ? WHERE id = ?', [now, id])
+      return 'ok'
+    })
+  }
+  deleteBlob(id: string): Promise<number[] | null> {
+    return this.sql.tx(async (t) => {
+      const b = await one<{ parts: number }>(t, 'SELECT parts FROM blobs WHERE id = ?', [id])
+      if (!b) return null
+      // alle angekündigten Nummern: ein Teil kann im Speicher liegen, ohne dass sein Vermerk geschrieben wurde (Abbruch dazwischen)
+      const parts = Array.from({ length: Number(b.parts) }, (_, i) => i)
+      await t.run('DELETE FROM blob_parts WHERE blob_id = ?', [id])
+      await t.run('DELETE FROM blobs WHERE id = ?', [id])
+      return parts
+    })
+  }
+  async staleBlobs(before: number, limit: number): Promise<string[]> {
+    return (await this.sql.all<{ id: string }>('SELECT id FROM blobs WHERE complete = 0 AND created_at < ? ORDER BY created_at LIMIT ?', [before, limit])).map((r) => r.id)
+  }
+
   async cleanup(now: number): Promise<void> {
     await this.sql.run('DELETE FROM auth_pending WHERE expires_at <= ?', [now])
+    await this.sql.run('DELETE FROM oidc_flows WHERE expires_at <= ?', [now])
     await this.sql.run('DELETE FROM pairing WHERE expires_at <= ?', [now])
     await this.sql.run('DELETE FROM sessions WHERE expires_at <= ?', [now])
-    await this.sql.run('DELETE FROM links WHERE expires_at IS NOT NULL AND expires_at <= ?', [now])
+    // Abgelaufene Links: Inhalt sofort weg, die Zeile bleibt als Grabstein (Web-Ansicht zeigt „abgelaufen“, nicht
+    // „unbekannt“) und wird LINK_TOMBSTONE_MS nach dem Ablauf ganz gelöscht
+    await this.sql.run("UPDATE links SET body = '', size = 0 WHERE expires_at IS NOT NULL AND expires_at <= ? AND size > 0", [now])
+    await this.sql.run('DELETE FROM links WHERE expires_at IS NOT NULL AND expires_at <= ?', [now - LINK_TOMBSTONE_MS])
     await this.sql.run('DELETE FROM invites WHERE expires_at <= ?', [now])
   }
 
@@ -403,7 +572,7 @@ export class SqlStore implements Store {
   getObjectKeys(objectId: string): Promise<ObjectKeyRow[]> {
     return this.sql.all<ObjectKeyRow>('SELECT object_id, key_version, wrapped_key FROM object_keys WHERE object_id = ? ORDER BY key_version', [objectId])
   }
-  moveObject(m: { objectId: string; toSpace: string; wrappedKey: string; keyVersion: number }): Promise<'ok' | 'version' | 'history' | 'not_found'> {
+  moveObject(m: { objectId: string; toSpace: string; wrappedKey: string; keyVersion: number; purgeLog?: { accountId: string } }): Promise<'ok' | 'version' | 'history' | 'not_found'> {
     return this.sql.tx(async (t) => {
       if (t.dialect === 'postgres') await t.all('SELECT pg_advisory_xact_lock(727274)')
       const o = await one<{ space_id: string }>(t, 'SELECT space_id FROM objects WHERE id = ?', [m.objectId])
@@ -411,6 +580,16 @@ export class SqlStore implements Store {
       if (!o || !target) return 'not_found'
       if (Number(target.key_version) !== m.keyVersion) return 'version'
       const from = await lockSpace(t, o.space_id)
+      // Nur wenn jeder Eintrag von einem Gerät des anfragenden Kontos stammt: ein Admin eines geteilten Bereichs kann
+      // sonst über den Umweg „erst privat, dann zurück“ den Verlauf anderer Mitglieder löschen (dann bleibt das Log)
+      if (m.purgeLog) {
+        const foreign = await one<{ x: number }>(
+          t,
+          'SELECT 1 AS x FROM log l WHERE l.object_id = ? AND (l.device_id IS NULL OR l.device_id NOT IN (SELECT id FROM devices WHERE account_id = ?)) LIMIT 1',
+          [m.objectId, m.purgeLog.accountId],
+        )
+        if (!foreign) await t.run('DELETE FROM log WHERE object_id = ?', [m.objectId])
+      }
       // Der Inhalts-Schlüssel wird nur neu gewickelt. Einträge unter älteren Schlüsseln (vor einem Schlüsselwechsel)
       // ließen sich danach nicht mehr öffnen – solche Objekte werden nicht verschoben.
       const old = await one<{ n: number }>(t, 'SELECT COUNT(*) AS n FROM log WHERE object_id = ? AND key_version <> ?', [m.objectId, Number(from?.key_version ?? 0)])
@@ -444,13 +623,17 @@ export class SqlStore implements Store {
         : await this.sql.run('UPDATE links SET body = ?, size = ?, updated_at = ?, expires_at = ? WHERE id = ? AND account_id = ?', [body, size, now, expiresAt, id, accountId])
     return n > 0
   }
+  async setLinkExpiry(id: string, accountId: string, expiresAt: number | null): Promise<boolean> {
+    // updated_at bleibt: es nennt den Stand der Momentaufnahme
+    return (await this.sql.run('UPDATE links SET expires_at = ? WHERE id = ? AND account_id = ?', [expiresAt, id, accountId])) > 0
+  }
   async deleteLink(id: string, accountId: string): Promise<boolean> {
     return (await this.sql.run('DELETE FROM links WHERE id = ? AND account_id = ?', [id, accountId])) > 0
   }
-  publicLink(id: string): Promise<{ body: string; expires_at: number | null; policies: string | null } | null> {
+  publicLink(id: string): Promise<{ body: string; expires_at: number | null; policies: string | null; account_id: string; role: SpaceRole; org_id: string | null } | null> {
     return one(
       this.sql,
-      `SELECT l.body, l.expires_at, g.policies FROM links l
+      `SELECT l.body, l.expires_at, g.policies, l.account_id, m.role, s.org_id FROM links l
        JOIN objects o ON o.id = l.object_id
        JOIN space_members m ON m.space_id = o.space_id AND m.account_id = l.account_id
        JOIN spaces s ON s.id = o.space_id
@@ -595,7 +778,7 @@ export class SqlStore implements Store {
       return 'ok'
     })
   }
-  setRecovery(orgId: string, identity: { id: string; boxPublic: string; signPublic: string }, now: number): Promise<{ accountId: string; removedFrom: string[] }> {
+  setRecovery(orgId: string, identity: { id: string; boxPublic: string; signPublic: string }, endorsement: string, now: number): Promise<{ accountId: string; removedFrom: string[] }> {
     const accountId = `org-recovery:${orgId}`
     return this.sql.tx(async (t) => {
       const a = await one<AccountRow>(t, 'SELECT * FROM accounts WHERE id = ?', [accountId])
@@ -617,7 +800,7 @@ export class SqlStore implements Store {
         removedFrom = spaces.map((s) => s.space_id)
         await t.run('UPDATE accounts SET identity_id = ?, box_public = ?, sign_public = ? WHERE id = ?', [identity.id, identity.boxPublic, identity.signPublic, accountId])
       }
-      await t.run('UPDATE orgs SET recovery_account = ? WHERE id = ?', [accountId, orgId])
+      await t.run('UPDATE orgs SET recovery_account = ?, recovery_endorsement = ? WHERE id = ?', [accountId, endorsement, orgId])
       return { accountId, removedFrom }
     })
   }
@@ -642,7 +825,16 @@ async function usage(sql: Sql, accountId: string): Promise<number> {
      WHERE m.account_id = ?`,
     [accountId],
   )
-  return Number(r?.used ?? 0)
+  // Blobs zählen mit ihrer angekündigten Größe, auch solange sie noch hochgeladen werden (Platz ist reserviert)
+  const b = await one<{ used: number | string | null }>(
+    sql,
+    `SELECT COALESCE(SUM(b.size), 0) AS used FROM blobs b
+     JOIN objects o ON o.id = b.object_id
+     JOIN space_members m ON m.space_id = o.space_id AND m.role = 'owner'
+     WHERE m.account_id = ?`,
+    [accountId],
+  )
+  return Number(r?.used ?? 0) + Number(b?.used ?? 0)
 }
 
 /** Speicher öffnen und Migrationen einspielen */

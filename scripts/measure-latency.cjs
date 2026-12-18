@@ -32,12 +32,18 @@ function cli(dir) {
   })
 }
 
+// Misst echte Harness-Läufe (kostet Kontingent): nur mit ausdrücklicher Freischaltung
+if (process.env.LEITSTAND_ALLOW_REAL_HARNESS !== '1') {
+  console.error('Echte Harness-Läufe gesperrt. Zum Messen: LEITSTAND_ALLOW_REAL_HARNESS=1 node scripts/measure-latency.cjs')
+  process.exit(2)
+}
+
 ;(async () => {
   const data = mkdtempSync(join(tmpdir(), 'leitstand-measure-'))
   const app = await _electron.launch({
     executablePath: join(repo, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [repo],
-    env: { ...process.env, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_PEER_PORT: '47830' }
+    env: { ...process.env, LEITSTAND_DATA_DIR: data, LEITSTAND_TEST: '1', LEITSTAND_ALLOW_REAL_HARNESS: '1', LEITSTAND_PEER_PORT: '47830' }
   })
   const timings = []
   app.process().stdout.on('data', (d) => { for (const l of String(d).split('\n')) if (l.startsWith('[timing]')) timings.push(l) })

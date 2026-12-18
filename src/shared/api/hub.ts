@@ -940,7 +940,9 @@ export interface HubApi {
 
   'hub.docs.list': (projectId: string) => HubDoc[]
   'hub.docs.create': (projectId: string, title: string) => HubDoc
-  'hub.docs.save': (docId: string, patch: { content?: string; title?: string }) => HubDoc
+  /** baseVersion: Version, von der die Bearbeitung ausging – ist das Doc inzwischen neuer (z. B. gemeinsam bearbeitet),
+   *  werden beide Änderungen am Text zusammengeführt statt die neuere Fassung zu überschreiben */
+  'hub.docs.save': (docId: string, patch: { content?: string; title?: string; baseVersion?: number }) => HubDoc
   'hub.docs.versions': (docId: string) => HubDocVersion[]
   'hub.docs.restore': (docId: string, version: number) => HubDoc
   'hub.docs.comments': (docId: string) => HubDocComment[]

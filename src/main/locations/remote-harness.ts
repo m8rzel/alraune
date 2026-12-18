@@ -4,7 +4,9 @@
 // auth_mode und last_refresh (Zeitstempel) gelesen.
 import type { RemoteHarnessStatus } from '@shared/api/locations'
 import { getRepo } from '../context'
-import { REMOTE_PATH_EXPORT, runRemoteScript, type RemoteTarget } from './remote'
+import { dirname } from 'node:path'
+import { testHarnessBinary } from '../harness/util'
+import { REMOTE_PATH_EXPORT, runRemoteScript, shq, type RemoteTarget } from './remote'
 
 type Hid = RemoteHarnessStatus['harness']
 const ORDER: { id: Hid; bin: string }[] = [
@@ -22,9 +24,13 @@ const ORDER: { id: Hid; bin: string }[] = [
 export const CODEX_STALE_DAYS = 30
 
 /** Skript am Ziel (nur lesend). Jede CLI-Abfrage mit eigenem Zeitlimit per Hintergrundprozess + kill. */
-export function remoteHarnessScript(): string {
+export function remoteHarnessScript(fakeDir: string | null = null): string {
   return [
     REMOTE_PATH_EXPORT,
+    // Test-Instanz: nur die Ersatz-Harness (Test-sshd läuft auf diesem Rechner), nie die echten CLIs
+    // (alle fünf Namen liegen im Ersatz-Ordner, er steht vorn: command -v findet nur ihn; fehlt er am Ziel – ein echter
+    // Host statt Test-sshd –, wird gar nichts geprüft)
+    ...(fakeDir ? [`[ -d ${shq(fakeDir)} ] || exit 0`, `PATH=${shq(fakeDir)}:"$PATH"; export PATH`] : []),
     // q <sek> <befehl…>: Befehl mit Zeitlimit, stdin geschlossen (nie interaktiv)
     'q() { s=$1; shift; o=$(mktemp "${TMPDIR:-/tmp}/leitstand-h-XXXXXX") || return 1; "$@" </dev/null >"$o" 2>&1 & p=$!; ( sleep "$s"; kill -9 $p 2>/dev/null ) >/dev/null 2>&1 & w=$!; wait $p; r=$?; kill $w 2>/dev/null; head -c 2000 "$o"; rm -f "$o"; return $r; }',
     'e() { printf "H\\t%s\\t%s\\t%s\\n" "$1" "$2" "$(printf %s "$3" | tr "\\t\\n" "  ")"; }',
@@ -90,7 +96,10 @@ export function parseRemoteHarnesses(out: string, now = Date.now()): RemoteHarne
 
 /** Harness-Status am SSH-Ziel abfragen. null = Ziel nicht erreichbar. */
 export async function probeRemoteHarnesses(t: RemoteTarget): Promise<RemoteHarnessStatus[] | null> {
-  const r = await runRemoteScript(t, remoteHarnessScript(), { timeoutMs: 60000 })
+  // Test-Instanz ohne Ersatz-Harness: gar nicht erst am Ziel nachsehen
+  const fake = testHarnessBinary('claude')
+  if (fake === null) return null
+  const r = await runRemoteScript(t, remoteHarnessScript(fake ? dirname(fake) : null), { timeoutMs: 60000 })
   if (!r || r.code !== 0) return null
   return parseRemoteHarnesses(r.stdout)
 }

@@ -22,6 +22,8 @@ export class HttpError extends Error {
 }
 export const invalid = (msg: string): HttpError => new HttpError(400, 'invalid', msg)
 export const notFound = (msg = 'Nicht gefunden'): HttpError => new HttpError(404, 'not_found', msg)
+/** Link abgelaufen (410): die Web-Ansicht unterscheidet so „abgelaufen“ von „gelöscht/unbekannt“ (404) */
+export const expired = (msg = 'Link abgelaufen'): HttpError => new HttpError(410, 'expired', msg)
 export const forbidden = (msg = 'Keine Berechtigung'): HttpError => new HttpError(403, 'forbidden', msg)
 export const conflict = (msg: string): HttpError => new HttpError(409, 'conflict', msg)
 export const limited = (): HttpError => new HttpError(429, 'limit', 'Zu viele Anfragen – bitte kurz warten')

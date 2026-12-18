@@ -48,7 +48,7 @@ export interface MemberRow {
 }
 export interface ObjectKeyRow { object_id: string; key_version: number; wrapped_key: string }
 export interface LinkRow { id: string; account_id: string; object_id: string; body: string; size: number; created_at: number; updated_at: number; expires_at: number | null }
-export interface OrgRow { id: string; meta: string; space_id: string; policies: string; recovery_account: string | null; created_at: number }
+export interface OrgRow { id: string; meta: string; space_id: string; policies: string; recovery_account: string | null; recovery_endorsement?: string | null; created_at: number }
 /** Organisation aus Sicht eines Mitglieds */
 export interface OrgMembershipRow extends OrgRow { role: OrgRole }
 export interface OrgMemberRow {
@@ -85,6 +85,42 @@ export interface PairingRow {
   picked_up: number | null
 }
 export type PairingField = 'challenge' | 'reveal' | 'answer'
+/** Großer Inhalt in Teilen (Chiffrat im Blob-Speicher); stored = Summe der schon hochgeladenen Teile */
+export interface BlobRow {
+  id: string
+  object_id: string
+  account_id: string
+  size: number
+  parts: number
+  complete: number | boolean
+  created_at: number
+  completed_at: number | null
+  stored: number
+}
+export type BlobCreateResult = 'created' | 'exists' | 'conflict' | 'quota'
+
+/** laufende Firmenkonto-Anmeldung (OIDC); Geheimnisse nur als Hash, nonce/verifier nur bis zum Rücksprung */
+export interface OidcFlowRow {
+  id: string
+  poll_hash: string
+  /** Hash des Codes, den die Person auf der Server-Seite eintippt (normalisiert: ohne Bindestrich, groß) */
+  user_code_hash: string
+  created_at: number
+  expires_at: number
+  /** nach /start: Bindung an den Browser (Hash des Cookies), state, nonce, PKCE */
+  binding_hash: string | null
+  state_hash: string | null
+  nonce: string | null
+  verifier: string | null
+  /** nach /callback */
+  account_email: string | null
+  confirm_hash: string | null
+  confirmed: number | boolean
+  /** falsch eingetippte Codes */
+  attempts: number
+  error: string | null
+}
+export type OidcFlowPatch = Partial<Omit<OidcFlowRow, 'id' | 'poll_hash' | 'user_code_hash' | 'created_at' | 'expires_at' | 'attempts'>>
 
 export interface Store {
   readonly kind: 'sqlite' | 'postgres'
@@ -145,6 +181,20 @@ export interface Store {
     quotaBytes?: number,
     keyVersion?: number | null,
   ): Promise<number[] | 'quota' | 'version'>
+  /**
+   * Verdichten (gleichzeitiges Bearbeiten, Yjs): hängt `entry` an und löscht danach die genannten Einträge desselben
+   * Objekts – aber nur solche, deren Kennung mit COMPACTABLE_PREFIX beginnt (nie gewöhnliche Datensätze).
+   * quotaBytes und keyVersion wie bei appendLog. Liefert die seq des neuen Eintrags und die Zahl gelöschter Einträge.
+   */
+  compactLog(
+    objectId: string,
+    deviceId: string | null,
+    entry: { id: string; body: string; size: number },
+    remove: string[],
+    now: number,
+    quotaBytes?: number,
+    keyVersion?: number | null,
+  ): Promise<{ seq: number; removed: number } | 'quota' | 'version'>
   /** Summe der Log-Größen in allen Bereichen, deren Besitzer das Konto ist */
   usageBytes(accountId: string): Promise<number>
   readLog(objectId: string, after: number, limit: number): Promise<LogRow[]>
@@ -160,7 +210,37 @@ export interface Store {
   /** liefert die Antwort genau einmal und löscht das Angebot (nur für das eigene Konto, nicht abgelaufen) */
   takePairingAnswer(id: string, accountId: string, now: number): Promise<string | null>
 
-  /** Abgelaufenes entfernen (Anmeldecodes, Kopplungen, Sitzungen, Links) */
+  // Firmenkonto-Anmeldung (OIDC)
+  createOidcFlow(f: Omit<OidcFlowRow, 'binding_hash' | 'state_hash' | 'nonce' | 'verifier' | 'account_email' | 'confirm_hash' | 'confirmed' | 'attempts' | 'error'>): Promise<void>
+  /** nur nicht abgelaufene Vorgänge */
+  findOidcFlow(by: 'id' | 'poll_hash' | 'state_hash', value: string, now: number): Promise<OidcFlowRow | null>
+  /** setzt Felder nur, solange `expect` noch zutrifft (null = Spalte ist leer) und der Vorgang nicht abgelaufen ist; true bei Erfolg */
+  updateOidcFlow(id: string, patch: OidcFlowPatch, expect: OidcFlowPatch, now: number): Promise<boolean>
+  /** erhöht die Fehlversuche beim Code und liefert den neuen Stand (0 = Vorgang fehlt) */
+  bumpOidcAttempts(id: string): Promise<number>
+  /** löscht den Vorgang; true nur für den einen Aufrufer, der ihn tatsächlich gelöscht hat */
+  deleteOidcFlow(id: string): Promise<boolean>
+  countOidcFlows(now: number): Promise<number>
+
+
+  // Große Dateien (verschlüsselte Anhänge in Teilen)
+  /** legt einen Blob an; 'exists' bei gleicher Ankündigung (Wiederaufnahme), 'conflict' sonst.
+   *  quotaBytes > 0: 'quota', wenn ein Besitzer des Bereichs mit size über seiner Grenze läge (Log + Blobs) */
+  createBlob(b: { id: string; objectId: string; accountId: string; size: number; parts: number; now: number }, quotaBytes?: number): Promise<BlobCreateResult>
+  getBlob(id: string): Promise<BlobRow | null>
+  /** Nummern der schon hochgeladenen Teile, aufsteigend */
+  blobParts(id: string): Promise<number[]>
+  /** Teil vermerken (überschreibt einen gleich nummerierten). 'size': Summe der Teile läge über der Ankündigung;
+   *  'complete': Blob ist schon abgeschlossen; 'not_found' */
+  putBlobPart(id: string, idx: number, size: number): Promise<'ok' | 'size' | 'complete' | 'not_found'>
+  /** abschließen, wenn alle Teile da sind und genau size ergeben */
+  completeBlob(id: string, now: number): Promise<'ok' | 'missing' | 'size' | 'not_found'>
+  /** Verwaltung löschen; liefert die Nummern der Teile (zum Löschen im Blob-Speicher) oder null */
+  deleteBlob(id: string): Promise<number[] | null>
+  /** nicht abgeschlossene Blobs, die vor `before` angelegt wurden (Aufräumen) */
+  staleBlobs(before: number, limit: number): Promise<string[]>
+
+  /** Abgelaufenes entfernen (Anmeldecodes, Kopplungen, Sitzungen, Links, OIDC-Vorgänge) */
   cleanup(now: number): Promise<void>
 
   // Teilen (Phase 2)
@@ -176,16 +256,19 @@ export interface Store {
   rotateSpace(r: RotationInput): Promise<'ok' | 'version' | 'members' | 'objects'>
   getObjectKeys(objectId: string): Promise<ObjectKeyRow[]>
   /** Objekt in einen anderen Bereich: 'version' (keyVersion ≠ Ziel), 'history' (Einträge unter älteren Schlüsseln) */
-  moveObject(m: { objectId: string; toSpace: string; wrappedKey: string; keyVersion: number }): Promise<'ok' | 'version' | 'history' | 'not_found'>
+  moveObject(m: { objectId: string; toSpace: string; wrappedKey: string; keyVersion: number; purgeLog?: { accountId: string } }): Promise<'ok' | 'version' | 'history' | 'not_found'>
 
   // Links
   createLink(l: LinkRow): Promise<'created' | 'conflict'>
   getLink(id: string): Promise<LinkRow | null>
   listLinks(accountId: string): Promise<LinkRow[]>
   updateLink(id: string, accountId: string, body: string, size: number, expiresAt: number | null | undefined, now: number): Promise<boolean>
+  /** nur den Ablauf ändern (Inhalt bleibt) */
+  setLinkExpiry(id: string, accountId: string, expiresAt: number | null): Promise<boolean>
   deleteLink(id: string, accountId: string): Promise<boolean>
-  /** öffentlicher Abruf: nur solange der Ersteller noch Mitglied ist; samt Richtlinien der Organisation (JSON oder null) */
-  publicLink(id: string): Promise<{ body: string; expires_at: number | null; policies: string | null } | null>
+  /** öffentlicher Abruf: nur solange der Ersteller noch Mitglied ist; samt Richtlinien der Organisation (JSON oder null),
+   *  seiner heutigen Rolle im Bereich und der Organisation (für die Rechteprüfung im Aufrufer) */
+  publicLink(id: string): Promise<{ body: string; expires_at: number | null; policies: string | null; account_id: string; role: SpaceRole; org_id: string | null } | null>
 
   // Organisationen (Phase 4)
   createOrg(o: { id: string; meta: string; spaceId: string; sealedKey: string; accountId: string; policies: string; now: number }): Promise<'created' | 'exists'>
@@ -209,6 +292,6 @@ export interface Store {
   createTeam(t: { orgId: string; spaceId: string; sealedKey: string; meta: string; accountId: string; now: number }): Promise<'created' | 'exists'>
   listTeams(orgId: string): Promise<TeamRow[]>
   deleteTeam(orgId: string, spaceId: string): Promise<'ok' | 'not_found' | 'not_empty'>
-  /** Notfall-Identität setzen/ersetzen; liefert die Bereiche, aus denen eine ersetzte Identität entfernt wurde */
-  setRecovery(orgId: string, identity: { id: string; boxPublic: string; signPublic: string }, now: number): Promise<{ accountId: string; removedFrom: string[] }>
+  /** Notfall-Identität samt Signatur des Besitzers setzen/ersetzen; liefert die Bereiche, aus denen eine ersetzte Identität entfernt wurde */
+  setRecovery(orgId: string, identity: { id: string; boxPublic: string; signPublic: string }, endorsement: string, now: number): Promise<{ accountId: string; removedFrom: string[] }>
 }

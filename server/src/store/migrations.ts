@@ -113,6 +113,28 @@ postgres[4] = `CREATE TABLE subscriptions (account_id TEXT PRIMARY KEY REFERENCE
 sqlite[5] = `ALTER TABLE subscriptions ADD COLUMN event_at INTEGER;`
 postgres[5] = `ALTER TABLE subscriptions ADD COLUMN event_at BIGINT;`
 
+// 7: laufende Firmenkonto-Anmeldungen (OIDC) in der Datenbank statt im Speicher – überstehen einen Neustart,
+// gelten für alle Instanzen hinter einem Lastverteiler. Nur Hashes der Geheimnisse; nonce/verifier bis zum Rücksprung.
+const oidcFlows = (int: string): string => `CREATE TABLE oidc_flows (id TEXT PRIMARY KEY, poll_hash TEXT NOT NULL UNIQUE, user_code_hash TEXT NOT NULL,
+     created_at ${int} NOT NULL, expires_at ${int} NOT NULL, binding_hash TEXT, state_hash TEXT UNIQUE, nonce TEXT, verifier TEXT,
+     account_email TEXT, confirm_hash TEXT, confirmed INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, error TEXT);
+   CREATE INDEX oidc_flows_expires ON oidc_flows(expires_at);`
+sqlite[6] = oidcFlows('INTEGER')
+postgres[6] = oidcFlows('BIGINT')
+// 8: Signatur des Besitzers über die Notfall-Identität einer Organisation (JSON RecoveryEndorsement)
+sqlite[7] = `ALTER TABLE orgs ADD COLUMN recovery_endorsement TEXT;`
+postgres[7] = `ALTER TABLE orgs ADD COLUMN recovery_endorsement TEXT;`
+// 9: Große Dateien (verschlüsselte Anhänge) in Teilen – Inhalt im Blob-Speicher (Ordner oder S3), hier nur Verwaltung.
+// Ein Blob gehört zu einem Objekt (Projekt) und folgt ihm beim Verschieben; size = angekündigte Chiffrat-Größe.
+sqlite[8] = `CREATE TABLE blobs (id TEXT PRIMARY KEY, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, account_id TEXT NOT NULL, size INTEGER NOT NULL, parts INTEGER NOT NULL, complete INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, completed_at INTEGER);
+   CREATE INDEX blobs_object ON blobs(object_id);
+   CREATE INDEX blobs_incomplete ON blobs(complete, created_at);
+   CREATE TABLE blob_parts (blob_id TEXT NOT NULL REFERENCES blobs(id) ON DELETE CASCADE, idx INTEGER NOT NULL, size INTEGER NOT NULL, PRIMARY KEY (blob_id, idx));`
+postgres[8] = `CREATE TABLE blobs (id TEXT PRIMARY KEY, object_id TEXT NOT NULL REFERENCES objects(id) ON DELETE CASCADE, account_id TEXT NOT NULL, size BIGINT NOT NULL, parts INTEGER NOT NULL, complete INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, completed_at BIGINT);
+   CREATE INDEX blobs_object ON blobs(object_id);
+   CREATE INDEX blobs_incomplete ON blobs(complete, created_at);
+   CREATE TABLE blob_parts (blob_id TEXT NOT NULL REFERENCES blobs(id) ON DELETE CASCADE, idx INTEGER NOT NULL, size BIGINT NOT NULL, PRIMARY KEY (blob_id, idx));`
+
 /** Ausstehende Migrationen einspielen; jede in eigener Transaktion. upTo begrenzt die Version (nur für Tests alter Stände) */
 export async function migrate(sql: Sql, upTo = Infinity): Promise<number> {
   const list = sql.dialect === 'sqlite' ? sqlite : postgres

@@ -491,7 +491,7 @@ describe('Designs', () => {
     const m = await addPageComment(md.id, 'Kürzer', { board: '_page', x: 40, y: 80, anchor: 'page:2', target: 'Absatz „Erster Absatz.“' })
     expect(m.pin).toEqual({ board: '_page', x: 40, y: 80, anchor: null, target: 'Absatz „Erster Absatz.“' })
     expect(sent.at(-1)).toContain('Stelle im Text bei Absatz „Erster Absatz.“')
-    expect(sent.at(-1)).not.toContain('px')
+    expect(sent.at(-1)).not.toMatch(/\d px|\dpx/) // keine Pixel-Angabe (Kennungen enthalten zufällig „px“)
     expect((await addPageComment(md.id, 'Block', { board: '_page', x: 500, y: 4, anchor: 'block:3', target: 'Listenpunkt „A“' })).pin?.anchor).toBe('block:3')
     expect(designCommentsForTool(projectId, md.id, false)).toContain('· Text · Listenpunkt „A“')
     await expect(addPageComment(make().id, 'x', { board: '_page', x: 1, y: 1, anchor: 'page:0' })).rejects.toThrow()

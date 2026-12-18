@@ -131,7 +131,11 @@ export const HANDOFF_EXCLUDED_TABLES: Record<string, string> = {
   hub_connector_secrets: 'per safeStorage verschlüsselt und an den Schlüsselbund des Geräts gebunden',
   app_control_grants: 'App-Steuerung gilt für die Apps und die Bedienungshilfen-Berechtigung dieses Macs',
   sync_objects: 'Sync-Zuordnung des Geräts; das Zielgerät gleicht über sein eigenes Konto ab',
-  sync_pushed: 'Sync-Stand des Geräts (Prüfsummen); das Zielgerät führt seinen eigenen'
+  sync_pushed: 'Sync-Stand des Geräts (Prüfsummen); das Zielgerät führt seinen eigenen',
+  sync_files: 'Übertragungsstand abgeglichener Anhänge des Geräts; die Verweise selbst stehen in den Nachrichten',
+  sync_crdt: 'Yjs-Stand gemeinsam bearbeiteter Docs/Designs dieses Geräts; das Zielgerät holt ihn über sein eigenes Konto',
+  sync_crdt_outbox: 'Noch nicht hochgeladene Yjs-Änderungen dieses Geräts',
+  sync_crdt_entries: 'Log-Einträge im Yjs-Stand dieses Geräts (fürs Verdichten)'
 }
 
 export type Row = Record<string, unknown>

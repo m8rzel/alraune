@@ -1,15 +1,19 @@
 // Notfall-Zugang einer Organisation in 3 Teilen gegen den echten Server (server/dist/server.js, SQLite im Wegwerf-Ordner):
 // einrichten, aufteilen, mit Teil-Kontrolle bestätigen, aus 2 Teilen wiederherstellen; fremde oder falsche Teile werden
-// abgelehnt, weil die abgeleitete Identität nicht zur hinterlegten passt. Ohne gebauten Server wird übersprungen.
+// abgelehnt, weil die abgeleitete Identität nicht zur hinterlegten passt. Dazu: Inhaber weg → ein Admin übernimmt mit
+// 2 Teilen den Zugriff und liest die Projekte; ein Server, der eine fremde Notfall-Identität unterschiebt, wird abgelehnt.
+// Ohne gebauten Server wird übersprungen.
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { deriveIdentity, endorseRecovery, publicIdentity } from '@protocol'
 import { SyncEngine } from '../src/main/sync/engine'
-import { OrgService } from '../src/main/sync/orgs'
+import { OrgService, RECOVERY_BAD_SIG, RECOVERY_REVOKED, RECOVERY_UNTRUSTED } from '../src/main/sync/orgs'
 import { ShareService } from '../src/main/sync/share'
 import { setVaultCipher, testVaultCipher } from '../src/main/sync/vault'
-import { makeDevice, tempRoot } from './handoff-fixture'
+import { makeDevice, tempRoot, type Device } from './handoff-fixture'
 
 const SERVER = join(__dirname, '..', 'server', 'dist', 'server.js')
 const PORT = 50000 + Math.floor(Math.random() * 1000)
@@ -29,6 +33,56 @@ async function codeFor(email: string, after: number): Promise<string> {
   throw new Error('Kein Anmeldecode im Server-Log')
 }
 
+interface Person { d: Device; e: SyncEngine; share: ShareService; orgs: OrgService }
+const people: Person[] = []
+
+async function person(name: string, email: string): Promise<Person> {
+  const d = makeDevice(root, name)
+  const e = new SyncEngine({ repo: d.repo, dataDir: d.dataDir, deviceName: `Gerät ${name}`, emitStatus: () => undefined, emitApplied: () => undefined })
+  const share = new ShareService(e, { repo: d.repo, emit: () => undefined })
+  const orgs = new OrgService(e, share, d.repo, () => undefined)
+  people.push({ d, e, share, orgs })
+  await e.setStorage({ mode: 'server', url: URL_ })
+  const at = log.length
+  await e.requestCode(email)
+  await e.verifyCode(await codeFor(email, at))
+  const key = await e.createKey()
+  await e.confirmKey({ 0: key.words[0], 5: key.words[5], 9: key.words[9] })
+  return people[people.length - 1]
+}
+
+async function settle(...ps: Person[]): Promise<void> {
+  for (let i = 0; i < 2; i++)
+    for (const p of ps) {
+      await p.e.syncNow()
+      await p.share.maintain(true)
+      await p.orgs.maintain(true)
+    }
+}
+
+/** Organisation von `owner`, `other` eingeladen und angenommen (wartet auf Schlüssel) */
+async function orgWith(owner: Person, name: string, other: Person, email: string, role: 'admin' | 'member'): Promise<string> {
+  const org = await owner.orgs.create(name)
+  await owner.orgs.invite(org.id, email, role)
+  await other.orgs.accept((await other.orgs.invites()).find(() => true)!.id)
+  return org.id
+}
+
+/** Server-Datenbank direkt ändern – steht für einen bösartigen Server */
+async function serverDb<T>(fn: (db: import('node:sqlite').DatabaseSync) => T): Promise<T> {
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(join(root, 'server.db'))
+  try {
+    db.exec('PRAGMA busy_timeout = 5000')
+    return fn(db)
+  } finally {
+    db.close()
+  }
+}
+
+const msgs = (p: Person, projectId: string): string[] =>
+  (p.d.repo.db.prepare('SELECT content FROM messages WHERE project_id = ? ORDER BY created_at').all(projectId) as { content: string }[]).map((r) => r.content)
+
 describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)', () => {
   let e: SyncEngine | null = null
   beforeAll(async () => {
@@ -47,6 +101,7 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
   })
   afterAll(() => {
     e?.stop()
+    for (const p of people) p.e.stop()
     proc?.kill()
   })
 
@@ -93,5 +148,118 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     const other = f.find((x) => x.tag !== input[0].tag)!
     await expect(orgs.restoreRecovery(org.id, [input[0], other])).rejects.toThrow(/passen nicht zum Notfall-Zugang/)
     expect((await orgs.restoreRecovery(org.id, [f[0], f[2]])).words).toHaveLength(24)
+  })
+  it('Inhaber weg: Admin setzt 2 Teile zusammen, bekommt die Schlüssel und liest die Projekte der Organisation', async () => {
+    const owner = await person('owner2', 'inhaber@example.invalid')
+    const admin = await person('admin2', 'admin@example.invalid')
+    const orgId = await orgWith(owner, 'Weiterfirma', admin, 'admin@example.invalid', 'admin')
+    // Projekt mit Nachricht in die Organisation
+    const p = owner.d.repo.createProject({ name: 'Firmengeheimnis', path: join(root, 'owner2-projekt') })
+    const t = owner.d.repo.createThread({ projectId: p.id, title: 'Plan', harness: 'claude-code' })
+    owner.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'Nur für die Firma' })
+    await owner.orgs.moveProject(p.id, orgId, null)
+    await owner.orgs.createRecovery(orgId)
+    const parts = (await owner.orgs.splitRecovery(orgId)).parts
+    await owner.orgs.confirmRecovery(orgId, { 2: parts[0].words[2], 7: parts[0].words[7], 11: parts[0].words[11] }, 0)
+    await settle(owner, admin)
+    // Sicherheitscode nie verglichen: der Admin wartet auf Schlüssel und sieht nichts
+    expect((await owner.orgs.get(orgId)).members.find((m) => !m.self)?.awaitingKeys).toBe(true)
+    expect(admin.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toBeUndefined()
+
+    // Inhaber weg (Gerät verloren)
+    owner.e.stop()
+    const input = parts.map((x) => ({ tag: x.tag, words: x.words.join(' ') }))
+    // falscher Teil: nichts passiert
+    const foreign = { tag: input[1].tag, words: input[0].words }
+    await expect(admin.orgs.restoreRecovery(orgId, [input[0], foreign])).rejects.toThrow(/passen nicht|Tippfehler/)
+    const r = await admin.orgs.restoreRecovery(orgId, [input[2], input[1]])
+    expect(r.words).toHaveLength(24)
+    expect(r.regained.spaces).toBe(1)
+    expect(r.regained.projects).toBe(1)
+
+    // Zugriff ist zurück: Projekt und Nachricht lesbar, Name der Organisation entschlüsselt, Schlüssel eingetragen
+    expect(admin.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toEqual({ name: 'Firmengeheimnis' })
+    expect(msgs(admin, p.id)).toContain('Nur für die Firma')
+    const d = await admin.orgs.get(orgId)
+    expect(d.name).toBe('Weiterfirma')
+    expect(d.members.find((m) => m.self)?.awaitingKeys).toBe(false)
+    expect(d.recoveryProblem).toBeNull()
+    // Der Server hat dabei keinen Klartext gesehen
+    const raw = await serverDb((db) => JSON.stringify([db.prepare('SELECT * FROM log').all(), db.prepare('SELECT * FROM orgs').all(), db.prepare('SELECT * FROM space_members').all()]))
+    expect(raw).not.toContain('Firmengeheimnis')
+    expect(raw).not.toContain('Nur für die Firma')
+    expect(raw).not.toContain('Weiterfirma')
+    // Und der Admin kann wieder verwalten: Team anlegen, die Notfall-Identität kommt mit hinein
+    const withTeam = await admin.orgs.createTeam(orgId, 'Neues Team')
+    const team = withTeam.teams.find((x) => x.name === 'Neues Team')!
+    expect((await admin.share.members(team.id)).map((m) => m.account)).toContain(`org-recovery:${orgId}`)
+    // Notzugang noch einmal: im selbst angelegten Team bleibt der Admin owner (keine Herabstufung, kein Abbruch)
+    const again = await admin.orgs.restoreRecovery(orgId, [input[0], input[2]])
+    expect(again.regained.spaces).toBe(2)
+    const roles = await serverDb((db) => db.prepare("SELECT role FROM space_members WHERE space_id = ? AND account_id NOT LIKE 'org-recovery:%'").all(team.id))
+    expect(roles).toEqual([{ role: 'owner' }])
+  })
+
+  it('Server schiebt eine fremde Notfall-Identität unter: Admin-Gerät lehnt ab und gibt ihr keine Schlüssel', async () => {
+    const owner = await person('owner3', 'chefin@example.invalid')
+    const admin = await person('admin3', 'vize@example.invalid')
+    const orgId = await orgWith(owner, 'Prüffirma', admin, 'vize@example.invalid', 'admin')
+    await settle(owner, admin)
+    // Code verglichen → der Admin bekommt den Org-Schlüssel vom Inhaber (Aussteller wird festgehalten)
+    const m = (await owner.orgs.get(orgId)).members.find((x) => !x.self)!
+    await owner.share.verify(m.account, m.safetyCode!)
+    await settle(owner, admin)
+    expect((await admin.orgs.get(orgId)).name).toBe('Prüffirma')
+    // Admin-Gerät ohne Live-Verbindung: sonst merkt es sich die echte Notfall-Identität schon, bevor der Server tauscht
+    admin.e.stop()
+
+    await owner.orgs.createRecovery(orgId)
+    const words = owner.orgs.recoveryWords(orgId)!
+    await owner.orgs.confirmRecovery(orgId, { 0: words[0], 1: words[1], 2: words[2] })
+    const account = `org-recovery:${orgId}`
+    const original = await serverDb((db) => db.prepare('SELECT identity_id, box_public, sign_public FROM accounts WHERE id = ?').get(account) as { identity_id: string; box_public: string; sign_public: string })
+    const endorsed = await serverDb((db) => (db.prepare('SELECT recovery_endorsement AS e FROM orgs WHERE id = ?').get(orgId) as { e: string }).e)
+
+    // 1) fremde Identität, Signatur des Inhabers bleibt (passt nicht mehr) → ungültig
+    const evil = await publicIdentity(await deriveIdentity(randomBytes(32)))
+    const swap = (i: { id: string; boxPublic: string; signPublic: string }, e: string) =>
+      serverDb((db) => {
+        db.prepare('UPDATE accounts SET identity_id = ?, box_public = ?, sign_public = ? WHERE id = ?').run(i.id, i.boxPublic, i.signPublic, account)
+        db.prepare('UPDATE orgs SET recovery_endorsement = ? WHERE id = ?').run(e, orgId)
+      })
+    await swap(evil, endorsed)
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(RECOVERY_BAD_SIG)
+    const t1 = (await admin.orgs.createTeam(orgId, 'Team Eins')).teams.find((x) => x.name === 'Team Eins')!
+    expect((await admin.share.members(t1.id)).map((x) => x.account)).not.toContain(account)
+
+    // 2) fremde Identität, gültig signiert – aber von einem Schlüssel, der nicht der Inhaber ist
+    const mallory = await deriveIdentity(randomBytes(32))
+    await swap(evil, JSON.stringify(await endorseRecovery(mallory, orgId, evil)))
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(RECOVERY_UNTRUSTED)
+    const t2 = (await admin.orgs.createTeam(orgId, 'Team Zwei')).teams.find((x) => x.name === 'Team Zwei')!
+    expect((await admin.share.members(t2.id)).map((x) => x.account)).not.toContain(account)
+
+    // 3) Signatur fehlt ganz → ebenfalls abgelehnt
+    await swap(evil, '')
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toMatch(/nicht vom Besitzer signiert/)
+
+    // Gegenprobe: die echte, vom Inhaber signierte Identität nimmt das Admin-Gerät an
+    await swap({ id: original.identity_id, boxPublic: original.box_public, signPublic: original.sign_public }, endorsed)
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toBeNull()
+    const t3 = (await admin.orgs.createTeam(orgId, 'Team Drei')).teams.find((x) => x.name === 'Team Drei')!
+    const rec = (await admin.share.members(t3.id)).find((x) => x.account === account)
+    expect(rec?.identity?.signPublic).toBe(original.sign_public)
+    // Danach gemerkt: ein späteres Unterschieben fällt weiter auf
+    await swap(evil, endorsed)
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(RECOVERY_BAD_SIG)
+
+    // Inhaber richtet neu ein (neue Wörter): das Admin-Gerät nimmt die neue an – und danach nie wieder die alte,
+    // auch nicht mit ihrer alten, gültigen Signatur des Inhabers
+    await owner.orgs.createRecovery(orgId)
+    const w2 = owner.orgs.recoveryWords(orgId)!
+    await owner.orgs.confirmRecovery(orgId, { 3: w2[3], 4: w2[4], 5: w2[5] })
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toBeNull()
+    await swap({ id: original.identity_id, boxPublic: original.box_public, signPublic: original.sign_public }, endorsed)
+    expect((await admin.orgs.get(orgId)).recoveryProblem).toBe(RECOVERY_REVOKED)
   })
 })

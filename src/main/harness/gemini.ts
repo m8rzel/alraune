@@ -13,7 +13,7 @@ import { MCP_SERVER_NAME } from '../mcp/endpoint'
 import { connectorServerPolicy, geminiConnectorConfig, geminiPermissionArgs, geminiReadonlyPolicy } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
-import { changedFileOf, extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputText } from './util'
+import { changedFileOf, extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
 
 export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissions | null, policyPath?: string): string[] {
   const prompt = promptWithContext(input.prompt, input.systemContext, !!input.resumeSessionId)
@@ -76,12 +76,17 @@ export class GeminiStreamParser {
         break
       }
       case 'tool_result':
-        out.push({
-          type: 'tool_result',
-          id: String(o.tool_id ?? ''),
-          output: o.status === 'error' ? String(o.error?.message ?? toolOutputText(o.output)) : toolOutputText(o.output),
-          isError: o.status === 'error'
-        })
+        out.push(
+          withImages(
+            {
+              type: 'tool_result',
+              id: String(o.tool_id ?? ''),
+              output: o.status === 'error' ? String(o.error?.message ?? toolOutputText(o.output)) : toolOutputText(o.output),
+              isError: o.status === 'error'
+            },
+            o.status === 'error' ? [] : toolOutputImages(o.output)
+          )
+        )
         break
       case 'error': {
         const msg = String(o.message ?? 'Fehler')

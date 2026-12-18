@@ -12,6 +12,7 @@ import { harnessPolicyBlock } from '../src/main/sync/harness-policy'
 import { BillingService } from '../src/main/sync/billing'
 import { SyncEngine } from '../src/main/sync/engine'
 import { wrapContentKey } from '../src/main/sync/keyring'
+import { importLink } from '../src/main/sync/link-import'
 import { LinkService } from '../src/main/sync/links'
 import { OrgService } from '../src/main/sync/orgs'
 import { ShareService } from '../src/main/sync/share'
@@ -118,6 +119,7 @@ describe.skipIf(!existsSync(SERVER))('Teilen zwischen zwei Personen (echter Serv
     const p = a.d.repo.createProject({ name: 'Projekt Geheimtitel', path: join(root, 'a-geheim') })
     const t = a.d.repo.createThread({ projectId: p.id, title: 'Thread Vertraulich', harness: 'claude-code' })
     a.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'Erste Nachricht von Alice' })
+    a.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'Siehe /Users/alice/kunde/plan.md' })
     // Beide haben schon einen Abgleichsstand: Alice' Projekt liegt privat auf dem Server, Bob hat eigene Daten
     // (die Geschichte des geteilten Projekts liegt danach vor Bobs Feed-Stand und muss nachgeladen werden)
     const own = b.d.repo.createProject({ name: 'Bobs eigenes', path: join(root, 'b-eigen') })
@@ -146,6 +148,10 @@ describe.skipIf(!existsSync(SERVER))('Teilen zwischen zwei Personen (echter Serv
     expect(withMe.find((w) => w.projectId === p.id)?.from?.email).toBe(ALICE)
     expect(msgs(b, p.id)).toContain('Erste Nachricht von Alice')
     expect(b.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toEqual({ name: 'Projekt Geheimtitel' })
+    // Die privaten Fassungen (mit lokalen Pfaden) bleiben für Bob unlesbar: er hat nur die geteilte Fassung
+    expect(msgs(b, p.id)).toContain('Siehe plan.md')
+    expect(JSON.stringify(b.d.repo.db.prepare('SELECT content FROM messages').all())).not.toContain('/Users/alice')
+    expect(msgs(a, p.id)).toContain('Siehe /Users/alice/kunde/plan.md')
     // Autor: Alice' frühere Nachricht trägt Alice, auch bei Bob
     const authorAt = (x: typeof a, content: string) => JSON.parse((x.d.repo.db.prepare('SELECT meta FROM messages WHERE content = ?').get(content) as { meta: string }).meta).author_email
     expect(authorAt(b, 'Erste Nachricht von Alice')).toBe(ALICE)
@@ -339,5 +345,59 @@ describe.skipIf(!existsSync(SERVER))('Teilen zwischen zwei Personen (echter Serv
     await settle(d, e)
     expect((await d.orgs.get(org.id)).members.find((m) => m.email === 'erin@example.invalid')?.awaitingKeys).toBe(false)
     expect((await e.orgs.list()).map((o) => o.name)).toContain('Erins Firma')
+  }, 120_000)
+
+  it('Als Kopie teilen: Link mit einem Thread, Übernahme ohne Konto als eigenes Projekt, Ablauf ändern', async () => {
+    const g = person(makeDevice(root, 'gina'))
+    people.push(g)
+    await setup(g, 'gina@example.invalid')
+    const p = g.d.repo.createProject({ name: 'Ginas Projekt', path: join(root, 'g-projekt') })
+    const t1 = g.d.repo.createThread({ projectId: p.id, title: 'Plan für die Kopie', harness: 'claude-code' })
+    const t2 = g.d.repo.createThread({ projectId: p.id, title: 'Anderer Thread', harness: 'claude-code' })
+    g.d.repo.addMessage({ projectId: p.id, threadId: t1.id, role: 'user', content: 'Wie bauen wir das?' })
+    g.d.repo.addMessage({ projectId: p.id, threadId: t1.id, role: 'thread', content: '## Vorschlag\n\n- **Schritt 1**\n- `code`' })
+    g.d.repo.addMessage({ projectId: p.id, threadId: t2.id, role: 'user', content: 'Gehört nicht in die Kopie' })
+
+    const copy = await g.links.create(p.id, 7, t1.id)
+    expect(copy.threadId).toBe(t1.id)
+    // Empfänger ohne Konto und ohne Speicherort: nur ein Gerät mit eigener Datenbank
+    const r = makeDevice(root, 'rita')
+    const res = await importLink(r.repo, r.dataDir, copy.url!, null)
+    expect(res).toMatchObject({ status: 'imported', title: 'Plan für die Kopie', threads: 1, messages: 2 })
+    if (res.status !== 'imported') throw new Error('nicht übernommen')
+    const imported = r.repo.getProject(res.projectId)!
+    expect(imported.name).toBe('Plan für die Kopie')
+    expect(imported.path.startsWith(join(r.dataDir, 'imports'))).toBe(true)
+    const threads = r.repo.listThreads(res.projectId)
+    expect(threads.map((t) => t.title)).toEqual(['Plan für die Kopie'])
+    const texts = r.repo.listMessages(res.projectId, threads[0].id).map((m) => [m.role, m.content])
+    expect(texts).toEqual([
+      ['user', 'Wie bauen wir das?'],
+      ['thread', '## Vorschlag\n\n- **Schritt 1**\n- `code`']
+    ])
+    expect(JSON.stringify(texts)).not.toContain('Gehört nicht in die Kopie')
+    // unabhängig: weitere Änderungen am Original kommen nicht an, die Kopie ist nicht abgeglichen
+    g.d.repo.addMessage({ projectId: p.id, threadId: t1.id, role: 'user', content: 'Nach der Übernahme' })
+    await g.links.refresh(copy.id)
+    expect(r.repo.listMessages(res.projectId, threads[0].id).map((m) => m.content)).not.toContain('Nach der Übernahme')
+    expect(r.repo.db.prepare('SELECT COUNT(*) AS n FROM sync_objects').get()).toEqual({ n: 0 })
+
+    // Passwort-Link übernehmen: erst Rückfrage, dann falsch, dann richtig
+    const pl = await g.links.create(p.id, null, null, 'Herbst-Passwort')
+    expect(await importLink(r.repo, r.dataDir, pl.url!, null)).toEqual({ status: 'password', wrong: false })
+    expect(await importLink(r.repo, r.dataDir, pl.url!, 'falsches-Passwort')).toEqual({ status: 'password', wrong: true })
+    expect(await importLink(r.repo, r.dataDir, pl.url!, 'Herbst-Passwort')).toMatchObject({ status: 'imported', title: 'Ginas Projekt', threads: 2 })
+
+    // Ablauf nachträglich ändern: verlängern, aufheben; der Stand der Momentaufnahme bleibt
+    const before = (await g.links.listFor(g.e.objectRow(p.id)!.object_id)).find((l) => l.id === copy.id)!
+    const longer = await g.links.setExpiry(copy.id, 30)
+    expect(Date.parse(longer.expiresAt!)).toBeGreaterThan(Date.parse(before.expiresAt!))
+    expect(longer.updatedAt).toBe(before.updatedAt)
+    expect((await g.links.setExpiry(copy.id, null)).expiresAt).toBeNull()
+    await expect(g.links.setExpiry(copy.id, 0)).rejects.toThrow(/Laufzeit/)
+
+    // gelöschter Link: klare Meldung beim Übernehmen
+    await g.links.remove(copy.id)
+    await expect(importLink(r.repo, r.dataDir, copy.url!, null)).rejects.toThrow(/gelöscht/)
   }, 120_000)
 })

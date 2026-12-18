@@ -40,6 +40,22 @@ export interface SyncStatus {
   projects: { id: string; name: string; since: string }[]
 }
 
+/** Übertragung eines abgeglichenen Anhangs (verschlüsselt in Teilen über den Sync-Server) */
+export interface SyncTransfer {
+  /** Blob-Kennung beim Server */
+  id: string
+  direction: 'up' | 'down'
+  projectId: string
+  messageId: string
+  name: string
+  /** Größe der Datei in Byte */
+  size: number
+  /** schon übertragen (Byte, ungefähr: in ganzen Teilen) */
+  done: number
+  state: 'pending' | 'running' | 'cancelled' | 'failed' | 'skipped'
+  error: string | null
+}
+
 export interface SyncDevice {
   id: string
   name: string
@@ -50,6 +66,14 @@ export interface SyncDevice {
 
 /** verified: Signatur passt zum bekannten Schlüssel des Autors · unverifiable: keine Signatur oder Schlüssel unbekannt · invalid: passt nicht */
 export type AuthorVerdict = 'verified' | 'unverifiable' | 'invalid'
+
+/** Änderung von einem anderen Gerät oder einer anderen Person an einem gemeinsam bearbeiteten Doc/Design */
+export interface CollabActivity {
+  doc: string
+  /** E-Mail laut Änderung (nicht signiert, nur zur Anzeige); null: unbekannt */
+  by: string | null
+  at: string
+}
 
 export interface MessageAuthors {
   /** Eigenes Konto; null ohne Sync (dann gibt es keine fremden Nachrichten) */
@@ -102,5 +126,13 @@ export interface SyncApi {
   /** Projekt auf den eigenen Geräten synchronisieren (an/aus); aus = nichts wird gelöscht */
   'sync.setProject': (projectId: string, on: boolean) => SyncStatus
   'sync.now': () => SyncStatus
+  /** Übertragungen abgeglichener Anhänge (laufend, wartend, abgebrochen, fehlgeschlagen) */
+  'sync.transfers': () => SyncTransfer[]
+  /** Übertragung abbrechen (bleibt liegen, bis sie wiederholt wird) */
+  'sync.cancelTransfer': (id: string) => boolean
+  /** Abgebrochene oder fehlgeschlagene Übertragung beim nächsten Abgleich neu versuchen */
+  'sync.retryTransfer': (id: string) => boolean
+  /** Wer in den letzten Minuten anderswo an Docs/Designs eines Projekts geändert hat (doc: 'doc:<id>' oder 'design:<id>') */
+  'sync.collabActivity': (projectId: string) => CollabActivity[]
   'sync.signOut': () => SyncStatus
 }

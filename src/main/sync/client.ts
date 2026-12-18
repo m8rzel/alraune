@@ -58,6 +58,44 @@ export class SyncClient {
     return data as T
   }
 
+  /** Rohbytes senden (Teile großer Dateien); signal bricht ab */
+  async putBytes(path: string, data: Uint8Array, signal?: AbortSignal): Promise<void> {
+    const res = await this.raw('PUT', path, data, signal)
+    await res.arrayBuffer().catch(() => undefined)
+  }
+
+  /** Rohbytes holen (Teile großer Dateien) */
+  async getBytes(path: string, signal?: AbortSignal): Promise<Uint8Array> {
+    const res = await this.raw('GET', path, undefined, signal)
+    return new Uint8Array(await res.arrayBuffer())
+  }
+
+  private async raw(method: string, path: string, body: Uint8Array | undefined, signal?: AbortSignal): Promise<Response> {
+    const headers: Record<string, string> = {}
+    if (body) headers['content-type'] = 'application/octet-stream'
+    if (this.token) headers.authorization = `Bearer ${this.token}`
+    if (this.deviceId) headers['x-device'] = this.deviceId
+    // Teile sind bis zu einige MB groß: großzügigere Zeitgrenze als bei JSON
+    const timeout = AbortSignal.timeout(Math.max(this.timeoutMs, 120_000))
+    let res: Response
+    try {
+      res = await fetch(this.base + path, { method, headers, body: body as RequestInit['body'], signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+    } catch {
+      if (signal?.aborted) throw new SyncHttpError('Abgebrochen', 0)
+      throw new SyncHttpError('Server nicht erreichbar', 0)
+    }
+    if (!res.ok) {
+      let e: ErrorWire = { error: '' }
+      try {
+        e = (await res.json()) as ErrorWire
+      } catch {
+        /* kein JSON */
+      }
+      throw new SyncHttpError(e.error || `Server antwortet mit Fehler ${res.status}`, res.status, e.code)
+    }
+    return res
+  }
+
   async info(): Promise<ServerInfo> {
     const i = await this.req<ServerInfo>('GET', '/v1/info')
     if (!i || typeof i.protocol !== 'number') throw new Error(`Unter dieser Adresse läuft kein ${PRODUCT_NAME}-Server`)

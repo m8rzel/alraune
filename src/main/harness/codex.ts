@@ -17,7 +17,7 @@ import { permissionsForRun } from '../permissions/store'
 import { reportUsage } from '../quota/sink'
 import { noteRemoteLoginFailure } from '../locations/remote-harness'
 import { coordinatorExtraMcp, isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
-import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse } from './util'
+import { extractVersion, findBinary, promptWithContext, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
 
 const TOKEN_ENV = 'LEITSTAND_MCP_TOKEN'
 const tomlStr = (s: string) => JSON.stringify(s) // TOML-Basic-Strings sind mit JSON-Strings kompatibel
@@ -287,8 +287,9 @@ export class CodexJsonParser {
         const name = `mcp__${it.server ?? 'mcp'}__${it.tool ?? 'tool'}`
         useOnce(name, it.arguments ?? {})
         if (done) {
-          const output = it.error?.message ?? (it.result ? JSON.stringify(it.result.content ?? it.result) : '')
-          out.push({ type: 'tool_result', id, output: String(output), isError: it.status === 'failed' || !!it.error })
+          // MCP-Ergebnis: Text der Blöcke; Bilder getrennt (nie als Base64 im Text)
+          const output = it.error?.message ?? (it.result ? toolOutputText(it.result.content ?? it.result) : '')
+          out.push(withImages({ type: 'tool_result', id, output: String(output), isError: it.status === 'failed' || !!it.error }, it.result ? toolOutputImages(it.result.content ?? it.result) : []))
         }
         break
       }

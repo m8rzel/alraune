@@ -26,7 +26,8 @@ Projekte, Chats und Nachrichten bleiben vollständig erhalten.
 2. E-Mail-Adresse, Anmeldecode aus der Mail (beim eigenen Server ohne Mailversand steht er im Server-Log).
 3. **Schlüssel erzeugen**: 24 Wörter. Aufschreiben oder als PDF sichern, dann drei davon zur Kontrolle eingeben.
    Danach liegen die Wörter nirgends mehr – weder in der App noch auf dem Server.
-4. Projekte einzeln einschalten. Mit geht: Projekt, Chats, Nachrichten. Nie dabei: Dateien aus den Ordnern, Logins,
+4. Projekte einzeln einschalten. Mit geht: Projekt, Chats, Nachrichten, Docs, Designs, Whiteboards und Dateien, die ausdrücklich an eine eigene
+   Nachricht gehängt wurden (verschlüsselt, bis 30 MB je Datei). Nie dabei: Dateien aus den Ordnern, Logins,
    Schlüssel, lokale Pfade.
 5. Weiteres Gerät: anmelden, dann **koppeln** (QR oder Text vom neuen Gerät auf dem alten einfügen, sechsstelligen Code
    vergleichen, bestätigen) oder mit den 24 Wörtern wiederherstellen.
@@ -37,10 +38,13 @@ Geräts dort nicht existiert.
 ## Was der Server sieht
 
 E-Mail-Adresse, Gerätenamen (z. B. „MacBook“ – lesbar, damit die Geräteliste ohne Schlüssel funktioniert), Anzahl und
-Größe der Einträge, Zeitpunkte. Keine Titel, keine Inhalte, keine Pfade. Der Ende-zu-Ende-Test prüft das an der rohen Server-Datenbank.
+Größe der Einträge und angehängten Dateien, Zeitpunkte. Keine Titel, keine Inhalte, keine Dateinamen, keine Pfade. Der Ende-zu-Ende-Test prüft das an der rohen Server-Datenbank.
 
 ## Grenzen in Phase 1
 
+- Docs, Designs und Whiteboards bearbeiten mehrere Personen gleichzeitig ohne Verlust (Yjs, siehe KRYPTO.md
+  „Gleichzeitiges Bearbeiten“): Text zeichengenau, Boards und Elemente je Stück. Jeder eingetroffene Stand wird eine
+  neue Version; der Doc-Editor zeigt „Gerade auch bearbeitet von …“ und führt beim Speichern zusammen. Grenzen dort.
 - Ändern zwei Geräte denselben Thread oder dasselbe Projekt, bevor sie abgeglichen haben, gewinnt die zuletzt
   hochgeladene Fassung als Ganzes (keine Zusammenführung einzelner Felder). Eine noch nicht hochgeladene eigene
   Änderung wird nie von außen überschrieben.
@@ -69,12 +73,47 @@ App und Protokoll-Paket: Apache 2.0 (`LICENSE`, `packages/protocol/LICENSE`). Se
 
 Nachgezogen: Projekt in eine Organisation verschieben und zurück (Teilen-Dialog, Einstellungen → Organisation),
 Wiederherstellungs-Kit als PDF und Wiederherstellen mit 24 Wörtern auf einem neuen Gerät, Notfall-Zugang der
-Organisation in 3 Teilen (2 genügen), Autor an fremden Nachrichten mit Signatur, „Mit mir geteilt“ in der Seitenleiste,
+Organisation in 3 Teilen (2 genügen) – mit 2 Teilen bekommt ein (neues oder verbliebenes) Admin-Konto wieder die
+Schlüssel der Organisation, auch wenn der Besitzer weg ist; die Notfall-Identität ist vom Besitzer signiert, Admin-Geräte
+prüfen das, bevor sie ihr Schlüssel geben –, Autor an fremden Nachrichten mit Signatur, „Mit mir geteilt“ in der Seitenleiste,
 Teilen-Knopf in Projekt, Thread und Artefakt, Thread als Kopie per Link, Hinweis auf lokale Dateien, Zustand „wartet auf
-Freigabe“, Lese-Links mit Passwort, Rolle Gast, Richtlinie „Erlaubte Harnesses“, Anmeldung mit Firmenkonto (OIDC) am
-eigenen Server, S3-Speicher (vorbereitet, noch nicht angeschlossen).
+Freigabe“, Lese-Links mit Passwort, Web-Ansicht mit Markdown (hell/dunkel, mobil ohne seitliches Scrollen),
+Ablauf von Links nachträglich änderbar (abgelaufen: 410, Web-Ansicht „Link abgelaufen“, Inhalt wird entfernt),
+„Aus Link übernehmen“ (Seite „Mit mir geteilt“, auch ohne Konto: Link → eigenes, unabhängiges Projekt), Rolle Gast, Richtlinie „Erlaubte Harnesses“, Anmeldung mit Firmenkonto (OIDC) am
+eigenen Server, angehängte Dateien verschlüsselt in Teilen über den Server (Ordner oder S3/MinIO; Wiederaufnahme,
+Abbrechen, Wiederholen; Ablauf und Grenzen in `docs/KRYPTO.md`, Betrieb in `server/README.md`).
 
-Offen: gleichzeitiges Bearbeiten von Artefakten (Rechte Kommentieren/Weiterbearbeiten), Zugriff mit dem Notfall-Zugang
-tatsächlich übernehmen, Anhänge als Dateien teilen, S3 an Endpunkte anschließen.
+Härtung (Sicherheitsbefunde): Firmenkonto-Anmeldung per eingetipptem Code statt Klick auf „Bestätigen“ (5 Versuche,
+Ablauf 10 Minuten), laufende Anmeldungen in der Server-Datenbank (überstehen einen Neustart), `OIDC_TRUST_UNVERIFIED_EMAIL`
+nur mit `OIDC_ALLOWED_DOMAINS`, S3-Endpunkt nur https (außer localhost) und geprüftes Präfix, Gäste legen keine Links
+an (Server und App) und Links herabgestufter Mitglieder ruhen, Wortlaut „Erlaubte Harnesses“ als Regel für die Apps
+statt Sperre.
+
+Nachgezogen: gleichzeitiges Bearbeiten von Docs, Designs und Whiteboards (Yjs, verdichtetes Log).
+
+Offen: Rechte Kommentieren/Weiterbearbeiten an einzelnen Artefakten, Anzeige „bearbeitet gerade“ im Design-Editor,
+Bilder in Designs mitnehmen, Notfall-Zugang mit den vollen
+24 Wörtern (statt 2 Teilen) übernehmen, Anzeige der Übertragungen in der Oberfläche (Fortschritt/Abbrechen gibt es
+bisher nur als Schnittstelle `sync.transfers`/`sync.cancelTransfer`/`sync.retryTransfer`), Platzhalter-Kachel für noch
+nicht geholte Dateien. Links: Bilder und
+Anhänge gehen nicht mit (nur Texte); „In Alraune übernehmen“ aus dem Browser geht per Adresse kopieren und einfügen, ein
+Öffnen direkt in der App (eigenes URL-Schema) fehlt; übernommene Threads tragen keine Harness-Sitzung mit.
+
+## Bilder aus Werkzeug-Ergebnissen
+
+Bilder aus Werkzeug-Ergebnissen (z. B. Screenshot eines MCP-Servers) liegen als Datei unter
+`<Datenordner>/tool-images/<Projekt>/<Thread>/` und hängen als Ergebnis-Datei (`result_files`) am Verlauf. Wie alle
+Ergebnis-Dateien bleiben sie auf diesem Rechner: geteilt wird nur der Text, der Hinweis auf lokale Dateien zählt sie mit.
+
+## Notfall-Zugang einer Organisation
+
+1. Besitzer: Einstellungen → Organisation → Notfall-Zugang → einrichten, 24 Wörter oder 3 Teile (2 genügen) verteilen.
+   Die Notfall-Identität wird dabei mit dem Schlüssel des Besitzers signiert.
+2. Andere Admin-Geräte nehmen sie nur an, wenn sie dem Besitzer trauen (Sicherheitscode verglichen oder Org-Schlüssel
+   von ihm bekommen). Sonst steht dort ein Hinweis, und die Notfall-Identität bekommt von diesem Gerät keine Schlüssel.
+3. Besitzer weg: Ein Admin trägt 2 Teile ein („Aus Teilen wiederherstellen“). Danach hat sein Konto wieder die
+   Schlüssel aller Bereiche, in denen die Notfall-Identität Mitglied ist, die Projekte werden abgeglichen, wartende
+   Mitglieder bekommen ihre Schlüssel von seinem Gerät. Der Server sieht dabei nur versiegelte Schlüssel.
+
 
 Die Kryptografie ist **noch nicht extern geprüft**.

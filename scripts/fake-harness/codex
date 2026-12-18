@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "Ersatz-Harness: codex ist in Test-Instanzen nicht nachgebildet" >&2
+exit 3

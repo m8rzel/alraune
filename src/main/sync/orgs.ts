@@ -3,8 +3,10 @@
 // Notfall-Zugang (eigene Identität der Organisation, 24 Wörter). Namen sind verschlossen, der Server sieht sie nicht.
 import { randomBytes } from 'node:crypto'
 import {
-  b64, createRecovery, deriveIdentity, entropyToWords, identityId, newKey, normalizeWords, openJson, safetyCode, sealForPerson, sealJson, wipe,
-  type InviteWire, type MemberWire, type OrgDetailWire, type OrgPolicies, type OrgRole, type OrgWire, type SpaceRole
+  b64, createRecovery, deriveIdentity, endorseRecovery, entropyToWords, identityId, newKey, normalizeWords, openForPerson, openJson, safetyCode,
+  sealForPerson, sealJson, signGrant, signRecoveryClaim, unb64, verifyGrant, verifyRecoveryEndorsement, wipe,
+  type Identity, type InviteWire, type MemberGrant, type MemberWire, type OrgDetailWire, type OrgPolicies, type OrgRole, type OrgWire,
+  type PublicIdentityWire, type RecoveryKeysWire, type SpaceRole
 } from '@protocol'
 import type { IncomingInvite, OrgDetail, OrgSummary, PendingOrg, ProjectShare } from '@shared/api/share'
 import { HARNESS_IDS } from '@shared/types'
@@ -29,6 +31,13 @@ export function approverOf<M extends { role: OrgRole; identity: unknown; awaitin
 const orgMetaAad = (orgId: string): string => `${orgId}/meta`
 const spaceMetaAad = (spaceId: string): string => `${spaceId}/meta`
 const LOCKED_NAME = 'Organisation (wartet auf Schlüssel)'
+const recoveryAccountOf = (orgId: string): string => `org-recovery:${orgId}`
+
+/** Fehler rund um die Signatur des Besitzers über die Notfall-Identität (Oberfläche zeigt den Text) */
+export const RECOVERY_UNSIGNED = 'Der Notfall-Zugang ist nicht vom Besitzer signiert – dieses Gerät gibt ihm keine Schlüssel. Bitte den Besitzer, ihn neu einzurichten.'
+export const RECOVERY_BAD_SIG = 'Der Server liefert eine Notfall-Identität ohne gültige Signatur des Besitzers – abgelehnt, dieses Gerät gibt ihr keine Schlüssel.'
+export const RECOVERY_REVOKED = 'Der Server liefert eine Notfall-Identität, die inzwischen ersetzt wurde – abgelehnt, dieses Gerät gibt ihr keine Schlüssel.'
+export const RECOVERY_UNTRUSTED = 'Die Notfall-Identität ist von einem Schlüssel signiert, der hier nicht als Besitzer bestätigt ist – erst den Sicherheitscode des Besitzers vergleichen.'
 
 /** Wörter der Kontrolle prüfen (wie SyncEngine.confirmKey) */
 export function checkWords(words: string[], check: Record<number, string>): boolean {
@@ -130,7 +139,10 @@ export class OrgService {
       }
     }
     const name = await this.nameOf(d.space, d.meta, orgMetaAad(d.id))
-    return { ...this.summary(d, name), memberCount: d.members.length, members, teams, invites: d.invites.map((i) => ({ id: i.id, email: i.email, role: i.role, createdAt: i.createdAt, expiresAt: i.expiresAt })), policies: { ...d.policies, allowedHarnesses: normalizeAllowed(d.policies.allowedHarnesses) }, hasRecovery: d.hasRecovery, seats: d.seats, projects }
+    // Admins geben der Notfall-Identität Schlüssel – vorher muss sie hier als vom Besitzer signiert gelten
+    let recoveryProblem: string | null = null
+    if (d.hasRecovery && d.role !== 'member') recoveryProblem = await this.trustedRecovery(d).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)))
+    return { ...this.summary(d, name), memberCount: d.members.length, members, teams, invites: d.invites.map((i) => ({ id: i.id, email: i.email, role: i.role, createdAt: i.createdAt, expiresAt: i.expiresAt })), policies: { ...d.policies, allowedHarnesses: normalizeAllowed(d.policies.allowedHarnesses) }, hasRecovery: d.hasRecovery, recoveryProblem, seats: d.seats, projects }
   }
 
   async create(name: string): Promise<OrgSummary> {
@@ -284,7 +296,7 @@ export class OrgService {
     await this.api().req('POST', `/v1/orgs/${encodeURIComponent(orgId)}/teams`, { space: { id, sealedKey, meta } })
     await this.share.adoptOwnSpace(id, key, sealedKey)
     // Notfall-Zugang ist Mitglied aller Bereiche der Organisation
-    await this.grantRecovery(orgId, [id]).catch(() => undefined)
+    await this.grantRecovery(orgId, [id]).catch((e) => console.warn('[orgs] Notfall-Zugang nicht ins Team aufgenommen:', e instanceof Error ? e.message : e))
     this.emit()
     return this.get(orgId)
   }
@@ -382,9 +394,12 @@ export class OrgService {
     const id = await deriveIdentity(r.entropy)
     try {
       const pub = { id: await identityId(id.signPublic), boxPublic: b64(id.boxPublic), signPublic: b64(id.signPublic) }
-      await this.api().req('PUT', `/v1/orgs/${encodeURIComponent(orgId)}/recovery`, { identity: pub })
+      // Mit der eigenen Identität signiert: andere Admin-Geräte prüfen damit, dass der Server keine fremde Identität unterschiebt
+      const me = await this.engine.me()
+      const endorsement = await endorseRecovery(me.identity, orgId, pub)
+      await this.api().req('PUT', `/v1/orgs/${encodeURIComponent(orgId)}/recovery`, { identity: pub, endorsement })
       // Neu eingerichtet: die gerade abgeleitete Identität ersetzt eine früher hier gemerkte
-      this.share.replaceRecoveryIdentity(`org-recovery:${orgId}`, pub)
+      this.share.replaceRecoveryIdentity(recoveryAccountOf(orgId), pub)
       const d = await this.detailWire(orgId)
       await this.grantRecovery(orgId, [d.space, ...d.teams.map((t) => t.space)], pub)
     } finally {
@@ -397,37 +412,112 @@ export class OrgService {
   }
 
   /**
-   * Aus mindestens 2 Teilen die 24 Notfall-Wörter zurückgewinnen. Gilt nur, wenn die daraus abgeleitete Identität
-   * genau die hinterlegte Notfall-Identität der Organisation ist (die Bibliothek prüft das Ergebnis selbst nicht).
+   * Aus mindestens 2 Teilen den Notfall-Zugang zusammensetzen und den Zugriff damit wieder übernehmen: Die Freigaben an
+   * die Notfall-Identität öffnen, die Bereichs-Schlüssel an das eigene Konto neu versiegeln und signiert eintragen.
+   * Gilt nur, wenn die abgeleitete Identität genau die hinterlegte ist (die Bibliothek prüft das Ergebnis selbst nicht).
+   * Der Server sieht dabei nur versiegelte Schlüssel und Signaturen.
    */
-  async restoreRecovery(orgId: string, parts: { tag: number; words: string }[]): Promise<{ words: string[] }> {
+  async restoreRecovery(orgId: string, parts: { tag: number; words: string }[]): Promise<{ words: string[]; regained: { spaces: number; projects: number } }> {
     const d = await this.detailWire(orgId)
-    if (!d.hasRecovery) throw new Error('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
-    const account = `org-recovery:${orgId}`
-    const registered = (await this.share.members(d.space)).find((m) => m.account === account)?.identity
-    if (!registered) throw new Error('Die Notfall-Identität ist in dieser Organisation nicht zu finden')
+    const registered = d.recovery?.identity
+    if (!d.hasRecovery || !registered) throw new Error('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
+    if (d.role === 'member') throw new Error('Den Notfall-Zugang nutzen nur Besitzer und Admins der Organisation')
     const entropy = await combineRecovery(parts)
+    let id: Identity | null = null
     try {
-      const id = await deriveIdentity(entropy)
+      id = await deriveIdentity(entropy)
       const ok = (await identityId(id.signPublic)) === registered.id && b64(id.boxPublic) === registered.boxPublic && b64(id.signPublic) === registered.signPublic
-      wipe(id.boxSecret, id.signSecret)
       if (!ok) throw new Error('Die Teile passen nicht zum Notfall-Zugang dieser Organisation – andere Teile oder Kennziffern prüfen')
-      return { words: entropyToWords(entropy).split(' ') }
+      const words = entropyToWords(entropy).split(' ')
+      const regained = await this.regainAccess(d, id, registered)
+      return { words, regained }
     } finally {
       wipe(entropy)
+      if (id) wipe(id.boxSecret, id.signSecret)
     }
   }
 
-  /** Notfall-Identität als admin in Bereiche aufnehmen (Pseudo-Konto org-recovery:<org>) */
+  /** Zugriff mit der Notfall-Identität übernehmen (siehe restoreRecovery); liefert, wie viele Bereiche und Projekte wieder offen sind */
+  private async regainAccess(d: OrgDetailWire, rec: Identity, recPub: PublicIdentityWire): Promise<{ spaces: number; projects: number }> {
+    const me = await this.engine.me()
+    const account = recoveryAccountOf(d.id)
+    const path = `/v1/orgs/${encodeURIComponent(d.id)}/recovery`
+    const proof = async () => {
+      const at = Date.now()
+      return { at, sig: await signRecoveryClaim(rec, d.id, me.account, at) }
+    }
+    const r = await this.api().req<RecoveryKeysWire>('POST', `${path}/keys`, await proof())
+    const ours = new Set([d.space, ...d.teams.map((t) => t.space)])
+    const grants: { space: string; grant: MemberGrant }[] = []
+    const keys: { space: string; version: number; key: Uint8Array }[] = []
+    const kept: string[] = []
+    for (const s of r.spaces) {
+      const g = s.grant
+      if (!ours.has(s.space) || !g || g.account !== account || g.keyVersion !== s.keyVersion || !(await verifyGrant(g, s.space))) continue
+      let key: Uint8Array
+      try {
+        key = await openForPerson(rec, g.sealedKey)
+      } catch {
+        continue
+      }
+      if (key.length !== 32) continue
+      // Schon vorhandener Schlüssel dieser Version bleibt: eine untergeschobene Freigabe darf ihn nie ersetzen
+      if (this.engine.hasSpaceKey(s.space, s.keyVersion)) {
+        wipe(key)
+        kept.push(s.space)
+        continue
+      }
+      const sealedKey = await sealForPerson(me.identity.boxPublic, key)
+      grants.push({ space: s.space, grant: await signGrant(me.identity, { space: s.space, account: me.account, role: spaceRoleFor(d.role), keyVersion: s.keyVersion, sealedKey }) })
+      keys.push({ space: s.space, version: s.keyVersion, key })
+    }
+    if (!grants.length && !kept.length) throw new Error('Mit dem Notfall-Zugang ließ sich kein Bereich der Organisation öffnen – die Notfall-Identität hat dort noch keine Schlüssel')
+    if (grants.length) await this.api().req('POST', `${path}/claim`, { ...(await proof()), grants })
+    for (const k of keys) this.engine.rememberSpaceKey(k.space, k.version, k.key)
+    // Selbst aus den Wörtern abgeleitet: ab jetzt auf diesem Gerät bekannt (Schlüsselwechsel, neue Teams)
+    this.share.replaceRecoveryIdentity(account, recPub)
+    await this.engine.refreshSpaces()
+    await this.engine.syncNow().catch((e) => console.warn('[orgs] Abgleich nach dem Notfall-Zugang:', e instanceof Error ? e.message : e))
+    this.dirty = true
+    this.emit()
+    const spaces = [...keys.map((k) => k.space), ...kept]
+    const projects = spaces.reduce((n, sp) => n + this.engine.objectRowsIn(sp).filter((x) => x.local_kind === 'project').length, 0)
+    return { spaces: spaces.length, projects }
+  }
+
+  /**
+   * Notfall-Identität, wie der Server sie meldet – nur wenn dieses Gerät ihr trauen kann: schon hier bekannt (selbst
+   * eingerichtet, aus den Wörtern abgeleitet oder früher geprüft) oder vom Besitzer signiert, dessen Schlüssel hier gilt
+   * (Sicherheitscode bestätigt, selbst Schlüssel gegeben oder als Aussteller der Org-Schlüssel festgehalten). Sonst Fehler.
+   */
+  async trustedRecovery(d: OrgDetailWire): Promise<PublicIdentityWire> {
+    const rec = d.recovery
+    if (!d.hasRecovery || !rec) throw new Error('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
+    const account = recoveryAccountOf(d.id)
+    if ((await identityId(unb64(rec.identity.signPublic)).catch(() => '')) !== rec.identity.id) throw new Error(RECOVERY_BAD_SIG)
+    const kn = this.share.knownKey(account)
+    if (kn && kn.signPublic === rec.identity.signPublic && kn.boxPublic === rec.identity.boxPublic) return rec.identity
+    // Eine hier schon ersetzte Identität kommt nie zurück (alte Bestätigung des Besitzers aus einem Server-Stand von früher)
+    if (this.share.recoveryRevoked(account).includes(rec.identity.signPublic)) throw new Error(RECOVERY_REVOKED)
+    if (!rec.endorsement) throw new Error(RECOVERY_UNSIGNED)
+    if (!(await verifyRecoveryEndorsement(rec.endorsement, d.id, rec.identity))) throw new Error(RECOVERY_BAD_SIG)
+    const by = rec.endorsement.bySign
+    const me = await this.engine.me()
+    const self = b64(me.identity.signPublic) === by
+    const owner = d.members.find((m) => m.role === 'owner' && m.identity?.signPublic === by && m.identity.id === rec.endorsement!.by)
+    if (!self && !(owner && this.share.trustsSigner(owner.account, by, d.space))) throw new Error(RECOVERY_UNTRUSTED)
+    this.share.replaceRecoveryIdentity(account, rec.identity)
+    return rec.identity
+  }
+
+  /** Notfall-Identität als admin in Bereiche aufnehmen (Pseudo-Konto org-recovery:<org>) – nur eine geprüfte (trustedRecovery) */
   private async grantRecovery(orgId: string, spaces: string[], pub?: { id: string; boxPublic: string; signPublic: string }): Promise<void> {
-    const account = `org-recovery:${orgId}`
+    const account = recoveryAccountOf(orgId)
     let identity = pub
     if (!identity) {
       const d = await this.detailWire(orgId)
       if (!d.hasRecovery) return
-      const m = (await this.share.members(d.space)).find((x) => x.account === account)
-      if (!m?.identity) return
-      identity = m.identity
+      identity = await this.trustedRecovery(d)
     }
     for (const sid of spaces) if (canManage(this.engine.space(sid)?.role)) await this.share.grant(sid, account, 'admin', identity)
   }
@@ -447,6 +537,8 @@ export class OrgService {
       if (o.role === 'member' || !canManage(this.engine.space(o.space)?.role)) continue
       const d = await this.detailWire(o.id).catch(() => null)
       if (!d) continue
+      // Notfall-Identität prüfen und merken, damit Schlüsselwechsel sie einschließen können (Fehler zeigt die Oberfläche)
+      if (d.hasRecovery) await this.trustedRecovery(d).catch(() => undefined)
       const verified = this.engine.verified()
       for (const m of d.members) {
         if (!m.awaitingKeys || !m.identity) continue
