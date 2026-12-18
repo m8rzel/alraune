@@ -219,6 +219,7 @@ function Shell() {
         {s.sidebarCollapsed && <PeekEdge onPeek={(o) => peek.request(o)} />}
         {s.sidebarCollapsed && mounted && (
           <div
+            data-ui-layer="Aufgleitende Seitenleiste"
             onMouseEnter={() => peek.request(true, true)}
             onMouseLeave={() => peek.request(false)}
             onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && peek.request(false)}

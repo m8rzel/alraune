@@ -8,7 +8,13 @@
 //                             eigener Ordner, Antwort, Eintrag unter „Chats“, keine Projekt-Karte
 //
 // Playwright: PLAYWRIGHT_MODULE=/pfad/zu/node_modules/playwright (Alraune bringt es nicht selbst mit).
+//
+// Dazu die Stufe „wie mit echter Maus“ (scripts/lib/ui-audit.cjs): in allen Zuständen der Seitenleiste (offen, zu,
+// aufgleitend), im Vollbild (nur als Ereignis nachgestellt, das Fenster bleibt, wo es ist) und schmal darf kein klickbares
+// Element unter einem Ziehbereich der Titelleiste liegen oder von einem anderen Element überdeckt sein. Die Maus des
+// Nutzers bleibt frei: alles läuft über Playwright im Fenster der Testinstanz, keine macOS-Freigabe nötig.
 const { mkdtempSync, rmSync, existsSync } = require('node:fs')
+const { auditUi } = require('./lib/ui-audit.cjs')
 const { tmpdir, homedir } = require('node:os')
 const { join, resolve } = require('node:path')
 
@@ -20,6 +26,66 @@ const problems = []
 const check = (ok, text) => {
   console.log(`${ok ? '✓' : '✗'} ${text}`)
   if (!ok) problems.push(text)
+}
+
+/** Stufe „wie mit echter Maus“: Ziehbereiche und Überdeckung in allen Zuständen. */
+async function uiAudit(app, w, data) {
+  const size = (wd, h) => app.evaluate(({ BrowserWindow }, [wd, h]) => BrowserWindow.getAllWindows()[0].setContentSize(wd, h), [wd, h])
+  const fullscreen = (on) =>
+    app.evaluate(({ BrowserWindow }, on) => BrowserWindow.getAllWindows()[0].webContents.send('leitstand:event', { type: 'window.fullscreen', on }), on)
+  const collapsed = () => w.evaluate(() => !document.querySelector('[role=toolbar][aria-label="Titelleiste"] [aria-label^="Seitenleiste ausblenden"]'))
+  const setCollapsed = async (want) => {
+    if ((await collapsed()) !== want) {
+      await w.keyboard.press('Meta+Backslash')
+      await sleep(500)
+    }
+  }
+  const go = async (name) => {
+    const was = await collapsed()
+    await setCollapsed(false)
+    // Nur in der Seitenleiste klicken (Überschriften und Karten tragen dieselben Namen), dann den Wechsel prüfen
+    const before = await w.evaluate(() => document.body.innerText.length)
+    await w.locator('nav').getByText(name, { exact: true }).first().click()
+    await sleep(800)
+    if ((await w.evaluate(() => document.body.innerText.length)) === before) console.log(`  Hinweis: Ansicht „${name}“ unverändert`)
+    await setCollapsed(was)
+  }
+  const found = []
+  const run = async (state) => {
+    const r = await auditUi(w, state)
+    for (const p of r.problems) found.push(`${state}: ${p.kind === 'drag' ? 'unter Ziehbereich' : `überdeckt von ${p.by}`} – „${p.label}“ bei ${p.at}`)
+  }
+  // Ein Projekt, damit Projektansicht und Kopfzeilen mitgeprüft werden (temporärer Ordner, gehört zum Testdatenordner)
+  const folder = mkdtempSync(join(data, 'projekt-'))
+  await w.evaluate((f) => window.leitstand.invoke('projects.create', { name: 'Prüfprojekt', path: f }), folder)
+  await sleep(800)
+  const VIEWS = ['Projekte', 'Deine Bibliothek', 'Harnesses & Abos', 'Connectors', 'Skills', 'Plugins', 'Prüfprojekt']
+  for (const [wd, h, tag] of [[1440, 900, 'breit'], [760, 700, 'schmal']]) {
+    await size(wd, h)
+    await sleep(600)
+    for (const c of [false, true]) {
+      await setCollapsed(c)
+      for (const v of VIEWS) {
+        await go(v)
+        await run(`${tag}, Seitenleiste ${c ? 'zu' : 'offen'}, ${v}`)
+      }
+    }
+    await w.mouse.move(3, Math.round(h / 2))
+    await sleep(900)
+    await run(`${tag}, Seitenleiste aufgleitend`)
+    await w.mouse.move(Math.round(wd / 2), Math.round(h / 2))
+    await sleep(700)
+    await fullscreen(true)
+    await sleep(400)
+    await run(`${tag}, Vollbild, Seitenleiste zu`)
+    await setCollapsed(false)
+    await run(`${tag}, Vollbild, Seitenleiste offen`)
+    await fullscreen(false)
+    await sleep(300)
+  }
+  await size(1440, 900)
+  for (const f of found) console.log('  ' + f)
+  check(found.length === 0, `wie mit echter Maus: nichts Klickbares unter Ziehbereichen oder überdeckt${found.length ? ` – ${found.length} Fund(e)` : ''}`)
 }
 
 ;(async () => {
@@ -85,6 +151,7 @@ const check = (ok, text) => {
       check((await w.getByRole('navigation').getByText('Chats').count()) > 0, 'Chat in der Seitenleiste unter „Chats“')
       check((await inv('projects.list')).length === 0, 'kein Projekt angelegt')
     }
+    await uiAudit(app, w, data)
     check(errors.length === 0, `keine Fehler in der Oberfläche${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`)
     check(existsSync(real) === realBefore, 'echter Datenordner unberührt')
   } finally {
