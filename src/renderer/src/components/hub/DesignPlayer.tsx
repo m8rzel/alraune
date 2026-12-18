@@ -1,6 +1,7 @@
 // Abspielen eines Designs im Vollbild – für Folien und Leinwand gleich, wie „Play“ in Claude.
 // Boards in Listenreihenfolge; Pfeiltasten/Leertaste blättern, Esc beendet, „Neu starten“ springt zurück zum Board, ab dem gestartet wurde.
-// Board mit „Prototyp“: Klicks gehen an die Seite, Links auf andere Boards springen dorthin (Skript per ?ls-play=1).
+// Board mit „Prototyp“ oder mit Skripten/Bedienelementen: Klicks gehen an die Seite, Links auf andere Boards springen
+// dorthin (Skript per ?ls-play=1); Esc und die Leiste unten bleiben bei der App.
 // Board mit „Füllt das Fenster“: in voller Fenstergröße statt in fester Größe eingepasst.
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react'
@@ -60,7 +61,8 @@ export function DesignPlayer({ boards, start, srcOf, onClose }: { boards: Design
   })
 
   if (!board) return null
-  const interactive = !!board.interactive
+  // Prototyp oder Seite mit Skripten/Bedienelementen: Klicks, Tasten und Mausrad gehen an die Seite
+  const interactive = !!board.interactive || !!board.scripted
   const scale = board.fill ? 1 : Math.max(0.02, Math.min(size.w / board.width, size.h / board.height))
   const src = interactive ? withPlay(srcOf(board)) : srcOf(board)
   return (

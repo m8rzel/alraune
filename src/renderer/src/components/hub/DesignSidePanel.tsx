@@ -3,7 +3,7 @@
 // Eigenschaften: Name, Größe und die Schalter fürs Abspielen des gewählten Boards. Im bearbeiteten Board zeigen
 // Eigenschaften, Code und Anpassungen das gewählte Element (der Board-Editor hängt sich dort ein).
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowUpRight, Circle, Copy, Group, Pencil, Search, Square, StickyNote, Type } from 'lucide-react'
+import { ArrowUpRight, Circle, Copy, Group, Pencil, Search, Spline, Square, SquareDashed, StickyNote, Type } from 'lucide-react'
 import type { DesignBoard, DesignNote } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { SHAPE_LABEL } from './DesignCanvas'
@@ -71,10 +71,22 @@ const LAYER_ICON: Record<string, ReactNode> = {
   drawing: <Pencil size={12} className="flex-none" />,
   rect: <Square size={12} className="flex-none" />,
   ellipse: <Circle size={12} className="flex-none" />,
-  arrow: <ArrowUpRight size={12} className="flex-none" />
+  arrow: <ArrowUpRight size={12} className="flex-none" />,
+  frame: <SquareDashed size={12} className="flex-none" />,
+  connector: <Spline size={12} className="flex-none" />
 }
 export const layerName = (n: DesignNote) =>
-  n.kind === 'heading' ? 'Text' : n.kind === 'drawing' ? 'Zeichnung' : n.kind === 'shape' ? SHAPE_LABEL[n.shape ?? 'rect'] : 'Notiz'
+  n.kind === 'heading'
+    ? 'Text'
+    : n.kind === 'drawing'
+      ? 'Zeichnung'
+      : n.kind === 'shape'
+        ? SHAPE_LABEL[n.shape ?? 'rect']
+        : n.kind === 'frame'
+          ? 'Bereich'
+          : n.kind === 'connector'
+            ? 'Verbinder'
+            : 'Notiz'
 
 /** Notizen, Texte, Formen und Zeichnungen einer Leinwand als Ebenen unter den Boards. */
 export function NoteLayers({ notes, query, onPick, boardsIn }: { notes: DesignNote[]; query: string; onPick: (n: DesignNote) => void; /** Boards je Gruppe (zählen mit) */ boardsIn?: (cluster: string) => number }) {

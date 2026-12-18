@@ -168,6 +168,11 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
 - **Werkzeuge für alle Harnesses** (Leitstand-MCP, auch für den Koordinator): `artifact_publish` (neu), `artifact_list`,
   `artifact_read` (HTML bzw. Markdown-Quelle, 1 MB), `artifact_update` (neue Version), `artifact_export` (Datei in
   `<Projektordner>/Exporte/`: html, zip, pdf, png, md, original – dieselben Formate wie „Herunterladen“, src/main/hub/download.ts). Scope: nur Artefakte des eigenen Projekts.
+- **Whiteboards** sind Designs ohne Boards im Modus `whiteboard`: alle Inhalte sind native Elemente im Manifest (Notizen mit
+  Farbe aus `NOTE_COLORS`, Texte, Formen, Bereiche `frame`, Verbinder `connector` mit `from`/`to`). Werkzeuge
+  `whiteboard_create`/`whiteboard_read`/`whiteboard_edit`; Anordnung und Prüfung rein in `src/shared/whiteboard*.ts`
+  (auch die statische SVG-Übersicht als index.html). Ein HTML-Entwurf lässt sich in der Oberfläche umwandeln
+  (`lib/htmlToWhiteboard.ts`, neue Version). Boards mit Skript oder Bedienelementen sind beim Abspielen klickbar (`scripted`, nur Ansicht).
 - **Ohne Leitstand-Werkzeuge** (z. B. Grok an Docker-Orten; Thread-Regeln dann ohne MCP): Harness legt Dateien direkt unter
   `.leitstand/artifacts/` im Arbeitsordner ab; der Thread zeigt „Als Artefakt übernehmen“ (gleiche Datei → neue Version,
   Herkunft in `hub_artifact_meta.origin_url = workdir:<thread>/<pfad>`; Symlinks nie, auch nicht als Ordner). Am SSH-Ziel
@@ -209,7 +214,7 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
 - Übernommen: Titel, Suche (Titel und Inhalt, mit Hervorhebung), Reiter Neueste/Artefakte/Chats/Geplante Aufgaben/Importiert
   (nur mit Inhalt, „Neueste“ immer), „Typ ⌄“, „Neu ⌄“, Quellen-Chips (echte Quellen mit Logo), Kacheln mit Vorschau.
 - „Etwas Neues erstellen“: nur echte Funktionen (Doc aus Vorlage, HTML/Datei importieren, Link speichern, Geplante Aufgabe).
-  Weggelassen, weil es keine Funktion dafür gibt: Folien, Tabelle, Design, Daten, Whiteboard.
+  (Stand damals; heute legen die Kacheln Folien, Tabelle, Design, Daten und Whiteboard über einen Auftrag an die Harness an.)
 - Zusätzlich: Projekt-Filter, Sortierung, Raster/Liste. Vorschaubilder unter `<dataDir>/thumbs` (wandern beim Gerätewechsel
   nicht mit, werden neu erzeugt). HTML-Vorschau per iframe mit `sandbox=""` (keine Skripte).
 

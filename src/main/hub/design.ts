@@ -4,8 +4,10 @@
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
-import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView } from '@shared/api/hub'
+import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID, NOTE_COLORS, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
+import { FRAME_DEFAULT, whiteboardHtml } from '@shared/whiteboard'
+import { whiteboardReadText } from '@shared/whiteboard-ops'
 import { getCtx, getRepo } from '../context'
 import { renameArtifact } from './library-browse'
 import { buildZip } from './zip'
@@ -13,7 +15,7 @@ import { addComment, addPageComment, addVersionRow, listComments, listVersions, 
 
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_BOARDS = 60
-const MAX_NOTES = 200
+const MAX_NOTES = 400
 const MAX_NOTE_TEXT = 2000
 const COORD = 200_000
 const DEFAULT_SIZE = { width: 1440, height: 1024 }
@@ -44,7 +46,7 @@ const cleanCoord = (n: number | undefined): number | undefined => {
   if (!finite(n) || Math.abs(n) > COORD) throw new Error(`Lage auf der Leinwand muss zwischen −${COORD} und ${COORD} liegen`)
   return Math.round(n)
 }
-const cleanMode = (m: unknown): DesignMode | undefined => (m === 'slides' || m === 'canvas' ? m : undefined)
+const cleanMode = (m: unknown): DesignMode | undefined => (m === 'slides' || m === 'canvas' || m === 'whiteboard' ? m : undefined)
 
 const MAX_DRAWING_POINTS = 2000
 /** Bis zu dieser Länge geht die Elementliste als JSON an die Harness */
@@ -67,18 +69,39 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
       continue
     }
     seen.add(n.id)
-    const kind: DesignNote['kind'] = n.kind === 'heading' || n.kind === 'shape' || n.kind === 'drawing' ? n.kind : 'note'
+    const kind: DesignNote['kind'] = ['heading', 'shape', 'drawing', 'frame', 'connector'].includes(n.kind) ? n.kind : 'note'
     const free = kind === 'shape' || kind === 'drawing'
     const note: DesignNote = {
       id: n.id,
       group: typeof n.group === 'string' && n.group.trim() ? n.group.trim() : null,
       kind,
       text: n.text.slice(0, MAX_NOTE_TEXT),
-      x: cleanCoord(n.x)!,
-      y: cleanCoord(n.y)!,
-      width: finite(n.width) ? Math.min(free ? 8000 : 2000, Math.max(free ? 1 : 80, Math.round(n.width))) : kind === 'heading' ? 600 : 240
+      x: kind === 'connector' ? 0 : cleanCoord(n.x)!,
+      y: kind === 'connector' ? 0 : cleanCoord(n.y)!,
+      width:
+        kind === 'connector'
+          ? 0
+          : finite(n.width)
+            ? Math.min(free || kind === 'frame' ? 8000 : 2000, Math.max(free ? 1 : 80, Math.round(n.width)))
+            : kind === 'heading' ? 600 : kind === 'frame' ? FRAME_DEFAULT.width : 240
     }
     if (free) note.height = finite(n.height) ? Math.min(8000, Math.max(1, Math.round(n.height))) : note.width
+    if (kind === 'frame') note.height = finite(n.height) ? Math.min(8000, Math.max(80, Math.round(n.height))) : FRAME_DEFAULT.height
+    // Notizzettel dürfen eine feste Höhe haben (sonst wachsen sie mit dem Text)
+    if (kind === 'note' && finite(n.height)) note.height = Math.min(2000, Math.max(60, Math.round(n.height)))
+    if (kind === 'connector') {
+      if (typeof n.from !== 'string' || typeof n.to !== 'string' || !DESIGN_BOARD_ID_RE.test(n.from) || !DESIGN_BOARD_ID_RE.test(n.to) || n.from === n.to) {
+        if (strict) throw new Error(`Verbinder ${n.id}: from und to müssen zwei verschiedene Element-IDs sein`)
+        seen.delete(n.id)
+        continue
+      }
+      note.from = n.from
+      note.to = n.to
+    }
+    if (n.color !== undefined && n.color !== null) {
+      if ((kind === 'note' || kind === 'frame') && NOTE_COLORS.includes(n.color)) note.color = n.color
+      else if (strict) throw new Error(`color nur bei Notizen und Bereichen: ${NOTE_COLORS.join(', ')}`)
+    }
     if (kind === 'shape') note.shape = n.shape === 'ellipse' || n.shape === 'arrow' ? n.shape : 'rect'
     if (kind === 'drawing' || note.shape === 'arrow') {
       const pts = Array.isArray(n.points) ? n.points : []
@@ -105,7 +128,11 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
     }
     out.push(note)
   }
-  return out
+  // Verbinder ohne beide Enden (Element gelöscht) fallen weg; beim Speichern aus Werkzeugen ist das ein Fehler
+  const ids = new Set(out.filter((n) => n.kind !== 'connector').map((n) => n.id))
+  const dangling = out.filter((n) => n.kind === 'connector' && (!ids.has(n.from!) || !ids.has(n.to!)))
+  if (dangling.length && strict) throw new Error(`Verbinder zeigt auf ein Element, das es nicht gibt: ${dangling.map((n) => `${n.id} (${n.from} → ${n.to})`).join(', ')}`)
+  return dangling.length ? out.filter((n) => !dangling.includes(n)) : out
 }
 
 const checkHtml = (html: string): string => {
@@ -167,6 +194,7 @@ export function parseManifest(raw: string): DesignManifest {
 
 /** Übersicht: alle Boards nach Gruppen, verkleinert nebeneinander (für Bibliothek, Karten und ältere Ansichten). */
 export function overviewHtml(m: DesignManifest): string {
+  if (m.mode === 'whiteboard') return whiteboardHtml(m.title, m.notes ?? [])
   const scale = 0.25
   const section = (g: string | null, bs: DesignBoard[]) =>
     `<section>${g ? `<h2>${escapeHtml(g)}</h2>` : ''}<div class="row">${bs
@@ -234,12 +262,14 @@ export function readBoardHtml(artifactId: string, boardId: string, version?: num
 }
 
 /** Erstes Anlegen: Manifest und Boards in den Ordner eines frisch veröffentlichten Artefakts schreiben. */
-export function designFilesFor(title: string, inputs: BoardInput[], mode?: DesignMode): { manifest: DesignManifest; html: Map<string, string>; overview: string } {
-  if (!inputs.length) throw new Error('Mindestens ein Board angeben')
+export function designFilesFor(title: string, inputs: BoardInput[], mode?: DesignMode, notes?: unknown): { manifest: DesignManifest; html: Map<string, string>; overview: string } {
+  if (!inputs.length && mode !== 'whiteboard') throw new Error('Mindestens ein Board angeben')
   if (inputs.length > MAX_BOARDS) throw new Error(`Höchstens ${MAX_BOARDS} Boards`)
   const { boards, html } = buildBoards(inputs)
   const manifest: DesignManifest = { format: 'leitstand-design', version: 1, title: cleanName(title, 'Titel'), boards }
-  if (mode === 'slides') manifest.mode = 'slides'
+  if (mode === 'slides' || mode === 'whiteboard') manifest.mode = mode
+  const cleaned = cleanNotes(notes, true)
+  if (cleaned.length) manifest.notes = cleaned
   return { manifest, html, overview: overviewHtml(manifest) }
 }
 
@@ -297,7 +327,8 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   // Nur die Darstellung (Leinwand/Folien): Ansichts-Einstellung, keine inhaltliche Änderung – keine neue Version
   if (isViewOnly(change)) {
     const mode = cleanMode(change.mode)
-    if (!mode) throw new Error('mode muss canvas oder slides sein')
+    if (!mode) throw new Error('mode muss canvas, slides oder whiteboard sein')
+    if (!m.boards.length && mode !== 'whiteboard') throw new Error('Ein Whiteboard ohne Boards lässt sich nicht als Leinwand oder Folien zeigen')
     if ((m.mode ?? 'canvas') !== mode) {
       if (mode === 'canvas') delete m.mode
       else m.mode = mode
@@ -350,7 +381,7 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   }
   if (change.mode !== undefined) {
     const mode = cleanMode(change.mode)
-    if (!mode) throw new Error('mode muss canvas oder slides sein')
+    if (!mode) throw new Error('mode muss canvas, slides oder whiteboard sein')
     if (mode === 'canvas') delete m.mode
     else m.mode = mode
   }
@@ -384,7 +415,7 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   if (change.remove?.length) {
     for (const id of change.remove) byId(id)
     m.boards = m.boards.filter((b) => !change.remove!.includes(b.id))
-    if (!m.boards.length) throw new Error('Ein Design braucht mindestens ein Board')
+    if (!m.boards.length && m.mode !== 'whiteboard') throw new Error('Ein Design braucht mindestens ein Board')
   }
   if (change.order?.length) {
     const first = change.order.map(byId)
@@ -393,6 +424,7 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   }
   if (change.title !== undefined) m.title = cleanName(change.title, 'Titel')
   if (m.boards.length > MAX_BOARDS) throw new Error(`Höchstens ${MAX_BOARDS} Boards`)
+  if (!m.boards.length && m.mode !== 'whiteboard') throw new Error('Ein Design braucht mindestens ein Board')
 
   const amend = canAmend(a, change, note)
   const next = amend ? a.version : a.version + 1
@@ -551,11 +583,12 @@ export function addBoardsFromVersion(artifactId: string, version: number, author
 
 /** Kurzbeschreibung für Harnesses (design_read ohne Board). */
 export function designSummaryText(v: DesignView): string {
+  if (v.manifest.mode === 'whiteboard') return whiteboardReadText(v.title, v.artifactId, v.version, v.manifest.notes ?? [])
   const lines = [`# ${v.title} (${v.artifactId}) – Design, Version ${v.version}${v.current ? '' : ' (nicht die aktuelle)'}`, '', 'Boards (id · Name · Gruppe · Größe):']
   if (v.manifest.mode === 'slides') lines.splice(1, 0, 'Darstellung: Folien (ein Board nach dem anderen)')
   for (const b of v.manifest.boards) lines.push(`- ${b.id} · ${b.name} · ${b.group ?? '–'} · ${b.width}×${b.height}${b.x !== undefined ? ` · bei ${b.x},${b.y}` : ''}${b.interactive ? ' · Prototyp' : ''}${b.fill ? ' · füllt das Fenster' : ''}${b.locked ? ' · gesperrt' : ''}${b.cover ? ' · Vorschaubild' : ''}`)
   if (v.manifest.notes?.length) {
-    const label = { note: 'Notiz', heading: 'Überschrift', shape: 'Form', drawing: 'Zeichnung' } as const
+    const label = { note: 'Notiz', heading: 'Überschrift', shape: 'Form', drawing: 'Zeichnung', frame: 'Bereich', connector: 'Verbinder' } as const
     lines.push('', 'Notizen, Texte, Formen und Zeichnungen auf den Leinwänden:')
     for (const n of v.manifest.notes) lines.push(`- ${label[n.kind]}${n.shape ? ` (${n.shape})` : ''} (${n.group ?? 'ohne Gruppe'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
     // design_update ersetzt alle Elemente: die vollständige Liste, damit nichts verloren geht
@@ -642,8 +675,38 @@ export function getDesignOrNull(artifactId: string, version?: number, asDraft = 
   if (!a) throw new Error('Artefakt nicht gefunden')
   if (a.kind === 'link') return null
   const path = version === undefined || version === a.version ? a.path : getVersionPath(artifactId, version)
-  if (designDirOf('html', path)) return readDesign(artifactId, version)
-  return asDraft && a.kind === 'html' ? draftView(a, version ?? a.version) : null
+  if (designDirOf('html', path)) {
+    const v = readDesign(artifactId, version)
+    const { dir } = requireDesign(artifactId, version)
+    for (const b of v.manifest.boards) if (fileHasScripts(join(dir, 'boards', `${b.id}.html`))) b.scripted = true
+    return v
+  }
+  if (!(asDraft && a.kind === 'html')) return null
+  const v = draftView(a, version ?? a.version)
+  const file = join(artifactsRoot(), path)
+  if (fileHasScripts(file)) v.manifest.boards[0].scripted = true
+  return v
+}
+
+/** Seite mit Skript, Ereignis-Attribut oder Bedienelement: beim Abspielen braucht sie Klicks, Tasten und Mausrad. */
+export function hasScripts(html: string): boolean {
+  return /<script\b|<[a-z][^>]*\son[a-z]+\s*=|<(button|input|select|textarea|details|form)\b/i.test(html)
+}
+
+// Ergebnis je Datei, solange sie sich nicht ändert: die Ansicht lädt das Design nach jedem Speichern neu
+const scriptCache = new Map<string, { mtime: number; size: number; on: boolean }>()
+function fileHasScripts(file: string): boolean {
+  try {
+    const st = statSync(file)
+    const hit = scriptCache.get(file)
+    if (hit && hit.mtime === st.mtimeMs && hit.size === st.size) return hit.on
+    const on = hasScripts(readFileSync(file, 'utf8'))
+    if (scriptCache.size > 2000) scriptCache.clear()
+    scriptCache.set(file, { mtime: st.mtimeMs, size: st.size, on })
+    return on
+  } catch {
+    return false
+  }
 }
 
 /**

@@ -27,13 +27,13 @@ const SCRIPT = String.raw`(function () {
     ev.preventDefault()
     window.parent.postMessage({ __ls: 1, type: 'play-go', board: id }, '*')
   }, true)
-  // Pfeiltasten und Esc gehören dem Abspieler, solange kein Eingabefeld den Fokus hat
+  // Esc gehört immer dem Abspieler (beendet ihn); Pfeiltasten nur, solange kein Eingabefeld den Fokus hat
   document.addEventListener('keydown', function (ev) {
     var t = ev.target
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+    if (ev.key !== 'Escape' && t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
     if (['Escape', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].indexOf(ev.key) < 0) return
     window.parent.postMessage({ __ls: 1, type: 'play-key', key: ev.key }, '*')
-  })
+  }, true) // Erfassungsphase: auch wenn die Seite die Taste selbst abfängt
 })()`
 
 export function withPlayLinks(html: string): string {

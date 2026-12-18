@@ -1,10 +1,13 @@
 // Design-Werkzeuge (mehrseitige Artefakte mit Boards) – dieselben für Threads jeder Harness und den Koordinator.
+import { PRODUCT_NAME } from '@shared/brand'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import type { CoordinatorToolDef } from '../coordinator/tools'
 import { MCP_TOOL_NAMES } from './endpoint'
-import { changeDesignForTool, createDesignForTool, designCommentsForTool, linkHint, readDesignForTool, replyDesignCommentForTool, resolveDesignCommentForTool, ToolError } from './tools'
+import { artifactOfProject, changeDesignForTool, createDesignForTool, designCommentsForTool, linkHint, readDesignForTool, replyDesignCommentForTool, resolveDesignCommentForTool, ToolError } from './tools'
 import { readDesign } from '../hub/design'
+import { applyWhiteboardOps, whiteboardReadText, WhiteboardError, type WhiteboardOps } from '@shared/whiteboard-ops'
+import { NOTE_COLORS } from '@shared/api/hub'
 import { artifactLink } from '@shared/artifact-links'
 
 const text = (t: string): CallToolResult => ({ content: [{ type: 'text', text: t }] })
@@ -19,6 +22,35 @@ async function run(fn: () => CallToolResult | Promise<CallToolResult>): Promise<
 
 function def<S extends z.ZodRawShape>(name: string, description: string, inputSchema: S, handler: (a: z.infer<z.ZodObject<S>>) => CallToolResult | Promise<CallToolResult>): CoordinatorToolDef {
   return { name, description, inputSchema, handler: (async (a: z.infer<z.ZodObject<S>>) => run(() => handler(a))) as CoordinatorToolDef['handler'] }
+}
+
+// Whiteboard: Elemente wie die Harness sie angibt (Lage optional, dann automatisch)
+const colorIn = z.enum(NOTE_COLORS as unknown as [string, ...string[]])
+const itemIn = z.object({
+  id: z.string().optional().describe('Eigene kurze ID (a-z, 0-9, -), nötig wenn Verbinder oder Kinder darauf zeigen; sonst automatisch'),
+  kind: z.enum(['note', 'heading', 'frame', 'shape', 'connector']).describe('note = Notizzettel, heading = große Überschrift, frame = Bereich mit Überschrift, der andere Elemente enthält, shape = Rechteck/Ellipse mit Text, connector = Pfeil von from nach to'),
+  text: z.string().optional().describe('Text der Notiz, Überschrift des Bereichs bzw. Beschriftung des Verbinders'),
+  color: colorIn.optional().describe('Notiz oder Bereich: Farbe aus der festen Palette'),
+  frame: z.string().optional().describe('ID des Bereichs, in den das Element kommt (Bereich in derselben Liste oder vorhanden)'),
+  from: z.string().optional().describe('Verbinder: ID des Startelements'),
+  to: z.string().optional().describe('Verbinder: ID des Zielelements'),
+  shape: z.enum(['rect', 'ellipse']).optional(),
+  x: z.number().optional().describe(`Nur wenn die Lage wichtig ist – sonst weglassen, dann ordnet ${PRODUCT_NAME} an`),
+  y: z.number().optional(),
+  width: z.number().optional(),
+  height: z.number().optional()
+})
+const layoutIn = z.enum(['grid', 'columns', 'row', 'tree']).describe('grid = Raster, columns = Spalten, row = Reihe, tree = Baum über die Verbinder (Wurzel oben)')
+const WHITEBOARD_RULE =
+  `${PRODUCT_NAME} stellt Zoomen, Verschieben, Suchen (⌘F) und Bearbeiten selbst bereit: keine eigene Zoom-, Such- oder Werkzeugleiste, keine Legende zur Bedienung und kein HTML – nur Inhalte als Elemente.`
+
+function whiteboardCall<T>(fn: () => T): T {
+  try {
+    return fn()
+  } catch (e) {
+    if (e instanceof WhiteboardError) throw new ToolError(e.message)
+    throw e
+  }
 }
 
 const size = { width: z.number().int().optional().describe('Breite in px (Standard 1440)'), height: z.number().int().optional().describe('Höhe in px (Standard 1024)') }
@@ -143,6 +175,59 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
       'Antwortet im Faden eines Kommentars (Rückfrage, Zwischenstand, Begründung). Der Nutzer sieht die Antwort am Pin. Zum Abschließen design_resolve_comment.',
       { artifact_id: z.string().min(1), comment_id: z.string().min(1), text: z.string().min(1) },
       async (a) => text(await replyDesignCommentForTool(scope.projectId, a.artifact_id, a.comment_id, a.text))
+    ),
+    def(
+      MCP_TOOL_NAMES.whiteboardCreate,
+      `Legt ein NEUES Whiteboard auf der Leinwand von ${PRODUCT_NAME} an: Notizzettel (mit Farbe), Überschriften, Bereiche mit Überschrift, Formen und Verbinder (Pfeile mit Beschriftung zwischen Elementen). Für Brainstorming, Übersichten, Abläufe, Mindmaps. ${WHITEBOARD_RULE} Lage weglassen: Kinder eines Bereichs (frame = seine ID) werden darin angeordnet, Bereiche nebeneinander, freie Elemente nach layout.`,
+      {
+        title: z.string().min(1),
+        items: z.array(itemIn).min(1).describe('Alle Elemente; Bereiche zuerst nennen, Verbinder nach den Elementen, die sie verbinden'),
+        layout: layoutIn.optional(),
+        columns: z.number().int().positive().max(12).optional()
+      },
+      (a) => {
+        const { notes } = whiteboardCall(() => applyWhiteboardOps([], { add: a.items as WhiteboardOps['add'], layout: a.layout, columns: a.columns }))
+        const art = createDesignForTool(scope, { title: a.title, boards: [], mode: 'whiteboard', notes })
+        return text(`Whiteboard angelegt: ${art.title} (${art.id}) mit ${notes.length} Elementen. Lesen mit whiteboard_read, ändern mit whiteboard_edit. ${linkHint(art)}`)
+      }
+    ),
+    def(
+      MCP_TOOL_NAMES.whiteboardRead,
+      'Liest ein Whiteboard als Liste: Bereiche mit ihrem Inhalt, freie Elemente, Verbinder – je mit ID, Art, Farbe, Text, Lage und Größe.',
+      { artifact_id: z.string().min(1), version: z.number().int().positive().optional() },
+      (a) => {
+        artifactOfProject(scope.projectId, a.artifact_id)
+        const v = readDesign(a.artifact_id, a.version)
+        if (v.manifest.mode !== 'whiteboard') throw new ToolError('Das ist kein Whiteboard – für Designs design_read')
+        return text(whiteboardReadText(v.title, v.artifactId, v.version, v.manifest.notes ?? []))
+      }
+    ),
+    def(
+      MCP_TOOL_NAMES.whiteboardEdit,
+      `Ändert ein Whiteboard (neue Version): add (neue Elemente wie bei whiteboard_create), update (nur genannte Felder; frame verschiebt in einen Bereich, null heraus; ein verschobener Bereich nimmt seinen Inhalt mit), remove (IDs; Verbinder daran fallen mit weg), arrange (vorhandene Elemente eines Bereichs oder genannte IDs neu anordnen). ${WHITEBOARD_RULE} Vorher whiteboard_read für die IDs.`,
+      {
+        artifact_id: z.string().min(1),
+        add: z.array(itemIn).optional(),
+        update: z
+          .array(itemIn.partial().extend({ id: z.string().min(1), frame: z.string().nullable().optional() }).omit({ kind: true }))
+          .optional(),
+        remove: z.array(z.string()).optional(),
+        layout: layoutIn.optional().describe('Anordnung der neuen Elemente ohne Lage'),
+        columns: z.number().int().positive().max(12).optional(),
+        arrange: z.object({ frame: z.string().optional(), ids: z.array(z.string()).optional(), layout: layoutIn, columns: z.number().int().positive().max(12).optional() }).optional(),
+        title: z.string().optional(),
+        note: z.string().optional().describe('Kurz: was sich geändert hat')
+      },
+      (a) => {
+        artifactOfProject(scope.projectId, a.artifact_id)
+        const v = readDesign(a.artifact_id)
+        if (v.manifest.mode !== 'whiteboard') throw new ToolError('Das ist kein Whiteboard – für Designs design_update')
+        const { notes, added } = whiteboardCall(() =>
+          applyWhiteboardOps(v.manifest.notes ?? [], { add: a.add as WhiteboardOps['add'], update: a.update as WhiteboardOps['update'], remove: a.remove, layout: a.layout, columns: a.columns, arrange: a.arrange })
+        )
+        const r = changeDesignForTool(scope, a.artifact_id, { notes, title: a.title }, a.note ?? 'Whiteboard geändert')
+        return text(`${r.text}${added.length ? ` Neue Elemente: ${added.join(', ')}.` : ''}`)
+      }
     )
   ]
 }

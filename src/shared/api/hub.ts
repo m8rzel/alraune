@@ -84,15 +84,27 @@ export interface DesignBoard {
   cover?: boolean
   /** Gruppe auf der Leinwand (⌘G): Boards und Elemente mit derselben Kennung werden zusammen gewählt und bewegt */
   cluster?: string
+  /**
+   * Nur in der Ansicht der App, nie gespeichert: die Seite hat Skripte oder Bedienelemente – beim Abspielen gehen Klicks,
+   * Tasten und Mausrad an sie, auch ohne „Prototyp“
+   */
+  scripted?: boolean
 }
 
 export type DesignShape = 'rect' | 'ellipse' | 'arrow'
 
-/** Freies Element auf der Leinwand: Notizzettel, Text, Form oder Stiftzeichnung */
+/** Feste Farben der Notizzettel und Bereiche (Whiteboard); fehlt = gelb */
+export type NoteColor = 'yellow' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'gray'
+export const NOTE_COLORS: readonly NoteColor[] = ['yellow', 'orange', 'green', 'blue', 'purple', 'pink', 'gray']
+
+/**
+ * Freies Element auf der Leinwand: Notizzettel, Text, Form, Stiftzeichnung, Bereich (Rahmen mit Überschrift) oder
+ * Verbinder (Linie von einem Element zum anderen, folgt beim Verschieben).
+ */
 export interface DesignNote {
   id: string
   group: string | null
-  kind: 'note' | 'heading' | 'shape' | 'drawing'
+  kind: 'note' | 'heading' | 'shape' | 'drawing' | 'frame' | 'connector'
   text: string
   x: number
   y: number
@@ -109,10 +121,18 @@ export interface DesignNote {
   stroke?: string
   /** Gruppe auf der Leinwand (⌘G), wie bei Boards */
   cluster?: string
+  /** Notizzettel und Bereiche: Farbe aus der festen Palette */
+  color?: NoteColor
+  /** Verbinder: ID des Start- und des Zielelements; text = Beschriftung */
+  from?: string
+  to?: string
 }
 
-/** canvas: Boards nebeneinander auf Leinwänden (App-Designs); slides: eins nach dem anderen (Folien) */
-export type DesignMode = 'canvas' | 'slides'
+/**
+ * canvas: Boards nebeneinander auf Leinwänden (App-Designs); slides: eins nach dem anderen (Folien);
+ * whiteboard: nur Notizen, Bereiche und Verbinder auf der Leinwand, ohne Boards
+ */
+export type DesignMode = 'canvas' | 'slides' | 'whiteboard'
 
 export interface DesignManifest {
   format: 'leitstand-design'

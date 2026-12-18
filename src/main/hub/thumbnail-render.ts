@@ -4,6 +4,7 @@
 // Netz sperrt die CSP des Artefakt-Schemas. Markdown und Code setzt die App selbst als HTML ohne Skripte. Dateien wie PDF,
 // Tabellen oder Code rendert die Schnellansicht von macOS (qlmanage). Ergebnis: PNG je Artefakt und Version im
 // Ordner thumbs, erzeugt beim ersten Anzeigen, eins nach dem anderen im Hintergrund.
+import { whiteboardHtml } from '@shared/whiteboard'
 import { BrowserWindow, nativeImage } from 'electron'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -74,6 +75,11 @@ async function renderTo(id: string, version: number, kind: string, path: string,
       changed = focus ? changedBoard(id, version) : null
     } catch {
       changed = null
+    }
+    // Whiteboard: keine Boards – die statische Ansicht aller Elemente (SVG, ohne Skripte)
+    if (v.manifest.mode === 'whiteboard' || !v.manifest.boards.length) {
+      if (!v.manifest.notes?.length) return false
+      return capture(`data:text/html;charset=utf-8,${encodeURIComponent(whiteboardHtml(v.title, v.manifest.notes))}`, 1280, 860, dest, false)
     }
     const b = v.manifest.boards.find((x) => x.id === changed) ?? v.manifest.boards.find((x) => x.cover) ?? v.manifest.boards[0]
     if (!b) return false

@@ -16,7 +16,7 @@ import { evaluateWithLevel } from '../permissions/levels'
 import { effectivePermissions, permissionContext, rememberPermission, rememberPermissionGlobal } from '../permissions/store'
 import { addVersionFromText, designDirOf, ensureVersions, listComments, readArtifactText, replyComment, resolveComment } from '../hub/library'
 import { changeDesign, designCommentsText, designFilesFor, designSummaryText, readBoardHtml, readDesign, writeDesignFiles } from '../hub/design'
-import type { DesignBoardInput, DesignChange, DesignMode } from '@shared/api/hub'
+import type { DesignBoardInput, DesignChange, DesignMode, DesignNote } from '@shared/api/hub'
 import { HARNESS_LABELS, INBOX_PROJECT_ID } from '@shared/types'
 import { artifactLink } from '@shared/artifact-links'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -419,7 +419,7 @@ export function listArtifactsText(projectId: string): string {
   return arts.map((a) => `${a.id} · ${a.title} · ${a.kind} · Version ${a.version}`).join('\n')
 }
 
-function artifactOfProject(projectId: string, artifactId: string): void {
+export function artifactOfProject(projectId: string, artifactId: string): void {
   const a = getRepo().getArtifact(artifactId)
   if (!a || a.projectId !== projectId) throw new ToolError(`Artefakt ${artifactId} gibt es in diesem Projekt nicht (artifact_list zeigt alle).`)
 }
@@ -480,9 +480,9 @@ const asTool = <T>(fn: () => T): T => {
 }
 
 /** Neues Design; Version 1 liegt wie alle späteren in einem eigenen v1-Ordner (Gerätewechsel nimmt ihn so mit). */
-export function createDesignForTool(scope: { projectId: string; threadId: string | null }, input: { title: string; boards: DesignBoardInput[]; mode?: DesignMode }): Artifact {
+export function createDesignForTool(scope: { projectId: string; threadId: string | null }, input: { title: string; boards: DesignBoardInput[]; mode?: DesignMode; notes?: DesignNote[] }): Artifact {
   return asTool(() => {
-    const { manifest, html } = designFilesFor(input.title, input.boards, input.mode)
+    const { manifest, html } = designFilesFor(input.title, input.boards, input.mode, input.notes)
     const repo = getRepo()
     const id = newId('art')
     const rel = join(scope.projectId, id, 'v1')

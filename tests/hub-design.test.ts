@@ -374,7 +374,7 @@ describe('Designs', () => {
     expect(listVersions(a.id)).toHaveLength(before)
     // mit anderen Änderungen zusammen bleibt es eine Version
     expect(changeDesign(a.id, { mode: 'slides', notes: [] }).view.version).toBe(v + 1)
-    expect(() => changeDesign(a.id, { mode: 'quer' as never })).toThrow(/canvas oder slides/)
+    expect(() => changeDesign(a.id, { mode: 'quer' as never })).toThrow(/canvas, slides oder whiteboard/)
     // geändertes Board je Version
     const n = changeDesign(a.id, { setHtml: [{ id: 'registrierung', html: page('NEU') }] }).view.version
     expect(changedBoard(a.id, n)).toBe('registrierung')

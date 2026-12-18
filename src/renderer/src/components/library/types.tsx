@@ -1,4 +1,5 @@
 // Bibliothek: Farbe und Symbol je inhaltlicher Art (wie die Kacheln „Etwas Neues erstellen“ bei claude.ai).
+import { PRODUCT_NAME } from '@shared/brand'
 import type { ComponentType, ReactNode } from 'react'
 import { ChartColumn, File, FileText, Globe, Image as ImageIcon, Palette, Plus, Presentation, Shapes, Sheet, type LucideProps } from 'lucide-react'
 import type { LibraryType } from '../../lib/library'
@@ -70,7 +71,7 @@ export const CREATE_TILES: CreateTile[] = [
     label: 'Design',
     color: TYPE_STYLE.design.color,
     icon: Palette,
-    instruction: 'Entwirf ein Oberflächen-Design mit mehreren Seiten mit design_create (ein Board je Seite, z. B. Startseite, Login, Unterseiten; Gruppen für Themenbereiche) für das, was in der Nachricht steht.',
+    instruction: `Entwirf ein Oberflächen-Design mit mehreren Seiten mit design_create (ein Board je Seite, z. B. Startseite, Login, Unterseiten; Gruppen für Themenbereiche) für das, was in der Nachricht steht. Zoomen, Verschieben und Abspielen stellt ${PRODUCT_NAME} – keine eigene Leinwand-Bedienung in den Boards.`,
     hint: 'Entwirft eine Oberfläche auf einer Leinwand: ein Board je Seite, z. B. Start, Login und Unterseiten, gruppiert nach Bereichen.',
     placeholder: 'Was soll entworfen werden?'
   },
@@ -89,8 +90,9 @@ export const CREATE_TILES: CreateTile[] = [
     color: '#A23B5E',
     icon: Shapes,
     beta: true,
-    instruction: 'Erstelle ein Whiteboard als HTML-Seite (verschiebbare Karten, Pfeile zwischen Karten) zu dem Thema in der Nachricht.',
-    hint: 'Legt ein Whiteboard an: Karten zum Verschieben, mit Pfeilen verbunden.',
+    instruction:
+      `Lege mit whiteboard_create ein Whiteboard zu dem Thema in der Nachricht an: Bereiche mit Überschrift für die Themen, darin Notizzettel (Farben für Kategorien), Verbinder mit Beschriftung für Zusammenhänge; Lage weglassen, ${PRODUCT_NAME} ordnet an. Kein HTML und keine eigene Zoom-, Such- oder Werkzeugleiste – Zoomen, Suchen und Bearbeiten stellt ${PRODUCT_NAME}.`,
+    hint: 'Legt ein Whiteboard auf der Leinwand an: Notizzettel, Bereiche und Verbinder, die du selbst verschieben und bearbeiten kannst.',
     placeholder: 'Was soll aufs Whiteboard?'
   },
   { id: 'custom', label: 'Eigenes erstellen', color: '#6E6E76', icon: Plus, instruction: '', hint: '', placeholder: '' }

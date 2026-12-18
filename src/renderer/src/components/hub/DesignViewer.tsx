@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { convertToWhiteboard } from '../../lib/htmlToWhiteboard'
 import { downloadMenuEntry } from './downloadMenu'
 import { overlayOpen } from '../../lib/keys'
-import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Trash2, ClipboardCopy, ClipboardPaste, Lock, Group, Image as ImageIcon } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Shapes, Trash2, ClipboardCopy, ClipboardPaste, Lock, Group, Image as ImageIcon } from 'lucide-react'
 import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
@@ -102,6 +103,9 @@ export function DesignViewer({
   const boards = view?.manifest.boards ?? []
   const notes = view?.manifest.notes ?? []
   const slides = view?.manifest.mode === 'slides'
+  /** Whiteboard: eine Leinwand ohne Boards, nur Notizen, Bereiche und Verbinder */
+  const whiteboard = view?.manifest.mode === 'whiteboard'
+  const [findRequest, setFindRequest] = useState(0)
   const groups = useMemo(() => designGroups(boards), [boards])
   const flat = groups.flatMap((g) => g.boards)
   const layout = useMemo(() => designLayout(boards), [boards])
@@ -182,6 +186,8 @@ export function DesignViewer({
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f' || open || playing !== null || overlayOpen()) return
       e.preventDefault()
       e.stopImmediatePropagation()
+      // Whiteboard: Suchfeld direkt auf der Leinwand, Treffer werden angesprungen
+      if (whiteboard) return setFindRequest((n) => n + 1)
       setSidebar(true)
       setSideTab('layers')
       requestAnimationFrame(() => {
@@ -434,7 +440,7 @@ export function DesignViewer({
   ]
 
   if (err) return <div className="m-auto px-6 text-center text-[13px] text-muted">{err}</div>
-  if (!view || !flat.length)
+  if (!view || (!flat.length && !whiteboard))
     return (
       <div className="m-auto">
         <Spinner />
@@ -468,7 +474,9 @@ export function DesignViewer({
   }
   // Im geöffneten Board gibt es kein Suchfeld: dort immer die ganze Liste
   const q = open ? '' : query
-  const visibleGroups = groups
+  // Whiteboard ohne Boards: eine Leinwand „Allgemein“, damit die Elemente in den Ebenen stehen
+  const layerGroups = whiteboard && !groups.length ? [{ group: null, boards: [] as DesignBoard[] }] : groups
+  const visibleGroups = layerGroups
     .map((g) => ({
       ...g,
       boards: g.boards.filter((b) => matches(q, b.name, b.id, g.group)),
@@ -477,7 +485,8 @@ export function DesignViewer({
     .filter((g) => g.boards.length || g.notes.some((n) => matches(q, n.text, layerName(n))))
   const boardsList = (
     <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
-      {visibleGroups.length === 0 && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">Keine Ebene passt zu „{q.trim()}“.</p>}
+      {whiteboard && !pageNotes.length && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">Noch keine Elemente.</p>}
+      {visibleGroups.length === 0 && !(whiteboard && !pageNotes.length) && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">Keine Ebene passt zu „{q.trim()}“.</p>}
       {visibleGroups.map((g) => (
         <div key={pageKey(g.group)} className="mb-1.5">
           {g.group && <div className="truncate px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-faint uppercase">{g.group}</div>}
@@ -552,7 +561,7 @@ export function DesignViewer({
   )
   const trailing = (
     <>
-    {!slides && (
+    {!slides && !whiteboard && (
       <IconButton label="Abspielen (⌘↩)" onClick={playFrom}>
         <Play size={15} />
       </IconButton>
@@ -562,23 +571,41 @@ export function DesignViewer({
       placement="bottom-end"
       width={230}
       className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink"
-      items={[
-        { kind: 'label', label: 'Darstellung' },
-        { id: 'canvas', label: 'Leinwand', description: 'Boards einer Gruppe nebeneinander', icon: <LayoutGrid size={14} />, checked: !slides, disabled: !view.current, onSelect: () => slides && void change({ mode: 'canvas' }, 'Als Leinwand') },
-        { id: 'slides', label: 'Folien', description: 'Eins nach dem anderen, präsentierbar', icon: <Presentation size={14} />, checked: slides, disabled: !view.current, onSelect: () => !slides && void change({ mode: 'slides' }, 'Als Folien') },
-        { kind: 'separator' },
-        { id: 'resolved', label: 'Erledigte Kommentare zeigen', icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
-        { kind: 'separator' },
-        downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: !view.draft }, view.current ? undefined : view.version)!,
-        { kind: 'separator' },
-        { id: 'add', label: 'Board hinzufügen …', icon: <Plus size={14} />, disabled: !view.current, onSelect: () => setDialog({ kind: 'add' }) }
-      ]}
+      items={
+        whiteboard
+          ? [downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: !view.draft }, view.current ? undefined : view.version)!]
+          : [
+              { kind: 'label', label: 'Darstellung' },
+              { id: 'canvas', label: 'Leinwand', description: 'Boards einer Gruppe nebeneinander', icon: <LayoutGrid size={14} />, checked: !slides, disabled: !view.current, onSelect: () => slides && void change({ mode: 'canvas' }, 'Als Leinwand') },
+              { id: 'slides', label: 'Folien', description: 'Eins nach dem anderen, präsentierbar', icon: <Presentation size={14} />, checked: slides, disabled: !view.current, onSelect: () => !slides && void change({ mode: 'slides' }, 'Als Folien') },
+              { kind: 'separator' },
+              { id: 'resolved', label: 'Erledigte Kommentare zeigen', icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
+              { kind: 'separator' },
+              downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: !view.draft }, view.current ? undefined : view.version)!,
+              { kind: 'separator' },
+              { id: 'add', label: 'Board hinzufügen …', icon: <Plus size={14} />, disabled: !view.current, onSelect: () => setDialog({ kind: 'add' }) },
+              // Nur für eine einzelne Seite (z. B. ein als HTML gebautes Whiteboard), nicht für mehrseitige App-Designs
+              ...(view.draft || view.manifest.boards.length === 1 ? [{
+                id: 'to-whiteboard',
+                label: 'In Whiteboard umwandeln',
+                description: 'Karten und Abschnitte der Seite als Notizen und Bereiche; die Seite bleibt in den früheren Versionen',
+                icon: <Shapes size={14} />,
+                disabled: !view.current,
+                onSelect: () =>
+                  void convertToWhiteboard(view).then((r) => {
+                    if (!r.view) return toast.info(r.reason ?? 'Nicht umgewandelt')
+                    setView(r.view)
+                    toast.success('In ein Whiteboard umgewandelt')
+                  })
+              }] : [])
+            ]
+      }
     >
       <MoreHorizontal size={15} />
     </MenuButton>
     </>
   )
-  const pagePicker = slides ? (
+  const pagePicker = slides || whiteboard ? (
     <span className="truncate px-1 text-[13px] font-medium text-ink">{view.title}</span>
   ) : (
     <MenuButton
@@ -610,11 +637,11 @@ export function DesignViewer({
           />
           <div className="flex h-8 flex-none items-center pr-1.5 pl-3 text-[11.5px] text-faint">
             <span className="flex-1 truncate">
-              {slides ? 'Folien' : 'Boards'} · {boards.length}
+              {whiteboard ? `Elemente · ${pageNotes.length}` : `${slides ? 'Folien' : 'Boards'} · ${boards.length}`}
               {busy && ' · speichert …'}
               {!view.current && ` · v${view.version}, nur ansehen`}
             </span>
-            {view.current && (
+            {view.current && !whiteboard && (
               <IconButton label="Board hinzufügen" onClick={() => setDialog({ kind: 'add' })}>
                 <Plus size={14} />
               </IconButton>
@@ -679,8 +706,10 @@ export function DesignViewer({
           notes={pageNotes}
           selected={sel}
           focus={focus}
-          onAddBoard={view.current ? () => setDialog({ kind: 'add' }) : undefined}
-          onDrawBoard={view.current ? drawBoard : undefined}
+          whiteboard={whiteboard}
+          findRequest={findRequest}
+          onAddBoard={view.current && !whiteboard ? () => setDialog({ kind: 'add' }) : undefined}
+          onDrawBoard={view.current && !whiteboard ? drawBoard : undefined}
           onCluster={view.current ? cluster : undefined}
           leading={<>{sidebarToggle}{pagePicker}</>}
           trailing={trailing}
