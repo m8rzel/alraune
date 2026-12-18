@@ -5,6 +5,7 @@ import { ChevronDown, Download, Plus, Puzzle, RefreshCw, Search, Store, Triangle
 import { pluginCommandKinds, pluginRunsCommands, type MarketplaceChanges, type MarketplaceCheck, type MarketplaceEntry, type MarketplaceView, type PluginView as Plugin } from '@shared/api/hub'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
+import { AddSourceDialog, sourceCounts } from '../components/hub/SourcesSection'
 import { HarnessLogo } from '../components/HarnessLogo'
 import { MenuButton } from '../components/Menu'
 import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch } from '../components/ui'
@@ -15,7 +16,7 @@ import { toast } from '../lib/toast'
 import { PRODUCT_NAME } from '@shared/brand'
 
 type Tab = 'installed' | 'discover' | 'marketplaces'
-const TAB_LABELS: Record<Tab, string> = { installed: 'Installiert', discover: 'Entdecken', marketplaces: 'Marktplätze' }
+const TAB_LABELS: Record<Tab, string> = { installed: 'Installiert', discover: 'Entdecken', marketplaces: 'Quellen' }
 
 const chip = 'rounded-md bg-hover px-1.5 text-[11px] text-text2'
 
@@ -105,38 +106,6 @@ function ImportClaudeDialog({ onClose, onDone }: { onClose: () => void; onDone: 
         {p.map((c) => row(`p-${c.id}`, sp.has(c.id), c.exists || !!c.problem, () => flip(sp, c.id, setSelP), c.id, c.description, c.problem, c.exists))}
         {markets.data && plugins.data && m.length + p.length === 0 && <span className="text-[13px] text-muted">In Claude Code sind keine Plugins oder Marktplätze eingerichtet.</span>}
       </div>
-    </Modal>
-  )
-}
-
-function AddMarketplaceDialog({ onClose, onDone }: { onClose: () => void; onDone: (m: MarketplaceView) => void }) {
-  const [input, setInput] = useState('')
-  const [busy, setBusy] = useState(false)
-  const add = async () => {
-    setBusy(true)
-    const r = await act('hub.marketplaces.add', input)
-    setBusy(false)
-    if (r) onDone(r)
-  }
-  return (
-    <Modal
-      title="Marktplatz hinzufügen"
-      onClose={onClose}
-      width={520}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Abbrechen
-          </Button>
-          <Button variant="primary" disabled={busy || !input.trim()} onClick={() => void add()}>
-            {busy ? <Spinner /> : null} Hinzufügen
-          </Button>
-        </>
-      }
-    >
-      <Field label="GitHub-Repo oder Git-Adresse" hint="z. B. anthropics/claude-plugins-official, eine https- oder SSH-Adresse (git@…). Private Repos gehen über deine Git-Anmeldung (z. B. gh auth login oder SSH-Schlüssel).">
-        <input autoFocus className={inputCls} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && input.trim() && void add()} placeholder="besitzer/repo" />
-      </Field>
     </Modal>
   )
 }
@@ -397,7 +366,7 @@ export function PluginsView() {
               <Download size={14} /> Aus Claude Code übernehmen
             </Button>
             <Button variant="primary" onClick={() => setAdding(true)}>
-              <Plus size={14} /> Marktplatz hinzufügen
+              <Plus size={14} /> Quelle hinzufügen
             </Button>
           </div>
           <p className="m-0 -mt-2 text-[13px] leading-normal text-muted">
@@ -484,13 +453,13 @@ export function PluginsView() {
             </>
           )}
 
-          {tab === 'discover' && <Discover key={markets.data?.map((m) => m.name).join()} markets={markets.data ?? []} installedPlugins={items} onInstalled={list.reload} onMarketAdded={markets.reload} />}
+          {tab === 'discover' && <Discover key={markets.data?.map((m) => m.name).join()} markets={(markets.data ?? []).filter((m) => m.plugins > 0 || m.missing)} installedPlugins={items} onInstalled={list.reload} onMarketAdded={markets.reload} />}
 
           {tab === 'marketplaces' && (
             <div className="-mt-2 flex flex-col">
               {markets.data && markets.data.length === 0 && (
-                <Empty title="Noch kein Marktplatz" icon={<Store size={18} />}>
-                  Übernimm die Marktplätze aus Claude Code oder füge einen per GitHub-Repo hinzu.
+                <Empty title="Noch keine Quelle" icon={<Store size={18} />}>
+                  Übernimm die Marktplätze aus Claude Code oder füge eine Quelle per GitHub-Repo hinzu – mit Plugins, Skills oder Connectors.
                 </Empty>
               )}
               {(markets.data ?? []).map((m) => (
@@ -503,7 +472,7 @@ export function PluginsView() {
                     </div>
                     {m.description && <span className="line-clamp-2 text-xs text-muted">{m.description}</span>}
                     <span className="truncate text-xs text-muted">
-                      {m.source} · {m.plugins} Plugins
+                      {m.source} · {sourceCounts(m)}
                     </span>
                     {m.check && <CheckResult check={m.check} />}
                   </div>
@@ -538,13 +507,13 @@ export function PluginsView() {
         />
       )}
       {adding && (
-        <AddMarketplaceDialog
+        <AddSourceDialog
           onClose={() => setAdding(false)}
           onDone={(m) => {
             setAdding(false)
             markets.reload()
-            setTab('discover')
-            toast.success(`„${m.name}“ hinzugefügt · ${m.plugins} Plugins`)
+            if (m.plugins > 0) setTab('discover')
+            toast.success(`„${m.name}“ hinzugefügt · ${sourceCounts(m)}`)
           }}
         />
       )}

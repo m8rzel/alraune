@@ -338,6 +338,22 @@ export function importSkills(paths: string[], home = homedir()): { imported: Ski
   return { imported: done, failed }
 }
 
+/** Skill aus einem fertigen Ordner übernehmen (z. B. aus einer Quelle). Verknüpfungen und .git bleiben draußen. */
+export function addSkillFromDir(from: string, name: string, description: string, source: string, copy: (from: string, to: string) => void): SkillView {
+  if (!SKILL_NAME_RE.test(name)) throw new Error(`„${name}“ ist kein gültiger Skill-Name`)
+  if (db().prepare('SELECT 1 FROM hub_skills WHERE name = ?').get(name) || existsSync(skillDir(name))) throw new Error(`Es gibt schon einen Skill „${name}“`)
+  mkdirSync(skillsRoot(), { recursive: true })
+  try {
+    copy(from, skillDir(name))
+  } catch (e) {
+    rmSync(skillDir(name), { recursive: true, force: true })
+    throw e
+  }
+  const now = nowIso()
+  db().prepare('INSERT INTO hub_skills (name, description, source, enabled, off_harnesses, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)').run(name, description, source, '[]', now, now)
+  return toView(row(name))
+}
+
 // ---------- Auswahl im Plus-Menü (wie Connectors) ----------
 
 const offKey = (pick: ConnectorPick): string =>

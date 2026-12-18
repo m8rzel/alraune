@@ -12,6 +12,7 @@ import { Checkbox, confirmDialog } from '../components/controls'
 import { act, invoke, useApi } from '../lib/api'
 import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
+import { SourcesSection } from '../components/hub/SourcesSection'
 import { PRODUCT_NAME } from '@shared/brand'
 
 
@@ -232,6 +233,7 @@ export function SkillsView() {
               )
             })}
           </div>
+          <SourcesSection kind="skills" onInstalled={list.reload} />
         </div>
       </div>
       {importing && (

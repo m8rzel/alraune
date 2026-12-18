@@ -14,6 +14,7 @@ import { ProjectConnectors } from '../components/project/ProjectIntegrations'
 import { cx, relTime } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Checkbox, confirmDialog, Radio, RadioGroup, Select } from '../components/controls'
+import { SourcesSection } from '../components/hub/SourcesSection'
 import { PRODUCT_NAME } from '@shared/brand'
 
 interface EntryDraft {
@@ -639,6 +640,7 @@ export function ConnectorsView() {
               <ProjectConnectors key={list.data?.map((c) => `${c.id}:${c.enabled}:${c.scope}:${c.onlyIn.join('|')}:${c.offIn.join('|')}`).join()} projectId={INBOX_PROJECT_ID} hideManage onChanged={list.reload} />
             </section>
           )}
+          <SourcesSection kind="connectors" onInstalled={list.reload} />
         </div>
       </div>
       {catalog && (

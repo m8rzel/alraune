@@ -28,6 +28,9 @@ import {
 } from './connectors'
 import {
   addMarketplace,
+  addPreviewedSource,
+  discardPreview,
+  previewSource,
   checkMarketplace,
   importClaudeMarketplaces,
   importClaudePlugins,
@@ -47,6 +50,7 @@ import {
   updateMarketplace,
   updatePlugin
 } from './plugins'
+import { installSourceConnector, installSourceSkill, listSourceConnectors, listSourceSkills } from './sources'
 import { deleteSkill, getSkill, importSkills, listSkills, saveSkill, scanSkillSources, setSkillEnabled, setSkillInPick, setSkillOffHarnesses, skillsForPick } from './skills'
 import { addDocComment, createDoc, deleteDoc, moveDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
@@ -275,6 +279,13 @@ export function registerHubIpc(): void {
   handle('hub.plugins.setForPick', (pick, id, on) => setPluginInPick(pick, id, on))
   handle('hub.marketplaces.list', () => listMarketplaces())
   handle('hub.marketplaces.add', (input) => addMarketplace(input))
+  handle('hub.sources.preview', (input) => previewSource(input))
+  handle('hub.sources.add', (token) => addPreviewedSource(token))
+  handle('hub.sources.discard', (token) => discardPreview(token))
+  handle('hub.sources.skills', () => listSourceSkills())
+  handle('hub.sources.installSkill', (source, name) => installSourceSkill(source, name))
+  handle('hub.sources.connectors', () => listSourceConnectors())
+  handle('hub.sources.installConnector', (source, name) => installSourceConnector(source, name))
   handle('hub.marketplaces.update', (name) => updateMarketplace(name))
   handle('hub.marketplaces.remove', (name) => removeMarketplace(name))
   handle('hub.marketplaces.check', (name) => checkMarketplace(name))

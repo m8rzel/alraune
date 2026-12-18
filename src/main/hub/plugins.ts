@@ -5,7 +5,7 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { createReadStream, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createGunzip } from 'node:zlib'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import {
@@ -20,7 +20,8 @@ import {
   type PluginCandidate,
   type PluginComponents,
   type PluginPickItem,
-  type PluginView
+  type PluginView,
+  type SourcePreview
 } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { getCtx, getRepo } from '../context'
@@ -28,6 +29,7 @@ import { nowIso } from '../db/db'
 import { emitUi } from '../bus'
 import { childPathEnv, findBinary } from '../harness/util'
 import { parseSkillMd, type SkillRef } from './skills'
+import { hasSourceContent, sourceConnectors, sourceSkills } from './source-contents'
 
 const db = () => getRepo().db
 /** Namen von Marktplätzen und Plugins: werden zu Ordnernamen, also streng. */
@@ -71,7 +73,7 @@ type PluginSource = Source | ExtraSource
 
 const marketsRoot = () => join(getCtx().dataDir, 'marketplaces')
 const pluginsRoot = () => join(getCtx().dataDir, 'plugins')
-const marketDir = (name: string) => join(marketsRoot(), name)
+export const marketDir = (name: string) => join(marketsRoot(), name)
 export const pluginDir = (marketplace: string, name: string) => join(pluginsRoot(), marketplace, name)
 const trashDir = () => join(getCtx().dataDir, 'plugins-entfernt')
 
@@ -356,7 +358,7 @@ async function fetchExtra(src: ExtraSource, confirmedCommand?: string): Promise<
 }
 
 /** Kopiert ohne .git und ohne Verknüpfungen: fremde Repos dürfen nicht über Links auf andere Ordner zeigen. */
-function copyTree(from: string, to: string): void {
+export function copyTree(from: string, to: string): void {
   mkdirSync(dirname(to), { recursive: true })
   cpSync(from, to, {
     recursive: true,
@@ -437,17 +439,36 @@ function readMarketplace(dir: string): { name: string; description: string; plug
   return { name, description: str(m.description) ?? str(meta.description) ?? '', plugins }
 }
 
+const sourceText = (src: Source) => (src.source === 'github' ? src.repo : src.source === 'local' ? 'lokal' : src.url)
+
+/** Alles, was eine Quelle anbietet, als vergleichbare Liste (für „Prüfen“): Plugins, Skills, Connectors. */
+function sourceItems(dir: string, m = readMarketplace(dir)): Record<string, unknown>[] {
+  return [
+    ...(m?.plugins ?? []),
+    ...sourceSkills(dir).map((x) => ({ name: `Skill ${x.name}`, description: x.description })),
+    ...sourceConnectors(dir).map((x) => ({ name: `Connector ${x.name}`, description: x.description, source: { url: x.url, command: x.command, args: x.args } }))
+  ]
+}
+
+/** Name einer Quelle ohne marketplace.json: Repo-Name aus der Adresse. */
+function sourceNameOf(src: Source): string | null {
+  const base = (src.source === 'github' ? src.repo : src.source === 'url' ? src.url : '').replace(/\.git$/, '').split(/[/:]/).pop() ?? ''
+  return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(base) ? base : null
+}
+
 function marketView(r: MarketRow): MarketplaceView {
   const m = readMarketplace(marketDir(r.name))
   const src = JSON.parse(r.source) as Source
   return {
     name: r.name,
     description: m?.description ?? '',
-    source: src.source === 'github' ? src.repo : src.source === 'local' ? 'lokal' : src.url,
+    source: sourceText(src),
     canUpdate: src.source !== 'local' || (r.origin === 'aus Claude Code' && claudeGitSourceFor(r.name) !== null),
     origin: r.origin,
     plugins: m?.plugins.length ?? 0,
-    missing: !m,
+    skills: sourceSkills(marketDir(r.name)).length,
+    connectors: sourceConnectors(marketDir(r.name)).length,
+    missing: !m && !hasSourceContent(marketDir(r.name)),
     updatedAt: r.updated_at,
     autoCheck: autoCheckable(src),
     check: checks.get(r.name) ?? null
@@ -469,9 +490,19 @@ export function parseMarketplaceInput(input: string): Source {
   throw new Error('Bitte „besitzer/repo“ (GitHub), eine https-Adresse oder eine SSH-Adresse (git@…) eines Git-Repos angeben')
 }
 
-function storeMarketplace(fromDir: string, src: Source, origin: string, replace = false): MarketplaceView {
-  const m = readMarketplace(fromDir)
-  if (!m) throw new Error('Kein Marktplatz: .claude-plugin/marketplace.json fehlt oder ist ungültig')
+/** Name der Quelle im Verzeichnis: aus marketplace.json, sonst aus der Adresse – wenn sie überhaupt etwas anbietet. */
+function nameIn(dir: string, src: Source): string {
+  const m = readMarketplace(dir)
+  if (m) return m.name
+  if (!hasSourceContent(dir)) throw new Error('Weder Plugins (.claude-plugin/marketplace.json) noch Skills (skills/<name>/SKILL.md) noch Connectors (.mcp.json) gefunden')
+  const n = sourceNameOf(src)
+  if (!n) throw new Error('Aus der Adresse lässt sich kein Name ableiten – bitte eine .claude-plugin/marketplace.json mit „name“ anlegen')
+  return n
+}
+
+function storeMarketplace(fromDir: string, src: Source, origin: string, replace = false, keepName?: string): MarketplaceView {
+  const m = { name: keepName ?? nameIn(fromDir, src) }
+  if (keepName && !readMarketplace(fromDir) && !hasSourceContent(fromDir)) throw new Error('Die Quelle bietet nichts mehr an')
   const exists = db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(m.name)
   checkMarketName(m.name, src, replace && exists ? m.name : null)
   const target = marketDir(m.name)
@@ -498,6 +529,67 @@ export async function addMarketplace(input: string): Promise<MarketplaceView> {
     return storeMarketplace(repo, src, 'hinzugefügt')
   } finally {
     rmSync(dirname(repo), { recursive: true, force: true })
+  }
+}
+
+// ---------- Quellen: erst Vorschau, dann Hinzufügen ----------
+
+const previews = new Map<string, { dir: string; src: Source; at: number }>()
+
+function dropPreview(token: string): void {
+  const p = previews.get(token)
+  if (p) rmSync(dirname(p.dir), { recursive: true, force: true })
+  previews.delete(token)
+}
+process.on('exit', () => {
+  for (const t of [...previews.keys()]) dropPreview(t)
+})
+
+/** Holt die Quelle in einen Temp-Ordner und zeigt, was drin ist. Hinzugefügt wird erst mit addPreviewedSource. */
+export async function previewSource(input: string): Promise<SourcePreview> {
+  const src = parseMarketplaceInput(input)
+  const repo = await fetchSource(src, true)
+  try {
+    const name = nameIn(repo, src)
+    checkMarketName(name, src, null)
+    const m = readMarketplace(repo)
+    const token = randomUUID()
+    previews.set(token, { dir: repo, src, at: Date.now() })
+    setTimeout(() => dropPreview(token), FETCHED_TTL_MS).unref?.()
+    return {
+      token,
+      name,
+      description: m?.description ?? '',
+      source: sourceText(src),
+      plugins: (m?.plugins ?? []).flatMap((p) => (str(p.name) ? [{ name: str(p.name)!, description: (str(p.description) ?? '').slice(0, 300) }] : [])),
+      skills: sourceSkills(repo),
+      connectors: sourceConnectors(repo)
+    }
+  } catch (e) {
+    rmSync(dirname(repo), { recursive: true, force: true })
+    throw e
+  }
+}
+
+/** Vorschau verwerfen (Dialog geschlossen oder Adresse geändert). */
+export function discardPreview(token: string): void {
+  dropPreview(token)
+}
+
+/** Fügt genau den Stand hinzu, der in der Vorschau gezeigt wurde. */
+export function addPreviewedSource(token: string): MarketplaceView {
+  const p = previews.get(token)
+  if (!p || Date.now() - p.at > FETCHED_TTL_MS) {
+    dropPreview(token)
+    throw new Error('Vorschau abgelaufen – bitte noch einmal ansehen')
+  }
+  previews.delete(token)
+  try {
+    const v = storeMarketplace(p.dir, p.src, 'hinzugefügt')
+    emitUi({ type: 'marketplaces.updated' })
+    return v
+  } finally {
+    rmSync(dirname(p.dir), { recursive: true, force: true })
   }
 }
 
@@ -576,14 +668,16 @@ export async function checkMarketplace(name: string, home = homedir()): Promise<
   try {
     const src = updateSource(r, home)
     const repo = await fetchSource(src, true)
-    const next = readMarketplace(repo)
-    if (!next) {
+    let nextName: string
+    try {
+      nextName = nameIn(repo, src)
+    } catch (e) {
       rmSync(dirname(repo), { recursive: true, force: true })
-      throw new Error('Im Repo fehlt .claude-plugin/marketplace.json')
+      throw e
     }
-    if (next.name !== name) {
+    if (nextName !== name && readMarketplace(repo)) {
       rmSync(dirname(repo), { recursive: true, force: true })
-      throw new Error(`Das Repo heißt jetzt „${next.name}“ – bitte neu hinzufügen`)
+      throw new Error(`Das Repo heißt jetzt „${nextName}“ – bitte neu hinzufügen`)
     }
     // während des Holens entfernt? Dann nichts merken
     if (!db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) {
@@ -591,7 +685,7 @@ export async function checkMarketplace(name: string, home = homedir()): Promise<
       throw new Error('Marktplatz nicht gefunden')
     }
     keepFetched(name, repo, JSON.stringify(src))
-    result = { at: nowIso(), changes: diffCatalog(readMarketplace(marketDir(name))?.plugins ?? [], next.plugins), error: null }
+    result = { at: nowIso(), changes: diffCatalog(sourceItems(marketDir(name)), sourceItems(repo)), error: null }
   } catch (e) {
     // ein älterer geholter Stand darf nach einer gescheiterten Prüfung nicht mehr übernommen werden
     dropFetched(name)
@@ -616,7 +710,7 @@ export async function updateMarketplace(name: string, home = homedir()): Promise
   try {
     const m = readMarketplace(repo)
     if (m && m.name !== name) throw new Error(`Das Repo heißt jetzt „${m.name}“ – bitte neu hinzufügen`)
-    const v = storeMarketplace(repo, src, r.origin, true)
+    const v = storeMarketplace(repo, src, r.origin, true, m ? undefined : name)
     checks.set(name, { at: nowIso(), changes: { added: [], removed: [], changed: [] }, error: null })
     emitUi({ type: 'marketplaces.updated' })
     return { ...v, check: checks.get(name)! }
@@ -748,7 +842,11 @@ function pinOf(src: PluginSource | null): string | null {
 export function marketplaceCatalog(name: string): MarketplaceEntry[] {
   checkName(name, 'Marktplatz')
   const m = readMarketplace(marketDir(name))
-  if (!m) throw new Error('Marktplatz nicht gefunden')
+  if (!m) {
+    // Quelle nur mit Skills/Connectors: keine Plugins
+    if (db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) return []
+    throw new Error('Marktplatz nicht gefunden')
+  }
   const installedRows = db().prepare('SELECT name, version, source FROM hub_plugins WHERE marketplace = ?').all(name) as { name: string; version: string | null; source: string }[]
   const installed = new Set(installedRows.map((r) => r.name))
   const installedVersion = new Map(installedRows.map((r) => [r.name, r.version]))

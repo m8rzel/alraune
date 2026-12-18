@@ -585,6 +585,41 @@ export interface MarketplaceCheck {
   error: string | null
 }
 
+/** Skill in einer Quelle (skills/<name>/SKILL.md). */
+export interface SourceSkillDef {
+  name: string
+  description: string
+}
+/** Connector in einer Quelle (.mcp.json). Platzhalter wie ${TOKEN} kommen als value null an. */
+export interface SourceConnectorDef {
+  name: string
+  description: string
+  transport: 'http' | 'stdio' | 'sse'
+  url: string | null
+  command: string | null
+  args: string[]
+  headers: { key: string; value: string | null }[]
+  env: { key: string; value: string | null }[]
+}
+/** Vorschau vor dem Hinzufügen einer Quelle; token gilt 15 min. */
+export interface SourcePreview {
+  token: string
+  name: string
+  description: string
+  source: string
+  plugins: { name: string; description: string }[]
+  skills: SourceSkillDef[]
+  connectors: SourceConnectorDef[]
+}
+export interface SourceSkill extends SourceSkillDef {
+  source: string
+  installed: boolean
+}
+export interface SourceConnector extends SourceConnectorDef {
+  source: string
+  installed: boolean
+}
+
 export interface MarketplaceView {
   name: string
   description: string
@@ -593,6 +628,9 @@ export interface MarketplaceView {
   canUpdate: boolean
   origin: string
   plugins: number
+  /** Skills (skills/<name>/SKILL.md) und Connectors (.mcp.json) in der Quelle */
+  skills: number
+  connectors: number
   missing: boolean
   updatedAt: string
   /** im Hintergrund prüfbar (https-Quelle); SSH-Quellen nur auf Klick, damit kein Schlüssel-Dialog von selbst aufgeht */
@@ -964,6 +1002,13 @@ export interface HubApi {
   'hub.marketplaces.list': () => MarketplaceView[]
   /** „besitzer/repo“ oder https-Adresse; holt das Repo (öffentlich, ohne Anmeldung). */
   'hub.marketplaces.add': (input: string) => MarketplaceView
+  'hub.sources.preview': (input: string) => SourcePreview
+  'hub.sources.add': (token: string) => MarketplaceView
+  'hub.sources.discard': (token: string) => void
+  'hub.sources.skills': () => SourceSkill[]
+  'hub.sources.installSkill': (source: string, name: string) => SkillView
+  'hub.sources.connectors': () => SourceConnector[]
+  'hub.sources.installConnector': (source: string, name: string) => { connector: ConnectorView; missing: string[] }
   'hub.marketplaces.update': (name: string) => MarketplaceView
   'hub.marketplaces.remove': (name: string) => void
   /** Holt die Quelle und zeigt, was sich am Katalog ändern würde (nichts wird übernommen). */
