@@ -117,7 +117,7 @@ export function HomeView() {
     <main className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
       <div className="drag h-[48px] flex-none" />
       <div className="flex flex-1 flex-col items-center justify-center gap-[22px] px-6 pt-4 pb-16">
-        <h1 className="m-0 flex items-center gap-3.5 font-serif text-[40px] font-normal tracking-[-0.01em]">
+        <h1 className="title-40 flex items-center gap-3.5">
           <BrandMark size={38} className="text-ink" />
           {greeting()}
           {firstName ? `, ${firstName}` : ''}
@@ -191,7 +191,7 @@ export function HomeView() {
                   <ArtifactThumb kind={a.kind} />
                   <span className="flex items-center gap-1.5 px-2.5 py-[9px] text-[13px]">
                     <span className="min-w-0 flex-1 truncate">{a.title}</span>
-                    <span className="text-xs text-faint">{agoShort(a.createdAt)}</span>
+                    <span className="label-mono text-xs text-faint">{agoShort(a.createdAt)}</span>
                   </span>
                 </button>
               ))}

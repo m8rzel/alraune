@@ -18,6 +18,9 @@ asarUnpack:
 extraResources:
   - from: build/native/leitstand-dictation
     to: bin/leitstand-dictation
+  # Lizenztexte der eingebetteten Schriften (SIL OFL 1.1 verlangt sie bei der Weitergabe)
+  - from: build/licenses
+    to: licenses
 # Die nativen Module sind schon für Electron gebaut (postinstall: electron-rebuild).
 npmRebuild: false
 mac:

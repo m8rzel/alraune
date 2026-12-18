@@ -18,7 +18,7 @@ export const TYPE_STYLE: Record<LibraryType, TypeStyle> = {
   data: { color: '#D0473B', icon: ChartColumn },
   image: { color: '#1F8A8A', icon: ImageIcon },
   link: { color: '#5D6B82', icon: Globe },
-  other: { color: '#76746E', icon: File }
+  other: { color: '#76767E', icon: File }
 }
 
 /** Kacheln „Etwas Neues erstellen“: Art, Farbe, Symbol und Entwurf für die Startseite. */
@@ -92,7 +92,7 @@ export const CREATE_TILES: CreateTile[] = [
     hint: 'Legt ein Whiteboard an: Karten zum Verschieben, mit Pfeilen verbunden.',
     placeholder: 'Was soll aufs Whiteboard?'
   },
-  { id: 'custom', label: 'Eigenes erstellen', color: '#6E6C66', icon: Plus, instruction: '', hint: '', placeholder: '' }
+  { id: 'custom', label: 'Eigenes erstellen', color: '#6E6E76', icon: Plus, instruction: '', hint: '', placeholder: '' }
 ]
 
 /** Kleines Typ-Symbol in Typfarbe (Listen, Seitenleiste, Menüs). */

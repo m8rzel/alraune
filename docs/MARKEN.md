@@ -67,10 +67,49 @@ Claude- oder Anthropic-Logo wird nicht als App-Identität verwendet.
 
 ### Wortmarke
 
-„Konrad“ in **Inter Tight**, Schnitt 600, Laufweite −1 bei 40 px (−0,025 em), lokal eingebettet über
-`@fontsource-variable/inter-tight` (kein Laden aus dem Netz; CSS-Variable `--font-brand`). Lockup:
+„Konrad“ in **Space Grotesk**, Schnitt 600, Laufweite −2,5 %, lokal eingebettet über
+`@fontsource-variable/space-grotesk` (kein Laden aus dem Netz; CSS-Variable `--font-brand`). Lockup:
 Zeichen links, etwa 1,15 × Schriftgröße hoch, Abstand ein Drittel der Schriftgröße (`BrandLockup`).
 Seitenleiste, Einrichtung und Über-Dialog nutzen das Lockup; Startseite und Chat das Zeichen allein.
+
+### Schriften
+
+Alle Schriften liegen lokal im Paket (Fontsource, als woff2 in `out/renderer` gebündelt), nichts wird zur
+Laufzeit geladen. Alle stehen unter der **SIL Open Font License 1.1**; die Lizenztexte liegen in
+`build/licenses/fonts/` und gehen über `extraResources` als `Contents/Resources/licenses/fonts/` mit in die App.
+
+| Rolle | Schrift | Paket | CSS-Variable / Klasse |
+|---|---|---|---|
+| Überschriften | Space Grotesk 500, Laufweite −2 bis −3 %, Stufen 64/40/28/20 | `@fontsource-variable/space-grotesk` | `--font-display`, `.title-64/40/28/20` |
+| Wortmarke | Space Grotesk 600 | (dieselbe) | `--font-brand` |
+| Oberfläche, Fließtext | Inter 400/500, 14–15 px | `@fontsource-variable/inter` | `--font-sans` |
+| Harness-Namen, kurze Labels, Zeitstempel | Space Mono | `@fontsource/space-mono` | `--font-label`, `.label-mono` |
+| Codeblöcke, Terminal | JetBrains Mono | `@fontsource-variable/jetbrains-mono` | `--font-mono` |
+
+Newsreader und Inter Tight sind entfernt.
+
+### Farben
+
+Neutrale Graustufen, **ein** Akzent. Alle Werte stehen als Tokens in `src/renderer/src/styles.css`
+(`--c-*`, in Tailwind als `bg-surface`, `text-muted`, `border-line` …); ältere feste Farbklassen leitet
+`theme-legacy.css` auf die Tokens um.
+
+| Rolle | Hell | Dunkel |
+|---|---|---|
+| Hintergrund | `#FFFFFF` | `#0E0E10` |
+| Seitenleiste | `#F5F5F6` | `#0B0B0D` |
+| Fläche | `#F5F5F6` | `#161618` |
+| Erhöht | `#F0F0F2` | `#1F1F23` |
+| Linie | `#E2E2E5` | `#2A2A2E` |
+| Text | `#111113` | `#EDEDEF` |
+| Text gedämpft | `#5F5F67` | `#9A9AA2` |
+
+- **Akzent Signalblau `#3E63FF`** mit weißer Schrift (Kontrast 4,7:1), nur für Hauptknopf, aktive Auswahl,
+  Fokusring und Links. Als Text/Link im Dunkeln `#7B93FF` (6,9:1), weil `#3E63FF` dort nur 4,1:1 hätte.
+- **Status** als Punkt/Fläche: läuft `#2FBF71`, wartet `#F5A524` (Schrift darauf `#111113`), Fehler `#F0524F`.
+  Als Textfarbe im Hellen dunklere Töne derselben Farbe (`#177A45`, `#9A5B00`, `#BF2B28`, je ≥ 5:1 auf Weiß).
+- Das Logo bleibt Tinte/Weiß. Harness-Farben (z. B. das Orange von Claude Code) sind Markenfarben der
+  Anbieter und bleiben; ebenso die frei wählbaren Projekt- und Board-Farben.
 
 ### App-Icon
 

@@ -181,7 +181,7 @@ function RightPanel() {
     >
       {icon}
       {label}
-      {k === 'threads' && open > 0 && <span className="rounded-full bg-[#D97706] px-1.5 text-[10.5px] font-semibold text-white">{open}</span>}
+      {k === 'threads' && open > 0 && <span className="rounded-full bg-wait px-1.5 text-[10.5px] font-semibold text-wait-fg">{open}</span>}
     </button>
   )
   return (
@@ -236,7 +236,7 @@ export function ProjectView() {
       <main className="flex flex-1 flex-col">
         <div className="drag h-12" />
         <div className="m-auto flex flex-col items-center gap-3 text-center">
-          <span className="font-serif text-2xl">Projekt nicht gefunden</span>
+          <span className="title-20">Projekt nicht gefunden</span>
           <Button onClick={() => s.go('home')}>Zur Startseite</Button>
         </div>
       </main>
@@ -278,7 +278,7 @@ function InboxWorkspace({ projectId }: { projectId: string }) {
                 <ThreadView key={s.threadId} threadId={s.threadId} />
               ) : (
                 <div className="m-auto flex flex-col items-center gap-3 text-center">
-                  <span className="font-serif text-2xl">Kein Chat gewählt</span>
+                  <span className="title-20">Kein Chat gewählt</span>
                   <Button onClick={() => s.go('home')}>Neuer Chat</Button>
                 </div>
               )}

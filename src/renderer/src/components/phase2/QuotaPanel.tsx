@@ -3,7 +3,7 @@
 import type { HarnessQuota, OllamaStatus } from '@shared/api/phase2'
 import { HARNESS_LABELS } from '@shared/types'
 import { useApi } from '../../lib/api'
-import { cx, ld, relTime } from '../../lib/format'
+import { cx, relTime } from '../../lib/format'
 import { HarnessLogo } from '../HarnessLogo'
 import { HarnessTile } from '../ui'
 
@@ -11,13 +11,13 @@ const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-
 const fmtTokens = (n: number | null) => (n === null ? null : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} Mio.` : n >= 1000 ? `${Math.round(n / 1000)} Tsd.` : String(n))
 
 const STATUS: Record<HarnessQuota['status'], { label: string; bg: string; fg: string }> = {
-  ok: { label: 'Frei', bg: ld('#E3F1EA', 'rgba(124,195,154,0.15)'), fg: ld('#2E6B4C', '#8FD0AB') },
-  limited: { label: 'Im Limit', bg: ld('#FBE3E1', 'rgba(229,134,122,0.16)'), fg: ld('#A33A31', '#E5867A') },
+  ok: { label: 'Frei', bg: 'var(--c-ok-bg)', fg: 'var(--c-ok)' },
+  limited: { label: 'Im Limit', bg: 'var(--c-danger-bg2)', fg: 'var(--c-danger)' },
   unknown: { label: 'Unbekannt', bg: 'var(--c-hover)', fg: 'var(--c-text2)' }
 }
 
 function Bar({ pct }: { pct: number }) {
-  const color = pct >= 90 ? '#A33A31' : pct >= 70 ? '#B5611E' : '#2E7D57'
+  const color = pct >= 90 ? 'var(--c-err)' : pct >= 70 ? 'var(--c-wait)' : 'var(--c-run)'
   return (
     <span className="relative h-[5px] w-[90px] flex-none overflow-hidden rounded-full bg-line">
       <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(2, Math.min(100, pct))}%`, background: color }} />
@@ -82,9 +82,9 @@ function QuotaRow({ q, first }: { q: HarnessQuota; first: boolean }) {
 
 function OllamaRow({ o }: { o: OllamaStatus }) {
   const chip = o.running
-    ? { label: 'Läuft', bg: ld('#E3F1EA', 'rgba(124,195,154,0.15)'), fg: ld('#2E6B4C', '#8FD0AB') }
+    ? { label: 'Läuft', bg: 'var(--c-ok-bg)', fg: 'var(--c-ok)' }
     : o.installed
-      ? { label: 'Gestoppt', bg: ld('#F6EBCF', 'rgba(224,182,92,0.16)'), fg: ld('#7A5B12', '#E0B65C') }
+      ? { label: 'Gestoppt', bg: 'var(--c-warn-bg2)', fg: 'var(--c-warn)' }
       : { label: 'Nicht installiert', bg: 'var(--c-hover)', fg: 'var(--c-text2)' }
   return (
     <div className="flex items-start gap-3.5 border-t border-[#F0EEEA] px-4 py-3">

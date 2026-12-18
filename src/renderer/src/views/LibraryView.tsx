@@ -667,11 +667,11 @@ export function LibraryView() {
       <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
         <div className="mx-auto flex w-full max-w-[934px] flex-col px-8 pt-3 pb-12">
           <div className="flex items-center gap-4">
-            <h1 className="m-0 min-w-0 truncate font-serif text-[30px] leading-tight font-normal text-ink">Deine Bibliothek</h1>
+            <h1 className="title-28 min-w-0 truncate text-ink">Deine Bibliothek</h1>
             <label
               className={cx(
                 'ml-auto flex h-9 w-[220px] flex-none items-center gap-2 rounded-[10px] border px-2.5 text-[14px] text-muted transition-[border-color,box-shadow] duration-[120ms]',
-                searchFocused ? 'border-line3 shadow-[0_0_0_3px_rgba(201,106,74,0.14)]' : 'border-line2 hover:border-line3'
+                searchFocused ? 'border-line3 shadow-ring' : 'border-line2 hover:border-line3'
               )}
             >
               <Search size={15} className="flex-none" />

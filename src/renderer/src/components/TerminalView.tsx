@@ -7,50 +7,50 @@ import { useIsDark } from '../lib/theme'
 
 // Helles Thema passend zum Design
 const THEME = {
-  background: '#FBFAF8',
-  foreground: '#1F1E1D',
-  cursor: '#C96A4A',
-  cursorAccent: '#FBFAF8',
-  selectionBackground: 'rgba(201,106,74,0.22)',
-  black: '#1F1E1D',
+  background: '#F5F5F6',
+  foreground: '#111113',
+  cursor: '#3E63FF',
+  cursorAccent: '#F5F5F6',
+  selectionBackground: 'rgba(62,99,255,0.2)',
+  black: '#111113',
   red: '#B8433A',
   green: '#2E7D57',
   yellow: '#A3561E',
   blue: '#3559B8',
   magenta: '#7A5BD6',
   cyan: '#2B7A8C',
-  white: '#8A8985',
-  brightBlack: '#6B6A66',
+  white: '#8B8B93',
+  brightBlack: '#5F5F67',
   brightRed: '#C9543F',
   brightGreen: '#3A7D5C',
   brightYellow: '#B5611E',
   brightBlue: '#2F6FEB',
   brightMagenta: '#5B46C2',
   brightCyan: '#2F8FA3',
-  brightWhite: '#4A4945'
+  brightWhite: '#3F3F46'
 }
 const THEME_DARK = {
-  background: '#262624',
-  foreground: '#ECEBE7',
-  cursor: '#C96A4A',
-  cursorAccent: '#262624',
-  selectionBackground: 'rgba(201,106,74,0.35)',
-  black: '#2A2A28',
+  background: '#161618',
+  foreground: '#EDEDEF',
+  cursor: '#7B93FF',
+  cursorAccent: '#161618',
+  selectionBackground: 'rgba(123,147,255,0.3)',
+  black: '#1F1F23',
   red: '#E5867A',
   green: '#7CC39A',
   yellow: '#E0B65C',
   blue: '#8AA8F0',
   magenta: '#B5A8F2',
   cyan: '#7CC6D6',
-  white: '#C4C2BA',
-  brightBlack: '#85847E',
+  white: '#BDBDC4',
+  brightBlack: '#6E6E76',
   brightRed: '#F0A296',
   brightGreen: '#9AD6B2',
   brightYellow: '#EBC97E',
   brightBlue: '#A8BFF5',
   brightMagenta: '#CABFF7',
   brightCyan: '#9AD6E3',
-  brightWhite: '#ECEBE7'
+  brightWhite: '#EDEDEF'
 }
 
 /** Echtes Terminal im Arbeitsordner des Threads (pty.* + onPty). */
@@ -69,7 +69,7 @@ export function TerminalView({ threadId }: { threadId: string }) {
     if (!host.current) return
     const term = new Terminal({
       theme: document.documentElement.classList.contains('dark') ? THEME_DARK : THEME,
-      fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace',
+      fontFamily: '"JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace',
       fontSize: 12.5,
       lineHeight: 1.25,
       cursorBlink: true,
@@ -90,6 +90,14 @@ export function TerminalView({ threadId }: { threadId: string }) {
         /* Container noch ohne Größe */
       }
     }
+    // JetBrains Mono lädt erst bei Bedarf: danach Zellbreite neu messen, sonst bleiben die Abstände der Ersatzschrift
+    void document.fonts.load('13px "JetBrains Mono Variable"').then(() => {
+      if (disposed) return
+      const family = term.options.fontFamily
+      term.options.fontFamily = 'monospace' // xterm misst nur bei geändertem Wert neu
+      term.options.fontFamily = family
+      safeFit()
+    }).catch(() => {})
     safeFit()
     const offData = onPtyData((e) => {
       if (e.ptyId !== ptyId) return

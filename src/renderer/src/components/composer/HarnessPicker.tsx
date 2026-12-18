@@ -58,7 +58,7 @@ export function HarnessPicker(p: HarnessPickerProps) {
         className={cx('flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-text2 hover:bg-hover hover:text-ink disabled:opacity-50', open && 'bg-hover text-ink')}
       >
         <HarnessLogo harness={p.harness} size={18} />
-        <span className="min-w-0 truncate">{label}</span>
+        <span className="label-mono min-w-0 truncate">{label}</span>
         {info && harnessState(info, p.quotas?.find((q) => q.harness === p.harness)) !== 'connected' && <HarnessStateDot state={harnessState(info, p.quotas?.find((q) => q.harness === p.harness))} />}
         <ChevronDown size={13} className="flex-none text-muted" />
       </button>
@@ -161,7 +161,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
           >
             <HarnessLogo harness={id} size={22} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[14px]">{HARNESS_LABELS[id]}</span>
+              <span className="label-mono truncate text-[14px]">{HARNESS_LABELS[id]}</span>
               <span className="flex items-center gap-1.5 truncate text-xs text-muted">
                 {away ? (
                   <span className="truncate">{away}</span>

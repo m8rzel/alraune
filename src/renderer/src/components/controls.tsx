@@ -83,7 +83,7 @@ export function Select<T extends string = string>({
           'flex items-center gap-2 text-left disabled:cursor-not-allowed disabled:opacity-50',
           variant === 'ghost' && 'gap-1.5',
           variant === 'field' && size === 'sm' && 'h-[30px] rounded-lg px-2.5 text-[13px]',
-          variant === 'field' && open && 'border-line3 shadow-[0_0_0_3px_rgba(201,106,74,0.14)]',
+          variant === 'field' && open && 'border-line3 shadow-ring',
           variant === 'ghost' && open && 'bg-hover',
           className
         )}
@@ -406,7 +406,7 @@ export function Checkbox({
         onChange(!checked)
       }}
       className={cx(
-        'flex h-4 w-4 flex-none items-center justify-center rounded-[5px] border transition-colors outline-none focus-visible:shadow-[0_0_0_3px_rgba(201,106,74,0.22)] disabled:cursor-not-allowed disabled:opacity-50',
+        'flex h-4 w-4 flex-none items-center justify-center rounded-[5px] border transition-colors outline-none focus-visible:shadow-ring disabled:cursor-not-allowed disabled:opacity-50',
         checked ? 'border-ink bg-ink text-surface' : 'border-line3 bg-surface hover:border-muted',
         className
       )}
@@ -456,7 +456,7 @@ export function Radio({ checked, onSelect, label, className }: { checked: boolea
         onSelect()
       }}
       className={cx(
-        'flex h-4 w-4 flex-none items-center justify-center rounded-full border outline-none transition-colors focus-visible:shadow-[0_0_0_3px_rgba(201,106,74,0.22)]',
+        'flex h-4 w-4 flex-none items-center justify-center rounded-full border outline-none transition-colors focus-visible:shadow-ring',
         checked ? 'border-ink' : 'border-line3 bg-surface hover:border-muted',
         className
       )}

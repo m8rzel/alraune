@@ -91,7 +91,7 @@ export function RepoPicker({ selected, onSelect, maxHeight = 300 }: { selected: 
                 </span>
                 {r.description && <span className="truncate text-xs text-muted">{r.description}</span>}
               </span>
-              {r.updatedAt && <span className="flex-none text-xs text-muted">{relTime(r.updatedAt)}</span>}
+              {r.updatedAt && <span className="label-mono flex-none text-xs text-muted">{relTime(r.updatedAt)}</span>}
             </button>
           ))
         )}

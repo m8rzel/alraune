@@ -11,15 +11,15 @@ import { QuotaPanel } from '../components/phase2/QuotaPanel'
 import { Button, Empty, HarnessTile, IconButton, Pill, Spinner, Switch } from '../components/ui'
 import { act, run, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
-import { cx, ld } from '../lib/format'
+import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { confirmDialog } from '../components/controls'
 
 const STATE_CHIP: Record<HarnessInfo['status'], { label: string; bg: string; fg: string }> = {
-  connected: { label: 'Angemeldet', bg: ld('#E3F1EA', 'rgba(124,195,154,0.15)'), fg: ld('#2E6B4C', '#8FD0AB') },
+  connected: { label: 'Angemeldet', bg: 'var(--c-ok-bg)', fg: 'var(--c-ok)' },
   not_installed: { label: 'Nicht installiert', bg: 'var(--c-hover)', fg: 'var(--c-text2)' },
-  not_logged_in: { label: 'Nicht angemeldet', bg: ld('#F6EBCF', 'rgba(224,182,92,0.16)'), fg: ld('#7A5B12', '#E0B65C') },
-  error: { label: 'Fehler', bg: ld('#FBE3E1', 'rgba(229,134,122,0.16)'), fg: ld('#A33A31', '#E5867A') }
+  not_logged_in: { label: 'Nicht angemeldet', bg: 'var(--c-warn-bg2)', fg: 'var(--c-warn)' },
+  error: { label: 'Fehler', bg: 'var(--c-danger-bg2)', fg: 'var(--c-danger)' }
 }
 
 function HarnessRow({ h, first }: { h: HarnessInfo; first: boolean }) {
@@ -90,7 +90,7 @@ export function HarnessView() {
         <div className="mx-auto flex w-full max-w-[960px] flex-col gap-[26px] px-8 pt-2 pb-10">
           <div className="flex items-end gap-3">
             <div className="flex flex-col gap-1.5">
-              <h1 className="m-0 font-serif text-[30px] font-normal">Harnesses &amp; Abos</h1>
+              <h1 className="title-28">Harnesses &amp; Abos</h1>
               <span className="text-[14px] text-muted">Jeder Agent läuft mit deinem eigenen Login. Der Koordinator wählt pro Thread den passenden.</span>
             </div>
             <Button className="ml-auto" disabled={refreshing} onClick={refresh}>
@@ -168,11 +168,11 @@ export function HarnessView() {
                       </td>
                       <td className="border-b border-[#F0EEEA] px-3 py-2.5">
                         {r.source === 'user' ? (
-                          <Pill bg={ld('#F8E6DF', 'rgba(217,119,87,0.18)')} fg={ld('#9A4A2E', '#E8A58A')}>
+                          <Pill bg="var(--c-raised2)" fg="var(--c-text2)">
                             Von dir
                           </Pill>
                         ) : (
-                          <Pill bg={ld('#E5ECFB', 'rgba(138,168,240,0.16)')} fg={ld('#3559B8', '#9DB6F2')}>
+                          <Pill bg="var(--c-accent-soft)" fg="var(--c-link)">
                             Erkannt · {Math.round(r.confidence * 100)} %
                           </Pill>
                         )}
@@ -260,7 +260,7 @@ export function HarnessView() {
             {devices.data && devices.data.length === 0 && <Empty title="Keine Geräte gefunden">Ist Tailscale verbunden? Dann tauchen hier alle Geräte mit Konrad auf.</Empty>}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2.5">
               {devices.data?.map((d) => {
-                const color = d.isSelf || (d.online && d.leitstandRunning) ? '#2E7D57' : d.online ? '#D97706' : '#C9C7C1'
+                const color = d.isSelf || (d.online && d.leitstandRunning) ? 'var(--c-run)' : d.online ? 'var(--c-wait)' : 'var(--c-line3)'
                 return (
                   <div key={d.id} className="flex flex-col gap-2 rounded-xl border border-line p-3.5">
                     <span className="flex items-center gap-2 text-[14px] font-medium">

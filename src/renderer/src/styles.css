@@ -1,79 +1,107 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
-@import '@fontsource-variable/inter-tight';
-@import '@fontsource/newsreader/400.css';
-@import '@fontsource/newsreader/500.css';
-@import '@fontsource/newsreader/400-italic.css';
+@import '@fontsource-variable/space-grotesk';
+@import '@fontsource/space-mono/400.css';
+@import '@fontsource/space-mono/700.css';
+@import '@fontsource-variable/jetbrains-mono';
 @import '@xterm/xterm/css/xterm.css';
-@import './theme-dark-legacy.css';
+@import './theme-legacy.css';
 
 /* Dunkelmodus über die Klasse .dark an <html> (gesetzt von lib/theme.ts) */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Farbrollen. Hell = Standard, .dark = Dunkel (Vorlage claude.ai).
- * Alle neuen Komponenten nutzen nur diese Tokens (bg-surface, text-muted, border-line …).
+ * Farbrollen (Konrad): neutrale Graustufen, ein Akzent (Signalblau #3E63FF), Statusfarben nur für Zustände.
+ * Hell = Standard, .dark = Dunkel. Komponenten nutzen nur diese Tokens (bg-surface, text-muted, border-line …),
+ * Hover- und Auswahlstufen sind aus den Flächenstufen abgeleitet.
  */
 :root {
   color-scheme: light;
   --c-bg: #ffffff;
-  --c-sidebar: #f7f6f3;
-  --c-raised: #fcfbf9;
-  --c-raised2: #f5f4f0;
-  --c-hover: #f3f1ec;
-  --c-active: #eceae5;
+  --c-sidebar: #f5f5f6;
+  --c-raised: #f5f5f6;
+  --c-raised2: #f0f0f2;
+  --c-hover: #f0f0f2;
+  --c-active: #e8e8eb;
   --c-pop: #ffffff;
-  --c-ink: #1f1e1d;
-  --c-ink2: #33322f;
-  --c-text2: #4a4945;
-  --c-muted: #6b6a66;
-  --c-faint: #8a8985;
-  --c-line: #eceae5;
-  --c-line-soft: #f0eeea;
-  --c-line2: #e3e1db;
-  --c-line3: #dedbd4;
-  --c-userbubble: #f0eee6;
-  --c-accent: #c96a4a;
+  --c-ink: #111113;
+  --c-ink2: #26262b;
+  --c-text2: #3f3f46;
+  --c-muted: #5f5f67;
+  --c-faint: #8b8b93;
+  --c-line: #e2e2e5;
+  --c-line-soft: #ebebed;
+  --c-line2: #dcdce0;
+  --c-line3: #cfcfd4;
+  --c-userbubble: #f0f0f2;
+  /* Akzent: Hauptknopf, aktive Auswahl, Fokusring, Links – sonst nirgends */
+  --c-accent: #3e63ff;
   --c-accent-fg: #ffffff;
-  --c-danger: #a33a31;
-  --c-danger-bg: #fdf6f5;
-  --c-ok: #2e7d57;
-  --c-warn: #92520f;
-  --c-info: #2f6feb;
+  --c-accent-soft: #e8edff;
+  --c-link: #3e63ff;
+  --c-ring: rgba(62, 99, 255, 0.22);
+  --c-focus: rgba(62, 99, 255, 0.6);
+  /* Status als Fläche/Punkt (beide Modi gleich) */
+  --c-run: #2fbf71;
+  --c-wait: #f5a524;
+  --c-wait-fg: #111113;
+  --c-err: #f0524f;
+  /* Status als Text: im Hellen dunkler, damit er lesbar bleibt (Kontrast ≥ 5:1 auf Weiß) */
+  --c-ok: #177a45;
+  --c-ok-bg: #e4f5ec;
+  --c-warn: #9a5b00;
+  --c-warn-bg: #fff8eb;
+  --c-warn-bg2: #fcebc9;
+  --c-warn-line: #edd49e;
+  --c-danger: #bf2b28;
+  --c-danger-bg: #fdf2f2;
+  --c-danger-bg2: #fbe4e3;
+  --c-danger-line: #f4cdcb;
+  --c-info: #3e63ff;
   --c-shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06);
-  --c-scroll: #dad7d0;
-  --c-code-bg: #f3f1ec;
+  --c-scroll: #d4d4d8;
+  --c-code-bg: #f0f0f2;
 }
 
 .dark {
   color-scheme: dark;
-  --c-bg: #1f1e1d;
-  --c-sidebar: #1a1918;
-  --c-raised: #262624;
-  --c-raised2: #2a2a28;
-  --c-hover: #2a2a28;
-  --c-active: #33322f;
-  --c-pop: #2a2a28;
-  --c-ink: #ecebe7;
-  --c-ink2: #dcdad3;
-  --c-text2: #c4c2ba;
-  --c-muted: #a3a29c;
-  --c-faint: #85847e;
-  --c-line: #34332f;
-  --c-line-soft: #2e2d2a;
-  --c-line2: #3b3a36;
-  --c-line3: #48473f;
-  --c-userbubble: #3a2a28;
-  --c-accent: #c96a4a;
+  --c-bg: #0e0e10;
+  --c-sidebar: #0b0b0d;
+  --c-raised: #161618;
+  --c-raised2: #1f1f23;
+  --c-hover: #1a1a1e;
+  --c-active: #232328;
+  --c-pop: #18181b;
+  --c-ink: #ededef;
+  --c-ink2: #dadade;
+  --c-text2: #bdbdc4;
+  --c-muted: #9a9aa2;
+  --c-faint: #6e6e76;
+  --c-line: #2a2a2e;
+  --c-line-soft: #222226;
+  --c-line2: #303035;
+  --c-line3: #3d3d43;
+  --c-userbubble: #1f1f23;
+  --c-accent: #3e63ff;
   --c-accent-fg: #ffffff;
-  --c-danger: #e5867a;
-  --c-danger-bg: rgba(229, 134, 122, 0.08);
-  --c-ok: #7cc39a;
-  --c-warn: #e0b65c;
-  --c-info: #6f9bff;
-  --c-shadow-pop: 0 12px 34px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.02);
-  --c-scroll: #46453f;
-  --c-code-bg: #2a2a28;
+  --c-accent-soft: rgba(62, 99, 255, 0.18);
+  --c-link: #7b93ff;
+  --c-ring: rgba(123, 147, 255, 0.28);
+  --c-focus: rgba(123, 147, 255, 0.7);
+  --c-ok: #2fbf71;
+  --c-ok-bg: rgba(47, 191, 113, 0.14);
+  --c-warn: #f5a524;
+  --c-warn-bg: rgba(245, 165, 36, 0.08);
+  --c-warn-bg2: rgba(245, 165, 36, 0.16);
+  --c-warn-line: rgba(245, 165, 36, 0.32);
+  --c-danger: #f0524f;
+  --c-danger-bg: rgba(240, 82, 79, 0.1);
+  --c-danger-bg2: rgba(240, 82, 79, 0.18);
+  --c-danger-line: rgba(240, 82, 79, 0.35);
+  --c-info: #7b93ff;
+  --c-shadow-pop: 0 12px 34px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.03);
+  --c-scroll: #3a3a40;
+  --c-code-bg: #1f1f23;
 }
 
 @theme inline {
@@ -95,6 +123,18 @@
   --color-pop: var(--c-pop);
   --color-accent: var(--c-accent);
   --color-accent-fg: var(--c-accent-fg);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-link: var(--c-link);
+  --color-run: var(--c-run);
+  --color-wait: var(--c-wait);
+  --color-wait-fg: var(--c-wait-fg);
+  --color-err: var(--c-err);
+  --color-ok-bg: var(--c-ok-bg);
+  --color-warn-bg: var(--c-warn-bg);
+  --color-warn-bg2: var(--c-warn-bg2);
+  --color-danger-bg2: var(--c-danger-bg2);
+  --color-warn-line: var(--c-warn-line);
+  --color-danger-line: var(--c-danger-line);
   --color-userbubble: var(--c-userbubble);
   --color-danger: var(--c-danger);
   --color-danger-bg: var(--c-danger-bg);
@@ -102,13 +142,20 @@
   --color-warn: var(--c-warn);
   --color-info: var(--c-info);
   --shadow-pop: var(--c-shadow-pop);
+  --shadow-ring: 0 0 0 3px var(--c-ring);
 }
 
 @theme {
+  /* Schriften (alle lokal eingebettet, OFL – siehe docs/MARKEN.md) */
   --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
-  --font-brand: 'Inter Tight Variable', 'Inter Variable', system-ui, sans-serif;
-  --font-serif: 'Newsreader', 'Iowan Old Style', Georgia, serif;
-  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  /* Überschriften: Space Grotesk 500, Laufweite −2,5 %, Stufen 64/40/28/20 */
+  --font-display: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
+  /* Wortmarke „Konrad“: Space Grotesk 600 */
+  --font-brand: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
+  /* Harness-Namen, kurze Labels, Zeitstempel */
+  --font-label: 'Space Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  /* Codeblöcke, Terminal */
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 
   --animate-fade-in: fade-in 140ms ease-out;
   --animate-pop-in: pop-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -158,7 +205,7 @@ input, textarea, select { color: inherit; }
 .drag { -webkit-app-region: drag; }
 .no-drag, .drag button, .drag a, .drag input, .drag select, .drag [role='button'] { -webkit-app-region: no-drag; }
 
-:focus-visible { outline: 2px solid rgba(201, 106, 74, 0.55); outline-offset: 2px; border-radius: 6px; }
+:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; border-radius: 6px; }
 /* Hover wie bei claude.ai: ruhig eingeblendet statt hart umgeschaltet (in base, damit transition-*-Klassen gewinnen) */
 button, a, [role='button'], [role='menuitem'], [role='option'], [role='tab'] {
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
@@ -194,10 +241,10 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .md strong { font-weight: 600; }
 .md em { font-style: italic; }
 .md img { max-width: 100%; height: auto; border-radius: 8px; }
-.md h1, .md h2, .md h3, .md h4 { font-weight: 600; line-height: 1.3; margin: 1.1em 0 0.45em; }
+.md h1, .md h2, .md h3, .md h4 { font-family: var(--font-display); font-weight: 500; letter-spacing: -0.02em; line-height: 1.3; margin: 1.1em 0 0.45em; }
 .md h1 { font-size: 1.3em; } .md h2 { font-size: 1.15em; } .md h3, .md h4 { font-size: 1em; }
-.md a { text-decoration: underline; text-decoration-color: var(--c-line3); text-underline-offset: 2px; }
-.md a:hover { text-decoration-color: var(--c-ink); }
+.md a { color: var(--c-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--c-link) 40%, transparent); text-underline-offset: 2px; }
+.md a:hover { text-decoration-color: var(--c-link); }
 .md code { font-family: var(--font-mono); font-size: 0.85em; padding: 1px 5px; border-radius: 5px; background: var(--c-code-bg); }
 .md code { overflow-wrap: anywhere; }
 .md-code { margin: 0 0 0.8em; border-radius: 10px; background: var(--c-raised); border: 1px solid var(--c-line); overflow: hidden; }
@@ -229,10 +276,24 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .md hr { border: 0; border-top: 1px solid var(--c-line); margin: 1em 0; }
 .md-sm { font-size: 14px; }
 
-.caret::after { content: '▍'; margin-left: 1px; color: var(--c-accent); animation: var(--animate-blink); }
+.caret::after { content: '▍'; margin-left: 1px; color: var(--c-ink); animation: var(--animate-blink); }
 
 .xterm { padding: 8px 10px; }
 .xterm .xterm-viewport { background: transparent !important; }
+
+/* Akzent als Textfarbe: im Dunkeln die hellere Linkfarbe (#3E63FF hätte dort nur 4:1) */
+@layer utilities { .text-accent { color: var(--c-link); } }
+
+/* Überschriften-Stufen (Space Grotesk 500): 64 / 40 / 28 / 20 – als Komponenten-Schicht, Utilities dürfen übersteuern */
+@layer components {
+.title-64, .title-40, .title-28, .title-20 { font-family: var(--font-display); font-weight: 500; line-height: 1.1; margin: 0; }
+.title-64 { font-size: 64px; letter-spacing: -0.03em; }
+.title-40 { font-size: 40px; letter-spacing: -0.03em; }
+.title-28 { font-size: 28px; letter-spacing: -0.025em; }
+.title-20 { font-size: 20px; letter-spacing: -0.02em; line-height: 1.25; }
+/* Kurze Labels in Space Mono: kleiner gesetzt, weil die Mono breit läuft */
+.label-mono { font-family: var(--font-label); font-size: 0.92em; letter-spacing: -0.01em; }
+}
 
 /* Kontextmenü- und Popover-Grundform */
 .menu-pop {

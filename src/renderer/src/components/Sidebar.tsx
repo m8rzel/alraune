@@ -69,7 +69,7 @@ function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode
 function StatusDot({ p, a }: { p: Project; a: ProjectActivity }) {
   if (a.needsYou)
     return (
-      <span title={`${a.needsYou} Thread(s) brauchen dich`} className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-[#D97706] px-1 text-[11px] leading-none font-semibold text-white tabular-nums">
+      <span title={`${a.needsYou} Thread(s) brauchen dich`} className="flex h-[18px] min-w-[18px] flex-none items-center justify-center rounded-full bg-wait px-1 text-[11px] leading-none font-semibold text-wait-fg tabular-nums">
         {a.needsYou > 99 ? '99+' : a.needsYou}
       </span>
     )
@@ -280,7 +280,7 @@ function AccountRow({ collapsed }: { collapsed?: boolean }) {
         className={cx('flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-hover', open && 'bg-hover', collapsed && 'flex-none justify-center px-1')}
         onClick={() => setOpen((v) => !v)}
       >
-        <span className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-[#5A5954] text-[12px] font-semibold text-white">{initials(name).slice(0, 1)}</span>
+        <span className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-text2 text-[12px] font-semibold text-surface">{initials(name).slice(0, 1)}</span>
         {!collapsed && (
           <>
             <span className="flex min-w-0 flex-1 flex-col leading-tight">

@@ -1,10 +1,10 @@
 import type { LocationCheck, RemoteHarnessStatus } from '@shared/api/locations'
 import { HARNESS_LABELS } from '@shared/types'
 import { Pill } from '../ui'
-import { agoShort, ld } from '../../lib/format'
+import { agoShort } from '../../lib/format'
 
-const ok = { bg: ld('#EEF6EF', 'rgba(124,195,154,0.15)'), fg: ld('#2F6B3A', '#8FD0AB') }
-const bad = { bg: ld('#FDF1EF', 'rgba(229,134,122,0.16)'), fg: ld('#A33A31', '#E5867A') }
+const ok = { bg: 'var(--c-ok-bg)', fg: 'var(--c-ok)' }
+const bad = { bg: 'var(--c-danger-bg2)', fg: 'var(--c-danger)' }
 const neutral = { bg: 'var(--c-hover)', fg: 'var(--c-text2)' }
 
 /** Ergebnis der Ort-Prüfung: erreichbar, CLIs am Ort, Arbeitsordner. */

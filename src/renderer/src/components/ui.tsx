@@ -79,7 +79,7 @@ export function HarnessTile({ harness, size = 28 }: { harness: string; size?: nu
   return <HarnessLogo harness={harness} size={size} />
 }
 
-export function ProgressRing({ value, color = '#C96A4A', size = 16, spin = false }: { value: number; color?: string; size?: number; spin?: boolean }) {
+export function ProgressRing({ value, color = 'var(--c-text2)', size = 16, spin = false }: { value: number; color?: string; size?: number; spin?: boolean }) {
   const r = 9
   const c = 2 * Math.PI * r
   const v = Math.min(1, Math.max(0.04, value))
@@ -101,7 +101,7 @@ export function StatusIcon({ status }: { status: ThreadStatus }) {
       return <span className="mt-0.5 box-border h-4 w-4 flex-none rounded-full border-2 border-[#D97706]" />
     case 'failed':
       return (
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C0392B" strokeWidth="2.2" className="mt-0.5 flex-none" aria-hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--c-err)" strokeWidth="2.2" className="mt-0.5 flex-none" aria-hidden>
           <circle cx="12" cy="12" r="9" />
           <path d="M9 9l6 6M15 9l-6 6" strokeLinecap="round" />
         </svg>
@@ -109,14 +109,14 @@ export function StatusIcon({ status }: { status: ThreadStatus }) {
     case 'running':
       return (
         <span className="mt-0.5 flex-none">
-          <ProgressRing value={0.25} color="#6B6A66" spin />
+          <ProgressRing value={0.25} color="var(--c-muted)" spin />
         </span>
       )
     case 'queued':
       return <span className="mt-0.5 box-border h-4 w-4 flex-none rounded-full border-[1.5px] border-dashed border-[#B5B2AA]" />
     case 'stopped':
       return (
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8A8985" strokeWidth="2.2" className="mt-0.5 flex-none" aria-hidden>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--c-faint)" strokeWidth="2.2" className="mt-0.5 flex-none" aria-hidden>
           <circle cx="12" cy="12" r="9" />
           <path d="M10 9v6M14 9v6" strokeLinecap="round" />
         </svg>
@@ -212,9 +212,9 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 }
 
 export const inputCls =
-  'h-9 w-full rounded-[9px] border border-line2 bg-surface px-3 text-[14px] text-ink outline-none transition-shadow placeholder:text-faint focus:border-line3 focus:shadow-[0_0_0_3px_rgba(201,106,74,0.14)]'
+  'h-9 w-full rounded-[9px] border border-line2 bg-surface px-3 text-[14px] text-ink outline-none transition-shadow placeholder:text-faint focus:border-line3 focus:shadow-ring'
 export const textareaCls =
-  'w-full resize-none rounded-[10px] border border-line2 bg-surface px-3 py-2 text-[14px] leading-[1.55] text-ink outline-none transition-shadow placeholder:text-faint focus:border-line3 focus:shadow-[0_0_0_3px_rgba(201,106,74,0.14)]'
+  'w-full resize-none rounded-[10px] border border-line2 bg-surface px-3 py-2 text-[14px] leading-[1.55] text-ink outline-none transition-shadow placeholder:text-faint focus:border-line3 focus:shadow-ring'
 
 export function Empty({ title, children, icon }: { title: string; children?: ReactNode; icon?: ReactNode }) {
   return (
@@ -254,7 +254,7 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       aria-label={label}
       title={label}
       onClick={() => onChange(!checked)}
-      className={cx('relative h-[18px] w-[30px] flex-none rounded-full transition-colors', checked ? 'bg-[#2E7D57]' : 'bg-line3')}
+      className={cx('relative h-[18px] w-[30px] flex-none rounded-full transition-colors', checked ? 'bg-accent' : 'bg-line3')}
     >
       <span className={cx('absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow transition-[left]', checked ? 'left-[14px]' : 'left-[2px]')} />
     </button>

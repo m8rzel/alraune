@@ -137,10 +137,10 @@ export function overviewHtml(m: DesignManifest): string {
       .join('')}</div></section>`
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><title>${escapeHtml(m.title)}</title>
-<style>body{margin:0;padding:28px;font:14px/1.5 -apple-system,system-ui,sans-serif;background:#f4f3ef;color:#1f1e1d}
-h1{font-size:20px;margin:0 0 18px}h2{font-size:13px;font-weight:600;color:#6b6a66;margin:22px 0 10px;text-transform:uppercase;letter-spacing:.04em}
+<style>body{margin:0;padding:28px;font:14px/1.5 -apple-system,system-ui,sans-serif;background:#f5f5f6;color:#111113}
+h1{font-size:20px;margin:0 0 18px}h2{font-size:13px;font-weight:600;color:#5f5f67;margin:22px 0 10px;text-transform:uppercase;letter-spacing:.04em}
 .row{display:flex;flex-wrap:wrap;gap:22px}figure{margin:0}.frame{overflow:hidden;border-radius:8px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.1)}
-iframe{border:0;transform-origin:0 0;pointer-events:none;display:block}figcaption{font-size:12.5px;margin-top:6px;color:#3d3c39}</style></head>
+iframe{border:0;transform-origin:0 0;pointer-events:none;display:block}figcaption{font-size:12.5px;margin-top:6px;color:#3f3f46}</style></head>
 <body><h1>${escapeHtml(m.title)}</h1>${designGroups(m.boards).map((x) => section(x.group, x.boards)).join('')}</body></html>
 `
 }

@@ -98,7 +98,7 @@ function Welcome({ onNext }: { onNext: () => void }) {
   return (
     <section className="flex flex-col gap-4">
       <BrandLockup size={24} className="text-ink" />
-      <h1 className="m-0 font-serif text-[36px] leading-tight font-normal tracking-[-0.01em]">Willkommen{first ? `, ${first}` : ''}</h1>
+      <h1 className="title-40">Willkommen{first ? `, ${first}` : ''}</h1>
       <p className="m-0 text-[15px] leading-relaxed text-text2">
         Konrad führt deine Projekte mit einem Koordinator und verteilt die Arbeit auf deine KI-Abos: Claude Code, Codex, Gemini CLI, OpenCode und Grok Build – jeweils mit deinem eigenen Login.
       </p>
@@ -135,7 +135,7 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
   const ready = rows.filter((h) => h.status === 'connected').length
   return (
     <section className="flex flex-col gap-4">
-      <h1 className="m-0 font-serif text-[30px] font-normal">Deine Harnesses</h1>
+      <h1 className="title-28">Deine Harnesses</h1>
       <p className="m-0 text-[14px] leading-relaxed text-text2">
         Konrad nutzt die Kommandozeilen-Werkzeuge, die schon auf diesem Mac liegen. Angemeldet wird immer in deinem eigenen Terminal – Konrad meldet dich nie selbst an.
       </p>
@@ -201,7 +201,7 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
 function Permissions({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
   return (
     <section className="flex flex-col gap-4">
-      <h1 className="m-0 font-serif text-[30px] font-normal">Wie frei dürfen die Agenten arbeiten?</h1>
+      <h1 className="title-28">Wie frei dürfen die Agenten arbeiten?</h1>
       <p className="m-0 text-[14px] leading-relaxed text-text2">
         Einmal festlegen, gilt für alle Projekte und Chats ohne Projekt. Jedes Projekt kann später eine eigene Stufe bekommen, alles lässt sich unter Einstellungen → Rechte ändern.
       </p>
@@ -249,7 +249,7 @@ function FirstProject({ created, onCreated, onNext, onBack }: { created: Project
   if (created)
     return (
       <section className="flex flex-col gap-4">
-        <h1 className="m-0 font-serif text-[30px] font-normal">Erstes Projekt</h1>
+        <h1 className="title-28">Erstes Projekt</h1>
         <p className="m-0 text-[14px] text-text2">
           „{created.name}“ ist angelegt.
         </p>
@@ -266,7 +266,7 @@ function FirstProject({ created, onCreated, onNext, onBack }: { created: Project
 
   return (
     <section className="flex flex-col gap-4">
-      <h1 className="m-0 font-serif text-[30px] font-normal">Erstes Projekt</h1>
+      <h1 className="title-28">Erstes Projekt</h1>
       <p className="m-0 text-[14px] leading-relaxed text-text2">Ein Projekt ist ein Arbeitsordner, meist ein Git-Repo. Jeder Thread bekommt darin einen eigenen Worktree.</p>
       <form
         className="flex flex-col gap-3"
@@ -347,7 +347,7 @@ function Finished({ project, onFinish }: { project: Project | null; onFinish: ()
   ]
   return (
     <section className="flex flex-col gap-4">
-      <h1 className="m-0 font-serif text-[30px] font-normal">Fertig</h1>
+      <h1 className="title-28">Fertig</h1>
       <p className="m-0 text-[14px] leading-relaxed text-text2">
         {project ? `„${project.name}“ ist bereit. Schreib im Projekt-Chat, was ansteht – der Koordinator startet die passenden Threads.` : `Du kannst jederzeit über „Neu“ oder ${keysOf('new')} ein Projekt anlegen.`}
       </p>

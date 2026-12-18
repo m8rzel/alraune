@@ -1,0 +1,57 @@
+/* Umleitung der älteren festen Farbklassen (bg-[#…] usw.) auf die Farbrollen – hell und dunkel.
+ * Die alten Werte waren warme Grautöne; über die Tokens werden sie neutral und folgen dem Modus.
+ * In @layer utilities, damit Hover-/Fokus-Klassen (höhere Spezifität) weiter greifen.
+ * Neue Komponenten nutzen die Tokens direkt; diese Liste schrumpft, wenn alte Ansichten umgestellt werden. */
+@layer utilities {
+  /* Flächen */
+  .bg-\[\#F3F1EC\], .hover\:bg-\[\#F3F1EC\]:hover, .bg-\[\#F7F6F3\], .hover\:bg-\[\#F7F6F3\]:hover,
+  .hover\:bg-\[\#F0EEEA\]:hover, .hover\:bg-\[\#EFEDE8\]:hover, .hover\:bg-\[\#FAF9F6\]:hover,
+  .hover\:bg-\[\#F9F8F5\]:hover { background-color: var(--c-hover); }
+  .bg-\[\#FCFBF9\], .hover\:bg-\[\#FCFBF9\]:hover, .bg-\[\#FBFAF8\] { background-color: var(--c-raised); }
+  .bg-\[\#F5F4F0\], .hover\:bg-\[\#F5F4F0\]:hover { background-color: var(--c-raised2); }
+  .bg-\[\#ECEAE5\], .hover\:bg-\[\#ECEAE5\]:hover, .bg-\[\#E6E3DC\], .hover\:bg-\[\#E3E1DB\]:hover { background-color: var(--c-active); }
+  .bg-\[\#D6D3CC\], .bg-\[\#B5B2AA\] { background-color: var(--c-line3); }
+  .bg-\[\#8A8985\] { background-color: var(--c-faint); }
+  .bg-\[\#5A5954\] { background-color: var(--c-muted); }
+
+  /* Linien */
+  .border-\[\#F0EEEA\] { border-color: var(--c-line-soft); }
+  .border-\[\#E3E1DB\], .hover\:border-\[\#E3E1DB\]:hover, .border-\[\#E9E7E1\], .border-\[\#EDEBE6\],
+  .border-\[\#E8E6E1\] { border-color: var(--c-line2); }
+  .border-r-\[\#ECEAE5\] { border-right-color: var(--c-line); }
+  .border-\[\#DEDBD4\], .hover\:border-\[\#DEDBD4\]:hover, .border-\[\#D6D3CC\], .hover\:border-\[\#D6D3CC\]:hover,
+  .focus-within\:border-\[\#D6D3CC\]:focus-within, .hover\:border-\[\#C9C7C1\]:hover,
+  .focus\:border-\[\#C9C7C1\]:focus, .border-\[\#B5B2AA\] { border-color: var(--c-line3); }
+  .decoration-\[\#C9C7C1\] { text-decoration-color: var(--c-line3); }
+
+  /* Text */
+  .text-\[\#33322F\] { color: var(--c-ink2); }
+  .text-\[\#4A4945\] { color: var(--c-text2); }
+  .text-\[\#3559B8\] { color: var(--c-link); }
+
+  /* Akzent und Status */
+  .bg-\[\#2F6FEB\], .bg-\[\#2E7D57\] { background-color: var(--c-run); }
+  .bg-\[\#D97706\] { background-color: var(--c-wait); }
+  .border-\[\#D97706\] { border-color: var(--c-wait); }
+  .bg-\[\#C0392B\] { background-color: var(--c-err); }
+  .bg-\[\#4C8DF6\] { background-color: var(--c-accent); }
+  .border-\[\#C96A4A\] { border-color: var(--c-accent); }
+  .bg-\[\#E5ECFB\] { background-color: var(--c-accent-soft); }
+  .text-\[\#2E6B4C\], .text-\[\#2E7D57\] { color: var(--c-ok); }
+  .bg-\[\#E3F1EA\] { background-color: var(--c-ok-bg); }
+  .text-\[\#7A5B12\], .text-\[\#B45309\], .text-\[\#B5611E\], .text-\[\#A3561E\] { color: var(--c-warn); }
+  .bg-\[\#FFFBF0\] { background-color: var(--c-warn-bg); }
+  .bg-\[\#F6EBCF\], .hover\:bg-\[\#F6EBCF\]:hover { background-color: var(--c-warn-bg2); }
+  .border-\[\#E6D3A8\], .border-\[\#F1E3BE\] { border-color: var(--c-warn-line); }
+  .text-\[\#A33A31\], .hover\:text-\[\#A33A31\]:hover, .text-\[\#C9543F\] { color: var(--c-danger); }
+  .bg-\[\#FDF6F5\], .hover\:bg-\[\#FDF6F5\]:hover { background-color: var(--c-danger-bg); }
+  .bg-\[\#FBE3E1\], .hover\:bg-\[\#FBEAE8\]:hover { background-color: var(--c-danger-bg2); }
+  .border-\[\#F1D2CD\] { border-color: var(--c-danger-line); }
+}
+
+/* Nur dunkel: helle Grundfarben, die im Hellen richtig sind */
+.dark .bg-white { background-color: var(--c-raised); }
+.dark .hover\:bg-white:hover { background-color: var(--c-raised); }
+.dark .bg-ink.text-white, .dark .bg-ink .text-white { color: var(--c-bg); }
+.dark .hover\:bg-black:hover { background-color: #ffffff; }
+.dark .border-ink { border-color: var(--c-ink); }

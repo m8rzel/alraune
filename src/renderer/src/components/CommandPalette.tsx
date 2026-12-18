@@ -74,7 +74,7 @@ export function Highlight({ text, terms }: { text: string; terms: string[] }) {
   merged.forEach(([a, b], i) => {
     if (a > pos) out.push(<Fragment key={'t' + i}>{text.slice(pos, a)}</Fragment>)
     out.push(
-      <mark key={'m' + i} className="rounded-[3px] bg-[rgba(201,106,74,0.18)] px-px text-inherit dark:bg-[rgba(224,138,109,0.28)]">
+      <mark key={'m' + i} className="rounded-[3px] bg-accent-soft px-px text-inherit">
         {text.slice(a, b)}
       </mark>
     )

@@ -624,7 +624,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
             className={cx(
               'flex flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent',
               sm ? 'h-7 w-7' : 'h-8 w-8',
-              dictation.listening && 'bg-[rgba(201,106,74,0.14)] text-accent'
+              dictation.listening && 'bg-accent-soft text-accent'
             )}
           >
             <Mic size={sm ? 15 : 16} />

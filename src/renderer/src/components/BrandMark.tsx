@@ -23,7 +23,7 @@ export function BrandMark({ size = 20, className, title }: { size?: number; clas
   )
 }
 
-/** Wortmarke in Inter Tight 600 (Laufweite −1 bei 40 px), optional mit Zeichen links davon. */
+/** Wortmarke in Space Grotesk 600 (Laufweite −2,5 %), optional mit Zeichen links davon. */
 export function BrandLockup({ size = 21, mark = true, className }: { size?: number; mark?: boolean; className?: string }) {
   return (
     <span className={cx('inline-flex items-center', className)} style={{ gap: Math.round(size * 0.34) }}>

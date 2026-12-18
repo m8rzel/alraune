@@ -17,7 +17,6 @@ import { HarnessBadge, HarnessTile, Pill, ProgressRing, StatusIcon } from '../..
 import { act, invoke, run, useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
 import { KIND_TINT } from '../../lib/artifacts'
-import { ld } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { ThreadSummaryCard } from './ThreadSummaryCard'
@@ -194,7 +193,7 @@ function RuleCard({ m, weakened }: { m: Message; weakened?: boolean }) {
             <b className="text-[14px] font-medium">{undone ? 'Routing zurückgenommen' : weakened ? 'Regel oft überstimmt – stimmt sie noch?' : 'Routing gemerkt'}</b>
             <span className="text-[13px] text-muted">{r ? ruleText(r) : 'Regel nicht mehr vorhanden'}</span>
           </div>
-          {r && (r.source === 'detected' ? <span className="ml-auto"><Pill bg={ld('#E5ECFB', 'rgba(138,168,240,0.16)')} fg={ld('#3559B8', '#9DB6F2')}>Erkannt</Pill></span> : <span className="ml-auto"><Pill bg={ld('#F8E6DF', 'rgba(217,119,87,0.18)')} fg={ld('#9A4A2E', '#E8A58A')}>Von dir</Pill></span>)}
+          {r && (r.source === 'detected' ? <span className="ml-auto"><Pill bg="var(--c-accent-soft)" fg="var(--c-link)">Erkannt</Pill></span> : <span className="ml-auto"><Pill bg="var(--c-raised2)" fg="var(--c-text2)">Von dir</Pill></span>)}
         </div>
         {r && !undone && (
           <>
@@ -273,7 +272,7 @@ function SuggestionCard({ m }: { m: Message }) {
             {state === 'accepted' ? 'Als Regel gespeichert' : state === 'rejected' ? 'Nicht gespeichert' : decided ? 'Vorschlag entschieden' : 'Als Regel speichern?'}
           </b>
           <span className="ml-auto">
-            <Pill bg={ld('#F6EBCF', 'rgba(224,182,92,0.16)')} fg={ld('#7A5B12', '#E0B65C')}>
+            <Pill bg="var(--c-warn-bg2)" fg="var(--c-warn)">
               Vorschlag
             </Pill>
           </span>
@@ -338,7 +337,7 @@ function ArtifactTiles({ m }: { m: Message }) {
     const gone = !a && artifactsLoaded && (notHere.length === 0 || (!!lookup.data && !lookup.loading))
     return { id, a, gone }
   })
-  const label = (t: string) => <span className="absolute right-0 bottom-0 left-0 bg-gradient-to-b from-[rgba(30,29,27,0.35)] to-[rgba(30,29,27,0.92)] px-2 pt-[22px] pb-[7px] text-[11px] leading-[1.3] text-white">{t}</span>
+  const label = (t: string) => <span className="absolute right-0 bottom-0 left-0 bg-gradient-to-b from-[rgba(17,17,19,0.35)] to-[rgba(17,17,19,0.92)] px-2 pt-[22px] pb-[7px] text-[11px] leading-[1.3] text-white">{t}</span>
   return (
     <>
       {m.content && tiles.some((t) => t.a) && <Markdown text={m.content} />}
@@ -348,7 +347,7 @@ function ArtifactTiles({ m }: { m: Message }) {
           a ? (
             <button key={id} onClick={() => setOpen(a)} className="relative h-[112px] w-[112px] overflow-hidden rounded-xl border border-line text-left transition-transform hover:-translate-y-px" style={{ background: KIND_TINT[a.kind].tint }}>
               {a.kind === 'markdown' ? (
-                <span className="absolute top-2.5 right-2.5 left-2.5 font-serif text-xs leading-[1.15] text-ink">{a.title}</span>
+                <span className="absolute top-2.5 right-2.5 left-2.5 font-display text-xs leading-[1.15] font-medium tracking-[-0.01em] text-ink">{a.title}</span>
               ) : (
                 <span className="absolute top-3 right-2.5 left-2.5 h-[52px] rounded-[5px] bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08)]" />
               )}

@@ -181,7 +181,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
     <div className="flex min-h-0 min-w-0 flex-1 gap-4">
       <section className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex items-center gap-2">
-          <input aria-label="Titel" className={cx(inputCls, 'h-10 border-transparent font-serif text-[22px] hover:border-[#E3E1DB]')} value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input aria-label="Titel" className={cx(inputCls, 'h-10 border-transparent font-display text-[20px] font-medium tracking-[-0.02em] hover:border-[#E3E1DB]')} value={title} onChange={(e) => setTitle(e.target.value)} />
           <div role="group" aria-label="Ansicht" className="flex flex-none gap-1">
             {(['edit', 'split', 'preview'] as Mode[]).map((m) => (
               <button
@@ -268,7 +268,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                       Version {v.version}
                     </button>
                     {current && <span className="rounded-md bg-[#E3F1EA] px-1.5 text-[11px] text-[#2E6B4C]">aktuell</span>}
-                    <span className="ml-auto text-xs text-muted">{agoShort(v.createdAt)}</span>
+                    <span className="label-mono ml-auto text-xs text-muted">{agoShort(v.createdAt)}</span>
                   </div>
                   {v.author.startsWith('restore:') && <span className="text-xs text-muted">Wiederhergestellt aus {v.author.replace('restore:v', 'Version ')}</span>}
                   {!current && (
@@ -353,7 +353,7 @@ export function DocsView() {
       </div>
       <div className="flex min-h-0 flex-1 gap-5 px-6 pb-6">
         <nav aria-label="Docs" className="flex w-[220px] flex-none flex-col gap-3">
-          <h1 className="m-0 font-serif text-[26px] font-normal">Docs</h1>
+          <h1 className="title-28">Docs</h1>
           {projects.length > 0 && <ProjectSelect projects={projects} value={projectId} onChange={setProjectId} />}
           <Button size="sm" onClick={() => void create()} disabled={!projectId}>
             <Plus size={13} /> Neues Doc

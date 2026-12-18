@@ -84,7 +84,7 @@ function recentRepos(): RecentRepo[] {
 export function registerUiIpc(): void {
   handle('ui.setThemeSource', (source) => {
     nativeTheme.themeSource = THEMES.includes(source) ? source : 'system'
-    const bg = nativeTheme.shouldUseDarkColors ? '#1F1E1D' : '#FFFFFF'
+    const bg = nativeTheme.shouldUseDarkColors ? '#0E0E10' : '#FFFFFF'
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setBackgroundColor(bg)
   })
 

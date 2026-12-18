@@ -266,7 +266,7 @@ export function ScheduleView() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
           <div className="flex items-center gap-3">
-            <h1 className="m-0 font-serif text-[30px] font-normal">Geplante Aufgaben</h1>
+            <h1 className="title-28">Geplante Aufgaben</h1>
             <Button variant="primary" className="ml-auto" onClick={() => setCreateSignal((n) => n + 1)} disabled={s.projects.length === 0}>
               <Plus size={14} /> Neue Aufgabe
             </Button>

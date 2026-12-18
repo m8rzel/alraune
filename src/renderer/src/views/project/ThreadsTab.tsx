@@ -77,7 +77,7 @@ export function ThreadsTab() {
                 <button key={a.id} onClick={() => setPreview(a)} className="flex h-[84px] min-w-0 flex-1 flex-col justify-end rounded-[10px] border border-line transition-colors hover:border-[#DEDBD4]" style={{ background: KIND_TINT[a.kind].tint }}>
                   <span className="flex rounded-b-[10px] bg-white px-2 py-1.5 text-xs">
                     <span className="truncate">{a.title}</span>
-                    <span className="ml-auto pl-1 whitespace-nowrap text-faint">{relTime(a.createdAt)}</span>
+                    <span className="label-mono ml-auto pl-1 whitespace-nowrap text-faint">{relTime(a.createdAt)}</span>
                   </span>
                 </button>
               ))}
@@ -124,7 +124,7 @@ export function ThreadsTab() {
                       <span className="flex items-baseline gap-2">
                         <span className={cx('min-w-0 truncate text-[14px]', t.unread ? 'font-semibold' : 'font-medium')}>{t.title}</span>
                         <ReasonBadge thread={t} />
-                        <span className="ml-auto flex flex-none items-center gap-1.5 text-xs whitespace-nowrap text-faint">
+                        <span className="label-mono ml-auto flex flex-none items-center gap-1.5 text-xs whitespace-nowrap text-faint">
                           {t.unread && <span className="h-[7px] w-[7px] rounded-full bg-accent" title="Ungelesen" />}
                           {relTime(t.updatedAt)}
                         </span>

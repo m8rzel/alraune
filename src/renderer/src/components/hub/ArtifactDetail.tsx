@@ -251,7 +251,7 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
                           Version {v.version}
                         </button>
                         {current && <span className="rounded-md bg-[#E3F1EA] px-1.5 text-[11px] text-[#2E6B4C]">aktuell</span>}
-                        <span className="ml-auto text-xs text-muted">{agoShort(v.createdAt)}</span>
+                        <span className="label-mono ml-auto text-xs text-muted">{agoShort(v.createdAt)}</span>
                       </div>
                       {v.note && <div className="text-xs text-muted">{v.note}</div>}
                       {!current && (

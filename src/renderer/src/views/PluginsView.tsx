@@ -270,7 +270,7 @@ export function PluginsView() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
           <div className="flex items-center gap-3">
-            <h1 className="m-0 font-serif text-[30px] font-normal">Plugins</h1>
+            <h1 className="title-28">Plugins</h1>
             <Button className="ml-auto" onClick={() => setImporting(true)}>
               <Download size={14} /> Aus Claude Code übernehmen
             </Button>

@@ -145,7 +145,7 @@ export function Highlight({ text, q }: { text: string; q: string }) {
     <>
       {highlightParts(text, q).map((p, i) =>
         p.hit ? (
-          <mark key={i} className="rounded-[3px] bg-[rgba(201,106,74,0.22)] px-px text-inherit">
+          <mark key={i} className="rounded-[3px] bg-accent-soft px-px text-inherit">
             {p.text}
           </mark>
         ) : (
@@ -255,7 +255,7 @@ export const LibraryRow = forwardRef<HTMLDivElement, CardProps>(function Library
           <span className="truncate text-xs text-muted">{snippet ? <Highlight text={snippet} q={q} /> : itemMeta(item)}</span>
         </span>
         <SourceBadge item={item} className="flex-none shadow-none" />
-        <span className="w-[90px] flex-none text-right text-xs text-muted">{agoShort(item.createdAt)}</span>
+        <span className="label-mono w-[90px] flex-none text-right text-xs text-muted">{agoShort(item.createdAt)}</span>
       </div>
       <button
         aria-label={`Aktionen für ${item.title}`}

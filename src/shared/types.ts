@@ -7,7 +7,7 @@ export const HARNESS_IDS = ['claude-code', 'codex', 'gemini', 'opencode', 'grok'
 export const INBOX_PROJECT_ID = 'prj_inbox'
 export const INBOX_NAME = 'Ohne Projekt'
 /** Farbe des versteckten Projekts „Ohne Projekt“. */
-export const INBOX_COLOR = '#8A8780'
+export const INBOX_COLOR = '#8B8B93'
 export type HarnessId = (typeof HARNESS_IDS)[number]
 
 export const HARNESS_LABELS: Record<HarnessId, string> = {

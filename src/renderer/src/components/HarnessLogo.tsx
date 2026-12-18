@@ -154,7 +154,7 @@ export function HarnessIdentity({
     <span className={cx('flex min-w-0 items-center gap-2', className)}>
       <HarnessLogo harness={harness} size={size} />
       <span className="flex min-w-0 flex-col">
-        <span className="truncate text-[14px] text-ink">{harnessName(harness)}</span>
+        <span className="label-mono truncate text-[14px] text-ink">{harnessName(harness)}</span>
         {(showState || sub) && (
           <span className="flex items-center gap-1.5 truncate text-xs text-muted">
             {showState && info && <HarnessStateDot state={state} />}

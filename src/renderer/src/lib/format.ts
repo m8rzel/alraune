@@ -55,7 +55,7 @@ export const HARNESS_STYLE: Record<HarnessId, { bg: string; fg: string; bar: str
 }
 
 export function harnessStyle(id: string): { bg: string; fg: string; bar: string; ini: string } {
-  return HARNESS_STYLE[id as HarnessId] ?? { bg: ld('#EEEDEA', 'rgba(255,255,255,0.08)'), fg: ld('#4A4945', '#C4C2BA'), bar: '#6B6A66', ini: id.slice(0, 2).toUpperCase() }
+  return HARNESS_STYLE[id as HarnessId] ?? { bg: 'var(--c-raised2)', fg: 'var(--c-text2)', bar: 'var(--c-muted)', ini: id.slice(0, 2).toUpperCase() }
 }
 
 /** Projektfarben-Paare aus dem Design (Hintergrund hell, Schrift kräftig). */
@@ -86,14 +86,14 @@ export const GROUP_LABELS: Record<StatusGroup, string> = {
 }
 
 export const STATUS_CHIP: Record<ThreadStatus, { bg: string; fg: string }> = {
-  needs_you: { bg: ld('#FCEFD9', 'rgba(224,182,92,0.16)'), fg: ld('#92520F', '#E0B65C') },
-  failed: { bg: ld('#FBE3E1', 'rgba(229,134,122,0.16)'), fg: ld('#A33A31', '#E5867A') },
+  needs_you: { bg: 'var(--c-warn-bg2)', fg: 'var(--c-warn)' },
+  failed: { bg: 'var(--c-danger-bg2)', fg: 'var(--c-danger)' },
   queued: { bg: 'var(--c-hover)', fg: 'var(--c-text2)' },
   running: { bg: 'var(--c-hover)', fg: 'var(--c-text2)' },
   stopped: { bg: 'var(--c-hover)', fg: 'var(--c-muted)' },
   review: { bg: ld('#EDE8FB', 'rgba(167,150,240,0.16)'), fg: ld('#5B46C2', '#B5A8F2') },
   reminder: { bg: ld('#E5ECFB', 'rgba(138,168,240,0.16)'), fg: ld('#3559B8', '#9DB6F2') },
-  done: { bg: ld('#E3F1EA', 'rgba(124,195,154,0.15)'), fg: ld('#2E6B4C', '#8FD0AB') }
+  done: { bg: 'var(--c-ok-bg)', fg: 'var(--c-ok)' }
 }
 
 export function cx(...c: (string | false | null | undefined)[]): string {

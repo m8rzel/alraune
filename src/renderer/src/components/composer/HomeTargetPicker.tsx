@@ -73,7 +73,7 @@ export function HomeTargetPicker(p: {
         className={cx('flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-text2 hover:bg-hover hover:text-ink', open && 'bg-hover text-ink')}
       >
         {harness ? <HarnessLogo harness={harness} size={18} /> : <Waypoints size={16} className="flex-none text-accent" />}
-        <span className="min-w-0 truncate">{label}</span>
+        <span className="label-mono min-w-0 truncate">{label}</span>
         <ChevronDown size={13} className="flex-none text-muted" />
       </button>
       {open && btn.current && (

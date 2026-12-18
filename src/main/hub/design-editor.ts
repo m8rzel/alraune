@@ -14,10 +14,10 @@ export const EDITOR_MARK = 'data-ls-editor'
 /** Pins und Element-Namen: gemeinsam für den Board-Editor und das Pin-Skript einfacher Seiten (braucht MARK) */
 export const PIN_JS = String.raw`
   var PIN_CSS = '[' + MARK + '-pin]{position:absolute;z-index:2147483645;transform:translate(-50%,-100%);min-width:24px;height:24px;padding:0 6px;box-sizing:border-box;border-radius:12px 12px 12px 0;' +
-    'display:flex;align-items:center;justify-content:center;font:600 11.5px/1 -apple-system,system-ui,sans-serif;color:#fff;background:#c96a4a;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer!important}' +
-    '[' + MARK + '-pin][data-done]{background:#e8e6df;color:#6b6a66}' +
-    '[' + MARK + '-pin][data-draft]{background:#fff;color:#c96a4a;border:1px dashed #c96a4a}' +
-    '[' + MARK + '-pin][data-active]{outline:2px solid #2f7cf6;outline-offset:1px}'
+    'display:flex;align-items:center;justify-content:center;font:600 11.5px/1 -apple-system,system-ui,sans-serif;color:#fff;background:#3e63ff;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer!important}' +
+    '[' + MARK + '-pin][data-done]{background:#e8e8eb;color:#5f5f67}' +
+    '[' + MARK + '-pin][data-draft]{background:#fff;color:#3e63ff;border:1px dashed #3e63ff}' +
+    '[' + MARK + '-pin][data-active]{outline:2px solid #3e63ff;outline-offset:1px}'
   function targetName(e) {
     var t = e.tagName.toLowerCase()
     var txt = (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)
@@ -129,15 +129,15 @@ ${PIN_JS}
   var css = document.createElement('style')
   css.setAttribute(MARK, '')
   css.textContent = '[' + MARK + '-box]{position:fixed;pointer-events:none;z-index:2147483646;box-sizing:border-box;display:none}' +
-    '[' + MARK + '-box=hover]{outline:1px solid #2f7cf6}' +
-    '[' + MARK + '-box=sel],[' + MARK + '-box=more]{outline:2px solid #2f7cf6}' +
-    '[' + MARK + '-box=sel] span{position:absolute;left:-2px;top:-20px;font:500 11px/18px -apple-system,system-ui,sans-serif;color:#fff;background:#2f7cf6;padding:0 5px;border-radius:3px 3px 0 0;white-space:nowrap}' +
+    '[' + MARK + '-box=hover]{outline:1px solid #3e63ff}' +
+    '[' + MARK + '-box=sel],[' + MARK + '-box=more]{outline:2px solid #3e63ff}' +
+    '[' + MARK + '-box=sel] span{position:absolute;left:-2px;top:-20px;font:500 11px/18px -apple-system,system-ui,sans-serif;color:#fff;background:#3e63ff;padding:0 5px;border-radius:3px 3px 0 0;white-space:nowrap}' +
     'html[' + MARK + '-tool=select] body *,html[' + MARK + '-tool=select] body{cursor:default!important}' +
     'html[' + MARK + '-tool=text] body *,html[' + MARK + '-tool=text] body{cursor:text!important}' +
     'html[' + MARK + '-tool=box] body *,html[' + MARK + '-tool=box] body{cursor:crosshair!important}' +
     'html[' + MARK + '-tool=comment] body *,html[' + MARK + '-tool=comment] body{cursor:crosshair!important}' +
     PIN_CSS +
-    '[contenteditable=true]{outline:2px solid #2f7cf6!important;cursor:text!important}'
+    '[contenteditable=true]{outline:2px solid #3e63ff!important;cursor:text!important}'
   ;(document.head || root).appendChild(css)
   function box(kind) {
     var d = document.createElement('div')
@@ -276,12 +276,12 @@ ${PIN_JS}
   // Formen zum Einfügen: Tag, Stil, Text
   var SHAPES = {
     text: ['p', 'margin:0', 'Neuer Text'],
-    box: ['div', 'width:160px;height:96px;background:#e8e6e1;border-radius:8px'],
-    ellipse: ['div', 'width:96px;height:96px;background:#e8e6e1;border-radius:50%'],
-    line: ['hr', 'width:100%;height:0;border:0;border-top:1px solid #c9c6bf;margin:8px 0'],
-    button: ['button', 'padding:10px 18px;border:0;border-radius:8px;background:#1f1e1c;color:#fff;font:inherit;font-weight:600', 'Knopf'],
-    image: ['div', 'width:240px;height:150px;background:#eeece7 linear-gradient(135deg,transparent 49.5%,#d6d3cc 49.5%,#d6d3cc 50.5%,transparent 50.5%);border:1px solid #d6d3cc;border-radius:8px'],
-    frame: ['div', 'display:flex;flex-direction:column;gap:12px;padding:16px;min-height:80px;border:1px solid #d6d3cc;border-radius:10px'],
+    box: ['div', 'width:160px;height:96px;background:#e8e8eb;border-radius:8px'],
+    ellipse: ['div', 'width:96px;height:96px;background:#e8e8eb;border-radius:50%'],
+    line: ['hr', 'width:100%;height:0;border:0;border-top:1px solid #cfcfd4;margin:8px 0'],
+    button: ['button', 'padding:10px 18px;border:0;border-radius:8px;background:#111113;color:#fff;font:inherit;font-weight:600', 'Knopf'],
+    image: ['div', 'width:240px;height:150px;background:#f0f0f2 linear-gradient(135deg,transparent 49.5%,#cfcfd4 49.5%,#cfcfd4 50.5%,transparent 50.5%);border:1px solid #cfcfd4;border-radius:8px'],
+    frame: ['div', 'display:flex;flex-direction:column;gap:12px;padding:16px;min-height:80px;border:1px solid #cfcfd4;border-radius:10px'],
     note: ['div', 'padding:12px 14px;background:#fdf0b0;color:#4a3f10;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.15);font-size:13px;max-width:220px', 'Notiz']
   }
   function insert(kind, into) {

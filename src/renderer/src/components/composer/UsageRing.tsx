@@ -24,7 +24,7 @@ export function quotaPercent(quota: HarnessQuota | undefined): number | null {
 
 /** Farbe zum Füllstand; fallback für „unbekannt“. */
 export function quotaColor(pct: number | null, fallback = 'var(--c-faint)'): string {
-  return pct === null ? fallback : pct >= 90 ? '#C0392B' : pct >= 70 ? '#D97706' : 'var(--c-accent)'
+  return pct === null ? fallback : pct >= 90 ? 'var(--c-err)' : pct >= 70 ? 'var(--c-wait)' : 'var(--c-text2)'
 }
 
 export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota: HarnessQuota | undefined; plan?: string | null }) {
@@ -70,7 +70,7 @@ export function UsageRing({ harness, quota, plan }: { harness: HarnessId; quota:
                 </div>
                 {w.usedPercent !== null && (
                   <span className="h-1 overflow-hidden rounded-full bg-line">
-                    <span className="block h-1 rounded-full" style={{ width: `${Math.max(2, w.usedPercent)}%`, background: w.usedPercent >= 90 ? '#C0392B' : w.usedPercent >= 70 ? '#D97706' : 'var(--c-accent)' }} />
+                    <span className="block h-1 rounded-full" style={{ width: `${Math.max(2, w.usedPercent)}%`, background: quotaColor(w.usedPercent) }} />
                   </span>
                 )}
                 {untilText(w.resetsAt) && <span className="text-[11.5px] text-muted">{untilText(w.resetsAt)}</span>}

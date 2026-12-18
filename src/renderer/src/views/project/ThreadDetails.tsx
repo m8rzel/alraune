@@ -155,7 +155,7 @@ export function ThreadDetails({
             <button key={a.id} type="button" onClick={() => onPreview(a)} className="-mx-1.5 flex items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] hover:bg-hover">
               <FileText size={14} className="flex-none text-muted" />
               <span className="min-w-0 flex-1 truncate">{a.title}</span>
-              <span className="flex-none text-[11.5px] text-faint">{relTime(a.createdAt)}</span>
+              <span className="label-mono flex-none text-[11.5px] text-faint">{relTime(a.createdAt)}</span>
             </button>
           ))}
         </Section>

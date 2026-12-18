@@ -38,10 +38,10 @@ function Row({ label, hint, children }: { label: string; hint?: ReactNode; child
 function ThemeCard({ id, label, icon, current, onPick }: { id: ThemeSource; label: string; icon: ReactNode; current: ThemeSource; onPick: (t: ThemeSource) => void }) {
   const preview = (dark: boolean) => (
     // Feste Vorschaufarben per Inline-Style: die Dunkel-Umleitung der Hex-Klassen darf hier nicht greifen.
-    <span className="flex h-full flex-1 flex-col gap-1 p-2" style={{ background: dark ? '#1F1E1D' : '#FFFFFF' }}>
-      <span className="h-1.5 w-8 rounded-full" style={{ background: dark ? '#3A3936' : '#ECEAE5' }} />
-      <span className="h-1.5 w-12 rounded-full" style={{ background: dark ? '#3A3936' : '#ECEAE5' }} />
-      <span className="mt-auto ml-auto h-3 w-8 rounded-md" style={{ background: dark ? '#3A2A28' : '#F0EEE6' }} />
+    <span className="flex h-full flex-1 flex-col gap-1 p-2" style={{ background: dark ? '#0E0E10' : '#FFFFFF' }}>
+      <span className="h-1.5 w-8 rounded-full" style={{ background: dark ? '#2A2A2E' : '#E2E2E5' }} />
+      <span className="h-1.5 w-12 rounded-full" style={{ background: dark ? '#2A2A2E' : '#E2E2E5' }} />
+      <span className="mt-auto ml-auto h-3 w-8 rounded-md" style={{ background: '#3E63FF' }} />
     </span>
   )
   return (
@@ -199,7 +199,7 @@ export function SettingsView() {
       <div className="drag h-12 flex-none" />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[920px] flex-col gap-6 px-8 pb-12">
-          <h1 className="m-0 font-serif text-[30px] font-normal">Einstellungen</h1>
+          <h1 className="title-28">Einstellungen</h1>
           <div className="flex gap-8">
             <nav aria-label="Einstellungsbereiche" className="flex w-[180px] flex-none flex-col gap-px">
               {SECTIONS.map((x) => (
