@@ -1,8 +1,9 @@
 // Eingabefeld nach claude.ai: Textfeld oben, darunter links „+“ (Dateien, Bilder, Kontext), rechts die Fußzeile
 // (Harness/Modell/Aufwand, Nutzungsring), Diktieren und Senden bzw. Stopp. Enter sendet, Shift+Enter bricht um.
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUp, BookOpen, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus, Puzzle, Sparkles } from 'lucide-react'
 import type { DictationAvailability, DictationEvent } from '@shared/api/dictation'
+import { IDLE, begin, cancel, commit, display, isActive, joinDictated, onPartial, onReady, pushLevel, requestStop, type DictationState } from '../lib/dictation'
 import { ATTACHMENT_MAX_BYTES, isImagePath, joinAttachments, type MessageAttachment } from '@shared/attachments'
 import { joinTags, type MessageTag } from '@shared/tags'
 import { act, friendlyError, invoke, onUiEvent, pathForFile } from '../lib/api'
@@ -14,6 +15,7 @@ import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, type MenuEntry } from './Menu'
 import { TypeSwatch } from './library/types'
+import { LevelMeter, type LevelSource } from './composer/LevelMeter'
 import { connectorTag, createTag, skillTag, TAG_TILES, TagPill, tagLook } from './composer/Tags'
 
 /** Anhang im Eingabefeld: Datei/Bild (schon in den Anhang-Ordner kopiert) oder Kontext-Dokument. */
@@ -72,14 +74,22 @@ function loadNativeAvailability(): Promise<DictationAvailability> {
   return nativeAvailability
 }
 
+/** Wo das Diktat Text liest und hinschreibt (das Eingabefeld). */
+interface DictationHost {
+  get: () => { text: string; caret: number }
+  set: (text: string, caret: number) => void
+}
+
 /**
- * Diktat: bevorzugt der native macOS-Helfer (Spracherkennung auf dem Gerät), Zwischenstand als Live-Text,
- * das Endergebnis wird übernommen. Web Speech nur als Rückfall, wenn der Helfer fehlt (z. B. außerhalb von macOS).
+ * Diktat: bevorzugt der native macOS-Helfer (Spracherkennung auf dem Gerät). Der erkannte Text steht live im Feld
+ * (vorläufig, kursiv), dazu der echte Eingangspegel. Stopp übernimmt den Text, Escape verwirft nur den diktierten Teil.
+ * Web Speech nur als Rückfall, wenn der Helfer fehlt (z. B. außerhalb von macOS).
  */
-function useDictation(onText: (t: string) => void) {
+function useDictation(host: DictationHost) {
   const [native, setNative] = useState<DictationAvailability | null>(null)
-  const [listening, setListening] = useState(false)
-  const [interim, setInterim] = useState('')
+  const [state, setState] = useState<DictationState>(IDLE)
+  const stateRef = useRef(state)
+  const [webListening, setWebListening] = useState(false)
   const [webBroken, setWebBroken] = useState(dictationBroken || !recognitionCtor())
   const rec = useRef<Recognition | null>(null)
   const session = useRef<string | null>(null)
@@ -87,8 +97,37 @@ function useDictation(onText: (t: string) => void) {
   const early = useRef<{ sessionId: string; event: DictationEvent }[] | null>(null)
   /** Stopp geklickt, solange dictation.start noch nicht geantwortet hatte. */
   const stopEarly = useRef(false)
-  const onTextRef = useRef(onText)
-  onTextRef.current = onText
+  /** Zählt Starts; Abbrechen, Senden oder Abbau erhöhen ihn, eine noch laufende Startanfrage verwirft dann ihre Sitzung. */
+  const gen = useRef(0)
+  // Pegel außerhalb des React-Zustands: nur die Pegelanzeige zeichnet bei jedem Wert neu, nicht das ganze Feld
+  const levels = useRef<number[]>([])
+  const levelSubs = useRef(new Set<() => void>())
+  const levelSource = useRef<LevelSource>({
+    get: () => levels.current,
+    subscribe: (fn) => {
+      levelSubs.current.add(fn)
+      return () => {
+        levelSubs.current.delete(fn)
+      }
+    }
+  }).current
+  const setLevels = (next: number[]): void => {
+    levels.current = next
+    levelSubs.current.forEach((fn) => fn())
+  }
+  const hostRef = useRef(host)
+  hostRef.current = host
+
+  const update = (next: DictationState): void => {
+    stateRef.current = next
+    setState(next)
+  }
+  /** Ergebnis ins Feld schreiben und den Zustand beenden. */
+  const settle = (r: { state: DictationState; text: string; caret: number }): string => {
+    update(r.state)
+    hostRef.current.set(r.text, r.caret)
+    return r.text
+  }
 
   useEffect(() => {
     let alive = true
@@ -100,15 +139,22 @@ function useDictation(onText: (t: string) => void) {
 
   /** Ein Ereignis der eigenen Sitzung verarbeiten (nur Refs und Setter, daher stabil). */
   const applyEvent = (ev: DictationEvent): void => {
-    if (ev.kind === 'partial') setInterim(ev.text)
+    const s = stateRef.current
+    if (ev.kind === 'ready') update(onReady(s))
+    else if (ev.kind === 'partial') update(onPartial(s, ev.text))
+    else if (ev.kind === 'level') {
+      if (isActive(s)) setLevels(pushLevel(levels.current, ev.value))
+    }
     else if (ev.kind === 'final') {
-      setInterim('')
-      if (ev.text.trim()) onTextRef.current(ev.text)
-    } else if (ev.kind === 'error') toast.error(ev.message)
-    else if (ev.kind === 'end') {
+      if (isActive(s)) settle(commit(s, ev.text))
+    } else if (ev.kind === 'error') {
+      toast.error(ev.message)
+      // Bis dahin Erkanntes bleibt stehen (wie beim Ende ohne Endergebnis)
+      if (isActive(s)) settle(commit(s))
+    } else if (ev.kind === 'end') {
       session.current = null
-      setListening(false)
-      setInterim('')
+      // Ende ohne Endergebnis: der letzte Zwischenstand zählt
+      if (isActive(stateRef.current)) settle(commit(stateRef.current))
     }
   }
 
@@ -120,6 +166,7 @@ function useDictation(onText: (t: string) => void) {
     })
     return () => {
       off()
+      gen.current++
       if (session.current) void invoke('dictation.stop', session.current).catch(() => undefined)
       rec.current?.stop()
     }
@@ -131,9 +178,17 @@ function useDictation(onText: (t: string) => void) {
   const startNative = async (): Promise<void> => {
     early.current = []
     stopEarly.current = false
-    setListening(true)
+    const mine = ++gen.current
+    const { text, caret } = hostRef.current.get()
+    setLevels([])
+    update(begin(text, caret))
     try {
       const { sessionId } = await invoke('dictation.start')
+      if (gen.current !== mine) {
+        early.current = null
+        void invoke('dictation.stop', sessionId).catch(() => undefined)
+        return
+      }
       session.current = sessionId
       // „Stopp“ kam, bevor der Helfer lief: jetzt nachholen
       if (stopEarly.current) void invoke('dictation.stop', sessionId).catch(() => undefined)
@@ -142,9 +197,16 @@ function useDictation(onText: (t: string) => void) {
       for (const q of queued) if (q.sessionId === sessionId) applyEvent(q.event)
     } catch (err) {
       early.current = null
-      setListening(false)
+      if (gen.current === mine && isActive(stateRef.current)) settle(cancel(stateRef.current))
       toast.error(friendlyError(err))
     }
+  }
+
+  /** Laufende Sitzung beenden, ohne auf ihr Ergebnis zu warten (Escape, Senden). */
+  const detach = (): void => {
+    if (session.current) void invoke('dictation.stop', session.current).catch(() => undefined)
+    gen.current++
+    session.current = null
   }
 
   const startWeb = (): void => {
@@ -157,7 +219,10 @@ function useDictation(onText: (t: string) => void) {
     r.onresult = (e) => {
       let t = ''
       for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) t += e.results[i][0].transcript
-      if (t) onTextRef.current(t)
+      if (!t) return
+      const cur = hostRef.current.get()
+      const j = joinDictated(cur.text.slice(0, cur.caret), t, cur.text.slice(cur.caret))
+      hostRef.current.set(j.text, j.caret)
     }
     r.onerror = (e) => {
       if (['network', 'not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) {
@@ -166,34 +231,50 @@ function useDictation(onText: (t: string) => void) {
         toast.info(DICTATION_HINT)
       }
     }
-    r.onend = () => setListening(false)
+    r.onend = () => setWebListening(false)
     try {
       r.start()
       rec.current = r
-      setListening(true)
+      setWebListening(true)
     } catch {
       dictationBroken = true
       setWebBroken(true)
     }
   }
 
+  const active = isActive(state)
   const start = (): void => {
-    if (listening) return
+    if (active || webListening) return
     if (useNative) void startNative()
     else startWeb()
   }
+  /** Stopp: Aufnahme endet, der Text bleibt bearbeitbar im Feld (das Endergebnis kommt noch über 'final'). */
   const stop = (): void => {
     if (useNative) {
-      // Aufnahme endet sofort, das Endergebnis kommt noch über 'final'
+      if (!active) return
+      update(requestStop(stateRef.current))
       if (session.current) void invoke('dictation.stop', session.current).catch((err) => toast.error(friendlyError(err)))
       else stopEarly.current = true
       return
     }
     rec.current?.stop()
-    setListening(false)
+    setWebListening(false)
+  }
+  /** Escape: diktierten Teil verwerfen. */
+  const discard = (): void => {
+    if (!isActive(stateRef.current)) return
+    detach()
+    settle(cancel(stateRef.current))
+  }
+  /** Senden während der Aufnahme: aktuellen Stand übernehmen, Aufnahme beenden, ganzen Feldtext zurückgeben. */
+  const takeNow = (): string => {
+    // Endergebnis schon übernommen, nur noch nicht gezeichnet: Feldtext gilt, nichts leeren
+    if (!isActive(stateRef.current)) return hostRef.current.get().text
+    detach()
+    return settle(commit(stateRef.current))
   }
   const hint = broken ? (native?.reason ?? DICTATION_HINT) : null
-  return { listening, broken, hint, interim, start, stop }
+  return { active, state, levels: levelSource, listening: active || webListening, broken, hint, start, stop, discard, takeNow }
 }
 
 export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, initialTags, projectId, onFocus, connectorPick }: Props) {
@@ -229,14 +310,55 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [tags, setTags] = useState<MessageTag[]>(initialTags ?? [])
   const ref = useRef<HTMLTextAreaElement>(null)
-  const dictation = useDictation((t) => setText((prev) => (prev ? prev.replace(/\s*$/, ' ') : '') + t.trim()))
+  const textRef = useRef(text)
+  textRef.current = text
+  const liveRef = useRef<HTMLDivElement>(null)
+  /** Letzte Cursor-Stelle im Feld (null = noch nie hineingeklickt → Diktat ans Ende). */
+  const caretRef = useRef<number | null>(null)
+  /** Cursor, der nach dem Diktat gesetzt wird, sobald das Feld wieder da ist. */
+  const pendingCaret = useRef<number | null>(null)
+  const dictation = useDictation({
+    get: () => {
+      const el = ref.current
+      const t = textRef.current
+      const caret = el && document.activeElement === el ? el.selectionStart : (caretRef.current ?? t.length)
+      return { text: t, caret: Math.min(caret, t.length) }
+    },
+    set: (t, caret) => {
+      textRef.current = t
+      pendingCaret.current = caret
+      setText(t)
+    }
+  })
+  useLayoutEffect(() => {
+    const el = ref.current
+    const caret = pendingCaret.current
+    if (dictation.active || caret === null || !el) return
+    pendingCaret.current = null
+    // Fokus nur zurückholen, wenn er nicht inzwischen woanders liegt (spätes Endergebnis nach Klick in ein anderes Feld)
+    const elsewhere = document.activeElement && document.activeElement !== document.body && document.activeElement !== el
+    if (!elsewhere) el.focus()
+    el.setSelectionRange(caret, caret)
+  }, [dictation.active, text])
+  useEffect(() => {
+    if (!dictation.active) return
+    liveRef.current?.focus()
+    // Escape verwirft den diktierten Teil auch, wenn der Fokus woanders liegt
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      dictation.discard()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [dictation.active])
 
   useEffect(() => {
     const el = ref.current
     if (!el) return
     el.style.height = '0px'
     el.style.height = Math.min(size === 'lg' ? 260 : 220, el.scrollHeight) + 'px'
-  }, [text, size])
+  }, [text, size, dictation.active])
   useEffect(() => {
     if (autoFocus) ref.current?.focus()
   }, [autoFocus])
@@ -261,7 +383,8 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
   }, [ctxKey])
 
   const send = async () => {
-    const t = text.trim()
+    // Senden während des Diktats: aktuellen Stand übernehmen und die Aufnahme beenden
+    const t = dictation.takeNow().trim()
     if ((!t && !attachments.length) || disabled) return
     const full = joinAttachments(joinTags(t || 'Siehe Anhänge.', tags), attachments)
     const keep = attachments
@@ -468,13 +591,18 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     return [{ label: 'Connectors', icon: <Plug size={15} />, hint: list.length ? `${active}/${list.length}` : undefined, submenu: sub }]
   }
 
-  const showStop = busy && onStop && !text.trim()
-  const canSend = (!!text.trim() || attachments.length > 0) && !disabled
+  const showStop = busy && onStop && !text.trim() && !dictation.active
+  const canSend = (!!text.trim() || attachments.length > 0 || (dictation.active && !!dictation.state.interim.trim())) && !disabled
+  const live = display(dictation.state)
   const lg = size === 'lg'
   const sm = size === 'sm'
   // Steht eine Erstellen-Pille, fragt das Feld nach dem Thema („Was soll entworfen werden?“)
   const createPlaceholder = tags.map((x) => tagLook(x).placeholder).find(Boolean)
   const shownPlaceholder = createPlaceholder ?? placeholder
+  const fieldCls = cx(
+          'min-w-0 resize-none border-0 bg-transparent px-1 text-ink outline-none placeholder:text-faint disabled:cursor-not-allowed',
+          lg ? 'min-h-[48px] text-[16px] leading-[1.5]' : sm ? 'text-[14px] leading-[1.45]' : 'min-h-[26px] text-[15px] leading-[1.5]'
+        )
 
   return (
     <div
@@ -548,6 +676,28 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           ))}
         </div>
       )}
+      {dictation.active ? (
+        <div
+          ref={liveRef}
+          tabIndex={0}
+          role="textbox"
+          aria-readonly
+          aria-label="Diktat läuft"
+          aria-live="polite"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              void send()
+            }
+          }}
+          className={cx(fieldCls, 'cursor-text overflow-y-auto break-words whitespace-pre-wrap', lg ? 'max-h-[260px]' : 'max-h-[220px]')}
+        >
+          {live.before}
+          {live.interim && <span className="text-muted italic">{live.interim}</span>}
+          {live.after}
+          {!live.before && !live.interim && !live.after && <span className="text-faint">Sprich jetzt …</span>}
+        </div>
+      ) : (
       <textarea
         ref={ref}
         rows={1}
@@ -562,6 +712,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
         aria-controls={slashOpen ? slashListId : undefined}
         aria-activedescendant={slashOpen ? `${slashListId}-${Math.min(slashIndex, slashItems.length - 1)}` : undefined}
         onChange={(e) => setText(e.target.value)}
+        onSelect={(e) => (caretRef.current = e.currentTarget.selectionStart)}
         onFocus={onFocus}
         onKeyDown={(e) => {
           if (slashOpen && !e.nativeEvent.isComposing) {
@@ -593,15 +744,8 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
             void send()
           }
         }}
-        className={cx(
-          'min-w-0 resize-none border-0 bg-transparent px-1 text-ink outline-none placeholder:text-faint disabled:cursor-not-allowed',
-          lg ? 'min-h-[48px] text-[16px] leading-[1.5]' : sm ? 'text-[14px] leading-[1.45]' : 'min-h-[26px] text-[15px] leading-[1.5]'
-        )}
+        className={fieldCls}
       />
-      {dictation.interim && (
-        <div aria-live="polite" className="px-1 text-[13px] leading-[1.45] text-muted italic">
-          {dictation.interim}
-        </div>
       )}
       <div className="flex items-center gap-1.5">
         <MenuButton
@@ -614,9 +758,28 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
         >
           <Plus size={sm ? 16 : 17} strokeWidth={1.8} />
         </MenuButton>
+        {dictation.active && <LevelMeter source={dictation.levels} className="mx-1.5 min-w-0 flex-1" />}
         <div className="ml-auto flex min-w-0 items-center gap-1">
-          {footer}
+          {!dictation.active && footer}
+          {dictation.active ? (
+            <button
+              key="dictation-stop"
+              aria-label="Diktat beenden"
+              title="Diktat beenden – der Text bleibt im Feld (Esc verwirft ihn)"
+              disabled={dictation.state.phase === 'stopping'}
+              onClick={() => dictation.stop()}
+              className={cx(
+                'flex flex-none items-center justify-center bg-faint text-accent-fg transition-[filter] hover:brightness-95 disabled:opacity-60 dark:hover:brightness-125',
+                sm ? 'h-7 w-7 rounded-lg' : 'h-8 w-8 rounded-[10px]'
+              )}
+            >
+              <span className="h-[9px] w-[9px] rounded-[2px] bg-current" />
+            </button>
+          ) : (
           <button
+            key="dictation-mic"
+            // Fokus bleibt im Feld, damit das Diktat an der Cursor-Stelle landet
+            onMouseDown={(e) => e.preventDefault()}
             aria-label={dictation.listening ? 'Diktat beenden' : 'Diktieren'}
             title={dictation.hint ?? (dictation.listening ? 'Diktat beenden' : 'Diktieren')}
             disabled={dictation.broken || disabled}
@@ -629,6 +792,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           >
             <Mic size={sm ? 15 : 16} />
           </button>
+          )}
           <button
             aria-label={showStop ? 'Stoppen' : 'Senden'}
             title={showStop ? 'Stoppen' : 'Senden (Enter)'}

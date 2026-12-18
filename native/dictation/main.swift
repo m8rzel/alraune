@@ -4,6 +4,7 @@
 // Protokoll: eine JSON-Zeile pro Ereignis auf stdout (NDJSON)
 //   {"type":"ready"}                         Aufnahme läuft
 //   {"type":"partial","text":"…"}            Zwischenstand der ganzen Sitzung
+//   {"type":"level","value":0.42}           Eingangspegel 0…1 (etwa 25 je Sekunde)
 //   {"type":"final","text":"…"}              Endergebnis der ganzen Sitzung, danach Ende
 //   {"type":"error","code":"…","message":"…"} Fehler, danach Ende
 // Beenden: SIGTERM, SIGINT, Zeile "stop" oder EOF auf stdin. Der Helfer schickt dann noch "final".
@@ -122,7 +123,25 @@ let engine = AVAudioEngine()
 let input = engine.inputNode
 let format = input.outputFormat(forBus: 0)
 if format.channelCount == 0 || format.sampleRate == 0 { fail("no_input", "Kein Mikrofon gefunden.") }
-input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
+// Pegel: RMS des Puffers in dB, -55…-10 dB auf 0…1 abgebildet; höchstens alle 40 ms ein Wert
+var lastLevelAt = DispatchTime.now().uptimeNanoseconds
+func level(of buffer: AVAudioPCMBuffer) -> Double? {
+  guard let ch = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
+  let n = Int(buffer.frameLength)
+  var sum: Float = 0
+  for i in 0..<n { sum += ch[i] * ch[i] }
+  let rms = sqrt(sum / Float(n))
+  let db = 20 * log10(max(rms, 1e-7))
+  return Double(min(1, max(0, (db + 55) / 45)))
+}
+input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+  request.append(buffer)
+  let now = DispatchTime.now().uptimeNanoseconds
+  if now - lastLevelAt >= 40_000_000, let v = level(of: buffer) {
+    lastLevelAt = now
+    emit(["type": "level", "value": (v * 100).rounded() / 100])
+  }
+}
 engine.prepare()
 do {
   try engine.start()

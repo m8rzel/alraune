@@ -40,6 +40,8 @@ export function parseHelperLine(line: string): DictationEvent | null {
       return { kind: 'ready' }
     case 'partial':
       return { kind: 'partial', text }
+    case 'level':
+      return typeof r.value === 'number' && Number.isFinite(r.value) ? { kind: 'level', value: Math.max(0, Math.min(1, r.value)) } : null
     case 'final':
       return { kind: 'final', text }
     case 'error': {

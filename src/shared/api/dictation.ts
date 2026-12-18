@@ -11,6 +11,8 @@ export interface DictationAvailability {
 export type DictationEvent =
   | { kind: 'ready' }
   | { kind: 'partial'; text: string }
+  /** Eingangspegel 0…1, etwa 25 Werte je Sekunde */
+  | { kind: 'level'; value: number }
   | { kind: 'final'; text: string }
   | { kind: 'error'; code: string; message: string }
   /** Der Helfer ist beendet; danach kommt nichts mehr. */

@@ -11,6 +11,9 @@ const HELPER_NAME = 'leitstand-dictation'
 
 /** Gepackt: Contents/Resources/bin; in der Entwicklung: build/native (npm run build:native). */
 export function dictationHelperPath(): string {
+  // Nur in der Test-Instanz: Ersatz-Helfer mit eingespielten Daten, damit keine Mikrofon-Abfrage von macOS kommt
+  const fake = process.env.LEITSTAND_TEST === '1' ? process.env.LEITSTAND_DICTATION_HELPER : undefined
+  if (fake) return fake
   return app.isPackaged ? join(process.resourcesPath, 'bin', HELPER_NAME) : join(app.getAppPath(), 'build', 'native', HELPER_NAME)
 }
 

@@ -567,6 +567,14 @@ export function TooltipLayer() {
       timer.current = setTimeout(() => {
         shownFor = t
         setTip({ text: t.getAttribute('data-tip') ?? '', rect: t.getBoundingClientRect() })
+        // Verschwindet das Element (z. B. Knopf wird ausgetauscht), kommt kein mouseout mehr: Tipp selbst schließen
+        const watch = setInterval(() => {
+          if (shownFor !== t) clearInterval(watch)
+          else if (!t.isConnected) {
+            clearInterval(watch)
+            hide()
+          }
+        }, 250)
       }, delay)
     }
     function hide() {
