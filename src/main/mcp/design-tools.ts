@@ -69,7 +69,7 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
     ),
     def(
       MCP_TOOL_NAMES.designUpdate,
-      'Ändert die Struktur eines Designs (neue Version): Boards umbenennen, gruppieren, Größe, Lage auf der Leinwand, Reihenfolge, duplizieren, entfernen, Titel, Notizen/Überschriften, Darstellung (canvas/slides). Inhalte mit design_set_board.',
+      'Ändert die Struktur eines Designs (neue Version): Boards umbenennen, gruppieren, Größe, Lage auf der Leinwand, Reihenfolge, duplizieren, entfernen, Titel, Notizen/Überschriften, Darstellung (canvas/slides; nur die Darstellung allein ist eine Ansichts-Einstellung ohne neue Version). Inhalte mit design_set_board.',
       {
         artifact_id: z.string().min(1),
         title: z.string().optional(),

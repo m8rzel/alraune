@@ -93,41 +93,42 @@ export function ArtifactPage({
     setRedo((r) => ({ stack: r.stack.slice(0, -1), at: next }))
   }
 
+  // Miniatur je Version in fester Spalte (56 × 40); lädt erst beim Sichtbarwerden, fehlt sie: Platzhalter mit Symbol
+  const thumb = (version: number, kind: ArtifactVersion['kind']) => (
+    <ArtifactThumbnail id={artifact.id} version={version} kind={kind} design={artifact.isDesign} changed className="h-10 w-14 flex-none overflow-hidden rounded-md border border-line" />
+  )
   const versionEntry = (v: ArtifactVersion, withThumb: boolean): MenuEntry => ({
     id: `v${v.version}`,
     label: v.summary ?? (v.version === 1 ? 'Erste Fassung' : 'Neue Fassung'),
     description: [`Version ${v.version}`, v.author, versionTime(v.createdAt)].filter(Boolean).join(' · '),
-    icon: withThumb ? (
-      <ArtifactThumbnail id={artifact.id} version={v.version} kind={v.kind} design={artifact.isDesign} className="h-7 w-9 flex-none overflow-hidden rounded border border-line" />
-    ) : undefined,
+    icon: withThumb ? thumb(v.version, v.kind) : undefined,
     checked: v.version === (viewing ?? artifact.version),
     hint: v.version === artifact.version ? 'aktuell' : undefined,
     onSelect: () => setViewing(v.version === artifact.version ? null : v.version)
   })
   const versionMenu = (): MenuEntry[] => {
     const groups = groupVersions(sorted)
-    let thumbs = 0
     return [
       {
         label: prev ? 'Letzte Änderung rückgängig' : 'Nichts rückgängig zu machen',
-        hint: prev ? `zurück auf v${prev.version}` : undefined,
+        description: prev ? `zurück auf Version ${prev.version}` : undefined,
         icon: <Undo2 size={14} />,
         disabled: prev ? undefined : 'Es gibt erst eine Version',
         onSelect: () => void undo()
       },
-      ...(redoTarget !== undefined ? [{ label: 'Wiederholen', hint: `wieder v${redoTarget}`, icon: <Redo2 size={14} />, onSelect: () => void redoNow() }] : []),
+      ...(redoTarget !== undefined ? [{ label: 'Wiederholen', description: `wieder Version ${redoTarget}`, icon: <Redo2 size={14} />, onSelect: () => void redoNow() }] : []),
       { kind: 'separator' },
-      { kind: 'label', label: 'Versionen – klicken zum Ansehen' },
+      { kind: 'label', label: 'Versionen – klicken zum Ansehen', sticky: true },
       ...groups.slice(0, 30).map((g): MenuEntry => {
-        if (g.list.length === 1) return versionEntry(g.list[0], thumbs++ < 6)
+        if (g.list.length === 1) return versionEntry(g.list[0], true)
         const first = g.list[0]
         const last = g.list[g.list.length - 1]
         return {
           id: `g${first.version}`,
           label: g.restores ? `${g.list.length}× wiederhergestellt` : (first.summary ?? 'Mehrere Änderungen'),
           description: [`Versionen ${last.version}–${first.version}`, first.author, versionTime(first.createdAt)].filter(Boolean).join(' · '),
-          icon: thumbs++ < 6 ? <ArtifactThumbnail id={artifact.id} version={first.version} kind={first.kind} design={artifact.isDesign} className="h-7 w-9 flex-none overflow-hidden rounded border border-line" /> : undefined,
-          submenu: g.list.map((v) => versionEntry(v, false))
+          icon: thumb(first.version, first.kind),
+          submenu: g.list.map((v) => versionEntry(v, true))
         }
       }),
       { kind: 'separator' },
@@ -232,7 +233,8 @@ export function ArtifactPage({
         <MenuButton
           items={versionMenu}
           label={`Versionen von ${artifact.title}`}
-          width={340}
+          width={372}
+          iconColumn={56}
           className="ml-0.5 hidden h-7 flex-none items-center gap-0.5 rounded-md px-1.5 text-[12px] text-muted hover:bg-hover hover:text-ink md:flex"
         >
           {viewing !== null ? <Eye size={11} /> : null}v{viewing ?? artifact.version} <ChevronDown size={11} />

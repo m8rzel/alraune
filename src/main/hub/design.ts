@@ -294,6 +294,19 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
     if (now !== then) throw new Error(`Die Notizen wurden inzwischen geändert (jetzt Version ${a.version}) – bitte neu laden, damit nichts überschrieben wird`)
   }
   const m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
+  // Nur die Darstellung (Leinwand/Folien): Ansichts-Einstellung, keine inhaltliche Änderung – keine neue Version
+  if (isViewOnly(change)) {
+    const mode = cleanMode(change.mode)
+    if (!mode) throw new Error('mode muss canvas oder slides sein')
+    if ((m.mode ?? 'canvas') !== mode) {
+      if (mode === 'canvas') delete m.mode
+      else m.mode = mode
+      writeAtomic(join(dir, DESIGN_FILE), JSON.stringify(m, null, 2))
+      writeAtomic(join(dir, 'index.html'), overviewHtml(m))
+      notifyArtifact(a)
+    }
+    return { view: readDesign(a.id), added: [] }
+  }
   const html = new Map<string, string>()
   for (const b of m.boards) html.set(b.id, readFileSync(join(dir, 'boards', `${b.id}.html`), 'utf8'))
   const byId = (id: string) => {
@@ -411,6 +424,28 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
   if (change.title !== undefined && m.title !== a.title) renameArtifact(a.id, m.title)
   notifyArtifact(a)
   return { view: readDesign(a.id), added }
+}
+
+/** Änderung, die nur die Darstellung umstellt (sonst nichts, außer den Angaben zum Stand). */
+export function isViewOnly(change: DesignChange): boolean {
+  const keys = Object.keys(change).filter((k) => (change as Record<string, unknown>)[k] !== undefined && k !== 'baseVersion' && k !== 'amend')
+  return keys.length === 1 && keys[0] === 'mode'
+}
+
+function writeAtomic(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.tmp`
+  writeFileSync(tmp, text)
+  renameSync(tmp, file)
+}
+
+/** Board, das sich in dieser Version gegenüber der vorigen geändert hat (erstes in der Reihenfolge), sonst null. */
+export function changedBoard(artifactId: string, version: number): string | null {
+  if (version < 2) return null
+  const now = boardPrints(artifactId, version)
+  const before = boardPrints(artifactId, version - 1)
+  if (!now) return null
+  for (const [id, p] of now) if (!before || before.get(id)?.hash !== p.hash) return id
+  return null
 }
 
 const AMEND_WINDOW_MS = 10 * 60 * 1000

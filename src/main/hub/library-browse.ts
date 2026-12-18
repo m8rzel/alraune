@@ -214,8 +214,8 @@ export function artifactThumbnail(id: string): string | null {
   return statSync(f).size <= 2 * 1024 * 1024 ? `data:${mime};base64,${readFileSync(f).toString('base64')}` : null
 }
 
-export function thumbnailCachePath(id: string, version: number): string {
-  return join(thumbsRoot(), `${id}-v${version}.png`)
+export function thumbnailCachePath(id: string, version: number, changed = false): string {
+  return join(thumbsRoot(), `${id}-v${version}${changed ? '-changed' : ''}.png`)
 }
 
 // ---------- Umbenennen ----------

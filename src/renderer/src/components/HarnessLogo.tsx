@@ -8,6 +8,7 @@ import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import { harnessPickability } from '@shared/harness-pick'
 import { BRAND_ICONS, type BrandIcon } from '../lib/brand-icons'
+import { modelBrandId } from '../lib/model-brand'
 import { cx, harnessStyle, ld } from '../lib/format'
 
 /** Füllfarbe einfarbiger Symbole: fast schwarze Marken in Textfarbe, sonst Markenfarbe (im Dunkeln etwas heller). */
@@ -40,17 +41,9 @@ export function BrandSvg({ id, size, className }: { id: string; size: number; cl
   )
 }
 
-/** Anbieter-Symbol zu einem Modellnamen (z. B. „openrouter/…“, „gpt-5“, „grok-4.6“), sonst null. */
-export function modelBrand(model: string): string | null {
-  const m = model.toLowerCase()
-  const prefix = m.includes('/') ? m.split('/')[0] : ''
-  if (prefix === 'openrouter') return 'openrouter'
-  if (prefix === 'ollama') return 'ollama'
-  if (prefix === 'xai' || /(^|\/)grok/.test(m)) return 'grok'
-  if (prefix === 'anthropic' || /(^|\/)(claude|opus|sonnet|haiku)/.test(m)) return 'claude'
-  if (prefix === 'google' || /(^|\/)gemini/.test(m)) return 'gemini'
-  if (prefix === 'openai' || /(^|\/)(gpt|o\d|codex)/.test(m)) return 'openai'
-  return null
+/** Anbieter-Symbol zu einem Modell der Harness (siehe lib/model-brand.ts); nur ohne Harness evtl. null. */
+export function modelBrand(model: string, harness?: string | null): string | null {
+  return modelBrandId(model, harness, (id) => !!BRAND_ICONS[id])
 }
 
 export function harnessName(id: string): string {

@@ -49,7 +49,7 @@ export function HarnessModelEffortFields({
               label="Modell"
               value={models.includes(value.model) ? value.model : ''}
               onChange={(m) => onChange({ ...value, model: m })}
-              options={[{ value: '', label: 'Standard der CLI' }, ...models.map((m) => ({ value: m, label: m, icon: modelBrand(m) ? <BrandSvg id={modelBrand(m)!} size={13} /> : undefined }))]}
+              options={[{ value: '', label: 'Standard der CLI' }, ...models.map((m) => ({ value: m, label: m, icon: modelBrand(m, h) ? <BrandSvg id={modelBrand(m, h)!} size={13} /> : undefined }))]}
             />
           </div>
           <div className="w-[170px] flex-none">

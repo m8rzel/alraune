@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getRepo, initContext } from '../src/main/context'
-import { needsRefresh, probeChallenge, refreshConnectorToken, refreshExpiringTokens, signInConnector, signOutConnector } from '../src/main/hub/connector-oauth'
-import { checkConnector, getActiveConnectors, getConnector, probeMcpServer, saveConnector } from '../src/main/hub/connectors'
+import { needsRefresh, probeChallenge, refreshConnectorToken, refreshExpiringTokens, setClientMetadataUrl, signInConnector, signOutConnector } from '../src/main/hub/connector-oauth'
+import { checkConnector, getActiveConnectors, getConnector, getConnectorSecret, probeMcpServer, saveConnector, setConnectorSecret } from '../src/main/hub/connectors'
 
 const FIXTURE = resolve(__dirname, 'fixtures/echo-mcp.mjs')
 let proc: ChildProcess
@@ -206,5 +206,135 @@ describe('Connector-OAuth', () => {
     saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'anderer', oauthClientSecret: 'drei' })
     saveConnector({ id: c.id, name: 'oauth-secret', transport: 'http', url: mcpUrl, auth: 'none' })
     expect(getRepo().db.prepare("SELECT 1 FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'client'").get(c.id)).toBeUndefined()
+  })
+
+  // ---------- Registrierung in der Reihenfolge der Spezifikation (Test-Autorisierungsserver steuerbar über /control) ----------
+  const control = async (c: Record<string, unknown>) => (await fetch(base + '/control', { method: 'POST', body: JSON.stringify(c) })).json()
+  const signIn = (id: string) => signInConnector(id, { open: async (url) => void (await fakeBrowser(url)), timeoutMs: 5000 })
+
+  it('dynamische Registrierung meldet sich als native App', async () => {
+    const c = saveConnector({ name: 'oauth-native', transport: 'http', url: mcpUrl, auth: 'oauth' })
+    expect((await signIn(c.id)).oauth?.signedIn).toBe(true)
+    expect(await (await fetch(base + '/last-registration')).json()).toMatchObject({ application_type: 'native', token_endpoint_auth_method: 'none' })
+  })
+
+  it('eigener vertraulicher Client: Secret beim Token-Tausch, keine Registrierung, Secret nicht doppelt gespeichert', async () => {
+    await control({ clients: { 'firmen-client': { redirect_uris: ['http://127.0.0.1:33418/callback'], secret: 'firmen-geheim' } } })
+    const c = saveConnector({ name: 'oauth-firma', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'firmen-client', oauthClientSecret: 'firmen-geheim' })
+    expect(c.oauth?.clientMode).toBe('own')
+    const reg = (await stats()).registrations
+    expect((await signIn(c.id)).oauth?.signedIn).toBe(true)
+    expect((await stats()).registrations).toBe(reg)
+    // gebunden an den Aussteller, ohne Secret-Kopie
+    const stored = JSON.parse(getConnectorSecret(c.id, 'oauth', 'client') ?? '{}')
+    expect(stored).toEqual({ client_id: 'firmen-client', issuer: base })
+    // Altbestand mit Secret-Kopie in der Bindung: wird beim nächsten Lesen entfernt
+    setConnectorSecret(c.id, 'oauth', 'client', JSON.stringify({ client_id: 'firmen-client', client_secret: 'alt-kopie', issuer: base }))
+    await refreshConnectorToken(c.id)
+    expect(JSON.parse(getConnectorSecret(c.id, 'oauth', 'client') ?? '{}')).toEqual({ client_id: 'firmen-client', issuer: base })
+    // falsches Secret → der Anbieter lehnt ab, Meldung ohne Secret
+    saveConnector({ id: c.id, name: 'oauth-firma', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'firmen-client', oauthClientSecret: 'falsch-xyz' })
+    const err = await signIn(c.id).catch((e: Error) => e.message)
+    expect(String(err)).not.toContain('falsch-xyz')
+    expect(getConnector(c.id).oauth?.error).toBeTruthy()
+  })
+
+  it('veröffentlichte Identität: nur mit eingestellter Adresse und wenn der Server sie annimmt; sonst Registrierung', async () => {
+    expect(() => setClientMetadataUrl('http://example.com/client.json')).toThrow(/https/)
+    expect(() => setClientMetadataUrl('https://example.com/')).toThrow(/Pfad/)
+    // ohne Adresse: übersprungen, es wird registriert
+    await control({ cimd: true })
+    const a = saveConnector({ name: 'oauth-cimd', transport: 'http', url: mcpUrl, auth: 'oauth' })
+    let reg = (await stats()).registrations
+    await signIn(a.id)
+    expect((await stats()).registrations).toBe(reg + 1)
+    // mit Adresse: die Adresse ist die Client-ID, keine Registrierung
+    setClientMetadataUrl('https://alraune.example/client.json')
+    const b = saveConnector({ name: 'oauth-cimd2', transport: 'http', url: mcpUrl, auth: 'oauth' })
+    reg = (await stats()).registrations
+    let opened = ''
+    await signInConnector(b.id, { open: async (url) => ((opened = url), void (await fakeBrowser(url))), timeoutMs: 5000 })
+    expect(new URL(opened).searchParams.get('client_id')).toBe('https://alraune.example/client.json')
+    expect((await stats()).registrations).toBe(reg)
+    // „Automatisch registrieren“ überspringt die veröffentlichte Identität
+    const d = saveConnector({ name: 'oauth-dcr', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientMode: 'dynamic' })
+    expect(d.oauth?.clientMode).toBe('dynamic')
+    await signIn(d.id)
+    expect((await stats()).registrations).toBe(reg + 1)
+    // „Veröffentlichte Identität“ erzwungen, Server nimmt sie nicht an → klare Meldung, keine Registrierung
+    await control({ cimd: false })
+    try {
+      const e = saveConnector({ name: 'oauth-pub', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientMode: 'published' })
+      const r2 = (await stats()).registrations
+      await expect(signIn(e.id)).rejects.toThrow(/nimmt keine veröffentlichte Identität an/)
+      expect((await stats()).registrations).toBe(r2)
+      // Adresse geleert: gespeicherte Identität von b gilt nicht mehr, es wird normal registriert
+      setClientMetadataUrl('')
+      await expect(signIn(e.id)).rejects.toThrow(/keine Adresse eingestellt/)
+      await control({ cimd: true })
+      let o2 = ''
+      await signInConnector(b.id, { open: async (url) => ((o2 = url), void (await fakeBrowser(url))), timeoutMs: 5000 })
+      expect(new URL(o2).searchParams.get('client_id')).not.toBe('https://alraune.example/client.json')
+    } finally {
+      setClientMetadataUrl('')
+      await control({ cimd: false })
+    }
+  })
+
+  it('ohne Registrierung beim Anbieter und ohne eigene Daten: Nachfrage nach eigener Client-ID', async () => {
+    await control({ dcr: false })
+    try {
+      const c = saveConnector({ name: 'oauth-nodcr', transport: 'http', url: mcpUrl, auth: 'oauth' })
+      await expect(signIn(c.id)).rejects.toThrow(/eigenen Client mit Client-ID/)
+    } finally {
+      await control({ dcr: true })
+    }
+  })
+
+  it('Ausstellerwechsel: Auffrischen verlangt neu anmelden, neue Anmeldung registriert beim neuen Aussteller', async () => {
+    const c = saveConnector({ name: 'oauth-wechsel', transport: 'http', url: mcpUrl, auth: 'oauth' })
+    await signIn(c.id)
+    expect(getConnector(c.id).oauth?.issuer).toBe(base)
+    await control({ as: 'as2' })
+    try {
+      await expect(refreshConnectorToken(c.id)).rejects.toThrow(/neu anmelden/)
+      const reg = (await stats()).registrations
+      const v = await signIn(c.id)
+      expect(v.oauth?.signedIn).toBe(true)
+      expect(v.oauth?.issuer).toBe(`${base}/as2`)
+      expect((await stats()).registrations).toBe(reg + 1)
+      // eigener Client, an den alten Aussteller gebunden: nicht still ersetzen
+      await control({ as: '', clients: { 'gebunden': { redirect_uris: ['http://127.0.0.1:33418/callback'] } } })
+      const o = saveConnector({ name: 'oauth-gebunden', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientId: 'gebunden' })
+      await signIn(o.id)
+      await control({ as: 'as2' })
+      const regBefore = (await stats()).registrations
+      await expect(signIn(o.id)).rejects.toThrow(/anderen Anmeldedienst/)
+      // keine verwaiste Registrierung beim neuen Anbieter
+      expect((await stats()).registrations).toBe(regBefore)
+      // veröffentlichte Identität: gilt bei jedem Aussteller – nach dem Wechsel klappt „neu anmelden“ direkt
+      await control({ as: '', cimd: true })
+      setClientMetadataUrl('https://alraune.example/client.json')
+      const p = saveConnector({ name: 'oauth-pub-wechsel', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientMode: 'published' })
+      await signIn(p.id)
+      await control({ as: 'as2' })
+      const r3 = (await stats()).registrations
+      expect((await signIn(p.id)).oauth?.issuer).toBe(`${base}/as2`)
+      expect((await stats()).registrations).toBe(r3)
+      // Auffrischen klappt danach ohne neue Anmeldung
+      await refreshConnectorToken(p.id)
+      expect(getConnector(p.id).oauth?.signedIn).toBe(true)
+    } finally {
+      setClientMetadataUrl('')
+      await control({ as: '', cimd: false })
+    }
+  })
+
+  it('Kopfzeilen: mit OAuth keine eigene Authorization', () => {
+    const h = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `X-K${i}`, value: 'v' }))
+    // Grenze nur im Dialog: Importe mit mehr Kopfzeilen bleiben speicherbar
+    expect(saveConnector({ name: 'k5', transport: 'http', url: mcpUrl, headers: h(5) }).headers).toHaveLength(5)
+    expect(() => saveConnector({ name: 'k-auth', transport: 'http', url: mcpUrl, auth: 'oauth', headers: [{ key: 'authorization', value: 'Bearer x' }] })).toThrow(/Authorization/)
+    expect(() => saveConnector({ name: 'k-own', transport: 'http', url: mcpUrl, auth: 'oauth', oauthClientMode: 'own' })).toThrow(/Client-ID/)
   })
 })

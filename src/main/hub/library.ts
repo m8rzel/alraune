@@ -186,6 +186,22 @@ export function uploadVersion(artifactId: string, filePath: string, note?: strin
   return getHubArtifact(a.id)
 }
 
+/** Übernimmt die Darstellung (mode) des aktuellen Design-Manifests in ein wiederhergestelltes; Fehler ändern nichts. */
+function keepViewMode(currentPath: string, targetManifest: string): void {
+  try {
+    const curDir = designDirOf('html', currentPath)
+    if (!curDir) return
+    const cur = JSON.parse(readFileSync(join(curDir, DESIGN_FILE), 'utf8')) as { mode?: string }
+    const next = JSON.parse(readFileSync(targetManifest, 'utf8')) as { mode?: string }
+    if (cur.mode === next.mode) return
+    if (cur.mode) next.mode = cur.mode
+    else delete next.mode
+    writeFileSync(targetManifest, JSON.stringify(next, null, 2))
+  } catch {
+    /* altes Manifest unlesbar: Stand der Version bleibt */
+  }
+}
+
 /** Wiederherstellen = alte Version als neue, oberste Version übernehmen (Verlauf bleibt linear). */
 export function restoreVersion(artifactId: string, version: number, author: string | null = null): HubArtifact {
   const a = requireArtifact(artifactId)
@@ -203,7 +219,11 @@ export function restoreVersion(artifactId: string, version: number, author: stri
     mkdirSync(dir, { recursive: true })
     copyFileSync(src, join(dir, basename(src)))
     // Design: ganzer Ordner (Manifest und Boards)
-    if (designDirOf(old.kind, old.path)) cpSync(dirname(src), dir, { recursive: true })
+    if (designDirOf(old.kind, old.path)) {
+      cpSync(dirname(src), dir, { recursive: true })
+      // Darstellung (Leinwand/Folien) ist eine Ansichts-Einstellung: die aktuelle bleibt, auch beim Zurückgehen
+      keepViewMode(a.path, join(dir, DESIGN_FILE))
+    }
     // Markdown-Quelle liegt neben der Vorschau
     if (old.kind === 'markdown') {
       for (const f of readdirSync(dirname(src))) {

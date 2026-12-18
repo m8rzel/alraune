@@ -1,7 +1,7 @@
 // Connectors: eigene MCP-Server (http oder stdio), gelten für alle Harnesses. Werte nur maskiert, nie zurückgelesen.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronRight, Download, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
-import type { ConnectorAuth, ConnectorImportCandidate, ConnectorInput, ConnectorScope, ConnectorView as Connector } from '@shared/api/hub'
+import { MAX_CONNECTOR_HEADERS, type ConnectorClientMode, type ConnectorImportCandidate, type ConnectorInput, type ConnectorScope, type ConnectorView as Connector } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { selectCls } from '../components/hub/ImportDialog'
@@ -32,7 +32,7 @@ function splitArgs(line: string): string[] {
 }
 const joinArgs = (args: string[]) => args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')
 
-function EntryEditor({ label, keyPlaceholder, entries, onChange }: { label: string; keyPlaceholder: string; entries: EntryDraft[]; onChange: (e: EntryDraft[]) => void }) {
+function EntryEditor({ label, keyPlaceholder, entries, onChange, max }: { label: string; keyPlaceholder: string; entries: EntryDraft[]; onChange: (e: EntryDraft[]) => void; max?: number }) {
   const update = (i: number, patch: Partial<EntryDraft>) => onChange(entries.map((e, j) => (j === i ? { ...e, ...patch } : e)))
   return (
     <div className="flex flex-col gap-1.5 text-[13px]">
@@ -56,7 +56,12 @@ function EntryEditor({ label, keyPlaceholder, entries, onChange }: { label: stri
           </IconButton>
         </div>
       ))}
-      <button className="self-start text-xs text-muted underline decoration-[#C9C7C1] underline-offset-2 hover:text-ink" onClick={() => onChange([...entries, { key: '', value: '', hasValue: false }])}>
+      <button
+        className="self-start text-xs text-muted underline decoration-[#C9C7C1] underline-offset-2 hover:text-ink disabled:cursor-default disabled:no-underline disabled:opacity-60"
+        disabled={max !== undefined && entries.length >= max}
+        title={max !== undefined && entries.length >= max ? `Höchstens ${max}` : undefined}
+        onClick={() => onChange([...entries, { key: '', value: '', hasValue: false }])}
+      >
         + Eintrag
       </button>
       <span className="text-xs text-muted">Werte werden verschlüsselt im Schlüsselbund-Schutz gespeichert und nie angezeigt.</span>
@@ -66,16 +71,28 @@ function EntryEditor({ label, keyPlaceholder, entries, onChange }: { label: stri
 
 type Transport = Connector['transport']
 
-function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | null; onClose: () => void; onSaved: (c: Connector) => void }) {
+/** Anmeldung wie in Claude: keine, bei Bedarf (Knopf „Anmelden“) oder gleich nach dem Speichern. */
+type SignInMode = 'none' | 'onDemand' | 'now'
+
+function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | null; onClose: () => void; onSaved: (c: Connector, signInNow: boolean) => void }) {
   const [name, setName] = useState(initial?.name ?? '')
   const [transport, setTransport] = useState<Transport>(initial?.transport ?? 'http')
+  // Entfernter Server: Transport steht unter „Erweitert“; solange nicht von Hand gewählt, entscheidet die Adresse (/sse → SSE)
+  const [transportPicked, setTransportPicked] = useState(!!initial)
   const web = transport !== 'stdio'
   const [url, setUrl] = useState(initial?.url ?? '')
   const [command, setCommand] = useState(initial?.command ?? '')
   const [args, setArgs] = useState(joinArgs(initial?.args ?? []))
   const [headers, setHeaders] = useState<EntryDraft[]>((initial?.headers ?? []).map((h) => ({ key: h.key, value: '', hasValue: h.hasValue })))
   const [env, setEnv] = useState<EntryDraft[]>((initial?.env ?? []).map((h) => ({ key: h.key, value: '', hasValue: h.hasValue })))
-  const [auth, setAuth] = useState<ConnectorAuth>(initial?.auth ?? 'none')
+  const [signInMode, setSignInMode] = useState<SignInMode>(initial?.auth === 'oauth' ? 'onDemand' : 'none')
+  const auth = signInMode === 'none' ? 'none' : 'oauth'
+  const [clientMode, setClientMode] = useState<ConnectorClientMode>(initial?.oauth?.clientMode ?? 'auto')
+  const [metaUrl, setMetaUrl] = useState('')
+  const [metaUrlLoaded, setMetaUrlLoaded] = useState('')
+  useEffect(() => {
+    void invoke('hub.connectors.clientMetadataUrl').then((u) => (setMetaUrl(u), setMetaUrlLoaded(u))).catch(() => undefined)
+  }, [])
   const [clientId, setClientId] = useState(initial?.oauth?.clientId ?? '')
   // leer = gespeichertes Secret behalten; „clearSecret“ löscht es
   const [clientSecret, setClientSecret] = useState('')
@@ -85,6 +102,12 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
   const [scope, setScope] = useState<ConnectorScope>(initial?.scope ?? 'all')
   const [onlyIn, setOnlyIn] = useState<string[]>(initial?.onlyIn ?? [])
   const [busy, setBusy] = useState(false)
+  const onUrl = (v: string) => {
+    setUrl(v)
+    if (!transportPicked && transport !== 'stdio') setTransport(/\/sse\/?(\?.*)?$/i.test(v.trim()) ? 'sse' : 'http')
+  }
+  const own = clientMode === 'own'
+  const oauthHeader = auth === 'oauth' && transport === 'http' && headers.some((h) => h.key.trim().toLowerCase() === 'authorization')
   const toInput = (list: EntryDraft[]) => list.filter((e) => e.key.trim()).map((e) => ({ key: e.key.trim(), value: e.value ? e.value : null }))
   const submit = async () => {
     const input: ConnectorInput = {
@@ -97,10 +120,15 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
       headers: web ? toInput(headers) : [],
       env: transport === 'stdio' ? toInput(env) : [],
       auth: transport === 'http' ? auth : 'none',
-      oauthClientId: transport === 'http' && auth === 'oauth' ? clientId.trim() || null : null,
-      oauthClientSecret: transport === 'http' && auth === 'oauth' && clientId.trim() ? (clientSecret.trim() ? clientSecret.trim() : clearSecret ? null : undefined) : null
+      oauthClientMode: transport === 'http' && auth === 'oauth' ? clientMode : undefined,
+      oauthClientId: transport === 'http' && auth === 'oauth' && own ? clientId.trim() || null : null,
+      oauthClientSecret: transport === 'http' && auth === 'oauth' && own && clientId.trim() ? (clientSecret.trim() ? clientSecret.trim() : clearSecret ? null : undefined) : null
     }
     setBusy(true)
+    // Adresse der veröffentlichten Identität gilt für alle Connectors
+    if (transport === 'http' && auth === 'oauth' && clientMode === 'published' && metaUrl.trim() !== metaUrlLoaded) {
+      if ((await act('hub.connectors.setClientMetadataUrl', metaUrl.trim())) === undefined) return setBusy(false)
+    }
     const saved = await act('hub.connectors.save', input)
     if (!saved) return setBusy(false)
     // „Ohne Projekt“ gibt es erst nach dem ersten Chat – bei Auswahl jetzt anlegen
@@ -110,7 +138,9 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
     // gleich prüfen, damit der Status stimmt
     const checked = await act('hub.connectors.check', saved.id)
     setBusy(false)
-    onSaved(checked ?? saved)
+    // „Jetzt anmelden“, oder die Anmeldung war da und ist durch geänderte Einstellungen weg: gleich neu verbinden
+    const reconnect = saved.auth === 'oauth' && !saved.oauth?.signedIn && (signInMode === 'now' || !!initial?.oauth?.signedIn)
+    onSaved(checked ?? saved, reconnect)
   }
   return (
     <Modal
@@ -122,7 +152,11 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
           <Button variant="ghost" onClick={onClose}>
             Abbrechen
           </Button>
-          <Button variant="primary" disabled={busy || !name.trim() || (web ? !url.trim() : !command.trim()) || (scope === 'only' && onlyIn.length === 0)} onClick={() => void submit()}>
+          <Button
+            variant="primary"
+            disabled={busy || !name.trim() || (web ? !url.trim() : !command.trim()) || (scope === 'only' && onlyIn.length === 0) || oauthHeader || (auth === 'oauth' && own && !clientId.trim())}
+            onClick={() => void submit()}
+          >
             {busy ? <Spinner /> : null} Speichern und prüfen
           </Button>
         </>
@@ -136,12 +170,11 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
           <Field label="Verbindung">
             <Select
               label="Verbindung"
-              value={transport}
-              onChange={setTransport}
+              value={web ? 'web' : 'stdio'}
+              onChange={(v) => setTransport(v === 'stdio' ? 'stdio' : /\/sse\/?(\?.*)?$/i.test(url.trim()) && !transportPicked ? 'sse' : 'http')}
               options={[
-                { value: 'http' as Transport, label: 'HTTP (URL)' },
-                { value: 'sse' as Transport, label: 'SSE (älterer Server)' },
-                { value: 'stdio' as Transport, label: 'Lokaler Befehl (stdio)' }
+                { value: 'web', label: 'Entfernter Server (URL)' },
+                { value: 'stdio', label: 'Lokaler Befehl (stdio)' }
               ]}
             />
           </Field>
@@ -149,7 +182,7 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
         {web ? (
           <>
             <Field label="URL" hint={transport === 'sse' ? `${PRODUCT_NAME} verbindet sich selbst und reicht den Server an jede Harness weiter.` : undefined}>
-              <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={transport === 'sse' ? 'https://mcp.example.com/sse' : 'https://mcp.example.com/mcp'} />
+              <input className={inputCls} value={url} onChange={(e) => onUrl(e.target.value)} placeholder="https://mcp.example.com/mcp" />
             </Field>
             <button
               type="button"
@@ -159,23 +192,77 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
             >
               <ChevronRight size={14} className={cx('transition-transform', advanced && 'rotate-90')} /> Erweiterte Einstellungen
             </button>
+            {advanced && (
+              <Field label="Transport" hint={transportPicked ? undefined : 'Automatisch nach der Adresse: endet sie auf /sse, wird SSE genutzt.'}>
+                <Select
+                  label="Transport"
+                  value={transport}
+                  onChange={(v) => (setTransport(v), setTransportPicked(true))}
+                  options={[
+                    { value: 'http' as Transport, label: 'Streamable HTTP' },
+                    { value: 'sse' as Transport, label: 'SSE (älterer Server)' }
+                  ]}
+                />
+              </Field>
+            )}
             {advanced && transport === 'http' && (
               <>
-                <Field label="Anmeldung" hint={auth === 'oauth' ? 'Nach dem Speichern „Anmelden“ klicken – die Anmeldung läuft in deinem Browser.' : undefined}>
+                <Field
+                  label="Anmeldung"
+                  hint={
+                    signInMode === 'now'
+                      ? 'Nach dem Speichern öffnet sich die Anmeldung in deinem Browser.'
+                      : signInMode === 'onDemand'
+                        ? 'Anmelden, sobald der Server es verlangt – über „Anmelden“ beim Connector.'
+                        : 'Ohne Anmeldung bzw. mit Zugang über Kopfzeilen (z. B. API-Token).'
+                  }
+                >
                   <Select
                     label="Anmeldung"
-                    value={auth}
-                    onChange={setAuth}
+                    value={signInMode}
+                    onChange={setSignInMode}
                     options={[
-                      { value: 'none' as ConnectorAuth, label: 'Keine bzw. Kopfzeilen (z. B. API-Token)' },
-                      { value: 'oauth' as ConnectorAuth, label: 'OAuth (Anmeldung im Browser)' }
+                      { value: 'now' as SignInMode, label: 'Jetzt anmelden (OAuth)' },
+                      { value: 'onDemand' as SignInMode, label: 'Bei Bedarf anmelden (OAuth)' },
+                      { value: 'none' as SignInMode, label: 'Keine Anmeldung' }
                     ]}
                   />
                 </Field>
                 {auth === 'oauth' && (
+                  <Field
+                    label="OAuth-Client"
+                    hint={
+                      clientMode === 'auto'
+                        ? 'Reihenfolge der MCP-Spezifikation: veröffentlichte Identität (falls eingestellt und vom Server angenommen), sonst automatische Registrierung.'
+                        : clientMode === 'published'
+                          ? `${PRODUCT_NAME} meldet sich mit der Adresse eines Client-Dokuments an, das du selbst bereitstellst. Gilt für alle Connectors.`
+                          : clientMode === 'dynamic'
+                            ? 'Der Anbieter legt bei der ersten Anmeldung einen Client an.'
+                            : 'Client beim Anbieter selbst angelegt. Weiterleitung dort eintragen: http://127.0.0.1:33418/callback'
+                    }
+                  >
+                    <Select
+                      label="OAuth-Client"
+                      value={clientMode}
+                      onChange={setClientMode}
+                      options={[
+                        { value: 'auto' as ConnectorClientMode, label: 'Automatisch' },
+                        { value: 'published' as ConnectorClientMode, label: 'Veröffentlichte Identität' },
+                        { value: 'dynamic' as ConnectorClientMode, label: 'Automatisch registrieren' },
+                        { value: 'own' as ConnectorClientMode, label: 'Eigener Client' }
+                      ]}
+                    />
+                  </Field>
+                )}
+                {auth === 'oauth' && clientMode === 'published' && (
+                  <Field label="Adresse des Client-Dokuments" hint="https mit Pfad. Leer = dieser Schritt wird übersprungen; es wird nichts veröffentlicht.">
+                    <input className={inputCls} value={metaUrl} onChange={(e) => setMetaUrl(e.target.value)} placeholder="https://example.com/alraune/client.json" />
+                  </Field>
+                )}
+                {auth === 'oauth' && own && (
                   <div className="flex gap-3">
-                    <Field label="OAuth-Client-ID (optional)" hint="Nur nötig, wenn der Anbieter keine automatische Registrierung kennt. Weiterleitung dann: http://127.0.0.1:33418/callback">
-                      <input className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="leer = automatisch registrieren" />
+                    <Field label="OAuth-Client-ID">
+                      <input className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="vom Anbieter" />
                     </Field>
                     <Field
                       label="OAuth-Client-Secret (optional)"
@@ -202,7 +289,12 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
                 )}
               </>
             )}
-            {advanced && <EntryEditor label="Kopfzeilen" keyPlaceholder="Authorization" entries={headers} onChange={setHeaders} />}
+            {advanced && (
+              <>
+                <EntryEditor label="Kopfzeilen" keyPlaceholder={auth === 'oauth' && transport === 'http' ? 'X-Api-Version' : 'Authorization'} entries={headers} onChange={setHeaders} max={MAX_CONNECTOR_HEADERS} />
+                {oauthHeader && <span className="-mt-2 text-xs text-danger">Mit OAuth setzt die Anmeldung „Authorization“ – diese Kopfzeile bitte entfernen.</span>}
+              </>
+            )}
           </>
         ) : (
           <>
@@ -546,9 +638,10 @@ export function ConnectorsView() {
         <ConnectorDialog
           initial={edit === 'new' ? null : edit}
           onClose={() => setEdit(null)}
-          onSaved={(c) => {
+          onSaved={(c, signInNow) => {
             setEdit(null)
             list.reload()
+            if (signInNow) return void signIn(c)
             if (c.status === 'error') toast.error(`Gespeichert, aber nicht erreichbar: ${c.statusDetail ?? ''}`)
             else toast.success(`„${c.name}“ gespeichert`)
           }}

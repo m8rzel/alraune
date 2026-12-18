@@ -7,7 +7,7 @@ import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotoc
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import { connectorHandoffNoteKey, type ConnectorHandoffNote } from '@shared/api/hub'
+import { connectorHandoffNoteKey, type ConnectorClientMode, type ConnectorHandoffNote } from '@shared/api/hub'
 import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorPick, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
@@ -69,6 +69,12 @@ export function validateConnector(input: ConnectorInput): void {
     const secretParam = [...u.searchParams.keys()].find((k) => URL_SECRET_PARAMS.has(k.toLowerCase()))
     if (secretParam) throw new Error(`Die URL enthält ein Geheimnis („${secretParam}“) – bitte aus der URL entfernen und als Kopfzeile eintragen (z. B. Authorization)`)
     for (const h of input.headers ?? []) if (!HEADER_RE.test(h.key.trim())) throw new Error(`Ungültiger Kopfzeilen-Name „${h.key}“`)
+    // Grenze von vier Kopfzeilen gilt nur im Dialog (ConnectorsView): Importe aus CLIs und Katalog sowie Bestand bleiben möglich
+    // Mit OAuth setzt die Anmeldung den Authorization-Kopf – ein eigener würde ihn überschreiben
+    if (input.transport === 'http' && input.auth === 'oauth' && (input.headers ?? []).some((h) => h.key.trim().toLowerCase() === 'authorization'))
+      throw new Error('Mit OAuth-Anmeldung keine eigene Kopfzeile „Authorization“ – die setzt die Anmeldung')
+    if (input.oauthClientMode !== undefined && !['auto', 'published', 'dynamic', 'own'].includes(input.oauthClientMode)) throw new Error('Unbekannte Client-Art')
+    if (input.oauthClientMode === 'own' && input.auth === 'oauth' && !input.oauthClientId?.trim()) throw new Error('Für einen eigenen Client bitte die Client-ID eintragen')
   } else if (input.transport === 'stdio') {
     const cmd = (input.command ?? '').trim()
     if (!cmd || /[\r\n\0]/.test(cmd)) throw new Error('Bitte einen Befehl angeben, z. B. npx')
@@ -111,6 +117,8 @@ export const oauthFixedRedirectUrl = () => `http://127.0.0.1:${OAUTH_FIXED_REDIR
 
 export interface OAuthMeta {
   clientId?: string | null
+  /** Herkunft des Clients ohne eigene Client-ID (auto/published/dynamic); mit Client-ID gilt immer „own“. */
+  clientMode?: ConnectorClientMode
   signedInAt?: string | null
   expiresAt?: string | null
   hasRefreshToken?: boolean
@@ -145,6 +153,7 @@ function oauthState(r: Row): ConnectorOAuthState {
     hasRefreshToken: !!m.hasRefreshToken,
     issuer: m.issuer ?? null,
     clientId: m.clientId ?? null,
+    clientMode: m.clientId ? 'own' : (m.clientMode ?? 'auto'),
     hasClientSecret: !!m.clientId && !!db().prepare("SELECT 1 FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'client' AND key = 'secret'").get(r.id),
     redirectUrl: m.clientId ? oauthFixedRedirectUrl() : null,
     error: m.error ?? null
@@ -324,10 +333,14 @@ export function saveConnector(input: ConnectorInput): ConnectorView {
     const prevMeta: OAuthMeta = prev ? JSON.parse(prev.auth_meta || '{}') : {}
     // Andere URL, andere Client-ID oder OAuth aus: alte Token/Client-Daten passen nicht mehr
     const urlChanged = !!prev && prev.url !== url
-    const clientChanged = clientId !== undefined && (prevMeta.clientId ?? null) !== clientId
+    const mode = input.oauthClientMode === 'own' ? undefined : input.oauthClientMode
+    const clientChanged =
+      (clientId !== undefined && (prevMeta.clientId ?? null) !== clientId) || (mode !== undefined && !clientId && (prevMeta.clientMode ?? 'auto') !== mode)
     if (auth !== 'oauth' || urlChanged) db().prepare("DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'").run(id!)
     else if (clientChanged) db().prepare("DELETE FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth'").run(id!)
-    const meta: OAuthMeta = auth !== 'oauth' ? {} : urlChanged || clientChanged ? { clientId: clientId ?? prevMeta.clientId ?? null } : { ...prevMeta, ...(clientId !== undefined ? { clientId } : {}) }
+    const nextMode = mode ?? prevMeta.clientMode
+    const base: OAuthMeta = { clientId: clientId === undefined ? (prevMeta.clientId ?? null) : clientId, ...(nextMode && nextMode !== 'auto' ? { clientMode: nextMode } : {}) }
+    const meta: OAuthMeta = auth !== 'oauth' ? {} : urlChanged || clientChanged ? base : { ...prevMeta, ...base, ...(nextMode === 'auto' ? { clientMode: undefined } : {}) }
     db().prepare('UPDATE hub_connectors SET auth = ?, auth_meta = ? WHERE id = ?').run(auth, JSON.stringify(meta), id!)
     // Client-Secret gehört zur eigenen Client-ID: ohne sie (oder ohne OAuth) weg, sonst nur auf Wunsch ändern
     if (auth !== 'oauth' || !meta.clientId) setConnectorSecret(id!, 'client', 'secret', null)

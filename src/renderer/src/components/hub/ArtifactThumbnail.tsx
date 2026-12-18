@@ -9,7 +9,7 @@ import { KIND_TINT } from '../../lib/artifacts'
 import { cx } from '../../lib/format'
 
 /** data-URL der Miniatur: undefined = lädt, null = keine. Erst, wenn das Element sichtbar wird. */
-export function useArtifactThumbnail(id: string, version: number): [React.RefObject<HTMLDivElement | null>, string | null | undefined] {
+export function useArtifactThumbnail(id: string, version: number, changed = false): [React.RefObject<HTMLDivElement | null>, string | null | undefined] {
   const ref = useRef<HTMLDivElement>(null)
   const [seen, setSeen] = useState(false)
   const [src, setSrc] = useState<string | null | undefined>(undefined)
@@ -24,13 +24,13 @@ export function useArtifactThumbnail(id: string, version: number): [React.RefObj
   useEffect(() => {
     if (!seen) return
     let alive = true
-    invoke('hub.artifacts.thumbnail', id, version)
+    invoke('hub.artifacts.thumbnail', id, version, changed)
       .then((d) => alive && setSrc(d))
       .catch(() => alive && setSrc(null))
     return () => {
       alive = false
     }
-  }, [seen, id, version])
+  }, [seen, id, version, changed])
   return [ref, src]
 }
 
@@ -41,7 +41,8 @@ export function ArtifactThumbnail({
   design,
   slides,
   label,
-  className
+  className,
+  changed
 }: {
   id: string
   version: number
@@ -52,8 +53,10 @@ export function ArtifactThumbnail({
   /** Text unter dem Symbol, wenn es kein Bild gibt (z. B. Art oder Dateiendung) */
   label?: string
   className?: string
+  /** Design: das in dieser Version geänderte Board zeigen (Versionsliste) */
+  changed?: boolean
 }) {
-  const [ref, src] = useArtifactThumbnail(id, version)
+  const [ref, src] = useArtifactThumbnail(id, version, changed)
   const t = KIND_TINT[kind]
   const Icon = design ? (slides ? Presentation : Images) : kind === 'link' ? Globe : kind === 'image' ? ImageIcon : kind === 'markdown' ? FileText : kind === 'html' ? FileCode2 : File
   return (

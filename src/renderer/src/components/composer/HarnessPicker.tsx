@@ -187,7 +187,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
         </button>
         {models.map((m) => (
           <button key={m} className="flex items-center gap-2 rounded-lg px-2.5 py-[6px] text-left font-mono text-[12.5px] hover:bg-hover" onClick={() => p.onModel(m)}>
-            {modelBrand(m) ? <BrandSvg id={modelBrand(m)!} size={13} /> : <span className="w-[13px] flex-none" />}
+            {modelBrand(m, p.harness) ? <BrandSvg id={modelBrand(m, p.harness)!} size={13} /> : <span className="w-[13px] flex-none" />}
             <span className="min-w-0 flex-1 truncate">{m}</span>
             {m === p.model && <Check size={15} />}
           </button>

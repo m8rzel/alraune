@@ -1,8 +1,9 @@
 // Bibliothek: Farbe und Symbol je inhaltlicher Art (wie die Kacheln „Etwas Neues erstellen“ bei claude.ai).
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { ChartColumn, File, FileText, Globe, Image as ImageIcon, Palette, Plus, Presentation, Shapes, Sheet, type LucideProps } from 'lucide-react'
 import type { LibraryType } from '../../lib/library'
 import { cx } from '../../lib/format'
+import { createKindSlots } from '../../lib/create-kinds'
 
 export interface TypeStyle {
   /** Kräftige Grundfarbe (Kachel, Symbol in Listen). */
@@ -111,3 +112,20 @@ export function TypeSwatch({ color, icon: Icon, size = 20 }: { color: string; ic
     </span>
   )
 }
+
+/**
+ * Menüeinträge „Etwas Neues erstellen“ – dieselben Arten, Farben und Symbole wie die Kachelreihe (CREATE_TILES), die Pillen
+ * im Eingabefeld und die Schrägstrich-Liste. „Eigenes erstellen“ steht nach einer Trennlinie am Ende.
+ */
+export function createTileEntries(onPick: (tile: CreateTile) => void): CreateTileEntry[] {
+  const item = (t: CreateTile): CreateTileEntry => ({
+    id: `create-${t.id}`,
+    label: t.label,
+    icon: <TypeSwatch color={t.color} icon={t.icon} size={22} />,
+    hint: t.beta ? <span className="rounded-[5px] bg-raised2 px-1.5 py-px text-[10px] font-semibold tracking-wide text-muted">Beta</span> : undefined,
+    onSelect: () => onPick(t)
+  })
+  return createKindSlots(CREATE_TILES).map((x) => (x.kind === 'separator' ? x : item(x.tile)))
+}
+/** Struktur wie MenuEntry (components/Menu), ohne die Abhängigkeit hierher zu ziehen. */
+export type CreateTileEntry = { kind: 'separator' } | { id: string; label: string; icon: ReactNode; hint?: ReactNode; onSelect: () => void }

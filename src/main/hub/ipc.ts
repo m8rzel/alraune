@@ -8,7 +8,7 @@ import { addBoardsFromVersion, addDesignComment, changeDesignFromApp, listVersio
 import { exportBoardPng } from './design-pdf'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
-import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
+import { getClientMetadataUrl, needsRefresh, refreshConnectorToken, setClientMetadataUrl, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
 import {
   checkConnector,
   connectorsForProject,
@@ -167,7 +167,7 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.library', () => listLibraryItems())
   handle('hub.artifacts.searchText', (query) => searchLibraryText(query))
   // Miniatur jeder Art (gerendert und zwischengespeichert); Bilder wie bisher verkleinert
-  handle('hub.artifacts.thumbnail', (id, version) => renderedThumbnail(id, version))
+  handle('hub.artifacts.thumbnail', (id, version, changed) => renderedThumbnail(id, version, changed === true))
   handle('hub.artifacts.card', (id) => artifactCardInfo(id))
   handle('hub.artifacts.rename', (id, title) => renameArtifact(id, title))
   handle('hub.artifacts.delete', (id) => deleteArtifact(id))
@@ -240,6 +240,8 @@ export function registerHubIpc(): void {
     assertNoHandoffNote(id)
     return signInConnector(id)
   })
+  handle('hub.connectors.clientMetadataUrl', () => getClientMetadataUrl())
+  handle('hub.connectors.setClientMetadataUrl', (url) => setClientMetadataUrl(url))
   handle('hub.catalog.search', (query, cursor) => searchCatalog(query, cursor))
   handle('hub.catalog.install', (input) => installFromCatalog(input))
   handle('hub.connectors.oauthSignOut', (id) => signOutConnector(id))

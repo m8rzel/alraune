@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronRight,
   CircleHelp,
-  FilePlus2,
   FolderOpen,
   Gauge,
   Info,
@@ -31,12 +30,11 @@ import { INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
 import { activityOf, useProjectActivity, type ProjectActivity } from '../lib/activity'
 import { cx, initials } from '../lib/format'
-import { PREF, SIDEBAR_WIDTH, usePref } from '../lib/prefs'
+import { PREF, SIDEBAR_WIDTH, setPref, usePref } from '../lib/prefs'
 import { ResizeHandle } from './ResizeHandle'
 import { keysOf, pinnedKey, pinnedOrder, withKeys } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
-import { DOC_TEMPLATES } from './docTemplates'
 import { InterruptedNotice } from './InterruptedNotice'
 import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from './Menu'
 import { projectMenuItems } from './projectMenu'
@@ -45,7 +43,7 @@ import { ProjectIcon } from './ui'
 import { HarnessLogo } from './HarnessLogo'
 import { mixRecents, togglePinned, type LibraryRef } from '../lib/library'
 import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
-import { TypeIcon } from './library/types'
+import { createTileEntries, TypeIcon } from './library/types'
 import { BrandLockup } from './BrandMark'
 import { useStableOrder } from '../lib/stableOrder'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -220,26 +218,13 @@ function ChatsGroup() {
   )
 }
 
-/** Menü „Neu aus einer Vorlage“ an „Deine Bibliothek“: legt ein Doc im aktuellen bzw. zuletzt genutzten Projekt an. */
-function templateItems(s: ReturnType<typeof useStore>): MenuEntry[] {
-  const target = s.projects.find((p) => p.id === s.projectId) ?? s.projects.find((p) => !p.archived)
-  if (!target) return [{ label: 'Erst ein Projekt anlegen', disabled: 'Vorlagen landen als Doc in einem Projekt', icon: <FilePlus2 size={15} /> }]
-  return [
-    { kind: 'label', label: `Neues Doc in „${target.name}“` },
-    ...DOC_TEMPLATES.map<MenuEntry>((t) => ({
-      label: t.title,
-      description: t.description,
-      icon: <FilePlus2 size={15} />,
-      onSelect: async () => {
-        const doc = await act('hub.docs.create', target.id, t.title)
-        if (!doc) return
-        await act('hub.docs.save', doc.id, { content: t.content(target.name) })
-        s.openProject(target.id)
-        s.go('docs')
-        toast.success(`Doc „${t.title}“ angelegt`)
-      }
-    }))
-  ]
+/** Menü am Plus neben „Deine Bibliothek“: die Arten aus „Etwas Neues erstellen“ – Klick setzt die Pille ins Eingabefeld der
+ * Startseite (mit dem aktuellen Projekt vorgewählt), wie die Kachel in der Bibliothek. Doc-Vorlagen: unter der Pille „Dokumente“. */
+function createItems(s: ReturnType<typeof useStore>): MenuEntry[] {
+  return createTileEntries((t) => {
+    setPref(PREF.homeDraftTag, t.id)
+    s.go('home')
+  })
 }
 
 function AccountRow({ collapsed }: { collapsed?: boolean }) {
@@ -396,7 +381,7 @@ export function Sidebar() {
     artOpened.filter((r) => liveIds.has(r.projectId) && !pinnedArtKeys.has(r.key)).map((r) => ({ ...r, at: r.firstAt ?? r.at })),
     12
   )
-  const libItems = () => templateItems(s)
+  const libItems = () => createItems(s)
   const recentStable = useStableOrder(recentMixed, (m) => (m.kind === 'project' ? 'p:' + m.item.id : 'a:' + m.item.key))
   if (s.sidebarCollapsed) return <Rail />
 
@@ -430,8 +415,8 @@ export function Sidebar() {
           onClick={() => s.go('library')}
           extra={
             <span className="-my-1 ml-auto hidden group-hover:flex" onClick={(e) => e.stopPropagation()}>
-              <MenuButton label="Neu aus einer Vorlage" items={libItems} width={280} className="flex h-6 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
-                <FilePlus2 size={14} />
+              <MenuButton label="Etwas Neues erstellen" items={libItems} width={240} className="flex h-6 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
+                <Plus size={14} />
               </MenuButton>
             </span>
           }

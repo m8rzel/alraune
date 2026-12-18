@@ -6,6 +6,7 @@ const { mkdtempSync, rmSync, existsSync } = require('fs')
 const { tmpdir } = require('os')
 const { spawn } = require('child_process')
 const repo = join(__dirname, '..')
+// Playwright: PLAYWRIGHT_PATH (Ordner eines installierten playwright), sonst aus node_modules
 const pw = process.env.PLAYWRIGHT_PATH || 'playwright'
 const { _electron } = require(pw)
 const harness = process.env.MEASURE_HARNESS || 'claude-code'

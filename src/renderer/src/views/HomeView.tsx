@@ -7,6 +7,7 @@ import { ArtifactPreview } from '../components/ArtifactPreview'
 import { KIND_TINT } from '../lib/artifacts'
 import { act, invoke, useApi } from '../lib/api'
 import { getPref, PREF, setPref, usePref } from '../lib/prefs'
+import type { MessageTag } from '@shared/tags'
 import { toast } from '../lib/toast'
 import { useAllArtifacts, type ArtifactRow } from '../lib/artifacts'
 import { useStore } from '../lib/store'
@@ -38,14 +39,19 @@ export function HomeView() {
   const [model, setModel] = useState<string | null>(null)
   // Einmaliger Entwurf (z. B. Kachel „Etwas Neues erstellen“ der Bibliothek): übernehmen und sofort verwerfen
   const [draft] = useState(() => getPref<string | null>(PREF.homeDraft, null))
-  const [draftTags] = useState(() => {
-    const tile = TAG_TILES.find((t) => t.id === getPref<string | null>(PREF.homeDraftTag, null))
-    return tile ? [createTag(tile)] : undefined
-  })
+  // Art als Pille (Kachel oder Menü „Etwas Neues erstellen“): auch, wenn die Startseite schon offen ist
+  const [draftTagId] = usePref<string | null>(PREF.homeDraftTag, null)
+  const [draftTags, setDraftTags] = useState<MessageTag[] | undefined>(undefined)
+  useEffect(() => {
+    if (!draftTagId) return
+    // „Eigenes erstellen“ (ohne Anweisung): leere Pillen-Liste – setzt trotzdem den Cursor ins Feld
+    const tile = TAG_TILES.find((t) => t.id === draftTagId)
+    setDraftTags(tile ? [createTag(tile)] : [])
+    setPref(PREF.homeDraftTag, null)
+  }, [draftTagId])
   useEffect(() => {
     if (draft !== null) setPref(PREF.homeDraft, null)
-    if (draftTags) setPref(PREF.homeDraftTag, null)
-  }, [draft, draftTags])
+  }, [draft])
   // Ohne Projekt gibt es keinen Koordinator → automatisch
   const target: HomeTarget = !savedTarget ? (project ? 'coordinator' : 'auto') : !project && savedTarget === 'coordinator' ? 'auto' : savedTarget
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
@@ -130,6 +136,7 @@ export function HomeView() {
             autoFocus
             initial={draft ?? undefined}
             initialTags={draftTags}
+            addInitialTags
             placeholder={placeholder}
             onSend={send}
             onFocus={prewarm}

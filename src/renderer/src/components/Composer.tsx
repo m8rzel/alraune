@@ -11,10 +11,12 @@ import { chatKey, onChatContext, takeChatContext } from '../lib/chatContext'
 import { useStore } from '../lib/store'
 import type { ConnectorPick, PluginPickItem, SkillPickItem, ThreadConnector } from '@shared/api/hub'
 import { AttachmentTile } from './Attachments'
+import { INBOX_PROJECT_ID } from '@shared/types'
 import { cx, tokenText } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, type MenuEntry } from './Menu'
 import { TypeSwatch } from './library/types'
+import { DOC_TEMPLATES } from './docTemplates'
 import { LevelMeter, type LevelSource } from './composer/LevelMeter'
 import { connectorTag, createTag, skillTag, TAG_TILES, TagPill, tagLook } from './composer/Tags'
 
@@ -36,6 +38,8 @@ interface Props {
   quote?: string
   /** Pillen beim Öffnen (z. B. „Design“ aus „Etwas Neues erstellen“). */
   initialTags?: MessageTag[]
+  /** initialTags zu den vorhandenen Pillen hinzufügen (Startseite: Art wählen) statt die Liste zu ersetzen (Bearbeiten) */
+  addInitialTags?: boolean
   /** Projekt für „Kontext“ im Plus-Menü. */
   projectId?: string | null
   /** Eingabefeld bekommt den Fokus (z. B. Harness vorwärmen). */
@@ -279,7 +283,7 @@ function useDictation(host: DictationHost) {
   return { active, state, levels: levelSource, listening: active || webListening, broken, hint, start, stop, discard, takeNow }
 }
 
-export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, quote, initialTags, projectId, onFocus, connectorPick }: Props) {
+export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, quote, initialTags, addInitialTags, projectId, onFocus, connectorPick }: Props) {
   const store = useStore()
   const [pickConnectors, setPickConnectors] = useState<ThreadConnector[] | null>(null)
   const [pickSkills, setPickSkills] = useState<SkillPickItem[] | null>(null)
@@ -368,7 +372,11 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     if (initial !== undefined) setText(initial)
   }, [initial])
   useEffect(() => {
-    if (initialTags) setTags(initialTags)
+    if (!initialTags) return
+    // Startseite wie addTag: eine Art-Pille ersetzt nur die vorige Art, Skill- und Connector-Pillen bleiben
+    if (addInitialTags) setTags((list) => [...list.filter((x) => !initialTags.some((t) => x.kind === t.kind && (x.id === t.id || t.kind === 'create'))), ...initialTags])
+    else setTags(initialTags)
+    ref.current?.focus()
   }, [initialTags])
   useEffect(() => {
     if (quote === undefined) return
@@ -662,6 +670,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           ))}
         </div>
       )}
+      {projectId && projectId !== INBOX_PROJECT_ID && tags.some((x) => x.kind === 'create' && x.id === 'document') && <DocTemplateRow projectId={projectId} />}
       {slashOpen && (
         <div id={slashListId} role="listbox" aria-label="Aufträge und Werkzeuge" className="absolute right-2 bottom-[calc(100%+6px)] left-2 z-30 flex max-h-[300px] flex-col overflow-y-auto rounded-xl border border-line bg-pop p-1 shadow-pop">
           {slashItems.map((item, i) => (
@@ -848,6 +857,36 @@ function ContextPicker({ projectId, onPick }: { projectId: string; onPick: (a: A
           <BookText size={15} className="flex-none text-text2" />
           <span className="min-w-0 flex-1 truncate">{it.label}</span>
           <span className="text-xs text-muted">{it.sub}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Unter der Pille „Dokumente“: die festen Doc-Vorlagen, dezent – legt das Doc im Projekt an und öffnet es. */
+function DocTemplateRow({ projectId }: { projectId: string }) {
+  const s = useStore()
+  const project = s.projects.find((p) => p.id === projectId)
+  if (!project) return null
+  const create = async (t: (typeof DOC_TEMPLATES)[number]) => {
+    const doc = await act('hub.docs.create', projectId, t.title)
+    if (!doc) return
+    await act('hub.docs.save', doc.id, { content: t.content(project.name) })
+    toast.success(`Doc „${t.title}“ angelegt`)
+    s.openDoc(projectId, doc.id)
+  }
+  return (
+    <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto text-xs whitespace-nowrap text-muted" aria-label="Vorlagen für Dokumente">
+      <span className="flex-none">Vorlage:</span>
+      {DOC_TEMPLATES.map((t) => (
+        <button
+          key={t.title}
+          type="button"
+          title={t.description}
+          onClick={() => void create(t)}
+          className="flex-none rounded-md border border-line px-2 py-[2px] text-text2 transition-colors hover:bg-hover hover:text-ink focus-visible:shadow-[0_0_0_2px_var(--c-accent)] focus-visible:outline-none"
+        >
+          {t.title}
         </button>
       ))}
     </div>

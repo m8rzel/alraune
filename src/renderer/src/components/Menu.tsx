@@ -28,7 +28,7 @@ export interface MenuAction {
   /** Menü nach Auswahl offen lassen (z. B. Umschalter). */
   keepOpen?: boolean
 }
-export type MenuEntry = MenuAction | { kind: 'separator' } | { kind: 'label'; label: string } | { kind: 'custom'; id: string; render: (close: () => void) => ReactNode }
+export type MenuEntry = MenuAction | { kind: 'separator' } | { kind: 'label'; label: string; /** bleibt beim Scrollen oben stehen */ sticky?: boolean } | { kind: 'custom'; id: string; render: (close: () => void) => ReactNode }
 
 type Anchor = { rect: DOMRect } | { point: { x: number; y: number } }
 
@@ -170,7 +170,8 @@ export function Menu({
   placement = 'bottom-start',
   width = 240,
   label,
-  isSub
+  isSub,
+  iconColumn
 }: {
   items: MenuEntry[]
   anchor: Anchor
@@ -179,6 +180,8 @@ export function Menu({
   width?: number
   label?: string
   isSub?: boolean
+  /** Feste Breite der Symbolspalte (z. B. für Miniaturen): alle Zeilen auf einer Linie, auch ohne Symbol */
+  iconColumn?: number
 }) {
   const actions = items.filter(isAction)
   const [active, setActive] = useState<number>(-1)
@@ -240,13 +243,13 @@ export function Menu({
 
   let idx = -1
   return (
-    <Popover anchor={anchor} onClose={onClose} placement={placement} role="menu" label={label} className="p-1.5" style={{ minWidth: width, width: 'max-content', maxWidth: 340 }}>
+    <Popover anchor={anchor} onClose={onClose} placement={placement} role="menu" label={label} className="p-1.5" style={{ minWidth: width, width: 'max-content', maxWidth: Math.max(340, width) }}>
       <div ref={listRef} className="flex max-h-[min(70vh,520px)] flex-col overflow-y-auto">
         {items.map((e, i) => {
           if (e.kind === 'separator') return <div key={'sep' + i} role="separator" className="mx-1.5 my-1 h-px bg-line" />
           if (e.kind === 'label')
             return (
-              <div key={'lbl' + i} className="px-2.5 pt-1.5 pb-1 text-xs text-muted">
+              <div key={'lbl' + i} className={cx('px-2.5 pt-1.5 pb-1 text-xs text-muted', e.sticky && 'sticky top-0 z-[1] bg-pop')}>
                 {e.label}
               </div>
             )
@@ -270,18 +273,23 @@ export function Menu({
               }}
               onClick={(ev) => pick(e, ev.currentTarget)}
               className={cx(
-                'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-[14px] outline-none',
+                'flex w-full items-center rounded-lg px-2.5 text-left text-[14px] outline-none',
+                iconColumn ? 'gap-3 py-1.5' : 'gap-2.5 py-[7px]',
                 e.disabled ? 'cursor-not-allowed text-faint' : e.danger ? 'text-danger' : 'text-ink',
                 active === my && !e.disabled && (e.danger ? 'bg-danger-bg' : 'bg-hover')
               )}
             >
-              {e.icon !== undefined && <span className={cx('flex w-4 flex-none justify-center', e.disabled ? 'text-faint' : e.danger ? 'text-danger' : 'text-text2')}>{e.icon}</span>}
+              {(e.icon !== undefined || iconColumn) && (
+                <span className={cx('flex flex-none items-center justify-center', !iconColumn && 'w-4', e.disabled ? 'text-faint' : e.danger ? 'text-danger' : 'text-text2')} style={iconColumn ? { width: iconColumn } : undefined}>
+                  {e.icon}
+                </span>
+              )}
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{e.label}</span>
                 {e.description && <span className="truncate text-xs text-muted">{e.description}</span>}
                 {reason && <span className="truncate text-[11.5px] text-faint">{reason}</span>}
               </span>
-              {e.hint !== undefined && <span className="flex-none text-xs text-muted">{e.hint}</span>}
+              {e.hint !== undefined && <span className="flex-none pl-1 text-xs text-muted">{e.hint}</span>}
               {e.checked && <Check size={15} className="flex-none text-ink" />}
               {e.shortcut && <span className="flex-none pl-2 text-xs text-faint">{e.shortcut}</span>}
               {e.submenu && <ChevronRight size={14} className="flex-none text-muted" />}
@@ -295,6 +303,7 @@ export function Menu({
           anchor={{ rect: sub.rect }}
           placement="right-start"
           width={width}
+          iconColumn={iconColumn}
           isSub
           onClose={() => {
             setSub(null)
@@ -347,7 +356,8 @@ export function MenuButton({
   placement = 'bottom-start',
   width,
   title,
-  onOpenChange
+  onOpenChange,
+  iconColumn
 }: {
   items: MenuEntry[] | (() => MenuEntry[])
   children: ReactNode
@@ -357,6 +367,7 @@ export function MenuButton({
   width?: number
   title?: string
   onOpenChange?: (open: boolean) => void
+  iconColumn?: number
 }) {
   const m = useMenuState()
   const btn = useRef<HTMLButtonElement>(null)
@@ -385,7 +396,7 @@ export function MenuButton({
       >
         {children}
       </button>
-      {m.anchor && <Menu items={withClose(list, close)} anchor={m.anchor} onClose={close} placement={placement} width={width} label={label} />}
+      {m.anchor && <Menu items={withClose(list, close)} anchor={m.anchor} onClose={close} placement={placement} width={width} label={label} iconColumn={iconColumn} />}
     </>
   )
 }

@@ -75,7 +75,12 @@ function buildServer(transport) {
 
 const b64url = (buf) => Buffer.from(buf).toString('base64url')
 function makeOAuth(base, ttlSec) {
-  const clients = new Map() // client_id → { redirect_uris }
+  const clients = new Map() // client_id → { redirect_uris, secret? }
+  // Steuerbar über POST /control: dynamische Registrierung an/aus, veröffentlichte Identität (CIMD) an/aus,
+  // aktueller Aussteller ('' = Wurzel, sonst Pfad wie 'as2'), vorab angelegte Clients mit Secret
+  const ctl = { dcr: true, cimd: false, as: '' }
+  let lastRegistration = null
+  const asBase = () => (ctl.as ? `${base}/${ctl.as}` : base)
   const codes = new Map() // code → { client_id, challenge, redirect_uri, resource }
   const access = new Map() // token → expiresAt
   const refresh = new Map() // token → client_id
@@ -100,23 +105,33 @@ function makeOAuth(base, ttlSec) {
         res.end(JSON.stringify(o))
       }
       if (url.pathname.startsWith('/.well-known/oauth-protected-resource'))
-        return json(200, { resource: `${base}/mcp`, authorization_servers: [base], scopes_supported: ['echo'] }), true
-      if (url.pathname === '/.well-known/oauth-authorization-server')
+        return json(200, { resource: `${base}/mcp`, authorization_servers: [asBase()], scopes_supported: ['echo'] }), true
+      if (url.pathname === '/control' && req.method === 'POST') {
+        const c = JSON.parse(body || '{}')
+        for (const k of ['dcr', 'cimd', 'as']) if (k in c) ctl[k] = c[k]
+        for (const [id, v] of Object.entries(c.clients ?? {})) clients.set(id, v)
+        return json(200, ctl), true
+      }
+      if (url.pathname === '/last-registration') return json(200, lastRegistration ?? {}), true
+      if (url.pathname === (ctl.as ? `/.well-known/oauth-authorization-server/${ctl.as}` : '/.well-known/oauth-authorization-server'))
         return (
           json(200, {
-            issuer: base,
+            issuer: asBase(),
             authorization_endpoint: `${base}/authorize`,
             token_endpoint: `${base}/token`,
-            registration_endpoint: `${base}/register`,
+            ...(ctl.dcr ? { registration_endpoint: `${base}/register` } : {}),
+            ...(ctl.cimd ? { client_id_metadata_document_supported: true } : {}),
             response_types_supported: ['code'],
             grant_types_supported: ['authorization_code', 'refresh_token'],
             code_challenge_methods_supported: ['S256'],
-            token_endpoint_auth_methods_supported: ['none']
+            token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post']
           }),
           true
         )
       if (url.pathname === '/register' && req.method === 'POST') {
+        if (!ctl.dcr) return json(404, { error: 'not_found' }), true
         const meta = JSON.parse(body || '{}')
+        lastRegistration = meta
         const client_id = 'cl_' + b64url(randomBytes(8))
         clients.set(client_id, { redirect_uris: meta.redirect_uris ?? [] })
         stats.registrations++
@@ -124,7 +139,9 @@ function makeOAuth(base, ttlSec) {
       }
       if (url.pathname === '/authorize') {
         const q = url.searchParams
-        const c = clients.get(q.get('client_id') ?? '')
+        const cid = q.get('client_id') ?? ''
+        // Veröffentlichte Identität: die Client-ID ist eine https-Adresse; der Test-Server lädt sie nicht, erlaubt aber nur Loopback
+        const c = clients.get(cid) ?? (ctl.cimd && cid.startsWith('https://') && /^http:\/\/127\.0\.0\.1:\d+\/callback$/.test(q.get('redirect_uri') ?? '') ? { redirect_uris: [q.get('redirect_uri')] } : undefined)
         if (!c || !c.redirect_uris.includes(q.get('redirect_uri'))) return json(400, { error: 'invalid_client' }), true
         if (q.get('code_challenge_method') !== 'S256' || !q.get('code_challenge')) return json(400, { error: 'invalid_request', error_description: 'PKCE fehlt' }), true
         const code = 'code_' + b64url(randomBytes(12))
@@ -147,6 +164,14 @@ function makeOAuth(base, ttlSec) {
           const ver = p.get('code_verifier') ?? ''
           if (b64url(createHash('sha256').update(ver).digest()) !== c.challenge) return json(400, { error: 'invalid_grant', error_description: 'PKCE passt nicht' }), true
           if (p.get('redirect_uri') !== c.redirect_uri) return json(400, { error: 'invalid_grant' }), true
+          // Vertraulicher Client: Secret per Basic oder im Formular
+          const known = clients.get(c.client_id)
+          if (known?.secret) {
+            const basic = /^Basic (.+)$/.exec(req.headers.authorization ?? '')
+            const [bid, bsec] = basic ? Buffer.from(basic[1], 'base64').toString().split(':').map(decodeURIComponent) : []
+            const sent = bsec ?? p.get('client_secret')
+            if ((bid ?? p.get('client_id')) !== c.client_id || sent !== known.secret) return json(401, { error: 'invalid_client' }), true
+          }
           return json(200, issue(c.client_id)), true
         }
         if (p.get('grant_type') === 'refresh_token') {

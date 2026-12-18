@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { ARTIFACT_SCHEME } from '../artifact-protocol'
 import { getRepo } from '../context'
-import { readDesign } from './design'
+import { changedBoard, readDesign } from './design'
 import { designDirOf, readArtifactText } from './library'
 import { artifactFilePath, artifactThumbnail, thumbnailCachePath } from './library-browse'
 
@@ -25,7 +25,7 @@ let chain: Promise<unknown> = Promise.resolve()
 const dataUrl = (file: string) => `data:image/png;base64,${readFileSync(file).toString('base64')}`
 
 /** Miniatur als data-URL; null = keine (Link, gelöscht, Rendern gescheitert) → die Oberfläche zeigt das Symbol der Art. */
-export function renderedThumbnail(id: string, version?: number): Promise<string | null> {
+export function renderedThumbnail(id: string, version?: number, changed = false): Promise<string | null> {
   const cur = getRepo().getArtifact(id)
   if (!cur || cur.kind === 'link') return Promise.resolve(null)
   // Ältere Version: nur, wo sie sich aus dem Versionsordner rendern lässt (HTML, Markdown, Design)
@@ -39,9 +39,11 @@ export function renderedThumbnail(id: string, version?: number): Promise<string 
       return Promise.resolve(null)
     }
   }
-  const dest = thumbnailCachePath(a.id, a.version)
+  // Geändertes Board gibt es nur bei Designs; sonst dieselbe Miniatur wie immer
+  const focus = changed && !!designDirOf(cur.kind, cur.path)
+  const dest = thumbnailCachePath(a.id, a.version, focus)
   if (existsSync(dest)) return Promise.resolve(dataUrl(dest))
-  const key = `${a.id}-v${a.version}`
+  const key = `${a.id}-v${a.version}${focus ? '-changed' : ''}`
   const failedAt = failed.get(key)
   if (failedAt && Date.now() - failedAt < RETRY_MS) return Promise.resolve(null)
   const running = inflight.get(key)
@@ -49,7 +51,7 @@ export function renderedThumbnail(id: string, version?: number): Promise<string 
   // Eins nach dem anderen: Fenster sind teuer, die Oberfläche soll nicht stocken
   const job = chain
     .catch(() => undefined)
-    .then(() => renderTo(a.id, a.version, a.kind, a.path, dest))
+    .then(() => renderTo(a.id, a.version, a.kind, a.path, dest, focus))
     .then((ok) => (ok && existsSync(dest) ? dataUrl(dest) : (failed.set(key, Date.now()), null)))
     .catch((err) => {
       console.warn('[thumbs]', a.id, err instanceof Error ? err.message : err)
@@ -62,11 +64,18 @@ export function renderedThumbnail(id: string, version?: number): Promise<string 
   return job
 }
 
-async function renderTo(id: string, version: number, kind: string, path: string, dest: string): Promise<boolean> {
+async function renderTo(id: string, version: number, kind: string, path: string, dest: string, focus = false): Promise<boolean> {
   mkdirSync(dirname(dest), { recursive: true })
   if (designDirOf(kind as never, path)) {
     const v = readDesign(id, version)
-    const b = v.manifest.boards.find((x) => x.cover) ?? v.manifest.boards[0]
+    // Versionsliste: das Board, das sich in dieser Version geändert hat – sonst sähen alle gleich aus (Titelboard)
+    let changed: string | null = null
+    try {
+      changed = focus ? changedBoard(id, version) : null
+    } catch {
+      changed = null
+    }
+    const b = v.manifest.boards.find((x) => x.id === changed) ?? v.manifest.boards.find((x) => x.cover) ?? v.manifest.boards[0]
     if (!b) return false
     const w = Math.min(2400, b.width || 1440)
     const h = Math.min(2400, b.height || 1024)

@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net'
 import { auth, extractWWWAuthenticateParams, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js'
-import type { ConnectorView } from '@shared/api/hub'
+import { CONNECTOR_CLIENT_METADATA_URL_KEY, type ConnectorView } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { nowIso } from '../db/db'
 import {
@@ -53,6 +53,27 @@ export async function probeChallenge(serverUrl: string, fetchFn: typeof fetch = 
   } catch {
     return {}
   }
+}
+
+/** Adresse des Client-ID-Metadaten-Dokuments (veröffentlichte Identität). Leer = dieser Schritt wird übersprungen. */
+export function getClientMetadataUrl(): string {
+  return getRepo().getSetting<string>(CONNECTOR_CLIENT_METADATA_URL_KEY, '')
+}
+
+export function setClientMetadataUrl(raw: string): string {
+  const url = String(raw ?? '').trim()
+  if (url) {
+    let u: URL
+    try {
+      u = new URL(url)
+    } catch {
+      throw new Error('Bitte eine gültige https-Adresse angeben')
+    }
+    // Vorgabe der Spezifikation: https und ein Pfad (die Adresse ist zugleich die Client-ID)
+    if (u.protocol !== 'https:' || u.pathname === '/' || u.username || u.password || u.hash) throw new Error('Die Adresse muss https sein und einen Pfad haben, z. B. https://example.com/alraune/client.json')
+  }
+  getRepo().setSetting(CONNECTOR_CLIENT_METADATA_URL_KEY, url)
+  return url
 }
 
 /** Eigene Client-ID (beim Anbieter angelegt), mit Secret, falls hinterlegt (vertraulicher Client). */
@@ -114,8 +135,23 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
   commit(): void {
     if (!this.staged) return
     if (this.staged.client) setConnectorSecret(this.id, 'oauth', 'client', JSON.stringify(this.staged.client))
+    // Eigener Client: Registrierung ist gesperrt, die Bindung an den Aussteller merken wir selbst. Die veröffentlichte
+    // Identität (Adresse) gilt bei jedem Aussteller – keine Bindung, sonst hinge „neu anmelden“ nach einem Wechsel fest.
+    const issuer = (this.staged.tokens as StoredTokens | undefined)?.issuer
+    const own = getAuthMeta(this.id).clientId
+    if (!this.staged.client && own && issuer) setConnectorSecret(this.id, 'oauth', 'client', JSON.stringify({ client_id: own, issuer }))
+    // Veröffentlichte Identität (Speichern war abgeschaltet): fürs Auffrischen merken, ohne Aussteller
+    else if (!this.staged.client && !own && this.sentClientId) setConnectorSecret(this.id, 'oauth', 'client', JSON.stringify({ client_id: this.sentClientId }))
     if (this.staged.tokens) persistTokens(this.id, this.staged.tokens)
     this.staged = null
+  }
+
+  /** Client-ID, die nie durch eine Registrierung ersetzt werden darf: eigene, oder die Adresse der veröffentlichten Identität. */
+  fixedClientId(): string | undefined {
+    const m = getAuthMeta(this.id)
+    if (m.clientId) return m.clientId
+    if (m.clientMode === 'published') return getClientMetadataUrl() || undefined
+    return undefined
   }
 
   get redirectUrl(): string | undefined {
@@ -128,27 +164,62 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
       redirect_uris: this.redirect ? [this.redirect] : [],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
-      token_endpoint_auth_method: 'none'
-    }
+      token_endpoint_auth_method: 'none',
+      // Desktop-App mit Loopback-Weiterleitung (RFC 8252)
+      application_type: 'native'
+    } as OAuthClientMetadata
+  }
+
+  /** Veröffentlichte Identität: nur, wenn eine Adresse eingestellt ist und die Client-Art sie erlaubt. */
+  get clientMetadataUrl(): string | undefined {
+    const m = getAuthMeta(this.id)
+    if (m.clientId || m.clientMode === 'dynamic') return undefined
+    return getClientMetadataUrl() || undefined
   }
 
   state(): string {
     return this.expectedState
   }
 
+  /** Veröffentlichte Identität, mit der diese Anmeldung gestartet wurde (nur während des Ablaufs). */
+  private sentClientId: string | undefined
   clientInformation(): OAuthClientInformationMixed | undefined {
     if (this.staged?.client) return this.staged.client
     const own = ownClient(this.id)
     const raw = getConnectorSecret(this.id, 'oauth', 'client')
     const stored = raw ? (JSON.parse(raw) as OAuthClientInformationMixed & { redirect_uris?: string[] }) : undefined
-    if (own) return stored && stored.client_id === own.client_id ? { ...stored, ...own } : own
-    if (!stored) return undefined
+    // Eigener Client: der gespeicherte Aussteller (nach der ersten Anmeldung) bindet ihn – ein anderer Server bekommt ihn nicht
+    if (own) {
+      if (!stored || stored.client_id !== own.client_id) return own
+      // Secret nur aus dem eigenen Eintrag (gelöscht = weg), vom Gespeicherten bleibt nur die Bindung an den Aussteller
+      const issuer = (stored as { issuer?: string }).issuer
+      // Altbestand: eine frühere Bindung hat das Secret mitgespeichert – einmalig entfernen
+      if ('client_secret' in stored) setConnectorSecret(this.id, 'oauth', 'client', JSON.stringify(issuer ? { client_id: own.client_id, issuer } : { client_id: own.client_id }))
+      return issuer ? { ...own, issuer } : own
+    }
+    // Veröffentlichte Identität erzwungen (Speichern abgeschaltet): für den Code-Tausch die Adresse, mit der wir eben
+    // zur Anmeldung geschickt haben – vorher nicht, sonst hielte das SDK sie für einen vorab registrierten Client
+    if (!stored) return this.sentClientId ? { client_id: this.sentClientId } : undefined
+    // Veröffentlichte Identität mit inzwischen geänderter oder geleerter Adresse: nicht mehr verwenden
+    if (/^https:\/\//.test(stored.client_id) && stored.client_id !== getClientMetadataUrl()) return undefined
+    // Veröffentlichte Identität: ohne Bindung an einen Aussteller (ältere Stände haben eine gespeichert)
+    if (/^https:\/\//.test(stored.client_id)) return { client_id: stored.client_id }
     // Dynamisch registrierte Clients gelten nur für ihre Weiterleitung (Loopback-Port wechselt je Anmeldung)
     if (this.redirect && Array.isArray(stored.redirect_uris) && !stored.redirect_uris.includes(this.redirect)) return undefined
     return stored
   }
 
   saveClientInformation(info: OAuthClientInformationMixed): void {
+    const m = getAuthMeta(this.id)
+    const own = m.clientId
+    // Absicherung: doSignIn/doRefresh nehmen diese Methode bei fester Client-ID heraus; falls ein künftiger Aufrufer das
+    // vergisst, wird eine eigene bzw. veröffentlichte ID trotzdem nie still durch eine Registrierung ersetzt
+    if (own && info.client_id !== own)
+      throw new Error(`Die eigene Client-ID gilt für ${(this.clientInformation() as { issuer?: string } | undefined)?.issuer ?? 'einen anderen Anbieter'} – der Server nutzt jetzt einen anderen Aussteller. Client-ID beim neuen Anbieter anlegen und eintragen.`)
+    if (m.clientMode === 'published' && info.client_id !== getClientMetadataUrl())
+      throw new Error('Der Anbieter nimmt keine veröffentlichte Identität an – unter „OAuth-Client“ eine andere Art wählen')
+    // Beim eigenen Client nur die Bindung merken, das Secret liegt schon verschlüsselt beim Connector
+    if (own) info = { client_id: info.client_id, ...((info as { issuer?: string }).issuer ? { issuer: (info as { issuer?: string }).issuer } : {}) } as OAuthClientInformationMixed
     if (this.staged) this.staged.client = info
     else setConnectorSecret(this.id, 'oauth', 'client', JSON.stringify(info))
   }
@@ -167,6 +238,8 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 
   async redirectToAuthorization(url: URL): Promise<void> {
     if (!this.interactive) throw new NeedsSignInError()
+    const cid = url.searchParams.get('client_id')
+    if (cid && cid === getClientMetadataUrl()) this.sentClientId = cid
     await this.open(url.toString())
   }
 
@@ -266,7 +339,11 @@ export function signInConnector(id: string, opts: { open?: OpenUrl; timeoutMs?: 
 async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }): Promise<ConnectorView> {
   const r = connectorRow(id)
   if (r.transport !== 'http' || r.auth !== 'oauth') throw new Error('OAuth-Anmeldung gibt es nur für HTTP-Connectors mit „Anmeldung: OAuth“')
-  const own = getAuthMeta(id).clientId
+  const meta = getAuthMeta(id)
+  if (!meta.clientId && meta.clientMode === 'published' && !getClientMetadataUrl())
+    throw new Error('Für „Veröffentlichte Identität“ ist noch keine Adresse eingestellt – im Connector unter „OAuth-Client“ eintragen oder eine andere Art wählen')
+  // Feste Weiterleitung, wo sie beim Anbieter eingetragen sein muss (eigener Client, veröffentlichtes Dokument)
+  const own = !!meta.clientId || (meta.clientMode !== 'dynamic' && !!getClientMetadataUrl())
   const state = randomBytes(16).toString('base64url')
   let lb: Awaited<ReturnType<typeof startLoopback>>
   try {
@@ -277,6 +354,10 @@ async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }
   }
   // vorgemerkt: alte Token bleiben gültig, bis die neue Anmeldung gelungen ist
   const provider = new ConnectorOAuthProvider(id, lb.url, true, opts.open ?? defaultOpenUrl, true, state)
+  // Eigener Client / veröffentlichte Identität: nie registrieren (auch nicht nach einem Ausstellerwechsel) – ohne
+  // saveClientInformation bricht das SDK vorher ab, statt beim neuen Anbieter einen verwaisten Client anzulegen
+  const fixed = provider.fixedClientId() ?? (meta.clientMode === 'published' ? '' : undefined)
+  if (fixed !== undefined) (provider as { saveClientInformation?: unknown }).saveClientInformation = undefined
   let timer: ReturnType<typeof setTimeout> | null = null
   try {
     // Reihenfolge nach MCP-Autorisierung: erst ohne Token fragen; die 401-Antwort nennt im WWW-Authenticate die
@@ -298,7 +379,16 @@ async function doSignIn(id: string, opts: { open?: OpenUrl; timeoutMs?: number }
     provider.commit()
     getRepo().addEvent('connector.oauth', { connectorId: id, name: r.name, action: 'signed_in' })
   } catch (err) {
-    const msg = safeMessage(err, id)
+    let msg = safeMessage(err, id)
+    // Weder eigene Client-Daten noch veröffentlichte Identität, und der Anbieter registriert nicht selbst: nachfragen
+    if (fixed !== undefined && /is bound to authorization server/i.test(msg))
+      msg = meta.clientId
+        ? 'Die eigene Client-ID gilt für einen anderen Anmeldedienst – der Server nutzt jetzt einen anderen. Client-ID beim neuen Anbieter anlegen und eintragen, oder – falls sie dort weiter gilt – abmelden und neu anmelden.'
+        : 'Die veröffentlichte Identität war an einen anderen Anmeldedienst gebunden – bitte neu anmelden'
+    else if (meta.clientMode === 'published' && !meta.clientId && /must be saveable/i.test(msg))
+      msg = 'Der Anbieter nimmt keine veröffentlichte Identität an – unter „OAuth-Client“ eine andere Art wählen'
+    else if (fixed === undefined && /does not support dynamic client registration/i.test(msg))
+      msg = 'Der Anbieter kennt keine automatische Registrierung – unter „Erweiterte Einstellungen → OAuth-Client“ einen eigenen Client mit Client-ID eintragen'
     setAuthMeta(id, { error: msg })
     throw new Error(msg)
   } finally {
@@ -363,16 +453,25 @@ async function doRefresh(id: string): Promise<void> {
   const tokens = provider.tokens() as StoredTokens | undefined
   const rawClient = getConnectorSecret(id, 'oauth', 'client')
   const own = ownClient(id)
-  const client = own ?? (rawClient ? (JSON.parse(rawClient) as OAuthClientInformationMixed) : undefined)
+  // eigener Client mit seiner Bindung an den Aussteller, sonst der gespeicherte
+  const client = own ? provider.clientInformation() : rawClient ? (JSON.parse(rawClient) as OAuthClientInformationMixed) : undefined
   // Ohne Refresh-Token oder Client-Daten würde auth() neu registrieren → nur eine neue Anmeldung hilft
   if (!tokens?.refresh_token || !client) throw new NeedsSignInError()
   // Der gespeicherte Client gilt für eine frühere Loopback-Adresse – fürs Auffrischen egal
   provider.clientInformation = () => client
+  // Im Hintergrund nie neu registrieren: hat der Server den Aussteller gewechselt, hilft nur „Neu anmelden“
+  ;(provider as { saveClientInformation?: unknown }).saveClientInformation = undefined
   try {
     const res = await auth(provider, { serverUrl: r.url })
     if (res !== 'AUTHORIZED') throw new NeedsSignInError()
   } catch (err) {
-    const msg = err instanceof NeedsSignInError ? err.message : `Auffrischen fehlgeschlagen: ${safeMessage(err, id)}`
+    const moved = err instanceof Error && /is bound to authorization server|must be saveable/i.test(err.message)
+    const msg =
+      err instanceof NeedsSignInError
+        ? err.message
+        : moved
+          ? 'Der Server nutzt jetzt einen anderen Anmeldedienst – bitte neu anmelden'
+          : `Auffrischen fehlgeschlagen: ${safeMessage(err, id)}`
     setAuthMeta(id, { error: msg })
     throw err instanceof NeedsSignInError ? err : new Error(msg)
   }

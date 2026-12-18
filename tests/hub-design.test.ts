@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { setDispatcherForTests } from '../src/main/hub/dispatch'
-import { addBoardsFromVersion, addDesignComment, listVersionsDescribed, sendDesignDrafts, boardIdFor, changeDesign, changeDesignFromApp, convertToDesign, getDesignOrNull, designChatTarget, designSummaryText, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
+import { addBoardsFromVersion, addDesignComment, changedBoard, listVersionsDescribed, sendDesignDrafts, boardIdFor, changeDesign, changeDesignFromApp, convertToDesign, getDesignOrNull, designChatTarget, designSummaryText, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
 import { buildZip, crc32 } from '../src/main/hub/zip'
 import { printPageHtml } from '../src/main/hub/design-print'
 import { isBoardPath, withPlayLinks } from '../src/main/hub/design-play'
@@ -359,6 +359,30 @@ describe('Designs', () => {
     changeDesign(a.id, { mode: 'canvas', notes: [] })
     expect(readDesign(a.id).manifest.mode).toBeUndefined()
     expect(readDesign(a.id).manifest.notes).toBeUndefined()
+  })
+
+  it('Darstellung Leinwand/Folien ist eine Ansichts-Einstellung: keine neue Version; Miniatur zeigt das geänderte Board', () => {
+    const a = make()
+    const before = listVersions(a.id).length
+    const v = readDesign(a.id).version
+    expect(changeDesignFromApp(a.id, { mode: 'slides', baseVersion: v }, 'Als Folien', 'Marcel').manifest.mode).toBe('slides')
+    expect(changeDesignFromApp(a.id, { mode: 'slides' }, 'Als Folien', 'Marcel').version).toBe(v) // gleich: nichts
+    expect(readDesign(a.id).version).toBe(v)
+    expect(listVersions(a.id)).toHaveLength(before)
+    changeDesignFromApp(a.id, { mode: 'canvas' }, 'Als Leinwand', 'Marcel')
+    expect(readDesign(a.id).manifest.mode).toBeUndefined()
+    expect(listVersions(a.id)).toHaveLength(before)
+    // mit anderen Änderungen zusammen bleibt es eine Version
+    expect(changeDesign(a.id, { mode: 'slides', notes: [] }).view.version).toBe(v + 1)
+    expect(() => changeDesign(a.id, { mode: 'quer' as never })).toThrow(/canvas oder slides/)
+    // geändertes Board je Version
+    const n = changeDesign(a.id, { setHtml: [{ id: 'registrierung', html: page('NEU') }] }).view.version
+    expect(changedBoard(a.id, n)).toBe('registrierung')
+    expect(changedBoard(a.id, 1)).toBeNull()
+    // Wiederherstellen behält die aktuelle Darstellung (v1 war Leinwand, jetzt Folien)
+    expect(readDesign(a.id).manifest.mode).toBe('slides')
+    restoreVersion(a.id, 1)
+    expect(readDesign(a.id).manifest.mode).toBe('slides')
   })
 
   it('Editor: veraltete Basis wird abgelehnt, ein Bearbeitungsgang bleibt eine Version', () => {

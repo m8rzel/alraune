@@ -603,6 +603,15 @@ export interface ProjectConnector {
 }
 
 export type ConnectorAuth = 'none' | 'oauth'
+/**
+ * Woher der OAuth-Client kommt. auto = Reihenfolge der MCP-Spezifikation (eigene Client-Daten → veröffentlichte
+ * Identität, wenn der Server sie annimmt → dynamische Registrierung). own = eigene Client-ID ist Pflicht.
+ */
+export type ConnectorClientMode = 'auto' | 'published' | 'dynamic' | 'own'
+/** Einstellungs-Schlüssel: https-Adresse des Client-ID-Metadaten-Dokuments (veröffentlichte Identität); leer = übersprungen. */
+export const CONNECTOR_CLIENT_METADATA_URL_KEY = 'connectors.clientMetadataUrl'
+/** Höchstzahl Kopfzeilen je Connector (wie in Claude). */
+export const MAX_CONNECTOR_HEADERS = 4
 
 export interface ConnectorOAuthState {
   signedIn: boolean
@@ -613,6 +622,7 @@ export interface ConnectorOAuthState {
   issuer: string | null
   /** Eigene Client-ID (Server ohne dynamische Registrierung); sonst null. */
   clientId: string | null
+  clientMode: ConnectorClientMode
   /** Zur eigenen Client-ID ist ein Secret gespeichert (Wert nie sichtbar). */
   hasClientSecret: boolean
   /** Weiterleitungs-Adresse für eine eigene Client-ID (zum Eintragen beim Anbieter). */
@@ -735,6 +745,8 @@ export interface ConnectorInput {
   oauthClientId?: string | null
   /** Nur OAuth mit eigener Client-ID: Client-Secret (vertrauliche Clients). undefined = behalten, null/leer = löschen. */
   oauthClientSecret?: string | null
+  /** Nur OAuth: Herkunft des Clients. Fehlt = unverändert (neu: 'auto'; mit Client-ID immer 'own'). */
+  oauthClientMode?: ConnectorClientMode
 }
 
 /** Datei unter .leitstand/artifacts/ im Arbeitsordner eines Threads (Ablage für Harnesses ohne Leitstand-Werkzeuge). */
@@ -799,7 +811,8 @@ export interface HubApi {
   /** Daten für die Artefakt-Karte im Verlauf; null = gelöscht. */
   'hub.artifacts.card': (artifactId: string) => ArtifactCardInfo | null
   /** Miniatur als data-URL (jede Art, beim ersten Anzeigen gerendert); null = keine → Symbol der Art. */
-  'hub.artifacts.thumbnail': (artifactId: string, version?: number) => string | null
+  /** changed: bei Designs das in dieser Version geänderte Board statt des Titelboards (Versionsliste) */
+  'hub.artifacts.thumbnail': (artifactId: string, version?: number, changed?: boolean) => string | null
   'hub.artifacts.rename': (artifactId: string, title: string) => HubArtifact
   /** Löscht nur den DB-Eintrag und den eigenen Artefakt-Ordner im Datenordner, nie Projektdateien. */
   'hub.artifacts.delete': (artifactId: string) => ArtifactDeleteResult
@@ -902,6 +915,9 @@ export interface HubApi {
   'hub.connectors.importApply': (ids: string[]) => ConnectorImportResult
   /** OAuth-Anmeldung im Browser starten und auf die Rückleitung warten (bis 5 min). */
   'hub.connectors.oauthSignIn': (id: string) => ConnectorView
+  /** Adresse des Client-ID-Metadaten-Dokuments (veröffentlichte Identität, für alle Connectors); '' = keine. */
+  'hub.connectors.clientMetadataUrl': () => string
+  'hub.connectors.setClientMetadataUrl': (url: string) => string
   /** Offizielle MCP-Registry durchsuchen (leer = Vorschläge). */
   'hub.catalog.search': (query: string, cursor?: string | null) => CatalogPage
   /** Connector aus einem Katalog-Eintrag anlegen; startet nichts. needsSignIn: Server verlangt OAuth. */
