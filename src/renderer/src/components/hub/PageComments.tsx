@@ -1,7 +1,9 @@
 // Einfache HTML-Seite mit Kommentar-Pins (wie auf Design-Boards): Werkzeug „Kommentar“ oben rechts, Klick auf eine Stelle
 // öffnet die Eingabe; Pins, Faden, Sammeln und „Alle senden“ wie bei Designs. Die Seite bleibt sonst bedienbar.
 import { useEffect, useRef, useState } from 'react'
-import { MessageSquarePlus } from 'lucide-react'
+import { LayoutTemplate, MessageSquarePlus } from 'lucide-react'
+import { friendlyError, invoke } from '../../lib/api'
+import { toast } from '../../lib/toast'
 import { PAGE_PIN_BOARD, type HubArtifact } from '@shared/api/hub'
 import { CommentCard, CommentComposer, DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
 
@@ -23,10 +25,11 @@ function cleanPageMsg(raw: unknown): PageMsg | null {
   return null
 }
 
-export function PageWithPins({ artifact, url }: { artifact: Pick<HubArtifact, 'id' | 'version' | 'title' | 'threadId'>; url: string }) {
+export function PageWithPins({ artifact, url, onConverted }: { artifact: Pick<HubArtifact, 'id' | 'version' | 'title' | 'threadId'>; url: string; onConverted?: (a: HubArtifact) => void }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const comments = useDesignComments(artifact.id)
   const [on, setOn] = useState(false)
+  const [converting, setConverting] = useState(false)
   const [composer, setComposer] = useState<{ x: number; y: number; sx: number; sy: number; target: string | null } | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
   const sendTo = artifact.threadId ? 'an den Thread' : 'in den Projekt-Chat'
@@ -78,6 +81,30 @@ export function PageWithPins({ artifact, url }: { artifact: Pick<HubArtifact, 'i
         sandbox="allow-scripts"
         className="h-full w-full flex-1 border-0 bg-white"
       />
+      <div className="absolute top-3 right-3 flex gap-2">
+      <button
+        type="button"
+        aria-label="In Design umwandeln"
+        data-tip="Als Design mit einer Seite öffnen: Leinwand, Werkzeuge, Abspielen (neue Version, der Entwurf bleibt im Verlauf)"
+        disabled={converting}
+        onClick={() => {
+          setConverting(true)
+          invoke('hub.design.convert', artifact.id).then(
+            (a) => {
+              setConverting(false)
+              toast.success(`„${artifact.title}“ ist jetzt ein Design`)
+              onConverted?.(a)
+            },
+            (e) => {
+              setConverting(false)
+              toast.error(friendlyError(e))
+            }
+          )
+        }}
+        className="flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-pop px-2.5 text-[12.5px] text-ink shadow-[0_2px_8px_rgba(0,0,0,0.12)] hover:bg-hover disabled:opacity-60"
+      >
+        <LayoutTemplate size={14} /> {converting ? 'Wandelt um …' : 'In Design umwandeln'}
+      </button>
       <button
         type="button"
         aria-label="Kommentar"
@@ -87,12 +114,13 @@ export function PageWithPins({ artifact, url }: { artifact: Pick<HubArtifact, 'i
           setOn((v) => !v)
           setComposer(null)
         }}
-        className={`absolute top-3 right-3 flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] shadow-[0_2px_8px_rgba(0,0,0,0.12)] ${
+        className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] shadow-[0_2px_8px_rgba(0,0,0,0.12)] ${
           on ? 'border-accent bg-accent text-accent-fg' : 'border-line2 bg-pop text-ink hover:bg-hover'
         }`}
       >
         <MessageSquarePlus size={14} /> {on ? 'Klick auf eine Stelle' : 'Kommentar'}
       </button>
+      </div>
       {comments.drafts > 0 && (
         <div className="pointer-events-none absolute inset-x-0 bottom-16 z-30 flex justify-center">
           <DraftsBar artifactId={artifact.id} count={comments.drafts} sendTo={sendTo} onSent={comments.reload} />

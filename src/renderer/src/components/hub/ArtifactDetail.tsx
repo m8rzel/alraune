@@ -45,13 +45,13 @@ function MarkdownPreview({ text }: { text: string }) {
   )
 }
 
-export function CurrentPreview({ artifact }: { artifact: HubArtifact }) {
+export function CurrentPreview({ artifact, onChanged }: { artifact: HubArtifact; onChanged?: (a: HubArtifact) => void }) {
   if (artifact.isDesign) return <DesignViewer artifactId={artifact.id} version={artifact.version} hasThread={!!artifact.threadId} />
   if (artifact.kind === 'markdown') return <OldPreview artifactId={artifact.id} version={artifact.version} />
-  return <CurrentFramePreview artifact={artifact} />
+  return <CurrentFramePreview artifact={artifact} onChanged={onChanged} />
 }
 
-function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
+function CurrentFramePreview({ artifact, onChanged }: { artifact: HubArtifact; onChanged?: (a: HubArtifact) => void }) {
   const [url, setUrl] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
@@ -75,7 +75,7 @@ function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
         <ExternalLink size={14} className="flex-none" /> {url}
       </a>
     )
-  if (artifact.kind === 'html') return <PageWithPins artifact={artifact} url={url} />
+  if (artifact.kind === 'html') return <PageWithPins artifact={artifact} url={url} onConverted={onChanged} />
   // Version im Query-Teil, damit das iframe nach einer neuen Version wirklich neu lädt
   return <iframe key={artifact.version} title={artifact.title} src={`${url}?v=${artifact.version}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
 }
@@ -199,7 +199,7 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
       <div className="flex h-[66vh] gap-4">
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-[#FCFBF9]">
           {viewing === null || viewing === artifact.version ? (
-            <CurrentPreview artifact={artifact} />
+            <CurrentPreview artifact={artifact} onChanged={changed} />
           ) : compare ? (
             <div className="flex min-h-0 flex-1">
               <div className="flex min-w-0 flex-1 flex-col border-r border-line">

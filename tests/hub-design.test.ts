@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { setDispatcherForTests } from '../src/main/hub/dispatch'
-import { addBoardsFromVersion, addDesignComment, listVersionsDescribed, sendDesignDrafts, boardIdFor, changeDesign, designChatTarget, designSummaryText, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
+import { addBoardsFromVersion, addDesignComment, listVersionsDescribed, sendDesignDrafts, boardIdFor, changeDesign, convertToDesign, designChatTarget, designSummaryText, designPrintBoards, exportDesignZip, parseManifest, readBoardHtml, readDesign } from '../src/main/hub/design'
 import { buildZip, crc32 } from '../src/main/hub/zip'
 import { printPageHtml } from '../src/main/hub/design-print'
 import { isBoardPath, withPlayLinks } from '../src/main/hub/design-play'
@@ -85,6 +85,26 @@ describe('Designs', () => {
     expect(isBoardPath('/@v3/boards/kasse.html')).toBe(true)
     expect(isBoardPath('/index.html')).toBe(false)
     expect(isBoardPath('/boards/../x.html')).toBe(false)
+  })
+
+  it('Board-Schalter: gesperrt und Vorschaubild (nur eins); alter HTML-Entwurf wird als neue Version ein Design', () => {
+    const a = make()
+    changeDesign(a.id, { update: [{ id: 'login', locked: true, cover: true }] })
+    changeDesign(a.id, { update: [{ id: 'startseite', cover: true }] })
+    const bs = readDesign(a.id).manifest.boards
+    expect(bs.filter((b) => b.cover).map((b) => b.id)).toEqual(['startseite'])
+    expect(bs.find((b) => b.id === 'login')?.locked).toBe(true)
+    const draft = publishArtifact({ projectId, threadId: null }, { title: 'Alter Entwurf', html: '<!DOCTYPE html><html><body><h1>ENTWURF</h1><img src="logo.png"></body></html>' })
+    const dir = dirname(join(getCtx().dataDir, 'artifacts', getHubArtifact(draft.id).path))
+    writeFileSync(join(dir, 'logo.png'), 'PNG')
+    const v = convertToDesign(draft.id)
+    expect(v.version).toBe(2)
+    expect(v.manifest.boards.map((b) => `${b.id}:${b.fill}`)).toEqual(['seite:true'])
+    expect(readBoardHtml(draft.id, 'seite')).toContain('ENTWURF')
+    expect(existsSync(join(dirname(join(getCtx().dataDir, 'artifacts', getHubArtifact(draft.id).path)), 'boards', 'logo.png'))).toBe(true)
+    expect(getHubArtifact(draft.id).isDesign).toBe(true)
+    expect(readArtifactText(draft.id, 1).text).toContain('ENTWURF')
+    expect(convertToDesign(draft.id).version).toBe(2) // schon ein Design: nichts Neues
   })
 
   it('Leinwand: Formen und Stiftzeichnungen werden geprüft gespeichert und gehen in die Kurzbeschreibung', () => {

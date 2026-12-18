@@ -1,6 +1,6 @@
 import { keyBelongsElsewhere } from '../../lib/keys'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, Circle, Frame, Hand, Heading, Maximize2, MessageSquarePlus, MousePointer2, Pencil, Square, StickyNote, ChevronDown } from 'lucide-react'
+import { ArrowUpRight, Circle, Frame, Hand, Lock, Heading, Maximize2, MessageSquarePlus, MousePointer2, Pencil, Square, StickyNote, ChevronDown } from 'lucide-react'
 import type { ArtifactComment, DesignBoard, DesignNote, DesignShape } from '@shared/api/hub'
 import { CommentCard, CommentComposer, PinDot } from './DesignComments'
 import { MenuButton, useContextMenu, type MenuEntry } from '../Menu'
@@ -276,7 +276,7 @@ export function DesignCanvas({
     e.stopPropagation()
     host.current?.focus()
     onSelect({ kind, id })
-    if (readOnly) return
+    if (readOnly || (kind === 'board' && boards.find((b) => b.id === id)?.locked)) return
     const sx = e.clientX
     const sy = e.clientY
     const el = e.currentTarget as HTMLElement
@@ -501,6 +501,7 @@ export function DesignCanvas({
                   <span className={`truncate text-[12px] font-medium ${sel ? 'text-info' : 'text-muted'}`} style={{ maxWidth: Math.max(60, b.width * cam.z - 40) }}>
                     {b.name}
                   </span>
+                  {b.locked && <Lock size={11} className="flex-none text-faint" aria-label="Gesperrt" />}
                   <button
                     type="button"
                     aria-label={`${b.name} öffnen`}

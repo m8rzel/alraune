@@ -2,8 +2,8 @@
 // Ablage je Version: <dataDir>/artifacts/<projekt>/<artefakt>/v<n>/ mit design.json (Manifest), boards/<id>.html
 // und index.html (Übersicht aller Boards). Jede Änderung ist eine neue Version; Harnesses arbeiten über die design_*-Werkzeuge.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, relative, sep } from 'node:path'
 import { DESIGN_BOARD_ID_RE, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { getCtx, getRepo } from '../context'
@@ -136,7 +136,9 @@ export function parseManifest(raw: string): DesignManifest {
       height: Number.isFinite(b.height) ? b.height : DEFAULT_SIZE.height,
       ...(finite(b.x) && finite(b.y) ? { x: b.x, y: b.y } : {}),
       ...(b.fill === true ? { fill: true } : {}),
-      ...(b.interactive === true ? { interactive: true } : {})
+      ...(b.interactive === true ? { interactive: true } : {}),
+      ...(b.locked === true ? { locked: true } : {}),
+      ...(b.cover === true ? { cover: true } : {})
     })
   }
   const m: DesignManifest = { format: 'leitstand-design', version: 1, title: typeof j.title === 'string' ? j.title : '', boards }
@@ -225,6 +227,39 @@ export function writeDesignFiles(dir: string, manifest: DesignManifest, html: Ma
   writeDesignDir(dir, manifest, html)
 }
 
+/**
+ * Alter HTML-Entwurf → Design mit einer Seite, als neue Version desselben Artefakts (die alte bleibt im Verlauf).
+ * Weitere Dateien der Version (Bilder, CSS) liegen danach neben dem Board, relative Verweise gelten weiter.
+ */
+export function convertToDesign(artifactId: string, author: string | null = null): DesignView {
+  const a = getRepo().getArtifact(artifactId)
+  if (!a) throw new Error('Artefakt nicht gefunden')
+  if (a.kind !== 'html') throw new Error('Nur HTML-Entwürfe lassen sich in ein Design umwandeln')
+  if (designDirOf(a.kind, a.path)) return readDesign(artifactId)
+  const src = join(getCtx().dataDir, 'artifacts', a.path)
+  if (!existsSync(src)) throw new Error('Die Datei des Entwurfs fehlt')
+  ensureVersions(a)
+  const { manifest, html } = designFilesFor(a.title, [{ name: 'Seite', html: readFileSync(src, 'utf8'), width: 1440, height: 1024 }])
+  manifest.boards[0].fill = true // Webseiten-Entwurf: beim Abspielen responsive
+  const next = a.version + 1
+  const rel = join(a.projectId, a.id, `v${next}`)
+  const dir = join(getCtx().dataDir, 'artifacts', rel)
+  writeDesignFiles(dir, manifest, html)
+  const from = dirname(src)
+  for (const f of readdirSync(from)) {
+    const p = join(from, f)
+    // Ältere Artefakte liegen ohne Versionsordner: die Ordner v1, v2 … sind dann Versionen, keine Anhänge
+    if (f === basename(src) || f === DESIGN_FILE || f === 'boards' || /^v\d+$/.test(f) || existsSync(join(dir, 'boards', f))) continue
+    // Nie Verknüpfungen mitnehmen, auch nicht in Unterordnern
+    if (lstatSync(p).isSymbolicLink()) continue
+    cpSync(p, join(dir, 'boards', f), { recursive: true, filter: (x) => !lstatSync(x).isSymbolicLink() })
+  }
+  addVersionRow(a.id, next, 'html', join(rel, 'index.html'), 'In Design umgewandelt', author)
+  getRepo().addEvent('artifact.version', { artifactId: a.id, version: next }, a.projectId, a.threadId)
+  notifyArtifact(a)
+  return readDesign(artifactId)
+}
+
 /** Wendet Änderungen auf den aktuellen Stand an und speichert sie als neue Version. */
 export function changeDesign(artifactId: string, change: DesignChange, note?: string, author: string | null = null): { view: DesignView; added: string[] } {
   const { a, dir } = requireDesign(artifactId)
@@ -261,10 +296,11 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
       b.x = cleanCoord(u.x)
       b.y = cleanCoord(u.y)
     }
-    // Schalter fürs Abspielen: nur true wird gespeichert
-    for (const k of ['fill', 'interactive'] as const) {
+    // Schalter (Abspielen, Sperre, Vorschaubild): nur true wird gespeichert; Vorschaubild hat nur ein Board
+    for (const k of ['fill', 'interactive', 'locked', 'cover'] as const) {
       if (u[k] === undefined) continue
       if (typeof u[k] !== 'boolean') throw new Error(`${k} muss true oder false sein`)
+      if (k === 'cover' && u[k]) for (const o of m.boards) delete o.cover
       if (u[k]) b[k] = true
       else delete b[k]
     }
@@ -286,6 +322,8 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
     const id = boardIdFor(name, taken)
     taken.add(id)
     const copy: DesignBoard = { ...src, id, name }
+    delete copy.cover // Vorschaubild bleibt eins
+    delete copy.locked // die Kopie ist zum Weiterarbeiten da
     if (src.x !== undefined && src.y !== undefined) copy.x = src.x + src.width + 120 // neben das Original, sonst automatisch
     m.boards.splice(m.boards.indexOf(src) + 1, 0, copy)
     html.set(id, html.get(src.id)!)
@@ -449,7 +487,7 @@ export function addBoardsFromVersion(artifactId: string, version: number, author
 export function designSummaryText(v: DesignView): string {
   const lines = [`# ${v.title} (${v.artifactId}) – Design, Version ${v.version}${v.current ? '' : ' (nicht die aktuelle)'}`, '', 'Boards (id · Name · Gruppe · Größe):']
   if (v.manifest.mode === 'slides') lines.splice(1, 0, 'Darstellung: Folien (ein Board nach dem anderen)')
-  for (const b of v.manifest.boards) lines.push(`- ${b.id} · ${b.name} · ${b.group ?? '–'} · ${b.width}×${b.height}${b.x !== undefined ? ` · bei ${b.x},${b.y}` : ''}${b.interactive ? ' · Prototyp' : ''}${b.fill ? ' · füllt das Fenster' : ''}`)
+  for (const b of v.manifest.boards) lines.push(`- ${b.id} · ${b.name} · ${b.group ?? '–'} · ${b.width}×${b.height}${b.x !== undefined ? ` · bei ${b.x},${b.y}` : ''}${b.interactive ? ' · Prototyp' : ''}${b.fill ? ' · füllt das Fenster' : ''}${b.locked ? ' · gesperrt' : ''}${b.cover ? ' · Vorschaubild' : ''}`)
   if (v.manifest.notes?.length) {
     const label = { note: 'Notiz', heading: 'Überschrift', shape: 'Form', drawing: 'Zeichnung' } as const
     lines.push('', 'Notizen, Texte, Formen und Zeichnungen auf den Leinwänden:')

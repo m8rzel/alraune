@@ -66,7 +66,7 @@ async function renderTo(id: string, version: number, kind: string, path: string,
   mkdirSync(dirname(dest), { recursive: true })
   if (designDirOf(kind as never, path)) {
     const v = readDesign(id, version)
-    const b = v.manifest.boards[0]
+    const b = v.manifest.boards.find((x) => x.cover) ?? v.manifest.boards[0]
     if (!b) return false
     const w = Math.min(2400, b.width || 1440)
     const h = Math.min(2400, b.height || 1024)

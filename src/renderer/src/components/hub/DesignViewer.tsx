@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { downloadMenuEntry } from './downloadMenu'
 import { overlayOpen } from '../../lib/keys'
-import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Trash2, ClipboardCopy, ClipboardPaste, Lock, Image as ImageIcon } from 'lucide-react'
 import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
@@ -20,12 +20,15 @@ import { DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
 /** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
 const pageKey = (g: string | null) => g ?? ''
 const pageName = (g: string | null) => g ?? 'Allgemein'
+/** „Eigenschaften kopieren“ gilt über Designs hinweg, bis die App neu startet */
+let copiedProps: { width: number; height: number; fill: boolean; interactive: boolean } | null = null
 
 /**
  * Design mit mehreren Boards wie in Claude Design: je Gruppe eine Leinwand mit allen ihren Boards nebeneinander,
  * Notizen und Überschriften; ein Board groß geöffnet ist der Editor (Ebenen, Eigenschaften). Folien laufen eine nach
  * der anderen. Jede Änderung ist eine Version; neue Inhalte kann auch eine Harness schreiben.
  */
+
 export function DesignViewer({
   artifactId,
   version,
@@ -128,6 +131,23 @@ export function DesignViewer({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+  })
+  // ⌘F sucht in den Ebenen (vor der Suche der Bibliothek, die darunter liegt)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f' || open || playing !== null || overlayOpen()) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      setSidebar(true)
+      setSideTab('layers')
+      requestAnimationFrame(() => {
+        const el = document.querySelector<HTMLInputElement>('input[aria-label="Ebenen durchsuchen"]')
+        el?.focus()
+        el?.select()
+      })
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   })
 
   // Änderungen nacheinander speichern, keine geht verloren, auch wenn schnell hintereinander gezogen wird
@@ -260,7 +280,7 @@ export function DesignViewer({
     },
     { kind: 'separator' },
     { id: 'rename', label: 'Umbenennen', icon: <Pencil size={14} />, onSelect: () => setRenaming(b.id) },
-    { id: 'group', label: slides ? 'Abschnitt ändern …' : 'Leinwand ändern …', icon: <FolderInput size={14} />, onSelect: () => setDialog({ kind: 'group', board: b }) },
+    { id: 'group', label: slides ? 'In Abschnitt verschieben …' : 'Auf Leinwand verschieben …', icon: <FolderInput size={14} />, onSelect: () => setDialog({ kind: 'group', board: b }) },
     {
       id: 'dup',
       label: 'Duplizieren',
@@ -279,6 +299,40 @@ export function DesignViewer({
       }
     },
     { kind: 'separator' },
+    {
+      id: 'copyProps',
+      label: 'Eigenschaften kopieren',
+      description: 'Größe, Prototyp und „Füllt das Fenster“',
+      icon: <ClipboardCopy size={14} />,
+      onSelect: () => {
+        copiedProps = { width: b.width, height: b.height, fill: !!b.fill, interactive: !!b.interactive }
+        toast.success(`Eigenschaften von „${b.name}“ kopiert`)
+      }
+    },
+    {
+      id: 'pasteProps',
+      label: 'Eigenschaften einfügen',
+      icon: <ClipboardPaste size={14} />,
+      disabled: copiedProps ? false : 'Erst bei einem Board „Eigenschaften kopieren“',
+      onSelect: () => copiedProps && void change({ update: [{ id: b.id, ...copiedProps }] }, `Eigenschaften auf „${b.name}“ übertragen`)
+    },
+    {
+      id: 'lock',
+      label: 'Gesperrt',
+      description: 'Auf der Leinwand nicht ziehen und nicht löschen',
+      icon: <Lock size={14} />,
+      checked: !!b.locked,
+      onSelect: () => void change({ update: [{ id: b.id, locked: !b.locked }] }, b.locked ? `„${b.name}“ entsperrt` : `„${b.name}“ gesperrt`)
+    },
+    {
+      id: 'cover',
+      label: 'Als Vorschaubild',
+      description: 'Dieses Board zeigt die Miniatur in der Bibliothek',
+      icon: <ImageIcon size={14} />,
+      checked: !!b.cover,
+      onSelect: () => void change({ update: [{ id: b.id, cover: !b.cover }] }, b.cover ? 'Vorschaubild zurückgesetzt' : `„${b.name}“ als Vorschaubild`)
+    },
+    { kind: 'separator' },
     { id: 'up', label: 'Nach oben', icon: <ArrowUp size={14} />, disabled: !neighbour(b, -1), onSelect: () => move(b, -1) },
     { id: 'down', label: 'Nach unten', icon: <ArrowDown size={14} />, disabled: !neighbour(b, 1), onSelect: () => move(b, 1) },
     { kind: 'separator' },
@@ -287,7 +341,7 @@ export function DesignViewer({
       label: 'Löschen',
       icon: <Trash2 size={14} />,
       danger: true,
-      disabled: boards.length < 2 ? 'Das letzte Board bleibt' : false,
+      disabled: b.locked ? 'Gesperrt – erst entsperren' : boards.length < 2 ? 'Das letzte Board bleibt' : false,
       onSelect: async () => {
         if (!(await confirmDialog(`„${b.name}“ aus dem Design entfernen? Ältere Versionen behalten das Board.`, { title: 'Board löschen', confirmLabel: 'Löschen', danger: true }))) return
         if (open === b.id) setOpen(null)

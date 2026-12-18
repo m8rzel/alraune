@@ -78,6 +78,10 @@ export interface DesignBoard {
   fill?: boolean
   /** Abspielen: Prototyp – Klicks gehen an die Seite, Links auf andere Boards springen dorthin */
   interactive?: boolean
+  /** Gesperrt: auf der Leinwand nicht verschiebbar, nicht löschbar */
+  locked?: boolean
+  /** Dieses Board ist das Vorschaubild des Designs (höchstens eins; sonst das erste) */
+  cover?: boolean
 }
 
 export type DesignShape = 'rect' | 'ellipse' | 'arrow'
@@ -170,7 +174,7 @@ export interface DesignChange {
   /** Neue Boards; after = Board-ID, hinter der sie eingefügt werden (sonst ans Ende) */
   add?: (DesignBoardInput & { after?: string })[]
   /** Umbenennen, Gruppe, Größe, Lage auf der Leinwand */
-  update?: { id: string; name?: string; group?: string | null; width?: number; height?: number; x?: number; y?: number; fill?: boolean; interactive?: boolean }[]
+  update?: { id: string; name?: string; group?: string | null; width?: number; height?: number; x?: number; y?: number; fill?: boolean; interactive?: boolean; locked?: boolean; cover?: boolean }[]
   /** Alle Notizen und Überschriften ersetzen (Breite optional) */
   notes?: (Omit<DesignNote, 'width'> & { width?: number })[]
   mode?: DesignMode
@@ -757,6 +761,8 @@ export interface HubApi {
   /** null, wenn das Artefakt kein Design ist */
   'hub.design.get': (artifactId: string, version?: number) => DesignView | null
   'hub.design.change': (artifactId: string, change: DesignChange, note: string) => DesignView
+  /** Alten HTML-Entwurf als neue Version in ein Design mit einer Seite umwandeln */
+  'hub.design.convert': (artifactId: string) => HubArtifact
   /** Quelltext eines Boards (Reiter „Code“), auch aus älteren Versionen */
   'hub.design.boardHtml': (artifactId: string, boardId: string, version?: number) => string
   /** Ein Board als PNG; null = abgebrochen */
