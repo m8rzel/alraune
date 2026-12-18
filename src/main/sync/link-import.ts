@@ -86,8 +86,8 @@ const isoOr = (v: string, fallback: string): string => {
 }
 
 /** Momentaufnahme als neues, nur lokales Projekt anlegen. dataDir: Ordner für den Projektpfad (<dataDir>/imports/<id>). */
-export function importSnapshot(repo: Repo, dataDir: string, snap: LinkSnapshot): { projectId: string; threads: number; messages: number } {
-  const name = (snap.title || 'Übernommener Link').slice(0, 200)
+export function importSnapshot(repo: Repo, dataDir: string, snap: LinkSnapshot): { projectId: string; name: string; threads: number; messages: number } {
+  const name = copyName((snap.title || 'Übernommener Link').slice(0, 200), new Set(repo.listProjects(true).map((p) => p.name)))
   let projectId = ''
   let count = 0
   const tx = repo.db.transaction(() => {
@@ -125,7 +125,16 @@ export function importSnapshot(repo: Repo, dataDir: string, snap: LinkSnapshot):
     repo.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(now, p.id)
   })
   tx()
-  return { projectId, threads: snap.threads.length, messages: count }
+  return { projectId, name, threads: snap.threads.length, messages: count }
+}
+
+/** Gibt es den Namen schon (z. B. das Original, wenn es auch geteilt ist), bekommt die Kopie „(Kopie)“, „(Kopie 2)“ … */
+export function copyName(name: string, taken: Set<string>): string {
+  if (!taken.has(name)) return name
+  for (let i = 1; ; i++) {
+    const n = `${name} (Kopie${i === 1 ? '' : ` ${i}`})`
+    if (!taken.has(n)) return n
+  }
 }
 
 /**
@@ -150,5 +159,5 @@ export async function importLink(
     throw new Error('Entschlüsseln fehlgeschlagen – ist der Link vollständig und unverändert?')
   }
   const r = importSnapshot(repo, dataDir, snap)
-  return { status: 'imported', projectId: r.projectId, title: snap.title, threads: r.threads, messages: r.messages }
+  return { status: 'imported', projectId: r.projectId, title: r.name, threads: r.threads, messages: r.messages }
 }

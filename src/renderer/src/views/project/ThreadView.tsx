@@ -4,7 +4,7 @@ import { HarnessLogo } from '../../components/HarnessLogo'
 import { splitAttachments } from '@shared/attachments'
 import { withSyncedFiles } from '@shared/synced-files'
 import { splitTags } from '@shared/tags'
-import { MessageAttachments } from '../../components/Attachments'
+import { MessageFiles } from '../../components/sync/Transfers'
 import { MessageTags } from '../../components/composer/Tags'
 import { ChatFilesDialog, FileMarksProvider, ResultFilesBlock } from '../../components/ResultFiles'
 import { isLocal, type ResultFile, type ResultFilesMeta } from '@shared/result-files'
@@ -440,7 +440,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       return (
         <MessageShell key={m.id} m={m} text={parts.text} align="end" locked={!!lockedBy} onReply={() => setDraft(quoteFor(parts.text))}>
           <MessageTags list={tagged.tags} />
-          <MessageAttachments list={parts.attachments} />
+          <MessageFiles list={parts.attachments} meta={m.meta} messageId={m.id} projectId={m.projectId} />
           {parts.text.trim() && <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap">{parts.text}</div>}
           {idx === firstUserIdx && (m.meta.forwarded || m.meta.source === 'chat') ? (
             <span className="flex items-center gap-1 text-xs text-faint">

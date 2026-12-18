@@ -15,6 +15,8 @@ import { ORG_ROLE_LABELS, ROLE_LABELS, dateText, waitingText } from './shareMode
 export function SharedWithMeList() {
   const list = useApi('share.withMe', [], onShareEvent)
   const pending = useApi('share.waiting', [], onShareEvent)
+  const orgList = useApi('org.list', [], onShareEvent)
+  const orgName = (id: string | null) => (id ? orgList.data?.find((o) => o.id === id && !o.locked)?.name ?? null : null)
   const items = list.data ?? []
   const orgs = pending.data ?? []
   if (list.data === undefined && !list.error) return <Spinner />
@@ -27,7 +29,7 @@ export function SharedWithMeList() {
         <PendingOrgRow key={o.orgId} o={o} />
       ))}
       {items.map((it) => (
-        <SharedRow key={it.projectId} it={it} onChanged={list.reload} />
+        <SharedRow key={it.projectId} it={it} orgName={orgName(it.orgId)} onChanged={list.reload} />
       ))}
     </div>
   )
@@ -77,7 +79,7 @@ function PendingOrgRow({ o }: { o: PendingOrg }) {
   )
 }
 
-function SharedRow({ it, onChanged }: { it: SharedItem; onChanged: () => void }) {
+function SharedRow({ it, orgName, onChanged }: { it: SharedItem; orgName: string | null; onChanged: () => void }) {
   const s = useStore()
   const call = useShareAct()
   const local = s.projects.find((p) => p.id === it.projectId)
@@ -99,7 +101,9 @@ function SharedRow({ it, onChanged }: { it: SharedItem; onChanged: () => void })
         <span className="flex min-w-0 flex-col">
           <span className="truncate text-[14px] font-medium">{it.name}</span>
           <span className="truncate text-[12.5px] text-muted">
-            {it.from?.email ? `Von ${it.from.email}` : it.orgId ? 'Aus deiner Organisation' : 'Geteilt'} · {ROLE_LABELS[it.role]} · seit {dateText(it.since)}
+            {[orgName ? `Organisation „${orgName}“` : null, it.from?.email ? `${orgName ? 'von' : 'Von'} ${it.from.email}` : it.orgId ? (orgName ? null : 'Aus deiner Organisation') : 'Geteilt', ROLE_LABELS[it.role], `seit ${dateText(it.since)}`]
+              .filter(Boolean)
+              .join(' · ')}
           </span>
         </span>
       </button>

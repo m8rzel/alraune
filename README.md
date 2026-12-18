@@ -77,6 +77,27 @@ npm test
 npm run build
 ```
 
+## Stand der Verschlüsselung: nicht extern geprüft
+
+Teilen und Abgleichen sind Ende-zu-Ende verschlüsselt (libsodium: XChaCha20-Poly1305, X25519, Ed25519, Argon2id für
+Link-Passwörter). Der Sync-Server sieht Chiffrat, Größen, Zeitpunkte und wer mit wem teilt – keine Inhalte, Projekt- oder
+Thread-Namen. Aufbau, Bedrohungsmodell und alle bekannten Grenzen stehen in `docs/KRYPTO.md`.
+
+Ehrlich dazu:
+
+- **Niemand außerhalb des Projekts hat das Protokoll oder den Code geprüft.** Es gibt keinen Audit, keine formale
+  Analyse und keine Prüfung durch Kryptografen. Geprüft ist nur, was die eigenen Tests abdecken: Testvektoren, Rundläufe,
+  Manipulationen (vertauschte, gekürzte, veränderte Einträge), ein bösartiger Server in Ende-zu-Ende-Tests, Rechte am
+  Server gegen SQLite und Postgres, dazu interne Sicherheits-Reviews mit den Befunden in `docs/KRYPTO.md`.
+- **Verwendet werden nur fertige Bausteine** (libsodium über `libsodium-wrappers-sumo`, `shamir-secret-sharing`) – keine
+  eigene Kryptografie. Das Zusammenspiel (Schlüsselverteilung, Rotation, Notfall-Zugang, Signaturen der Autoren) ist
+  aber eigener Code und damit die wahrscheinlichste Fehlerquelle.
+- **Für vertrauliche Daten** gilt: erst einsetzen, wenn eine externe Prüfung vorliegt, oder nur mit einem selbst
+  betriebenen Server und Personen, denen man vertraut. Sicherheitscodes vergleichen, bevor man teilt.
+- Die App ist unsigniert; ob eine heruntergeladene Fassung echt ist, lässt sich nicht über eine Signatur prüfen.
+
+Fund einer Lücke: bitte nicht öffentlich als Issue, sondern direkt an die Betreiber melden.
+
 ## Bekannte Grenzen
 
 - **Unsigniert:** keine Signatur, keine Notarisierung, kein Auto-Update (vorbereitet in `docs/PAKETIERUNG.md`,
@@ -90,7 +111,7 @@ npm run build
 - **„Im Terminal anmelden …“** nutzt immer die CLI aus dem Standardpfad, nicht einen selbst gewählten CLI-Pfad.
 - **Hilfs-Commits** beim Übernehmen werden nicht GPG-signiert.
 - **Gelöschte Projekte** lassen ihre Worktrees liegen.
-- Cloud-Sitzungen, eine Handy-Ansicht und ein Sync-Dienst sind nicht gebaut.
+- Cloud-Sitzungen und eine Handy-Ansicht sind nicht gebaut; der Sync-Dienst ist selbst zu betreiben (`server/README.md`).
 
 Was echt, nur per Test oder gar nicht geprüft ist: `docs/GEPRUEFT.md`.
 

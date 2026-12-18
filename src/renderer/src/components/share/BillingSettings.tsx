@@ -9,7 +9,7 @@ import { toast } from '../../lib/toast'
 import { Button, Spinner } from '../ui'
 import { Meter, NeedsSetup, SettingsRow } from './parts'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
-import { BILLING_STATUS_LABELS, TIER_ORDER, dateText, formatBytes, formatPrice, limitLines } from './shareModel'
+import { BILLING_STATUS_LABELS, TIER_ORDER, dateText, formatBytes, formatPrice, limitLines, storageSplit, usageTone } from './shareModel'
 
 export function BillingSettings() {
   const sync = useSyncReady()
@@ -41,12 +41,53 @@ function BillingBody() {
       <SettingsRow label="Nutzung" hint="Stand dieses Kontos über alle Geräte.">
         <div className="flex max-w-[460px] flex-col gap-3">
           <Meter label="Geräte" used={b.usage.devices} limit={b.limits.devices} />
-          <Meter label="Speicher" used={b.usage.storageBytes} limit={b.limits.storageBytes} format={formatBytes} />
+          <StorageMeter b={b} />
           <Meter label="Lese-Links" used={b.usage.links} limit={b.limits.links} />
         </div>
       </SettingsRow>
       <Plans b={b} onChanged={info.reload} />
     </>
+  )
+}
+
+/** Speicher beim Server: belegt gegen die Grenze der Stufe, aufgeteilt in Projekte/Nachrichten und Dateien */
+function StorageMeter({ b }: { b: BillingInfo }) {
+  const limit = b.limits.storageBytes
+  const s = storageSplit(b.usage, limit)
+  if (!s.split) return <Meter label="Speicher beim Server" used={s.total} limit={limit} format={formatBytes} />
+  const tone = usageTone(s.percent)
+  const free = limit === null ? null : Math.max(0, limit - s.total)
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="flex items-baseline gap-2 text-[13px]">
+        <span className="min-w-0 flex-1 truncate">Speicher beim Server</span>
+        <span className={cx('tabular-nums', tone === 'full' ? 'text-danger' : tone === 'warn' ? 'text-warn' : 'text-muted')}>
+          {formatBytes(s.total)} {limit === null ? '· ohne Grenze' : `von ${formatBytes(limit)}`}
+        </span>
+      </span>
+      <span
+        className="relative flex h-[6px] w-full overflow-hidden rounded-full bg-line"
+        role="meter"
+        aria-label="Speicher beim Server"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={s.percent === null ? undefined : Math.round(s.percent)}
+      >
+        {s.split.logBytes > 0 && <span className={cx('h-full', tone === 'full' ? 'bg-danger' : tone === 'warn' ? 'bg-warn' : 'bg-ok')} style={{ width: `${Math.max(1, s.split.logPercent)}%` }} />}
+        {s.split.fileBytes > 0 && <span className={cx('h-full', tone === 'full' ? 'bg-danger/60' : tone === 'warn' ? 'bg-warn/60' : 'bg-accent')} style={{ width: `${Math.max(1, s.split.filePercent)}%` }} />}
+      </span>
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-muted">
+        <span className="flex items-center gap-1.5">
+          <span className={cx('h-2 w-2 rounded-full', tone === 'full' ? 'bg-danger' : tone === 'warn' ? 'bg-warn' : 'bg-ok')} />
+          Projekte und Nachrichten {formatBytes(s.split.logBytes)}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className={cx('h-2 w-2 rounded-full', tone === 'full' ? 'bg-danger/60' : tone === 'warn' ? 'bg-warn/60' : 'bg-accent')} />
+          Angehängte Dateien {formatBytes(s.split.fileBytes)}
+        </span>
+        {free !== null && <span>{tone === 'full' ? 'Kein Platz mehr frei – neue Dateien gehen erst nach einem Upgrade mit.' : `${formatBytes(free)} frei`}</span>}
+      </span>
+    </div>
   )
 }
 

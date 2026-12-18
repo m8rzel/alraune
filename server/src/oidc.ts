@@ -485,5 +485,17 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
     return { status: 'done', ...s } satisfies OidcPollResult
   })
 
+  // 6. App bricht ab („Abbrechen“ im Anmeldedialog): Vorgang löschen. Danach führen Startlink, Rücksprung und
+  // Bestätigung ins Leere – auch wenn der Browser-Tab noch offen ist oder der Link weitergegeben wurde.
+  // Antwortet immer gleich (auch bei unbekanntem oder schon abgelaufenem Vorgang): verrät nichts über fremde Vorgänge.
+  app.post('/v1/auth/oidc/cancel', async (req) => {
+    deps.rate(`oidc-cancel:${deps.ip(req)}`, 60, 15 * 60_000)
+    const poll = str(bodyOf(req), 'poll', 64)
+    if (!SECRET43.test(poll)) throw invalid('Ungültiger Abholcode')
+    const f = await store.findOidcFlow('poll_hash', sha256(poll), deps.now())
+    if (f) await store.deleteOidcFlow(f.id)
+    return { ok: true }
+  })
+
   return provider
 }

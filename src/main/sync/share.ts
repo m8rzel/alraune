@@ -55,6 +55,7 @@ export class ShareService {
   private seen = new Map<string, { identity: string; signPublic: string; boxPublic: string }>()
   private lastMaintain = 0
   private dirty = true
+  private verifiedListeners: ((account: string) => void)[] = []
   links: LinkService | null = null
 
   constructor(private engine: SyncEngine, private deps: ShareDeps) {
@@ -139,6 +140,12 @@ export class ShareService {
   private markVerified(account: string, identity: { identity: string; signPublic: string; boxPublic: string }): void {
     this.deps.repo.setSetting(VERIFIED_KEY, { ...this.engine.verified(), [account]: { identity: identity.identity, signPublic: identity.signPublic } })
     this.deps.repo.setSetting(KNOWN_KEYS, { ...this.known(), [account]: { signPublic: identity.signPublic, boxPublic: identity.boxPublic } })
+    for (const f of this.verifiedListeners) f(account)
+  }
+
+  /** Meldet jeden bestätigten Sicherheitscode (z. B. damit wartende Org-Mitglieder gleich ihre Schlüssel bekommen) */
+  onVerified(f: (account: string) => void): void {
+    this.verifiedListeners.push(f)
   }
 
   async members(spaceId: string): Promise<MemberWire[]> {
@@ -175,6 +182,8 @@ export class ShareService {
     const list = await this.members(r.row.space_id)
     const members: ShareMember[] = []
     for (const m of list) {
+      // Notfall-Zugang der Organisation ist technisch Mitglied, aber keine Person: nicht anzeigen (und nicht entfernbar machen)
+      if (m.account.startsWith('org-recovery:')) continue
       const self = m.account === me.account
       const sign = m.identity?.signPublic ?? null
       members.push({

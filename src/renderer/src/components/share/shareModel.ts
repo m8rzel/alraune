@@ -127,6 +127,26 @@ export function usagePercent(used: number, limit: number | null): number | null 
   return Math.max(0, Math.min(100, (used / limit) * 100))
 }
 
+/**
+ * Speicher beim Server, aufgeteilt für die Abo-Seite: Anteile von Log (Projekte, Nachrichten, Docs) und Dateien an der
+ * Grenze in Prozent. Liefert der Server keine Aufteilung (ältere Fassung), ist split null und es gibt nur die Summe.
+ */
+export function storageSplit(
+  usage: { storageBytes: number; storageLogBytes?: number; storageFileBytes?: number },
+  limit: number | null
+): { total: number; percent: number | null; split: { logBytes: number; fileBytes: number; logPercent: number; filePercent: number } | null } {
+  const total = usage.storageBytes
+  const percent = usagePercent(total, limit)
+  if (typeof usage.storageLogBytes !== 'number' || typeof usage.storageFileBytes !== 'number') return { total, percent, split: null }
+  const logBytes = Math.max(0, usage.storageLogBytes)
+  const fileBytes = Math.max(0, usage.storageFileBytes)
+  // Ohne Grenze: Verhältnis der beiden Teile zueinander (Balken ganz gefüllt); mit Grenze: Anteil an der Grenze, gekappt
+  const base = limit === null ? logBytes + fileBytes : limit
+  const share = (n: number) => (base <= 0 ? 0 : Math.min(100, (n / base) * 100))
+  const logPercent = share(logBytes)
+  return { total, percent, split: { logBytes, fileBytes, logPercent, filePercent: Math.min(100 - logPercent, share(fileBytes)) } }
+}
+
 /** Farbstufe für einen Füllstand */
 export function usageTone(pct: number | null): 'ok' | 'warn' | 'full' {
   if (pct === null || pct < 80) return 'ok'

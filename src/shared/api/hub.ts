@@ -194,6 +194,22 @@ export interface DesignView {
   manifest: DesignManifest
   /** Alter HTML-Entwurf, gezeigt als ein Board (DRAFT_BOARD_ID); die erste Änderung wandelt ihn in ein Design um */
   draft?: boolean
+  /** Projekt des Designs (Anzeige „Gerade auch bearbeitet von …“) */
+  projectId?: string
+  /** Nur in der Antwort auf eine Änderung: sie beruhte auf einem überholten Stand und wurde zusammengeführt */
+  merge?: DesignMergeInfo
+}
+
+/** Zusammenführen einer Änderung auf überholtem Stand (gleiche Regeln wie im Abgleich, docs/KRYPTO.md) */
+export interface DesignMergeInfo {
+  /** Version, auf der die Änderung beruhte */
+  from: number
+  /** Dasselbe Board bzw. Element auf beiden Seiten geändert: eine Fassung gilt als Ganzes */
+  conflicts: { kind: 'title' | 'mode' | 'board' | 'note'; id: string; label: string; kept: 'mine' | 'theirs' }[]
+  /** Board-HTML, das beide Seiten geändert haben (zeichengenau zusammengeführt) */
+  mergedHtml: string[]
+  /** Boards, deren gespeichertes HTML jetzt anders ist als das gesendete (Editor neu laden) */
+  rebased: string[]
 }
 
 export interface DesignBoardInput {
@@ -205,8 +221,8 @@ export interface DesignBoardInput {
 }
 
 export interface DesignChange {
-  /** Board-Inhalte ersetzen */
-  setHtml?: { id: string; html: string }[]
+  /** Board-Inhalte ersetzen; baseHtml: Text, von dem diese Fassung ausging (Board-Editor nach einem Zusammenführen) */
+  setHtml?: { id: string; html: string; baseHtml?: string }[]
   /** Neue Boards; after = Board-ID, hinter der sie eingefügt werden (sonst ans Ende); x/y = Lage auf der Leinwand */
   add?: (DesignBoardInput & { after?: string; x?: number; y?: number })[]
   /** Umbenennen, Gruppe, Größe, Lage auf der Leinwand */
@@ -214,7 +230,7 @@ export interface DesignChange {
   /** Alle Notizen und Überschriften ersetzen (Breite optional) */
   notes?: (Omit<DesignNote, 'width'> & { width?: number })[]
   mode?: DesignMode
-  /** Stand, auf dem die Änderung beruht: HTML-Änderungen werden abgelehnt, wenn das Design inzwischen weiter ist */
+  /** Stand, auf dem die Änderung beruht: ist das Design inzwischen weiter, wird dreifach zusammengeführt (wie im Abgleich) */
   baseVersion?: number
   /** Editor: an die eigene, kurz zuvor gespeicherte Version anhängen (gleiche Notiz, ≤ 10 min) statt eine neue anzulegen */
   amend?: boolean

@@ -8,6 +8,7 @@ import type { RecentRepo, ThemeSource } from '@shared/api/ui'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { discardWarmRuns, runningThreadIds } from '../threads/manager'
+import { removeToolImages } from '../threads/tool-images'
 import { isCoordinatorBusy } from '../coordinator/coordinator'
 import { handle } from './handle'
 
@@ -133,6 +134,8 @@ export function registerUiIpc(): void {
     // Vorgewärmte Harness-Prozesse der Threads gleich beenden statt erst nach Ablauf
     for (const t of repo.listThreads(projectId)) void discardWarmRuns(t.id)
     void discardWarmRuns(`coordinator:${projectId}`)
+    // für das Aufräumen der Werkzeug-Bilder nach dem Löschen
+    const threadIds = repo.listThreads(projectId).map((t) => t.id)
     repo.db.transaction(() => {
       // Tabellen ohne Fremdschlüssel von Hand, der Rest folgt per ON DELETE CASCADE
       repo.db.prepare('DELETE FROM location_checks WHERE project_id = ?').run(projectId)
@@ -141,6 +144,12 @@ export function registerUiIpc(): void {
       // Abgleich für dieses Projekt aus, sonst legt die nächste Änderung eines anderen Geräts es neu an
       repo.db.prepare("UPDATE sync_objects SET active = 0 WHERE local_kind = 'project' AND local_id = ?").run(projectId)
     })()
+    // Bilder aus Werkzeug-Ergebnissen liegen im Datenordner, nicht in der DB: mit entfernen
+    try {
+      removeToolImages(getCtx().dataDir, projectId, threadIds)
+    } catch (err) {
+      console.warn('[projekte] Werkzeug-Bilder nicht entfernt:', err instanceof Error ? err.message : err)
+    }
     emitUi({ type: 'projects.changed' })
   })
 }

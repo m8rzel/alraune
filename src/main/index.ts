@@ -8,7 +8,8 @@ import type { UiEvent } from '@shared/types'
 import { INTERNAL_NAME, PRODUCT_NAME } from '@shared/brand'
 import { handleArtifactProtocol, registerArtifactScheme } from './artifact-protocol'
 import { installAppMenu } from './app-menu'
-import { addUiSink } from './bus'
+import { appLinkFromArgv, receiveAppLink } from './app-link'
+import { addUiSink, emitUi } from './bus'
 import { initContext } from './context'
 import { registerBrowserIpc } from './browser/ipc'
 import { registerCoordinatorIpc } from './coordinator/ipc'
@@ -69,6 +70,42 @@ function adoptLoginShellPath(): void {
   }
 }
 
+/**
+ * alraune://link/… (Lese-Links aus der Web-Ansicht): Adresse prüfen, Fenster nach vorn, „Mit mir geteilt“ füllt sie vor.
+ * Registriert wird das Schema ausschließlich im Paket (electron-builder `protocols`); hier nie setAsDefaultProtocolClient –
+ * sonst lenkte eine Entwicklungs- oder Test-Instanz die Links der installierten App auf sich um.
+ * macOS liefert die Adresse per open-url (auch beim Kaltstart, vor whenReady); Windows/Linux als Befehlszeile, bei
+ * laufender App an die erste Instanz (second-instance) – die Sperre dafür nur im Paket und nie in einer Test-Instanz.
+ */
+function installAppLinkHandlers(): void {
+  const deliver = (raw: unknown): void => {
+    receiveAppLink(raw, () => {
+      emitUi({ type: 'link.incoming' })
+      if (!app.isReady() || IS_TEST_INSTANCE) return
+      const win = [...mainWindows].find((w) => !w.isDestroyed())
+      if (!win) return void createWindow()
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    })
+  }
+  app.on('open-url', (e, url) => {
+    e.preventDefault()
+    deliver(url)
+  })
+  if (process.platform === 'darwin' || !app.isPackaged || IS_TEST_INSTANCE) return
+  if (!app.requestSingleInstanceLock()) {
+    app.quit()
+    return
+  }
+  app.on('second-instance', (_e, argv) => {
+    const url = appLinkFromArgv(argv)
+    if (url) deliver(url)
+  })
+  const initial = appLinkFromArgv(process.argv)
+  if (initial) deliver(initial)
+}
+
 function deviceName(): string {
   return process.env.LEITSTAND_DEVICE_NAME || hostname().replace(/\.local$/, '')
 }
@@ -78,6 +115,7 @@ const IS_TEST_INSTANCE = process.env.LEITSTAND_TEST === '1'
 
 /** Hauptfenster (mit Oberfläche); ⌘W fragt nur dort die Oberfläche, andere Fenster schließen direkt. */
 const mainWindows = new Set<BrowserWindow>()
+installAppLinkHandlers()
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({

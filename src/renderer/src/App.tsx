@@ -13,6 +13,7 @@ import { Toasts } from './components/Toasts'
 import { inTerminal, matchShortcut, pinnedOrder, SHORTCUTS } from './lib/shortcuts'
 import { invoke, onUiEvent } from './lib/api'
 import { closeContent, contentVisible, getContent } from './lib/contentTabs'
+import { setIncomingLink } from './lib/incoming-link'
 import { StoreProvider, useStore } from './lib/store'
 import { ConnectorsView } from './views/ConnectorsView'
 import { SkillsView } from './views/SkillsView'
@@ -100,6 +101,20 @@ function Shortcuts() {
   }, [s])
   // „Über Alraune“ aus dem App-Menü
   useEffect(() => onUiEvent((e) => e.type === 'app.about' && s.setDialog({ kind: 'about' })), [s])
+  // alraune://link/… (Web-Ansicht „In Alraune öffnen“): Adresse abholen, „Mit mir geteilt“ zeigen und vorausfüllen –
+  // auch beim Kaltstart, wenn das Ereignis vor dem Laden kam. Übernommen wird erst mit „Übernehmen“.
+  useEffect(() => {
+    const take = (): void =>
+      void invoke('share.takeIncomingLink')
+        .then((url) => {
+          if (!url) return
+          setIncomingLink(url)
+          s.go('shared')
+        })
+        .catch(() => undefined)
+    take()
+    return onUiEvent((e) => e.type === 'link.incoming' && take())
+  }, [s])
   // Wischgeste und Maustasten Zurück/Vor
   useEffect(() => onUiEvent((e) => e.type === 'nav.step' && (e.dir < 0 ? s.goBack() : s.goForward())), [s])
   // ⌘W kommt als Menü-Befehl (greift auch im iframe): Dialog schließen, sonst aktiven Inhalts-Tab, sonst das Fenster

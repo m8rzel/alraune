@@ -44,7 +44,8 @@ Größe der Einträge und angehängten Dateien, Zeitpunkte. Keine Titel, keine I
 
 - Docs, Designs und Whiteboards bearbeiten mehrere Personen gleichzeitig ohne Verlust (Yjs, siehe KRYPTO.md
   „Gleichzeitiges Bearbeiten“): Text zeichengenau, Boards und Elemente je Stück. Jeder eingetroffene Stand wird eine
-  neue Version; der Doc-Editor zeigt „Gerade auch bearbeitet von …“ und führt beim Speichern zusammen. Grenzen dort.
+  neue Version; Doc-Editor, Design-Editor und Whiteboard zeigen „Gerade auch bearbeitet von …“ und führen beim Speichern
+  auf überholtem Stand zusammen (bei Kollision am selben Element mit Hinweis, welche Fassung gilt). Grenzen dort.
 - Ändern zwei Geräte denselben Thread oder dasselbe Projekt, bevor sie abgeglichen haben, gewinnt die zuletzt
   hochgeladene Fassung als Ganzes (keine Zusammenführung einzelner Felder). Eine noch nicht hochgeladene eigene
   Änderung wird nie von außen überschrieben.
@@ -89,21 +90,38 @@ nur mit `OIDC_ALLOWED_DOMAINS`, S3-Endpunkt nur https (außer localhost) und gep
 an (Server und App) und Links herabgestufter Mitglieder ruhen, Wortlaut „Erlaubte Harnesses“ als Regel für die Apps
 statt Sperre.
 
-Nachgezogen: gleichzeitiges Bearbeiten von Docs, Designs und Whiteboards (Yjs, verdichtetes Log).
+Nachgezogen: gleichzeitiges Bearbeiten von Docs, Designs und Whiteboards (Yjs, verdichtetes Log). Notfall-Zugang auch
+mit den vollen 24 Wörtern übernehmen (`org.restoreRecoveryWords`, Tipphilfe wie bei den Teilen). Lese-Links direkt in der
+App öffnen: Web-Ansicht „In Alraune öffnen“ → `alraune://link/<https|http>/<server>[/pfad]/l/<id>#<schlüssel>` →
+„Mit mir geteilt“ mit vorausgefüllter Adresse; übernommen wird erst mit „Übernehmen“ (`src/main/app-link.ts`).
+Registriert wird das Schema nur im Paket (electron-builder `protocols`), nie zur Laufzeit – Entwicklungs- und
+Test-Instanzen lenken die Links der installierten App nicht um. „Abbrechen“ der Firmenkonto-Anmeldung beendet den Vorgang
+auch auf dem Server (`POST /v1/auth/oidc/cancel`). Werkzeug-Bilder werden mit dem Projekt gelöscht. Übertragungen in der Oberfläche (`src/renderer/src/components/sync/Transfers.tsx`, Logik in
+`src/shared/transfers.ts`): an der Nachricht je Datei eine Zeile mit Zustand (wartet, lädt hoch/herunter x %, wird
+geprüft, hochgeladen/geholt, abgebrochen, fehlgeschlagen mit Grund in Alltagssprache) und Abbrechen/Wiederholen; noch nicht
+geholte Dateien von anderswo als Platzhalter „wird geholt“ – Pfade des anderen Geräts erscheinen dann nicht mehr als
+Kachel. Übersicht unter Einstellungen → Speicherort & Schlüssel → Übertragungen (dazu die in den letzten zehn Minuten
+fertigen). Live über das Ereignis `sync.transfers` (gedrosselt, kein Abfragen). Abo-Seite: „Speicher beim Server“
+gegen die Grenze der Stufe, aufgeteilt in Projekte/Nachrichten und angehängte Dateien.
 
-Offen: Rechte Kommentieren/Weiterbearbeiten an einzelnen Artefakten, Anzeige „bearbeitet gerade“ im Design-Editor,
-Bilder in Designs mitnehmen, Notfall-Zugang mit den vollen
-24 Wörtern (statt 2 Teilen) übernehmen, Anzeige der Übertragungen in der Oberfläche (Fortschritt/Abbrechen gibt es
-bisher nur als Schnittstelle `sync.transfers`/`sync.cancelTransfer`/`sync.retryTransfer`), Platzhalter-Kachel für noch
-nicht geholte Dateien. Links: Bilder und
-Anhänge gehen nicht mit (nur Texte); „In Alraune übernehmen“ aus dem Browser geht per Adresse kopieren und einfügen, ein
-Öffnen direkt in der App (eigenes URL-Schema) fehlt; übernommene Threads tragen keine Harness-Sitzung mit.
+Offen: Rechte Kommentieren/Weiterbearbeiten an einzelnen Artefakten, Bilder in Designs mitnehmen. Links: Bilder und
+Anhänge gehen nicht mit (nur Texte); „In Alraune öffnen“ wirkt erst mit installierter, gepackter App (ohne sie
+passiert beim Klick nichts – dann Adresse kopieren); übernommene Threads tragen keine Harness-Sitzung mit.
 
 ## Bilder aus Werkzeug-Ergebnissen
 
 Bilder aus Werkzeug-Ergebnissen (z. B. Screenshot eines MCP-Servers) liegen als Datei unter
 `<Datenordner>/tool-images/<Projekt>/<Thread>/` und hängen als Ergebnis-Datei (`result_files`) am Verlauf. Wie alle
 Ergebnis-Dateien bleiben sie auf diesem Rechner: geteilt wird nur der Text, der Hinweis auf lokale Dateien zählt sie mit.
+Beim Löschen eines Projekts verschwinden die Bilder seiner Threads mit (auch die eines hereinverschobenen Threads, die
+noch im Ordner des alten Projekts liegen); Threads selbst lassen sich nicht einzeln löschen.
+
+Bildformate der Harnesses (geprüft an den lokal installierten Versionen): Claude Code und Grok mit
+`streaming-messages-json` liefern Messages-Blöcke `{type:'image', source:{type:'base64',…}}`; Codex 0.178
+(`exec --json`, `mcp_tool_call`) reicht die MCP-Blöcke `{type:'image', data, mimeType}` in `result.content` durch;
+OpenCode 1.19 macht daraus Datei-Anhänge `{type:'file', mime, url:'data:…;base64,…'}` (auch Ressourcen mit Bild-Blob);
+Grok `streaming-json` liefert ACP-Inhalte `{type:'content', content:{type:'image', data, mimeType}}`. Gemini CLI 0.74
+gibt in `stream-json` nur den Anzeigetext aus (`[Image: image/png]`) – von dort kommen keine Bilder an.
 
 ## Notfall-Zugang einer Organisation
 
@@ -111,9 +129,21 @@ Ergebnis-Dateien bleiben sie auf diesem Rechner: geteilt wird nur der Text, der 
    Die Notfall-Identität wird dabei mit dem Schlüssel des Besitzers signiert.
 2. Andere Admin-Geräte nehmen sie nur an, wenn sie dem Besitzer trauen (Sicherheitscode verglichen oder Org-Schlüssel
    von ihm bekommen). Sonst steht dort ein Hinweis, und die Notfall-Identität bekommt von diesem Gerät keine Schlüssel.
-3. Besitzer weg: Ein Admin trägt 2 Teile ein („Aus Teilen wiederherstellen“). Danach hat sein Konto wieder die
+3. Besitzer weg: Ein Admin trägt 2 Teile oder die 24 Wörter ein („Zugriff wiederherstellen“). Danach hat sein Konto wieder die
    Schlüssel aller Bereiche, in denen die Notfall-Identität Mitglied ist, die Projekte werden abgeglichen, wartende
    Mitglieder bekommen ihre Schlüssel von seinem Gerät. Der Server sieht dabei nur versiegelte Schlüssel.
 
 
 Die Kryptografie ist **noch nicht extern geprüft**.
+
+## Bedienung: was beim Durchklicken aufgefallen und geändert ist
+
+- Einladung vor dem Annehmen: Der Name der Organisation ist verschlossen; die Zeile heißt „Einladung von …“ und sagt,
+  dass der Name nach dem Annehmen erscheint. Nach dem Annehmen erklärt „Noch kein Zugriff“, mit wem der
+  Sicherheitscode zu vergleichen ist.
+- „Code stimmt“ beim Admin gibt wartenden Mitgliedern die Schlüssel sofort (vorher erst bei der nächsten Wartung,
+  bis zu einer Minute).
+- Teilen-Dialog eines Organisations-Projekts: Mitglieder der Organisation sind dort nur sichtbar (verwaltet unter
+  Einstellungen → Organisation); die Notfall-Identität erscheint nicht als Person.
+- Übernommene Links mit schon vorhandenem Projektnamen heißen „… (Kopie)“.
+

@@ -44,9 +44,13 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
   const [detail, setDetail] = useState<HubArtifact | null>(null)
   // Design (mehrere Boards): eigene Ansicht mit Seitenliste statt der Übersichtsseite
   const [design, setDesign] = useState<boolean | null>(null)
+  // Nur bei einem anderen Artefakt neu ermitteln lassen (Spinner); eine neue Version (z. B. gemeinsam bearbeitet) lässt die
+  // Ansicht stehen, damit Auswahl, Zoom und Scroll bleiben – geprüft wird trotzdem (ein Entwurf kann zum Design werden)
+  const designFor = useRef<string | null>(null)
   useEffect(() => {
     if (!a || a.kind !== 'html') return setDesign(false)
-    setDesign(null)
+    if (designFor.current !== a.id) setDesign(null)
+    designFor.current = a.id
     let live = true
     invoke('hub.design.get', a.id)
       .then((v) => live && setDesign(v !== null))

@@ -3,7 +3,7 @@ import { convertToWhiteboard } from '../../lib/htmlToWhiteboard'
 import { downloadMenuEntry } from './downloadMenu'
 import { overlayOpen } from '../../lib/keys'
 import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Shapes, Trash2, ClipboardCopy, ClipboardPaste, Lock, Group, Image as ImageIcon } from 'lucide-react'
-import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
+import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignMergeInfo, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
 import { chatAboutDesign, type ChatContext } from '../../lib/chatContext'
@@ -17,6 +17,26 @@ import { DesignSlides } from './DesignSlides'
 import { DesignPlayer } from './DesignPlayer'
 import { BoardCode, BoardTweaks, LayerSearch, layerName, matches, NoteLayers, ShapeProps, SideTabs, type SideTab } from './DesignSidePanel'
 import { DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
+import { CollabPresence } from './CollabPresence'
+
+/**
+ * Hinweis nach dem Zusammenführen mit einer gleichzeitigen Änderung: still, solange nichts kollidiert; sonst, welches
+ * Element betroffen ist und welche Fassung gilt (Regeln: docs/KRYPTO.md, „Gleichzeitiges Bearbeiten“).
+ */
+export function mergeMessage(m: DesignMergeInfo): string | null {
+  const list = (xs: string[]) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} und ${xs.length - 3} weitere` : xs.join(', '))
+  const mine = m.conflicts.filter((c) => c.kept === 'mine').map((c) => c.label)
+  const theirs = m.conflicts.filter((c) => c.kept === 'theirs').map((c) => c.label)
+  const parts: string[] = []
+  if (mine.length) parts.push(`${list(mine)} wurde gleichzeitig auch anderswo geändert – deine Fassung gilt`)
+  if (theirs.length) parts.push(`${list(theirs)} wurde anderswo geändert, während du es gelöscht hast – es bleibt erhalten`)
+  if (!parts.length && m.mergedHtml.length) parts.push('Gleichzeitige Änderungen am selben Board wurden zusammengeführt')
+  return parts.length ? `${parts.join('. ')}.` : null
+}
+function reportMerge(m: DesignMergeInfo): void {
+  const text = mergeMessage(m)
+  if (text) toast.info(text)
+}
 
 /** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
 const pageKey = (g: string | null) => g ?? ''
@@ -85,12 +105,34 @@ export function DesignViewer({
   const leaveGuard = useRef<((then: () => void) => void) | null>(null)
   const leaveEditor = (then: () => void) => (leaveGuard.current ? leaveGuard.current(then) : then())
 
+  // Eingetroffene Fassung (Abgleich, Harness) übernehmen, ohne Auswahl, Zoom und Scroll anzutasten – aber nicht mitten
+  // im Ziehen oder Tippen und nicht, solange eine eigene Änderung unterwegs ist (deren Antwort ist ohnehin neuer):
+  // dann danach. Eine eigene Änderung auf dem dann überholten Stand führt main zusammen (baseVersion).
+  /** Letzte vom Server bestätigte Version – Basis für Lage und Notizen, erst beim Senden gelesen */
+  const serverVersion = useRef(0)
+  const holdPointer = useRef(false)
+  const holdText = useRef(false)
+  const inflight = useRef(0)
+  const deferred = useRef(false)
+  const [refetch, setRefetch] = useState(0)
+  const held = () => holdPointer.current || holdText.current || inflight.current > 0
+  const resume = () => {
+    if (!deferred.current || held()) return
+    deferred.current = false
+    setRefetch((n) => n + 1)
+  }
   useEffect(() => {
     let live = true
     invoke('hub.design.get', artifactId, atVersion, asDraft)
       .then((v) => {
         if (!live) return
         if (!v) return setErr('Dieses Artefakt ist kein Design.')
+        if (held()) {
+          deferred.current = true
+          return
+        }
+        // Älter als die zuletzt bestätigte eigene Änderung: nichts zurückdrehen
+        if (v.current && v.version < serverVersion.current) return
         setView(v)
         setErr(null)
       })
@@ -98,7 +140,21 @@ export function DesignViewer({
     return () => {
       live = false
     }
-  }, [artifactId, version, atVersion, asDraft])
+  }, [artifactId, version, atVersion, asDraft, refetch]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const up = () => {
+      if (!holdPointer.current) return
+      holdPointer.current = false
+      resume()
+    }
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    return () => {
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+  })
+  const isTextField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA)$/.test(t.tagName))
 
   const boards = view?.manifest.boards ?? []
   const notes = view?.manifest.notes ?? []
@@ -204,19 +260,24 @@ export function DesignViewer({
 
   // Änderungen nacheinander speichern, keine geht verloren, auch wenn schnell hintereinander gezogen wird
   const queue = useRef(Promise.resolve())
-  /** Letzte vom Server bestätigte Version – Basis für Lage und Notizen, erst beim Senden gelesen */
-  const serverVersion = useRef(0)
   useEffect(() => {
     if (view && !view.current) return
     if (view) serverVersion.current = Math.max(serverVersion.current, view.version)
   }, [view?.version])
+  /** Gespeichert (Leinwand oder Board-Editor): Stand übernehmen; wurde zusammengeführt, verständlich sagen, was galt */
+  const saved = (v: DesignView) => {
+    serverVersion.current = Math.max(serverVersion.current, v.version)
+    if (v.merge) reportMerge(v.merge)
+    const { merge: _merge, ...plain } = v
+    setView(plain)
+  }
   const change = (c: DesignChange, note: string, select?: (v: DesignView) => string | null) => {
+    inflight.current++
     queue.current = queue.current.then(async () => {
       setBusy(true)
       try {
         const v = await invoke('hub.design.change', artifactId, c.amend && c.baseVersion === undefined ? { ...c, baseVersion: serverVersion.current } : c, note)
-        serverVersion.current = v.version
-        setView(v)
+        saved(v)
         const next = select?.(v)
         if (next) setCurrent(next)
       } catch (e) {
@@ -226,6 +287,8 @@ export function DesignViewer({
         if (fresh) setView(fresh)
       } finally {
         setBusy(false)
+        inflight.current--
+        resume()
       }
     })
     return queue.current
@@ -563,6 +626,7 @@ export function DesignViewer({
   )
   const trailing = (
     <>
+    {view.current && <CollabPresence projectId={view.projectId} docKey={`design:${artifactId}`} />}
     {!slides && !whiteboard && (
       <IconButton label="Abspielen (⌘↩)" onClick={playFrom}>
         <Play size={15} />
@@ -626,7 +690,17 @@ export function DesignViewer({
   const addRef = openBoard ?? currentBoard ?? flat[0]
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1">
+    <div
+      className="relative flex min-h-0 min-w-0 flex-1"
+      onPointerDownCapture={() => (holdPointer.current = true)}
+      onFocusCapture={(e) => isTextField(e.target) && (holdText.current = true)}
+      onBlurCapture={(e) => {
+        if (!isTextField(e.target)) return
+        holdText.current = false
+        // Erst nach dem Speichern der Eingabe (onDone beim Verlassen) übernehmen
+        setTimeout(resume, 0)
+      }}
+    >
       {comments.drafts > 0 && (
         <div className="pointer-events-none absolute inset-x-0 bottom-16 z-30 flex justify-center">
           <DraftsBar artifactId={artifactId} count={comments.drafts} sendTo={SEND_TO} onSent={comments.reload} />
@@ -694,7 +768,7 @@ export function DesignViewer({
             } else setCurrent(openBoard.id)
             setOpen(null)
           }}
-          onSaved={setView}
+          onSaved={saved}
         />
       ) : slides ? (
         <DesignSlides boards={flat} srcOf={srcOf} current={currentBoard?.id ?? null} onCurrent={setCurrent} onOpen={setOpen} leading={<>{sidebarToggle}{pagePicker}</>} trailing={trailing} />
@@ -767,7 +841,7 @@ export function DesignViewer({
             setOpen(null)
             setOpenAt(null)
           }}
-          onSaved={setView}
+          onSaved={saved}
           slots={{
             toolbar: slotEls.toolbar,
             stage: slotEls.stage,

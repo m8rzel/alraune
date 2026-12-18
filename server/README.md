@@ -243,8 +243,9 @@ nicht gegen die Link-Grenze der Stufe.
 Die Web-Ansicht (`web/link.html`, `web/link.css`, `web/link.js` und `web/markdown.js` → `web/dist/link.js` per
 `npm run build`) entschlüsselt mit libsodium im Browser und setzt Inhalte nur über `createElement`/`textContent` ein –
 Markdown (Überschriften, Listen, Tabellen, Code, Zitate, Links nur `http(s)`/`mailto`) wird als Baum gelesen, Roh-HTML
-bleibt Text, Bilder werden nicht geladen, sondern als Verweis gezeigt. Unten bietet sie „In Alraune übernehmen“ an
-(Adresse kopieren, in der App einfügen). Für `/l/*` gilt eine strenge CSP
+bleibt Text, Bilder werden nicht geladen, sondern als Verweis gezeigt. Unten bietet sie „In Alraune übernehmen“ an:
+„In Alraune öffnen“ (`alraune://link/…`, `web/app-link.js`; die App füllt die Adresse nur vor) oder Adresse kopieren und
+in der App einfügen. Für `/l/*` gilt eine strenge CSP
 (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; …`) und `Referrer-Policy: no-referrer`. Links legen nur
 Mitglieder mit Schreibrecht an; endet ihre Mitgliedschaft, endet der Link.
 
@@ -410,7 +411,9 @@ Ablauf in der App, ohne lokalen Port: „Mit Firmenkonto anmelden“ öffnet den
 ihrer App ab**; die Seite zeigt ihn nicht. Nur bei passendem Code gibt der Server die Anmeldung frei, und die App holt
 die Sitzung mit einem geheimen Einmal-Code ab (`POST /v1/auth/oidc/poll`). Wer einen fremd gestarteten Anmeldelink
 untergeschoben bekommt, kennt den Code nicht; ein Klick allein gibt nichts frei. Nach 5 falschen Eingaben ist der
-Vorgang beendet; nach 10 Minuten verfällt er.
+Vorgang beendet; nach 10 Minuten verfällt er. „Abbrechen“ in der App löscht den Vorgang auf dem Server
+(`POST /v1/auth/oidc/cancel` mit dem Abholcode; antwortet immer `{ok:true}`, auch bei unbekanntem Vorgang). Danach führen
+ein noch offener Startlink, der Rücksprung vom Anbieter und die Code-Eingabe ins Leere.
 
 Sicherheit:
 - Laufende Vorgänge liegen in der Datenbank (Tabelle `oidc_flows`, Migration 7, SQLite und Postgres) mit Ablaufzeit,
@@ -456,7 +459,9 @@ Organisationen mit 10 Plätzen · **Enterprise** ohne Grenzen, auf Anfrage.
 
 Endpunkte (Vertrag in `packages/protocol/src/wire-share.ts`): `GET /v1/billing`, `POST /v1/billing/checkout`
 `{ tier, interval: "month"|"year" }` → `{ url }`, `POST /v1/billing/portal` → `{ url }`, `POST /v1/billing/webhook`
-(ohne Anmeldung, Signatur über den Rohbody, jedes Ereignis wird nur einmal verarbeitet). Nach einer Änderung bekommt das
+(ohne Anmeldung, Signatur über den Rohbody, jedes Ereignis wird nur einmal verarbeitet). `usage` in `GET /v1/billing`
+nennt nur Zahlen des angemeldeten Kontos: `storageBytes` = `storageLogBytes` (Log) + `storageFileBytes` (Anhänge, auch
+angekündigte) in Bereichen, deren Besitzer das Konto ist – Mitglieder fremder Bereiche zahlen dafür nichts. Nach einer Änderung bekommt das
 Konto die Live-Meldung `{ "type": "billing" }`.
 
 **Attrappe** (`BILLING_PROVIDER=mock`): Checkout und Portal zeigen unter `/billing/mock/<id>` eine Seite

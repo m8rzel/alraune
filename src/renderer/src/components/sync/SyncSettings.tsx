@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Cloud, Copy, FileDown, HardDrive, KeyRound, Laptop, Link2, RefreshCw, Server, Trash2 } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
 import type { StorageMode, SyncStatus } from '@shared/api/sync'
+import { SYNC_FILE_LIMIT_TEXT } from '@shared/transfers'
 import { act, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { useStore } from '../../lib/store'
@@ -12,6 +13,7 @@ import { toast } from '../../lib/toast'
 import { confirmDialog } from '../controls'
 import { Button, ProjectIcon, Spinner, Switch, inputCls } from '../ui'
 import { WordCheck, WordGrid, WordsInput, cleanWords, wordsReady } from './RecoveryWords'
+import { TransfersOverview } from './Transfers'
 
 function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -106,6 +108,7 @@ function ModePicker({ st, onChange }: { st: SyncStatus; onChange: () => void }) 
 function SignIn({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   const [email, setEmail] = useState(st.email ?? '')
   const [code, setCode] = useState('')
+  const [company, setCompany] = useState(false)
   const [busy, setBusy] = useState(false)
   const run = async (f: () => Promise<unknown>) => {
     setBusy(true)
@@ -142,22 +145,28 @@ function SignIn({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
         void run(() => act('sync.requestCode', email))
       }}
     >
-      <span className="text-[13.5px] text-text2">Melde dich mit deiner E-Mail-Adresse an. Ein Passwort gibt es nicht.</span>
-      <div className="flex gap-2">
-        <input className={inputCls} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
-        <Button type="submit" variant="primary" disabled={busy || !email.includes('@')}>
-          Code schicken
-        </Button>
-      </div>
-      <CompanySignIn onChange={onChange} />
+      {/* Läuft die Anmeldung mit dem Firmenkonto, tritt das E-Mail-Feld zurück (sonst zwei Wege gleichzeitig offen) */}
+      {!company && (
+        <>
+          <span className="text-[13.5px] text-text2">Melde dich mit deiner E-Mail-Adresse an. Ein Passwort gibt es nicht.</span>
+          <div className="flex gap-2">
+            <input className={inputCls} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
+            <Button type="submit" variant="primary" disabled={busy || !email.includes('@')}>
+              Code schicken
+            </Button>
+          </div>
+        </>
+      )}
+      <CompanySignIn onChange={onChange} onActive={setCompany} />
     </form>
   )
 }
 
 /** „Mit Firmenkonto anmelden“ (OpenID Connect) – nur, wenn der eigene Server das anbietet */
-function CompanySignIn({ onChange }: { onChange: () => void }) {
+function CompanySignIn({ onChange, onActive }: { onChange: () => void; onActive: (active: boolean) => void }) {
   const [offered, setOffered] = useState(false)
   const [userCode, setUserCode] = useState<string | null>(null)
+  useEffect(() => onActive(userCode !== null), [userCode, onActive])
   useEffect(() => {
     let live = true
     invoke('sync.authMethods')
@@ -196,7 +205,7 @@ function CompanySignIn({ onChange }: { onChange: () => void }) {
   if (userCode)
     return (
       <div className="flex flex-col gap-2 rounded-lg border border-line2 p-3">
-        <span className="text-[13.5px]">Melde dich im Browser an und tippe dort diesen Code ein:</span>
+        <span className="text-[13.5px]">Im Browser hat sich die Anmeldeseite deiner Firma geöffnet. Melde dich dort an und tippe danach diesen Code ein:</span>
         <span className="select-all font-mono text-lg tracking-widest">{userCode}</span>
         <span className="text-[12.5px] leading-snug text-muted">Gib den Code nur auf der Seite ein, die diese App gerade geöffnet hat – nie auf Bitten einer anderen Person.</span>
         <div className="flex items-center gap-2 text-xs text-muted">
@@ -219,7 +228,7 @@ function CompanySignIn({ onChange }: { onChange: () => void }) {
       <span className="text-xs text-muted">oder</span>
       <Button
         type="button"
-        variant="ghost"
+        variant="secondary"
         onClick={() =>
           void invoke('sync.oidcStart')
             .then((r) => setUserCode(r.userCode))
@@ -630,6 +639,9 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
           <span className="text-[12px] text-muted">Mit geht: Projekt, Chats und Nachrichten. Nie dabei: Dateien aus deinen Ordnern, Logins und Schlüssel. Teilst du ein Projekt mit anderen, fallen dort auch lokale Pfade und Befehlszeilen weg.</span>
         </div>
       </Row>
+      <Row label="Übertragungen" hint={`Angehängte Dateien abgeglichener und geteilter Projekte – verschlüsselt, bis ${SYNC_FILE_LIMIT_TEXT} je Datei.`}>
+        <TransfersOverview />
+      </Row>
     </>
   )
 }
@@ -650,7 +662,7 @@ export function SyncSettings() {
         </Row>
       )}
       {d.phase === 'needs_setup' && (
-        <Row label="Schlüssel" hint="Einmal einrichten, dann läuft alles von selbst.">
+        <Row label="Schlüssel" hint={d.email ? `Angemeldet als ${d.email}. Einmal einrichten, dann läuft alles von selbst.` : 'Einmal einrichten, dann läuft alles von selbst.'}>
           <KeySetup onChange={reload} />
         </Row>
       )}

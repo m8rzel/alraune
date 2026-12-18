@@ -21,6 +21,12 @@ extraResources:
   # Lizenztexte der eingebetteten Schriften (SIL OFL 1.1 verlangt sie bei der Weitergabe)
   - from: build/licenses
     to: licenses
+# Lese-Links aus der Web-Ansicht („In Alraune öffnen“): alraune://link/… → CFBundleURLTypes. Nur hier registriert,
+# nie zur Laufzeit (src/main/app-link.ts); die App füllt die Adresse vor, übernommen wird erst nach Bestätigung.
+protocols:
+  - name: Alraune-Link
+    schemes:
+      - alraune
 # Die nativen Module sind schon für Electron gebaut (postinstall: electron-rebuild).
 npmRebuild: false
 mac:

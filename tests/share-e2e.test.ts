@@ -342,8 +342,14 @@ describe.skipIf(!existsSync(SERVER))('Teilen zwischen zwei Personen (echter Serv
     expect(erin.safetyCode).toBeTruthy()
     await expect(d.share.verify(erin.account, '11111 22222')).rejects.toThrow()
     expect(await d.share.verify(erin.account, erin.safetyCode!)).toBe(true)
+    // Die Freigabe folgt gleich auf „Code stimmt“ – ohne erzwungene Wartung (sonst wartete Erin bis zur nächsten Minute)
+    let waiting = true
+    for (let i = 0; i < 50 && waiting; i++) {
+      await new Promise((r) => setTimeout(r, 100))
+      waiting = !!(await d.orgs.get(org.id)).members.find((m) => m.email === 'erin@example.invalid')?.awaitingKeys
+    }
+    expect(waiting).toBe(false)
     await settle(d, e)
-    expect((await d.orgs.get(org.id)).members.find((m) => m.email === 'erin@example.invalid')?.awaitingKeys).toBe(false)
     expect((await e.orgs.list()).map((o) => o.name)).toContain('Erins Firma')
   }, 120_000)
 

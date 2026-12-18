@@ -100,6 +100,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .import { margin-top: 32px; padding: 16px 18px; border: 1px dashed var(--line); border-radius: 12px; }
 .import h2 { margin-bottom: 6px; }
 .import .meta { margin-bottom: 12px; }
+.import .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+a.button { display: inline-block; font: inherit; padding: 8px 14px; border-radius: 8px; background: var(--fg); color: var(--bg); text-decoration: none; }
+a.button:focus-visible, button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 
 footer { max-width: 780px; margin: 0 auto; padding: 16px 20px 40px; }
 @media (max-width: 480px) {

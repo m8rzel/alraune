@@ -8,7 +8,7 @@ import {
 import { allowedPaymentUrl } from '../src/main/sync/billing'
 import { acceptGrant, buildRotation, canManage, canWrite, decodeContentKey, encodeContentKey, unwrapContentKey, wrapContentKey } from '../src/main/sync/keyring'
 import { sharedContent, withoutLocalPaths } from '@shared/attachments'
-import { fetchLinkBody, importSnapshot, parseLinkUrl } from '../src/main/sync/link-import'
+import { copyName, fetchLinkBody, importSnapshot, parseLinkUrl } from '../src/main/sync/link-import'
 import { isForeign } from '../src/main/sync/authorship'
 import { buildSnapshot, linkCreateBlock, linkUrl } from '../src/main/sync/links'
 import { oidcPollTransient } from '../src/main/sync/engine'
@@ -385,13 +385,22 @@ describe('Link übernehmen (link-import)', () => {
       threads: [{ id: 't', title: 'Faden', messages: [{ role: 'user', text: 'Frage', at: '2026-12-01T09:00:00.000Z' }, { role: 'assistant', text: 'Antwort', at: '2026-12-01T09:05:00.000Z' }] }]
     }
     const r = importSnapshot(d.repo, d.dataDir, snap)
-    expect(r).toEqual({ projectId: expect.any(String), threads: 1, messages: 2 })
+    expect(r).toEqual({ projectId: expect.any(String), name: 'Kopie', threads: 1, messages: 2 })
     const th = d.repo.listThreads(r.projectId)[0]
     expect(th).toMatchObject({ title: 'Faden', status: 'done' })
     expect(d.repo.listMessages(r.projectId, th.id).map((m) => [m.role, m.content, m.createdAt])).toEqual([
       ['user', 'Frage', '2026-12-01T09:00:00.000Z'],
       ['thread', 'Antwort', '2026-12-01T09:05:00.000Z']
     ])
+  })
+
+  it('gleichnamiges Projekt vorhanden: die Kopie heißt „(Kopie)“, nicht genauso wie das Original', () => {
+    const d = makeDevice(tempRoot(), 'imp3')
+    d.repo.createProject({ name: 'Kundenportal', path: `${d.dataDir}/orig` })
+    const snap: LinkSnapshot = { v: 1, title: 'Kundenportal', createdAt: '2026-12-18T10:00:00.000Z', threads: [] }
+    expect(importSnapshot(d.repo, d.dataDir, snap).name).toBe('Kundenportal (Kopie)')
+    expect(importSnapshot(d.repo, d.dataDir, snap).name).toBe('Kundenportal (Kopie 2)')
+    expect(copyName('Neu', new Set(['Alt']))).toBe('Neu')
   })
 
   it('fremder Text bringt keinen Anhangs-Block mit lokalen Pfaden mit', () => {

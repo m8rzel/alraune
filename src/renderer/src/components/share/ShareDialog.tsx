@@ -199,9 +199,21 @@ function Members({ share, onChange, onLeft }: { share: ProjectShare; onChange: (
   const call = useShareAct()
   const s = useStore()
   const me = share.members.find((m) => m.self)
+  // Projekt einer Organisation: deren Mitglieder kommen über die Organisation und werden dort verwaltet, nicht hier
+  const org = useApi('org.get', share.scope === 'org' && share.orgId ? [share.orgId] : null, onShareEvent)
+  const viaOrg = new Set(share.scope === 'org' ? (org.data?.members ?? []).map((m) => m.account) : [])
   return (
     <div className="flex flex-col gap-2">
       <SectionTitle>Personen mit Zugriff</SectionTitle>
+      {share.scope === 'org' && (
+        <span className="text-[12.5px] leading-relaxed text-muted">
+          Mitglieder der Organisation{org.data ? ` „${org.data.name}“` : ''} haben Zugriff, solange sie dort Mitglied sind. Hinzufügen und entfernen unter{' '}
+          <button className="text-text2 underline decoration-line3 underline-offset-2 hover:text-ink" onClick={() => s.openSettings('org')}>
+            Einstellungen → Organisation
+          </button>
+          .
+        </span>
+      )}
       {share.rotationDue && (
         <span className="rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] leading-relaxed text-text2">
           Nach dem Entfernen wird der Schlüssel des Projekts gewechselt. Das läuft von selbst, sobald ein berechtigtes Gerät online ist.
@@ -212,7 +224,7 @@ function Members({ share, onChange, onLeft }: { share: ProjectShare; onChange: (
       ) : (
         <div className="flex flex-col">
           {share.members.map((m) => (
-            <MemberRow key={m.account} m={m} share={share} onChange={onChange} />
+            <MemberRow key={m.account} m={m} share={share} viaOrg={viaOrg.has(m.account)} onChange={onChange} />
           ))}
         </div>
       )}
@@ -241,10 +253,10 @@ function Members({ share, onChange, onLeft }: { share: ProjectShare; onChange: (
   )
 }
 
-function MemberRow({ m, share, onChange }: { m: ShareMember; share: ProjectShare; onChange: (s: ProjectShare | undefined) => void }) {
+function MemberRow({ m, share, viaOrg, onChange }: { m: ShareMember; share: ProjectShare; viaOrg: boolean; onChange: (s: ProjectShare | undefined) => void }) {
   const call = useShareAct()
   const [busy, setBusy] = useState(false)
-  const editable = canEditMember(share.myRole, m)
+  const editable = canEditMember(share.myRole, m) && !viaOrg
   return (
     <div className="flex flex-col gap-2 border-b border-line-soft py-2.5 last:border-0 @[480px]:flex-row @[480px]:items-start @[480px]:gap-3">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -317,7 +329,7 @@ function Links({ share, onChange }: { share: ProjectShare; onChange: () => void 
         Ein Link ist eine Momentaufnahme: Er zeigt den Stand beim Anlegen oder letzten Aktualisieren. Jeder, der die Adresse hat, kann ihn lesen – ohne Konto.
       </span>
       {links.length > 0 && (
-        <div className="flex flex-col">
+        <div className="flex flex-col gap-2">
           {links.map((l) => (
             <LinkRow
               key={l.id}
@@ -328,6 +340,7 @@ function Links({ share, onChange }: { share: ProjectShare; onChange: () => void 
           ))}
         </div>
       )}
+      {links.length > 0 && <span className="pt-1 text-[13px] font-medium text-text2">Weiteren Link anlegen</span>}
       <div className="flex flex-col gap-1">
         <input
           type="password"
@@ -373,7 +386,7 @@ function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l:
   const [busy, setBusy] = useState(false)
   const expired = expiryText(l.expiresAt) === 'Abgelaufen'
   return (
-    <div className="flex flex-col gap-1.5 border-b border-line-soft py-2.5 last:border-0">
+    <div className="flex flex-col gap-1.5 rounded-xl border border-line2 p-3">
       <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px]">
         <span className="text-text2">Stand vom {dateText(l.updatedAt)}</span>
         {l.threadId && <span className="text-muted">{linkScopeText(l)}</span>}
@@ -439,18 +452,19 @@ const EXPIRY_SELECT = EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.valu
 function ExpiryChange({ l, onChanged }: { l: ShareLink; onChanged: (l: ShareLink) => void }) {
   const call = useShareAct()
   const [busy, setBusy] = useState(false)
-  const options = [{ value: 'keep' as const, label: 'Ablauf ändern …' }, ...EXPIRY_SELECT]
   return (
     <div className="flex items-center gap-2">
-      <Select<ExpiryChoice | 'keep'>
+      {/* Ohne Wert zeigt die Auswahl nur den Platzhalter – „Ablauf ändern …“ ist keine wählbare Option */}
+      <Select<ExpiryChoice | ''>
         size="sm"
         label="Ablauf des Links ändern"
-        value="keep"
+        value=""
+        placeholder="Ablauf ändern …"
         disabled={busy}
-        options={options}
+        options={EXPIRY_SELECT}
         className="max-w-[240px]"
         onChange={async (v) => {
-          if (v === 'keep') return
+          if (v === '') return
           setBusy(true)
           const r = await call('share.linkSetExpiry', l.id, expiryDays(v))
           setBusy(false)

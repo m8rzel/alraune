@@ -106,7 +106,11 @@ der Server verdichtbare Einträge – und damit, dass es sich um eine Änderung 
 Stand; Text als kleinste zusammenhängende Änderung). Eintreffende Updates werden angewendet, der zusammengeführte Stand
 wird als **neue Version** geschrieben (Verlauf bleibt). Danach gehen eigene Updates hinaus. Speichert der Doc-Editor auf
 einem Stand, der inzwischen überholt ist (`baseVersion`), führt die App beide Fassungen dreifach zusammen statt zu
-überschreiben. Legen zwei Geräte denselben Inhalt unabhängig an (z. B. nach einer Übergabe), nutzen sie dafür dieselbe
+überschreiben. Ebenso Design-Editor und Whiteboard (`changeDesign` → `mergeDesign`): die eigene Änderung wird auf den Stand
+von damals angewendet und mit dem jetzigen über dieselbe Yjs-Abbildung zusammengeführt. Ändern beide dasselbe Board bzw.
+Element, gilt die eigene (später gespeicherte) Fassung als Ganzes; gegen ein Löschen gewinnt immer die Änderung. Die
+Oberfläche sagt dann, welches Element betroffen ist und welche Fassung gilt. Der Board-Editor schickt nach einem schon
+zusammengeführten Speichern den gesendeten Text als `baseHtml` mit, bis er neu geladen hat (nichts doppelt, nichts zurückgedreht). Legen zwei Geräte denselben Inhalt unabhängig an (z. B. nach einer Übergabe), nutzen sie dafür dieselbe
 Yjs-Kennung (aus Doc-ID und Inhalt) – nichts entsteht doppelt.
 
 **Verdichten.** Hat ein Doc ≥ 200 Einträge, hängt ein schreibberechtigtes Gerät eine Momentaufnahme
@@ -127,8 +131,11 @@ zu Dateinamen), Boards höchstens 60 und je 2 MB.
   Texte (Doc, Board-HTML) werden zeichengenau zusammengeführt – das HTML kann an Nahtstellen ungültig werden.
 - Legen zwei Personen gleichzeitig ein Board mit derselben ID an (gleicher Name), gewinnt ein HTML.
 - „Live“ heißt: beim nächsten Abgleich (nach dem Speichern ca. 1,5 s, Anstoß per WebSocket, sonst jede Minute) – kein
-  Tastendruck-für-Tastendruck-Abgleich. Der Design-Editor lehnt wie bisher Änderungen auf einem überholten Stand ab
-  („bitte neu laden“).
+  Tastendruck-für-Tastendruck-Abgleich. Design-Editor und Whiteboard übernehmen eingetroffene Fassungen sofort, ohne
+  Auswahl, Zoom und Scroll zu verlieren – nur nicht mitten im Ziehen oder Tippen (dann danach; die eigene Änderung wird
+  zusammengeführt). Ein offenes Board im Board-Editor lädt nach dem Zusammenführen neu (Auswahl im Board geht dabei verloren).
+- Zusammenführen beim Speichern gilt pro Speichern: Wer gleichzeitig dasselbe Element zieht, „gewinnt“ mit dem späteren
+  Speichern; im Abgleich zweier gleichzeitiger Updates entscheidet Yjs (höhere Kennung) – auf allen Geräten gleich.
 - `by` (wer gerade bearbeitet) ist nicht signiert, nur Anzeige.
 - Bilder und andere Dateien neben den Boards gehen nicht mit. Ein einzelnes Update über ca. 2,9 MB (ein riesiges
   Board-HTML) wird nicht hochgeladen; eine Momentaufnahme über dieser Grenze verdichtet nicht (das Log wächst weiter).
@@ -289,8 +296,8 @@ Bausteine bleiben libsodium; nichts selbst erfunden.
   bekommt sie nichts, und die Einstellungen zeigen den Grund. Eine ersetzte Identität mit gültiger Signatur eines
   vertrauten Besitzers ersetzt die gemerkte (Neu-Einrichten). Die ersetzte merkt sich das Gerät als widerrufen: liefert
   der Server später wieder sie (samt ihrer alten, gültigen Signatur), wird sie abgelehnt.
-- **Zugriff mit dem Notfall-Zugang übernehmen** (`orgs.restoreRecovery`): Aus 2 Teilen (oder später den 24 Wörtern)
-  wird die Notfall-Identität abgeleitet und gegen die hinterlegte geprüft. Dann weist sich das Gerät beim Server aus:
+- **Zugriff mit dem Notfall-Zugang übernehmen** (`orgs.restoreRecovery`, `orgs.restoreRecoveryWords`): Aus 2 Teilen oder
+  den 24 Wörtern (BIP39-Prüfsumme fängt Tippfehler ab) wird die Notfall-Identität abgeleitet und gegen die hinterlegte geprüft. Dann weist sich das Gerät beim Server aus:
   Ed25519-Signatur der Notfall-Identität über `alraune-org-recovery-claim-v1\n` + Org + `\n` + eigenes Konto + `\n` +
   Zeitpunkt (höchstens 5 Minuten alt; nur owner/admin der Organisation). Der Server liefert die versiegelten Freigaben an
   die Notfall-Identität (`POST …/recovery/keys`); das Gerät prüft deren Signatur, öffnet sie mit dem Box-Schlüssel der
@@ -360,7 +367,6 @@ Bekannte Grenzen von Phase 2–4:
   Bereichs-Schlüssel an die (öffentlich bekannte) Notfall-Identität versiegeln und mit einem eigenen Schlüssel signieren.
   Echte Inhalte öffnet ein solcher Schlüssel nicht – neue Projekte, die man danach in diesen Bereich legt, könnte der
   Server aber lesen. Abhilfe ist der Sicherheitscode-Vergleich mit den übrigen Mitgliedern nach dem Übernehmen.
-- Übernehmen geht nur über 2 Teile; für die vollständigen 24 Wörter gibt es noch keinen eigenen Knopf.
 - Privat → geteilt: Die privaten Fassungen löscht der Server nur, wenn jeder Eintrag des Projekts von Geräten des
   verschiebenden Kontos stammt (sonst könnte ein Admin über den Umweg „erst privat, dann zurück“ fremden Verlauf löschen).
   Lag das Projekt schon einmal geteilt, bleibt das Log, und ältere private Fassungen darin können für die neuen Mitglieder

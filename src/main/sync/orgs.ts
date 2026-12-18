@@ -3,8 +3,8 @@
 // Notfall-Zugang (eigene Identität der Organisation, 24 Wörter). Namen sind verschlossen, der Server sieht sie nicht.
 import { randomBytes } from 'node:crypto'
 import {
-  b64, createRecovery, deriveIdentity, endorseRecovery, entropyToWords, identityId, newKey, normalizeWords, openForPerson, openJson, safetyCode,
-  sealForPerson, sealJson, signGrant, signRecoveryClaim, unb64, verifyGrant, verifyRecoveryEndorsement, wipe,
+  b64, createRecovery, deriveIdentity, endorseRecovery, entropyToWords, identityId, newKey, normalizeWords, openForPerson, openJson, recoveryToEntropy,
+  safetyCode, sealForPerson, sealJson, signGrant, signRecoveryClaim, unb64, verifyGrant, verifyRecoveryEndorsement, wipe,
   type Identity, type InviteWire, type MemberGrant, type MemberWire, type OrgDetailWire, type OrgPolicies, type OrgRole, type OrgWire,
   type PublicIdentityWire, type RecoveryKeysWire, type SpaceRole
 } from '@protocol'
@@ -56,6 +56,11 @@ export class OrgService {
     engine.onLive((m) => {
       if (m.type === 'orgs' || m.type === 'spaces') this.dirty = true
     })
+    // Code bestätigt: wer nur darauf gewartet hat, bekommt die Schlüssel jetzt – nicht erst bei der nächsten Wartung (bis zu 1 Minute)
+    share.onVerified(() => {
+      this.dirty = true
+      void this.maintain().catch((e) => console.warn('[orgs] Freigabe nach Code-Bestätigung fehlgeschlagen:', e instanceof Error ? e.message : e))
+    })
   }
 
   private api() {
@@ -72,7 +77,7 @@ export class OrgService {
   }
 
   private summary(o: OrgWire, name: string | null): OrgSummary {
-    return { id: o.id, name: name ?? LOCKED_NAME, role: o.role, tier: o.tier, memberCount: this.engine.space(o.space)?.memberCount ?? 0 }
+    return { id: o.id, name: name ?? LOCKED_NAME, role: o.role, tier: o.tier, memberCount: this.engine.space(o.space)?.memberCount ?? 0, locked: name === null }
   }
 
   async list(): Promise<OrgSummary[]> {
@@ -217,7 +222,7 @@ export class OrgService {
     if (this.engine.phase() !== 'ready') return []
     const list = await this.api().req<InviteWire[]>('GET', '/v1/invites')
     // Name ist mit dem Schlüssel der Organisation verschlossen – den gibt es erst nach dem Annehmen
-    return list.map((i) => ({ id: i.id, orgName: 'Organisation', role: i.role, invitedBy: i.invitedBy, expiresAt: i.expiresAt }))
+    return list.map((i) => ({ id: i.id, orgName: null, role: i.role, invitedBy: i.invitedBy, expiresAt: i.expiresAt }))
   }
 
   async accept(inviteId: string): Promise<OrgSummary> {
@@ -418,16 +423,35 @@ export class OrgService {
    * Der Server sieht dabei nur versiegelte Schlüssel und Signaturen.
    */
   async restoreRecovery(orgId: string, parts: { tag: number; words: string }[]): Promise<{ words: string[]; regained: { spaces: number; projects: number } }> {
+    return this.restoreWith(orgId, () => combineRecovery(parts), 'Die Teile passen nicht zum Notfall-Zugang dieser Organisation – andere Teile oder Kennziffern prüfen')
+  }
+
+  /** Wie restoreRecovery, aber mit den 24 Notfall-Wörtern am Stück (Notfall-Zugang ohne Aufteilen verwahrt) */
+  async restoreRecoveryWords(orgId: string, words: string): Promise<{ words: string[]; regained: { spaces: number; projects: number } }> {
+    return this.restoreWith(
+      orgId,
+      async () => {
+        try {
+          return recoveryToEntropy(words)
+        } catch {
+          throw new Error('Die Wörter passen nicht zusammen – bitte Tippfehler prüfen')
+        }
+      },
+      'Diese Wörter gehören nicht zum Notfall-Zugang dieser Organisation – vielleicht ein älterer Stand oder die Wörter eines Teils?'
+    )
+  }
+
+  private async restoreWith(orgId: string, entropyOf: () => Promise<Uint8Array>, mismatch: string): Promise<{ words: string[]; regained: { spaces: number; projects: number } }> {
     const d = await this.detailWire(orgId)
     const registered = d.recovery?.identity
     if (!d.hasRecovery || !registered) throw new Error('Für diese Organisation ist kein Notfall-Zugang eingerichtet')
     if (d.role === 'member') throw new Error('Den Notfall-Zugang nutzen nur Besitzer und Admins der Organisation')
-    const entropy = await combineRecovery(parts)
+    const entropy = await entropyOf()
     let id: Identity | null = null
     try {
       id = await deriveIdentity(entropy)
       const ok = (await identityId(id.signPublic)) === registered.id && b64(id.boxPublic) === registered.boxPublic && b64(id.signPublic) === registered.signPublic
-      if (!ok) throw new Error('Die Teile passen nicht zum Notfall-Zugang dieser Organisation – andere Teile oder Kennziffern prüfen')
+      if (!ok) throw new Error(mismatch)
       const words = entropyToWords(entropy).split(' ')
       const regained = await this.regainAccess(d, id, registered)
       return { words, regained }

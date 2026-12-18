@@ -155,7 +155,12 @@ export interface BillingWire {
   status: 'active' | 'trialing' | 'past_due' | 'canceled' | 'none'
   renewsAt: string | null
   limits: TierLimits
-  usage: { devices: number; storageBytes: number; links: number }
+  /**
+   * storageBytes = storageLogBytes + storageFileBytes: Log (Projekte, Nachrichten, Docs) und Dateien (Anhänge, auch
+   * angekündigte, noch nicht fertig hochgeladene) in Bereichen, deren Besitzer das Konto ist. Ältere Server liefern die
+   * Aufteilung nicht.
+   */
+  usage: { devices: number; storageBytes: number; storageLogBytes?: number; storageFileBytes?: number; links: number }
   /** Preise in ganzen Währungseinheiten (8 = 8 €), null = auf Anfrage */
   plans: { tier: Tier; name: string; priceMonthly: number | null; priceYearly: number | null; currency: string; limits: TierLimits }[]
   provider: 'mock' | 'stripe' | 'none'

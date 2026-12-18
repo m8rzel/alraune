@@ -385,7 +385,7 @@ describe('Designs', () => {
     expect(readDesign(a.id).manifest.mode).toBe('slides')
   })
 
-  it('Editor: veraltete Basis wird abgelehnt, ein Bearbeitungsgang bleibt eine Version', () => {
+  it('Editor: veraltete Basis wird zusammengeführt, ein Bearbeitungsgang bleibt eine Version', () => {
     const a = make()
     const v2 = changeDesign(a.id, { setHtml: [{ id: 'login', html: page('A') }], baseVersion: 1, amend: true }, 'Board „Login“ bearbeitet').view.version
     expect(v2).toBe(2) // v1 wird nie überschrieben
@@ -393,16 +393,51 @@ describe('Designs', () => {
     expect(v).toBe(2)
     expect(readBoardHtml(a.id, 'login')).toContain('>B<')
     expect(listVersions(a.id).map((x) => x.version)).toEqual([2, 1])
-    // Andere Notiz oder fremder Schreiber dazwischen: neue Version
+    // Fremder Schreiber dazwischen (anderes Board): eigene Änderung landet trotzdem, die fremde bleibt – neue Version
     changeDesign(a.id, { setHtml: [{ id: 'startseite', html: page('H') }] }, 'von der Harness')
-    expect(() => changeDesign(a.id, { setHtml: [{ id: 'login', html: page('C') }], baseVersion: 2, amend: true }, 'Board „Login“ bearbeitet')).toThrow(/inzwischen geändert/)
-    expect(readBoardHtml(a.id, 'login')).toContain('>B<')
-    // Notizen: Leinwand auf altem Stand darf fremde Notizen nicht überschreiben
+    const r = changeDesign(a.id, { setHtml: [{ id: 'login', html: page('C') }], baseVersion: 2, amend: true }, 'Board „Login“ bearbeitet').view
+    expect(r.version).toBe(4)
+    expect(r.merge).toMatchObject({ from: 2, conflicts: [], rebased: [] })
+    expect(readBoardHtml(a.id, 'login')).toContain('>C<')
+    expect(readBoardHtml(a.id, 'startseite')).toContain('>H<')
+    // Notizen: Leinwand auf altem Stand überschreibt fremde Notizen nicht (sie hat sie nie gesehen → bleiben)
     changeDesign(a.id, { notes: [{ id: 'h1', group: null, kind: 'note', text: 'von der Harness', x: 0, y: 0 }] }, 'Notiz der Harness')
-    expect(() => changeDesign(a.id, { notes: [], baseVersion: 3, amend: true }, 'Notizen geändert')).toThrow(/Notizen wurden inzwischen geändert/)
-    expect(readDesign(a.id).manifest.notes?.[0].text).toBe('von der Harness')
-    // Lage darf auf neuerem Stand landen (keine HTML-Änderung)
-    expect(changeDesign(a.id, { update: [{ id: 'login', x: 1, y: 2 }], baseVersion: 2, amend: true }, 'Anordnung geändert').view.version).toBe(5)
+    const mine = changeDesign(a.id, { notes: [{ id: 'm1', group: null, kind: 'note', text: 'meine', x: 5, y: 5 }], baseVersion: 4, amend: true }, 'Notizen geändert').view
+    expect(mine.manifest.notes?.map((n) => n.text).sort()).toEqual(['meine', 'von der Harness'])
+    // Dasselbe Element: eigene Fassung gilt, Konflikt mit lesbarem Namen
+    changeDesign(a.id, { notes: [{ id: 'h1', group: null, kind: 'note', text: 'von der Harness', x: 0, y: 900 }, { id: 'm1', group: null, kind: 'note', text: 'meine', x: 5, y: 5 }] }, 'Harness schiebt')
+    const c = changeDesign(a.id, { notes: [{ id: 'h1', group: null, kind: 'note', text: 'von der Harness', x: 700, y: 0 }, { id: 'm1', group: null, kind: 'note', text: 'meine', x: 5, y: 5 }], baseVersion: mine.version, amend: true }, 'Notizen geändert').view
+    expect(c.manifest.notes?.find((n) => n.id === 'h1')).toMatchObject({ x: 700, y: 0 })
+    expect(c.merge?.conflicts).toEqual([{ kind: 'note', id: 'h1', label: 'Notiz „von der Harness“', kept: 'mine' }])
+    // Lage auf neuerem Stand (keine HTML-Änderung)
+    expect(changeDesign(a.id, { update: [{ id: 'login', x: 1, y: 2 }], baseVersion: 2, amend: true }, 'Anordnung geändert').view.manifest.boards.find((b) => b.id === 'login')).toMatchObject({ x: 1, y: 2 })
+  })
+
+  it('Löschen gegen Verschieben: Board bleibt mit Inhalt; ohne lesbaren alten Stand wird abgelehnt', () => {
+    const a = make()
+    changeDesign(a.id, { setHtml: [{ id: 'login', html: page('Inhalt') }] }, 'Ausgang')
+    const base = readDesign(a.id).version
+    changeDesign(a.id, { remove: ['login'] }, 'Harness löscht')
+    const r = changeDesign(a.id, { update: [{ id: 'login', x: 40, y: 50 }], baseVersion: base, amend: true }, 'Anordnung geändert').view
+    expect(r.manifest.boards.find((b) => b.id === 'login')).toMatchObject({ x: 40, y: 50 })
+    expect(readBoardHtml(a.id, 'login')).toContain('>Inhalt<')
+    expect(() => changeDesign(a.id, { update: [{ id: 'login', x: 1, y: 1 }], baseVersion: 999, amend: true }, 'Anordnung geändert')).toThrow(/inzwischen geändert/)
+  })
+
+  it('Board-HTML auf beiden Seiten geändert: zeichengenau zusammengeführt, Editor bekommt „rebased“; baseHtml danach', () => {
+    const a = make()
+    const two = (x: string, y: string) => `<!DOCTYPE html><html><body><h1>${x}</h1><p>${y}</p></body></html>`
+    changeDesign(a.id, { setHtml: [{ id: 'login', html: two('Titel', 'Text') }] }, 'Ausgang')
+    const base = readDesign(a.id).version
+    changeDesign(a.id, { setHtml: [{ id: 'login', html: two('Titel', 'Text von Bea') }] }, 'Bea')
+    const sent = two('Titel von Ali', 'Text')
+    const r = changeDesign(a.id, { setHtml: [{ id: 'login', html: sent }], baseVersion: base, amend: true }, 'Board „Login“ bearbeitet').view
+    expect(readBoardHtml(a.id, 'login')).toBe(two('Titel von Ali', 'Text von Bea'))
+    expect(r.merge).toMatchObject({ mergedHtml: ['login'], rebased: ['login'] })
+    // Weitergetippt, bevor neu geladen wurde: baseHtml = gesendeter Text → nichts verdoppelt, nichts zurückgedreht
+    const r2 = changeDesign(a.id, { setHtml: [{ id: 'login', html: two('Titel von Ali!', 'Text'), baseHtml: sent }], baseVersion: base, amend: true }, 'Board „Login“ bearbeitet').view
+    expect(readBoardHtml(a.id, 'login')).toBe(two('Titel von Ali!', 'Text von Bea'))
+    expect(r2.merge?.rebased).toEqual(['login'])
   })
 
   it('Editor-Skript: nur bei aktuellen Boards, Quelltext eingebettet und sicher maskiert', () => {

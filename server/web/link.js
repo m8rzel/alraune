@@ -2,6 +2,7 @@
 // Der Schlüssel steht nur im Fragment (#…) und verlässt den Browser nie. Inhalte werden ausschließlich per
 // textContent/createElement eingesetzt – nie als HTML (Markdown: markdown.js). Gebündelt von build.mjs nach web/dist/link.js.
 import { LinkPasswordError, isPasswordLink, openLink } from '../../packages/protocol/src/share.ts'
+import { appLink } from './app-link.js'
 import { parseMarkdown, toDom } from './markdown.js'
 
 const PRODUCT = 'Alraune'
@@ -55,7 +56,7 @@ function markdown(text) {
   return box
 }
 
-/** „In Alraune übernehmen“: unabhängige Kopie in der eigenen App (Adresse kopieren, dort einfügen) */
+/** „In Alraune übernehmen“: unabhängige Kopie in der eigenen App (direkt öffnen oder Adresse kopieren und dort einfügen) */
 function importBox(snap, withPassword) {
   const box = el('section', 'import')
   box.append(
@@ -64,9 +65,13 @@ function importBox(snap, withPassword) {
       'p',
       'meta',
       `Du kannst ${snap.copy ? 'diese Kopie' : 'diese Momentaufnahme'} als eigenes Projekt in ${PRODUCT} übernehmen – unabhängig vom Original, ohne Konto. ` +
-        `Adresse kopieren und in ${PRODUCT} unter „Mit mir geteilt“ → „Aus Link übernehmen“ einfügen${withPassword ? ' (dort wird auch das Passwort abgefragt)' : ''}.`,
+        `„In ${PRODUCT} öffnen“ füllt die Adresse dort vor, übernommen wird erst nach deiner Bestätigung. ` +
+        `Ohne installierte App: Adresse kopieren und in ${PRODUCT} unter „Mit mir geteilt“ → „Aus Link übernehmen“ einfügen${withPassword ? ' (dort wird auch das Passwort abgefragt)' : ''}.`,
     ),
   )
+  const open = el('a', 'button', `In ${PRODUCT} öffnen`)
+  open.href = appLink(location)
+  open.rel = 'noreferrer'
   const button = el('button', 'secondary', 'Adresse kopieren')
   button.type = 'button'
   button.addEventListener('click', async () => {
@@ -78,7 +83,9 @@ function importBox(snap, withPassword) {
     }
     setTimeout(() => (button.textContent = 'Adresse kopieren'), 2500)
   })
-  box.append(button)
+  const actions = el('div', 'actions')
+  actions.append(open, button)
+  box.append(actions)
   return box
 }
 

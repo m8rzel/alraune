@@ -77,6 +77,7 @@ export function registerSyncIpc(): void {
       }
     },
     emitStatus: () => emitUi({ type: 'sync.updated' }),
+    emitTransfers: () => emitUi({ type: 'sync.transfers' }),
     emitApplied: (projectId, threadIds, newProject) => {
       if (newProject) emitUi({ type: 'projects.changed' })
       emitUi({ type: 'project.updated', projectId })
@@ -144,7 +145,10 @@ export function registerSyncIpc(): void {
   handle('sync.removeDevice', async (id) => e.removeDevice(id))
   handle('sync.setProject', async (id, on) => e.setProject(id, on))
   handle('sync.now', async () => e.syncNow())
-  handle('sync.transfers', async () => e.transfers())
+  handle('sync.transfers', async (opts) => {
+    const o = opts && typeof opts === 'object' ? opts : {}
+    return e.transfers({ projectId: typeof o.projectId === 'string' ? o.projectId : undefined, recent: o.recent === true })
+  })
   handle('sync.cancelTransfer', async (id) => e.cancelTransfer(String(id)))
   handle('sync.retryTransfer', async (id) => {
     const ok = e.retryTransfer(String(id))

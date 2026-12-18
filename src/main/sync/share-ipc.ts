@@ -7,6 +7,7 @@ import { handle } from '../ipc/handle'
 import { BillingService } from './billing'
 import { blockedHarnesses } from './harness-policy'
 import type { SyncEngine } from './engine'
+import { takeIncomingLink } from '../app-link'
 import { importLink } from './link-import'
 import { LinkService } from './links'
 import { countLocalFiles } from './local-files'
@@ -44,6 +45,7 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('share.linkDelete', async (linkId) => links.remove(linkId))
   handle('share.linkSetExpiry', async (linkId, days) => links.setExpiry(linkId, days))
   // ohne Konto/Speicherort möglich: legt nur lokal ein Projekt an
+  handle('share.takeIncomingLink', async () => takeIncomingLink())
   handle('share.linkImport', async (url, password) => {
     if (typeof url !== 'string') throw new Error('Adresse fehlt')
     const r = await importLink(repo, getCtx().dataDir, url, typeof password === 'string' && password ? password : null)
@@ -78,6 +80,7 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('org.confirmRecovery', async (orgId, check, part) => orgs.confirmRecovery(orgId, check, part ?? undefined))
   handle('org.splitRecovery', async (orgId) => orgs.splitRecovery(orgId))
   handle('org.restoreRecovery', async (orgId, parts) => orgs.restoreRecovery(orgId, parts))
+  handle('org.restoreRecoveryWords', async (orgId, words) => orgs.restoreRecoveryWords(orgId, words))
   // Kit nur während des Einrichtens: part null = die 24 Wörter, sonst Teil 0–2
   handle('org.saveRecoveryPdf', async (orgId, part) => {
     const words = part === null ? orgs.recoveryWords(orgId) : orgs.recoveryPart(orgId, part)?.words

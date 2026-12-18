@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { deriveIdentity, endorseRecovery, publicIdentity } from '@protocol'
+import { deriveIdentity, endorseRecovery, entropyToWords, publicIdentity } from '@protocol'
 import { SyncEngine } from '../src/main/sync/engine'
 import { OrgService, RECOVERY_BAD_SIG, RECOVERY_REVOKED, RECOVERY_UNTRUSTED } from '../src/main/sync/orgs'
 import { ShareService } from '../src/main/sync/share'
@@ -138,6 +138,10 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     expect((await orgs.restoreRecovery(org.id, [input[2], input[0]])).words).toEqual(words)
     expect((await orgs.restoreRecovery(org.id, [input[1], input[2]])).words).toEqual(words)
     await expect(orgs.restoreRecovery(org.id, [input[0]])).rejects.toThrow(/mindestens 2/)
+    // Auch mit den 24 Wörtern am Stück (wer den Notfall-Zugang nicht aufgeteilt verwahrt hat)
+    expect((await orgs.restoreRecoveryWords(org.id, words.join(' '))).words).toEqual(words)
+    await expect(orgs.restoreRecoveryWords(org.id, input[0].words)).rejects.toThrow(/gehören nicht zum Notfall-Zugang/)
+    await expect(orgs.restoreRecoveryWords(org.id, words.slice(0, 23).join(' '))).rejects.toThrow(/Tippfehler/)
 
     // Teile einer anderen Einrichtung (hier: neu eingerichtet) passen nicht mehr
     await orgs.createRecovery(org.id)
@@ -162,6 +166,9 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     const parts = (await owner.orgs.splitRecovery(orgId)).parts
     await owner.orgs.confirmRecovery(orgId, { 2: parts[0].words[2], 7: parts[0].words[7], 11: parts[0].words[11] }, 0)
     await settle(owner, admin)
+    // Die Notfall-Identität ist Mitglied des Bereichs, erscheint aber nicht als Person im Teilen-Dialog
+    expect((await owner.share.members(owner.e.objectRow(p.id)!.space_id)).map((m) => m.account)).toContain(`org-recovery:${orgId}`)
+    expect((await owner.share.get(p.id)).members.map((m) => m.account)).not.toContain(`org-recovery:${orgId}`)
     // Sicherheitscode nie verglichen: der Admin wartet auf Schlüssel und sieht nichts
     expect((await owner.orgs.get(orgId)).members.find((m) => !m.self)?.awaitingKeys).toBe(true)
     expect(admin.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toBeUndefined()
@@ -198,6 +205,52 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
     expect(again.regained.spaces).toBe(2)
     const roles = await serverDb((db) => db.prepare("SELECT role FROM space_members WHERE space_id = ? AND account_id NOT LIKE 'org-recovery:%'").all(team.id))
     expect(roles).toEqual([{ role: 'owner' }])
+  })
+
+  it('Inhaber weg: Admin übernimmt mit den vollen 24 Wörtern; falsche Wörter geben keinen Zugriff', async () => {
+    const owner = await person('owner4', 'gruender@example.invalid')
+    const admin = await person('admin4', 'stellv@example.invalid')
+    const orgId = await orgWith(owner, 'Wortfirma', admin, 'stellv@example.invalid', 'admin')
+    const p = owner.d.repo.createProject({ name: 'Wortgeheimnis', path: join(root, 'owner4-projekt') })
+    const t = owner.d.repo.createThread({ projectId: p.id, title: 'Plan', harness: 'claude-code' })
+    owner.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'Nur mit 24 Wörtern' })
+    await owner.orgs.moveProject(p.id, orgId, null)
+    const { words } = await owner.orgs.createRecovery(orgId)
+    await owner.orgs.confirmRecovery(orgId, { 1: words[1], 8: words[8], 20: words[20] })
+    await settle(owner, admin)
+    expect(admin.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toBeUndefined()
+    owner.e.stop()
+
+    // Tippfehler (Prüfsumme) → abgelehnt
+    const typo = [...words]
+    typo[5] = typo[5] === 'abandon' ? 'ability' : 'abandon'
+    await expect(admin.orgs.restoreRecoveryWords(orgId, typo.join(' '))).rejects.toThrow(/Tippfehler/)
+    // Gültige 24 Wörter, aber andere (z. B. alte Abschrift) → abgelehnt, nichts übernommen
+    await expect(admin.orgs.restoreRecoveryWords(orgId, entropyToWords(randomBytes(32)))).rejects.toThrow(/gehören nicht zum Notfall-Zugang/)
+    // Zu wenige Wörter
+    await expect(admin.orgs.restoreRecoveryWords(orgId, words.slice(0, 23).join(' '))).rejects.toThrow(/Tippfehler/)
+    expect(admin.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toBeUndefined()
+    expect((await admin.orgs.get(orgId)).members.find((m) => m.self)?.awaitingKeys).toBe(true)
+
+    // Richtige Wörter, auch mit Großschreibung und zusätzlichen Leerzeichen
+    const r = await admin.orgs.restoreRecoveryWords(orgId, `  ${words.join('   ').toUpperCase()} `)
+    expect(r.words).toEqual(words)
+    expect(r.regained).toEqual({ spaces: 1, projects: 1 })
+    expect(admin.d.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(p.id)).toEqual({ name: 'Wortgeheimnis' })
+    expect(msgs(admin, p.id)).toContain('Nur mit 24 Wörtern')
+    const d = await admin.orgs.get(orgId)
+    expect(d.name).toBe('Wortfirma')
+    expect(d.members.find((m) => m.self)?.awaitingKeys).toBe(false)
+  })
+
+  it('24 Wörter: ein einfaches Mitglied darf den Notfall-Zugang nicht nutzen', async () => {
+    const owner = await person('owner5', 'leitung@example.invalid')
+    const member = await person('member5', 'mitglied@example.invalid')
+    const orgId = await orgWith(owner, 'Rollenfirma', member, 'mitglied@example.invalid', 'member')
+    const { words } = await owner.orgs.createRecovery(orgId)
+    await owner.orgs.confirmRecovery(orgId, { 0: words[0], 1: words[1], 2: words[2] })
+    await settle(owner, member)
+    await expect(member.orgs.restoreRecoveryWords(orgId, words.join(' '))).rejects.toThrow(/nur Besitzer und Admins/)
   })
 
   it('Server schiebt eine fremde Notfall-Identität unter: Admin-Gerät lehnt ab und gibt ihr keine Schlüssel', async () => {

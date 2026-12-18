@@ -277,6 +277,9 @@ export class SqlStore implements Store {
   usageBytes(accountId: string): Promise<number> {
     return usage(this.sql, accountId)
   }
+  usageDetail(accountId: string): Promise<{ logBytes: number; fileBytes: number }> {
+    return usageParts(this.sql, accountId)
+  }
   compactLog(
     objectId: string,
     deviceId: string | null,
@@ -817,6 +820,11 @@ const PAIRING_COLS: Record<PairingField, string> = { challenge: 'challenge', rev
 const PAIRING_BEFORE: Record<PairingField, PairingField | null> = { challenge: null, reveal: 'challenge', answer: 'reveal' }
 
 async function usage(sql: Sql, accountId: string): Promise<number> {
+  const u = await usageParts(sql, accountId)
+  return u.logBytes + u.fileBytes
+}
+
+async function usageParts(sql: Sql, accountId: string): Promise<{ logBytes: number; fileBytes: number }> {
   const r = await one<{ used: number | string | null }>(
     sql,
     `SELECT COALESCE(SUM(l.size), 0) AS used FROM log l
@@ -834,7 +842,7 @@ async function usage(sql: Sql, accountId: string): Promise<number> {
      WHERE m.account_id = ?`,
     [accountId],
   )
-  return Number(r?.used ?? 0) + Number(b?.used ?? 0)
+  return { logBytes: Number(r?.used ?? 0), fileBytes: Number(b?.used ?? 0) }
 }
 
 /** Speicher öffnen und Migrationen einspielen */

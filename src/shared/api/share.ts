@@ -96,14 +96,16 @@ export interface BillingInfo {
   status: 'active' | 'trialing' | 'past_due' | 'canceled' | 'none'
   renewsAt: string | null
   limits: PlanLimits
-  usage: { devices: number; storageBytes: number; links: number }
+  /** storageLogBytes/storageFileBytes: Aufteilung des Speichers (fehlt bei älteren Servern) */
+  usage: { devices: number; storageBytes: number; storageLogBytes?: number; storageFileBytes?: number; links: number }
   plans: { tier: Tier; name: string; priceMonthly: number | null; priceYearly: number | null; currency: string; limits: PlanLimits }[]
   /** 'mock' = Attrappe (Entwicklung), es fließt kein Geld */
   provider: 'mock' | 'stripe' | 'none'
 }
 
 export type OrgRole = 'owner' | 'admin' | 'member'
-export interface OrgSummary { id: string; name: string; role: OrgRole; tier: Tier; memberCount: number }
+/** locked: Schlüssel der Organisation fehlt noch (Name und Projekte erst nach der Freigabe durch einen Admin) */
+export interface OrgSummary { id: string; name: string; role: OrgRole; tier: Tier; memberCount: number; locked: boolean }
 export interface OrgPolicies {
   requireSafetyCode: boolean
   allowLinks: boolean
@@ -132,7 +134,8 @@ export interface OrgDetail extends OrgSummary {
   /** Projekte im Bereich der Organisation */
   projects: { id: string; name: string; teamId: string | null }[]
 }
-export interface IncomingInvite { id: string; orgName: string; role: OrgRole; invitedBy: string; expiresAt: string }
+/** orgName ist vor dem Annehmen null: der Name ist mit dem Schlüssel der Organisation verschlossen */
+export interface IncomingInvite { id: string; orgName: string | null; role: OrgRole; invitedBy: string; expiresAt: string }
 
 export interface ShareApi {
   // ---- Phase 2: Personen ----
@@ -168,6 +171,8 @@ export interface ShareApi {
   'share.linkSetExpiry': (linkId: string, expiresInDays: number | null) => ShareLink
   /** Link (auch fremder Server, ohne Konto) als eigenes, unabhängiges Projekt übernehmen; password bei Passwort-Links */
   'share.linkImport': (url: string, password?: string | null) => LinkImportResult
+  /** Über alraune://link/… angekommene Adresse (geprüft, https/http) einmal abholen; übernommen wird erst nach Bestätigung */
+  'share.takeIncomingLink': () => string | null
   // ---- Phase 3: Abo ----
   'billing.get': () => BillingInfo
   /** Öffnet die Zahlungsseite im Browser; bei der Attrappe gleich auf der lokalen Testseite */
@@ -202,4 +207,6 @@ export interface ShareApi {
   'org.saveRecoveryPdf': (orgId: string, part: number | null) => boolean
   /** Aus mindestens 2 Teilen den Notfall-Zugang zusammensetzen (geprüft gegen die hinterlegte Notfall-Identität) und den Zugriff auf die Bereiche der Organisation übernehmen */
   'org.restoreRecovery': (orgId: string, parts: { tag: number; words: string }[]) => { words: string[]; regained: { spaces: number; projects: number } }
+  /** Wie org.restoreRecovery, aber mit den 24 Notfall-Wörtern am Stück (Notfall-Zugang nicht aufgeteilt verwahrt) */
+  'org.restoreRecoveryWords': (orgId: string, words: string) => { words: string[]; regained: { spaces: number; projects: number } }
 }

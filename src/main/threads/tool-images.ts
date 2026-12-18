@@ -1,7 +1,7 @@
 // Bilder aus Werkzeug-Ergebnissen (z. B. Screenshot-Werkzeug eines MCP-Servers): als Datei im Datenordner des Threads
 // ablegen und wie Ergebnis-Dateien im Verlauf zeigen. In die DB-Nachricht kommt nur der Pfad, nie das Base64.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ResultFile } from '@shared/result-files'
 import type { ToolImage } from '../harness/types'
@@ -49,6 +49,31 @@ const safePart = (s: string, max = 64) => s.replace(/[^A-Za-z0-9_-]/g, '').slice
 /** Ablage: <Datenordner>/tool-images/<Projekt>/<Thread> (nur [A-Za-z0-9_-] aus den IDs) */
 export function toolImagesDir(dataDir: string, projectId: string, threadId: string): string {
   return join(dataDir, 'tool-images', safePart(projectId), safePart(threadId))
+}
+
+/**
+ * Beim Löschen eines Projekts: Bilder seiner Threads entfernen. Gesucht wird je Thread-ID unter allen Projektordnern,
+ * weil ein verschobener Thread (projects/move-thread) seine Bilder im Ordner des alten Projekts behält. Ordner anderer
+ * Threads bleiben unangetastet; der Projektordner verschwindet nur, wenn er danach leer ist. Liefert die Zahl der
+ * entfernten Thread-Ordner.
+ */
+export function removeToolImages(dataDir: string, projectId: string, threadIds: readonly string[]): number {
+  const base = join(dataDir, 'tool-images')
+  if (!existsSync(base)) return 0
+  const wanted = new Set(threadIds.map((id) => safePart(id)))
+  let removed = 0
+  for (const project of readdirSync(base, { withFileTypes: true })) {
+    if (!project.isDirectory()) continue
+    for (const thread of readdirSync(join(base, project.name), { withFileTypes: true })) {
+      if (!wanted.has(thread.name)) continue
+      // rmSync folgt keinem Symlink: ein Link würde nur selbst entfernt
+      rmSync(join(base, project.name, thread.name), { recursive: true, force: true })
+      removed++
+    }
+  }
+  const own = join(base, safePart(projectId))
+  if (existsSync(own) && readdirSync(own).length === 0) rmdirSync(own)
+  return removed
 }
 
 /**

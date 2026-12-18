@@ -4,11 +4,12 @@
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
-import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID, NOTE_COLORS, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView } from '@shared/api/hub'
+import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID, NOTE_COLORS, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView, type DesignMergeInfo } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { FRAME_DEFAULT, whiteboardHtml } from '@shared/whiteboard'
 import { READ_MAX_ITEMS, whiteboardReadText } from '@shared/whiteboard-ops'
 import { getCtx, getRepo } from '../context'
+import { mergeDesign, mergeText, type DesignContent, type DesignItem, type MergeConflict } from '../sync/collab-model'
 import { renameArtifact } from './library-browse'
 import { buildZip } from './zip'
 import { MD_BLOCK_ANCHOR, PDF_PAGE_ANCHOR, addComment, addPageComment, addVersionRow, listComments, listVersions, resendComment, sendDrafts, DESIGN_FILE, designDirOf, ensureVersions, getVersionPath, notifyArtifact } from './library'
@@ -248,7 +249,7 @@ function requireDesign(artifactId: string, version?: number): { a: Artifact; dir
 export function readDesign(artifactId: string, version?: number): DesignView {
   const { a, dir, version: v } = requireDesign(artifactId, version)
   const manifest = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
-  return { artifactId: a.id, title: a.title, version: v, current: v === a.version, manifest }
+  return { artifactId: a.id, title: a.title, version: v, current: v === a.version, manifest, projectId: a.projectId }
 }
 
 export function readBoardHtml(artifactId: string, boardId: string, version?: number): string {
@@ -315,16 +316,10 @@ export function convertToDesign(artifactId: string, author: string | null = null
 export function changeDesign(artifactId: string, change: DesignChange, note?: string, author: string | null = null): { view: DesignView; added: string[] } {
   const { a, dir } = requireDesign(artifactId)
   ensureVersions(a)
-  if (change.setHtml?.length && change.baseVersion !== undefined && change.baseVersion !== a.version)
-    throw new Error(`Das Design wurde inzwischen geändert (jetzt Version ${a.version}) – bitte neu laden, damit nichts überschrieben wird`)
-  // Notizen ersetzen immer alle: nur, wenn sie seit dem Stand des Aufrufers niemand anders geändert hat
-  if (change.notes !== undefined && change.baseVersion !== undefined && change.baseVersion !== a.version) {
-    const now = JSON.stringify(parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8')).notes ?? [])
-    const baseDir = designDirOf('html', getVersionPath(a.id, change.baseVersion))
-    const then = baseDir ? JSON.stringify(parseManifest(readFileSync(join(baseDir, DESIGN_FILE), 'utf8')).notes ?? []) : null
-    if (now !== then) throw new Error(`Die Notizen wurden inzwischen geändert (jetzt Version ${a.version}) – bitte neu laden, damit nichts überschrieben wird`)
-  }
-  const m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
+  let m = parseManifest(readFileSync(join(dir, DESIGN_FILE), 'utf8'))
+  // Board-Editor mit dem Text, von dem seine Fassung ausging: direkt gegen den jetzigen Stand zusammenführen
+  const textMerge = rebaseBoardHtml(change, dir, m, a.version)
+  change = textMerge.change
   // Nur die Darstellung (Leinwand/Folien): Ansichts-Einstellung, keine inhaltliche Änderung – keine neue Version
   if (isViewOnly(change)) {
     const mode = cleanMode(change.mode)
@@ -339,15 +334,153 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
     }
     return { view: readDesign(a.id), added: [] }
   }
+  let html = readBoards(dir, m)
+  let added: string[]
+  let merge: DesignMergeInfo | undefined = textMerge.info
+  // Auf einem überholten Stand bearbeitet (z. B. gemeinsam, eine Harness): eigene Änderung auf den Stand von damals
+  // anwenden und mit dem jetzigen dreifach zusammenführen – gleiche Regeln wie im Abgleich (Yjs), nichts geht verloren
+  const stale = change.baseVersion !== undefined && change.baseVersion !== a.version
+  const baseDir = stale ? versionDir(a.id, change.baseVersion!) : null
+  // Ohne lesbaren Stand von damals lässt sich nicht zusammenführen – lieber ablehnen als still überschreiben
+  if (stale && !baseDir) throw new Error(`Das Design wurde inzwischen geändert (jetzt v${a.version}) – bitte neu laden`)
+  if (baseDir) {
+    const baseM = parseManifest(readFileSync(join(baseDir, DESIGN_FILE), 'utf8'))
+    const baseHtml = readBoards(baseDir, baseM)
+    const mineM: DesignManifest = structuredClone(baseM)
+    const mineHtml = new Map(baseHtml)
+    added = applyChange(mineM, mineHtml, change, new Set([...baseM.boards, ...m.boards].map((b) => b.id)))
+    const r = mergeDesign(toContent(baseM, baseHtml), toContent(mineM, mineHtml), toContent(m, html))
+    const theirsHtml = html
+    m = fromContent(r.merged, m)
+    // Löschen gegen Ändern: das Board bleibt (Y.Map-Regel), sein HTML aber hat nur eine Seite gelöscht – dann den Text
+    // der Seite nehmen, die es behalten hat, statt das Board leer zu schreiben
+    html = new Map(m.boards.map((b) => [b.id, r.merged.html[b.id] ?? mineHtml.get(b.id) ?? theirsHtml.get(b.id) ?? baseHtml.get(b.id) ?? '']))
+    checkBoards(m)
+    const labelOf = (c: MergeConflict): string => {
+      if (c.kind === 'title') return 'Titel'
+      if (c.kind === 'mode') return 'Darstellung'
+      if (c.kind === 'board') return `Board „${[...m.boards, ...baseM.boards].find((b) => b.id === c.id)?.name ?? c.id}“`
+      return noteLabel([...(m.notes ?? []), ...(mineM.notes ?? []), ...(baseM.notes ?? [])].find((n) => n.id === c.id), c.id)
+    }
+    merge = {
+      from: change.baseVersion!,
+      conflicts: r.conflicts.map((c) => ({ kind: c.kind, id: c.id, label: labelOf(c), kept: c.kept })),
+      mergedHtml: r.mergedHtml,
+      rebased: (change.setHtml ?? []).filter((s) => html.get(s.id) !== s.html).map((s) => s.id)
+    }
+  } else {
+    added = applyChange(m, html, change, new Set(m.boards.map((b) => b.id)))
+  }
+  const amend = canAmend(a, change, note)
+  const next = amend ? a.version : a.version + 1
+  const rel = join(a.projectId, a.id, `v${next}`)
+  const target = join(artifactsRoot(), rel)
+  // Erst vollständig daneben schreiben, dann umbenennen: kein halber Versionsordner nach einem Abbruch
+  const staged = `${target}.neu-${process.pid}-${Date.now()}`
+  // Vorhandenes Ziel (Anhängen an die eigene Version, oder Rest eines abgebrochenen Laufs) erst beiseite, dann tauschen
+  const old = `${target}.alt-${process.pid}-${Date.now()}`
+  let moved = false
+  try {
+    writeDesignDir(staged, m, html)
+    if (existsSync(target)) {
+      renameSync(target, old)
+      moved = true
+    }
+    renameSync(staged, target)
+  } catch (e) {
+    rmSync(staged, { recursive: true, force: true })
+    if (moved && !existsSync(target)) renameSync(old, target)
+    throw e
+  }
+  if (moved) rmSync(old, { recursive: true, force: true })
+  if (!amend)
+    getRepo().db.transaction(() => {
+      addVersionRow(a.id, next, 'html', join(rel, 'index.html'), note?.trim() || null, author)
+      getRepo().addEvent('artifact.version', { artifactId: a.id, version: next }, a.projectId, a.threadId)
+    })()
+  if (change.title !== undefined && m.title !== a.title) renameArtifact(a.id, m.title)
+  notifyArtifact(a)
+  return { view: merge ? { ...readDesign(a.id), merge } : readDesign(a.id), added }
+}
+
+function readBoards(dir: string, m: DesignManifest): Map<string, string> {
   const html = new Map<string, string>()
   for (const b of m.boards) html.set(b.id, readFileSync(join(dir, 'boards', `${b.id}.html`), 'utf8'))
+  return html
+}
+
+/** Ordner einer früheren Version (null: gibt es nicht oder war kein Design, z. B. vor dem Umwandeln eines Entwurfs) */
+function versionDir(artifactId: string, version: number): string | null {
+  try {
+    return designDirOf('html', getVersionPath(artifactId, version))
+  } catch {
+    return null
+  }
+}
+
+function checkBoards(m: DesignManifest): void {
+  if (m.boards.length > MAX_BOARDS) throw new Error(`Höchstens ${MAX_BOARDS} Boards`)
+  if (!m.boards.length && m.mode !== 'whiteboard') throw new Error('Ein Design braucht mindestens ein Board')
+}
+
+function toContent(m: DesignManifest, html: Map<string, string>): DesignContent {
+  return {
+    kind: 'design',
+    title: m.title,
+    mode: m.mode ?? null,
+    boards: m.boards as unknown as DesignItem[],
+    notes: (m.notes ?? []) as unknown as DesignItem[],
+    html: Object.fromEntries(html)
+  }
+}
+
+/** Zusammengeführter Stand → Manifest, mit denselben Prüfungen wie beim Lesen (fallback: Titel, falls leer) */
+function fromContent(c: DesignContent, fallback: DesignManifest): DesignManifest {
+  return parseManifest(JSON.stringify({ format: 'leitstand-design', version: 1, title: c.title || fallback.title, mode: c.mode ?? undefined, boards: c.boards, notes: c.notes }))
+}
+
+const NOTE_KIND_LABEL: Record<DesignNote['kind'], string> = { note: 'Notiz', heading: 'Überschrift', shape: 'Form', drawing: 'Zeichnung', frame: 'Bereich', connector: 'Verbinder' }
+
+function noteLabel(n: DesignNote | undefined, id: string): string {
+  if (!n) return `Element ${id}`
+  const text = n.text.replace(/\s+/g, ' ').trim()
+  return text ? `${NOTE_KIND_LABEL[n.kind] ?? 'Element'} „${text.length > 40 ? `${text.slice(0, 39)}…` : text}“` : (NOTE_KIND_LABEL[n.kind] ?? 'Element')
+}
+
+/**
+ * setHtml mit baseHtml (Text, von dem der Board-Editor ausging – nach einem schon zusammengeführten Speichern): je Board
+ * dreifach gegen den jetzigen Stand zusammenführen und als Änderung auf dem jetzigen Stand weitergeben. Nur, wenn die
+ * Änderung sonst nichts enthält; sonst gilt baseVersion wie üblich.
+ */
+function rebaseBoardHtml(change: DesignChange, dir: string, m: DesignManifest, version: number): { change: DesignChange; info?: DesignMergeInfo } {
+  if (!change.setHtml?.some((s) => typeof s.baseHtml === 'string')) return { change }
+  const strip = change.setHtml.map(({ id, html }) => ({ id, html }))
+  const only = Object.keys(change).every((k) => (change as Record<string, unknown>)[k] === undefined || k === 'setHtml' || k === 'baseVersion' || k === 'amend')
+  if (!only) return { change: { ...change, setHtml: strip } }
+  const mergedHtml: string[] = []
+  const rebased: string[] = []
+  const setHtml = change.setHtml.map((s) => {
+    if (typeof s.baseHtml !== 'string' || !m.boards.some((b) => b.id === s.id)) return { id: s.id, html: s.html }
+    const cur = readFileSync(join(dir, 'boards', `${s.id}.html`), 'utf8')
+    const html = mergeText(s.baseHtml, s.html, cur)
+    if (cur !== s.baseHtml && s.html !== s.baseHtml && cur !== s.html) mergedHtml.push(s.id)
+    if (html !== s.html) rebased.push(s.id)
+    return { id: s.id, html }
+  })
+  return {
+    change: { ...change, setHtml, baseVersion: version },
+    info: rebased.length || mergedHtml.length ? { from: change.baseVersion ?? version, conflicts: [], mergedHtml, rebased } : undefined
+  }
+}
+
+/** Änderung auf ein Manifest samt Board-HTML anwenden (verändert beides); liefert die IDs neuer Boards */
+function applyChange(m: DesignManifest, html: Map<string, string>, change: DesignChange, taken: Set<string>): string[] {
   const byId = (id: string) => {
     const b = m.boards.find((x) => x.id === id)
     if (!b) throw new Error(`Board „${id}“ gibt es nicht (vorhanden: ${m.boards.map((x) => x.id).join(', ') || 'keine'})`)
     return b
   }
   const added: string[] = []
-  const taken = new Set(m.boards.map((b) => b.id))
 
   for (const s of change.setHtml ?? []) html.set(byId(s.id).id, checkHtml(s.html))
   for (const u of change.update ?? []) {
@@ -424,40 +557,10 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
     m.boards = [...first, ...m.boards.filter((b) => !first.includes(b))]
   }
   if (change.title !== undefined) m.title = cleanName(change.title, 'Titel')
-  if (m.boards.length > MAX_BOARDS) throw new Error(`Höchstens ${MAX_BOARDS} Boards`)
-  if (!m.boards.length && m.mode !== 'whiteboard') throw new Error('Ein Design braucht mindestens ein Board')
-
-  const amend = canAmend(a, change, note)
-  const next = amend ? a.version : a.version + 1
-  const rel = join(a.projectId, a.id, `v${next}`)
-  const target = join(artifactsRoot(), rel)
-  // Erst vollständig daneben schreiben, dann umbenennen: kein halber Versionsordner nach einem Abbruch
-  const staged = `${target}.neu-${process.pid}-${Date.now()}`
-  // Vorhandenes Ziel (Anhängen an die eigene Version, oder Rest eines abgebrochenen Laufs) erst beiseite, dann tauschen
-  const old = `${target}.alt-${process.pid}-${Date.now()}`
-  let moved = false
-  try {
-    writeDesignDir(staged, m, html)
-    if (existsSync(target)) {
-      renameSync(target, old)
-      moved = true
-    }
-    renameSync(staged, target)
-  } catch (e) {
-    rmSync(staged, { recursive: true, force: true })
-    if (moved && !existsSync(target)) renameSync(old, target)
-    throw e
-  }
-  if (moved) rmSync(old, { recursive: true, force: true })
-  if (!amend)
-    getRepo().db.transaction(() => {
-      addVersionRow(a.id, next, 'html', join(rel, 'index.html'), note?.trim() || null, author)
-      getRepo().addEvent('artifact.version', { artifactId: a.id, version: next }, a.projectId, a.threadId)
-    })()
-  if (change.title !== undefined && m.title !== a.title) renameArtifact(a.id, m.title)
-  notifyArtifact(a)
-  return { view: readDesign(a.id), added }
+  checkBoards(m)
+  return added
 }
+
 
 /** Änderung, die nur die Darstellung umstellt (sonst nichts, außer den Angaben zum Stand). */
 export function isViewOnly(change: DesignChange): boolean {
@@ -735,6 +838,7 @@ function draftView(a: Artifact, version: number): DesignView {
     title: a.title,
     version,
     current: version === a.version,
+    projectId: a.projectId,
     draft: true,
     manifest: { format: 'leitstand-design', version: 1, title: a.title, boards: [{ id: DRAFT_BOARD_ID, name: 'Seite', group: null, width: 1440, height: 1024, fill: true }] }
   }

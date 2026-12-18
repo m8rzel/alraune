@@ -70,6 +70,8 @@ async function sha256File(path: string): Promise<string> {
 }
 
 const nowIso = (): string => new Date().toISOString()
+/** So lange bleibt eine fertige Übertragung in der Übersicht stehen */
+const RECENT_MS = 10 * 60_000
 class Cancelled extends Error {}
 
 export interface FileSyncDeps {
@@ -166,6 +168,7 @@ export class FileSync {
           } finally {
             this.aborts.delete(row.blob_id)
             this.progress.delete(row.blob_id)
+            this.deps.emit()
           }
         }
         refs.push({ b: row.blob_id, k: row.file_key, n: row.name, s: row.size, h: row.sha256, p: row.part_size })
@@ -214,6 +217,7 @@ export class FileSync {
     const api = this.deps.api()
     const ctl = new AbortController()
     this.aborts.set(row.blob_id, ctl)
+    this.deps.emit()
     const st = await stat(row.path).catch(() => null)
     if (!st?.isFile() || st.size !== row.size) throw new Error('Datei fehlt oder hat sich geändert')
     const cipherSize = row.size + row.parts * PART_OVERHEAD
@@ -290,6 +294,7 @@ export class FileSync {
         } finally {
           this.aborts.delete(row.blob_id)
           this.progress.delete(row.blob_id)
+          this.deps.emit()
         }
         local.push({ b: ref.b, path: row.path, name: ref.n })
         added = true
@@ -337,6 +342,7 @@ export class FileSync {
     const api = this.deps.api()
     const ctl = new AbortController()
     this.aborts.set(row.blob_id, ctl)
+    this.deps.emit()
     const info = await api.req<BlobWire>('GET', `/v1/blobs/${row.blob_id}`)
     // Ankündigung beim Server muss zum (verschlossenen) Verweis passen
     if (!info.complete) throw new SyncHttpError('Datei wird noch hochgeladen', 409)
@@ -380,9 +386,16 @@ export class FileSync {
 
   // ---------- Fortschritt, Abbruch, Wiederholen ----------
 
-  /** Laufende, wartende, abgebrochene und fehlgeschlagene Übertragungen (erledigte nicht) */
-  list(): SyncTransfer[] {
-    const rows = this.db.prepare("SELECT * FROM sync_files WHERE state <> 'done' ORDER BY updated_at DESC LIMIT 200").all() as FileRow[]
+  /**
+   * Übertragungen für die Oberfläche. Standard: laufende, wartende, abgebrochene und fehlgeschlagene. recent: dazu die in
+   * den letzten zehn Minuten fertig gewordenen (Übersicht). projectId: alle Zeilen dieses Projekts, auch erledigte – daran
+   * erkennt der Verlauf, welche Anhänge schon da sind und welche noch geholt werden.
+   */
+  list(opts: { projectId?: string; recent?: boolean } = {}): SyncTransfer[] {
+    const since = opts.recent ? new Date(Date.now() - RECENT_MS).toISOString() : '9999'
+    const rows = opts.projectId
+      ? (this.db.prepare('SELECT * FROM sync_files WHERE project_id = ? ORDER BY updated_at DESC LIMIT 1000').all(opts.projectId) as FileRow[])
+      : (this.db.prepare("SELECT * FROM sync_files WHERE state <> 'done' OR updated_at >= ? ORDER BY updated_at DESC LIMIT 200").all(since) as FileRow[])
     return rows.map((r) => ({
       id: r.blob_id,
       direction: r.direction,
@@ -390,9 +403,10 @@ export class FileSync {
       messageId: r.message_id,
       name: r.name,
       size: r.size,
-      done: this.progress.get(r.blob_id) ?? Math.min(r.size, r.done_parts * r.part_size),
-      state: r.state === 'pending' && this.aborts.has(r.blob_id) ? 'running' : (r.state as Exclude<FileRow['state'], 'done'>),
-      error: r.error
+      done: r.state === 'done' ? r.size : (this.progress.get(r.blob_id) ?? Math.min(r.size, r.done_parts * r.part_size)),
+      state: r.state === 'pending' && this.aborts.has(r.blob_id) ? 'running' : r.state,
+      error: r.error,
+      updatedAt: r.updated_at
     }))
   }
 

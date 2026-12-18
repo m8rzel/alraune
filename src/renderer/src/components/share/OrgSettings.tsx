@@ -1,13 +1,13 @@
 // Einstellungen → Organisation: eingehende Einladungen, anlegen, Name, Mitglieder (Rollen, Sicherheitscodes,
 // „wartet auf Schlüssel“), einladen/zurückziehen, Teams, Projekte (zurück in privat), Richtlinien, Notfall-Zugang (24 Wörter), verlassen.
 import { useState } from 'react'
-import { Building2, FileDown, FolderLock, KeyRound, LogOut, Mail, Plus, Puzzle, Trash2, Users } from 'lucide-react'
+import { Building2, FileDown, FolderLock, Hourglass, KeyRound, LogOut, Mail, Plus, Puzzle, Trash2, Users } from 'lucide-react'
 import type { IncomingInvite, OrgDetail, OrgMember, OrgPolicies, OrgRecoveryPart, OrgRole } from '@shared/api/share'
 import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
 import { friendlyError, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
-import { Checkbox, Select, confirmDialog } from '../controls'
+import { Checkbox, Radio, RadioGroup, Select, confirmDialog } from '../controls'
 import { MenuButton, type MenuEntry } from '../Menu'
 import { Button, IconButton, Spinner, Switch, inputCls } from '../ui'
 import { WordCheck, WordGrid, WordsInput, cleanWords, wordsReady } from '../sync/RecoveryWords'
@@ -78,10 +78,11 @@ function IncomingRow({ inv, onAccepted }: { inv: IncomingInvite; onAccepted: (or
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[14px]">
           <Mail size={13} className="mr-1.5 inline text-muted" />
-          {inv.orgName}
+          {inv.orgName ?? `Einladung von ${inv.invitedBy}`}
         </span>
-        <span className="text-[12.5px] text-muted">
-          {inv.invitedBy} lädt dich als „{ORG_ROLE_LABELS[inv.role]}“ ein · gültig bis {dateText(inv.expiresAt)}
+        <span className="text-[12.5px] leading-snug text-muted">
+          {inv.orgName ? `${inv.invitedBy} lädt dich als „${ORG_ROLE_LABELS[inv.role]}“ ein` : `in eine Organisation, als „${ORG_ROLE_LABELS[inv.role]}“. Den Namen siehst du nach dem Annehmen`} · gültig bis{' '}
+          {dateText(inv.expiresAt)}
         </span>
       </span>
       <Button
@@ -94,7 +95,8 @@ function IncomingRow({ inv, onAccepted }: { inv: IncomingInvite; onAccepted: (or
           const r = await call('org.accept', inv.id)
           setBusy(false)
           if (r) {
-            toast.success(`Du bist jetzt in „${r.name}“`)
+            // Meist fehlt der Schlüssel noch: erst nach dem Code-Vergleich gibt ein Admin ihn frei
+            toast.success(r.locked ? `Einladung angenommen. Sobald ${inv.invitedBy} deinen Sicherheitscode bestätigt hat, siehst du Name und Projekte.` : `Du bist jetzt in „${r.name}“`)
             onAccepted(r.id)
           }
         }}
@@ -147,6 +149,7 @@ function OrgDetailView({ orgId, onLeft }: { orgId: string; onLeft: () => void })
       <SettingsRow label="Name" hint={`Deine Rolle: ${ORG_ROLE_LABELS[o.role]}`}>
         {admin ? <OrgName o={o} onChanged={changed} /> : <span className="text-[14px]">{o.name}</span>}
       </SettingsRow>
+      {o.locked && <WaitingForKeys o={o} />}
       <SettingsRow label="Mitglieder" hint={o.seats.limit === null ? `${o.seats.used} ${o.seats.used === 1 ? 'Platz' : 'Plätze'} belegt` : `${o.seats.used} von ${o.seats.limit} Plätzen belegt`}>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col">
@@ -191,6 +194,25 @@ function OrgDetailView({ orgId, onLeft }: { orgId: string; onLeft: () => void })
         </Button>
       </SettingsRow>
     </>
+  )
+}
+
+/** Beigetreten, aber noch ohne Schlüssel: was jetzt zu tun ist */
+function WaitingForKeys({ o }: { o: OrgDetail }) {
+  const approver = o.members.find((m) => !m.self && !m.awaitingKeys && isOrgAdmin(m.role))
+  return (
+    <SettingsRow label="Zugriff">
+      <div className="flex flex-col gap-1.5 rounded-xl border border-line2 bg-raised p-3.5 text-[13px] leading-relaxed text-text2">
+        <span className="flex items-center gap-2 text-[14px] font-medium text-ink">
+          <Hourglass size={14} className="text-warn" /> Noch kein Zugriff
+        </span>
+        <span>
+          Du bist beigetreten. Damit niemand sich als du ausgeben kann, vergleicht {approver ? approver.email : 'ein Admin'} mit dir den Sicherheitscode – am besten am Telefon. Unten bei{' '}
+          {approver ? approver.email : 'den Mitgliedern'} auf „Code nicht verglichen“ klicken, dann zeigt die App ihn.
+        </span>
+        <span>Sobald der Code dort bestätigt ist, erscheinen Name und Projekte der Organisation hier von selbst.</span>
+      </div>
+    </SettingsRow>
   )
 }
 
@@ -362,8 +384,11 @@ function Invites({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
           <span className="text-[12.5px] font-medium text-muted">Offene Einladungen</span>
           {o.invites.map((inv) => (
             <div key={inv.id} className="flex items-center gap-2 border-b border-line-soft py-1.5 last:border-0">
-              <span className="min-w-0 flex-1 truncate text-[13.5px]">
-                {inv.email} <span className="text-[12px] text-muted">· {ORG_ROLE_LABELS[inv.role]} · bis {dateText(inv.expiresAt)}</span>
+              <span className="flex min-w-0 flex-1 flex-col text-[13.5px]">
+                <span className="truncate">{inv.email}</span>
+                <span className="text-[12px] text-muted">
+                  {ORG_ROLE_LABELS[inv.role]} · noch nicht angenommen · gültig bis {dateText(inv.expiresAt)}
+                </span>
               </span>
               <Button size="sm" variant="ghost" onClick={async () => (await call('org.cancelInvite', o.id, inv.id)) && onChanged()}>
                 Zurückziehen
@@ -569,7 +594,7 @@ function Recovery({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
           </Button>
           {o.hasRecovery && (
             <Button size="sm" variant="ghost" onClick={() => setView({ kind: 'restore' })}>
-              <Puzzle size={13} /> Aus Teilen wiederherstellen
+              <Puzzle size={13} /> Zugriff wiederherstellen
             </Button>
           )}
         </div>
@@ -611,16 +636,16 @@ function Recovery({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
         <span className="text-[13.5px] font-medium text-ok">Zugriff wiederhergestellt.</span>
         <ul className="list-disc pl-5 text-[13px] leading-relaxed text-text2">
           <li>
-            Dein Konto hat wieder die Schlüssel für {view.regained.spaces === 1 ? 'einen Bereich' : `${view.regained.spaces} Bereiche`} der Organisation
-            {view.regained.projects > 0 ? ` – ${view.regained.projects === 1 ? 'ein Projekt ist' : `${view.regained.projects} Projekte sind`} wieder lesbar und werden abgeglichen.` : '.'}
+            Dein Konto hat wieder die Schlüssel der Organisation{view.regained.spaces > 1 ? ` (samt ${view.regained.spaces - 1} ${view.regained.spaces === 2 ? 'Team' : 'Teams'})` : ''}.
+            {view.regained.projects === 1 ? ' Ein Projekt ist wieder lesbar und wird abgeglichen.' : view.regained.projects > 1 ? ` ${view.regained.projects} Projekte sind wieder lesbar und werden abgeglichen.` : ''}
           </li>
           <li>Wartende Mitglieder bekommen ihre Schlüssel jetzt von diesem Gerät (bei bestätigtem Sicherheitscode).</li>
           <li>Du kannst wieder Mitglieder entfernen, Teams anlegen und Schlüssel wechseln.</li>
         </ul>
-        <span className="text-[13px] text-text2">Zur Kontrolle die 24 Notfall-Wörter, aus den Teilen zusammengesetzt:</span>
+        <span className="text-[13px] text-text2">Zur Kontrolle die 24 Notfall-Wörter (bei Teilen daraus zusammengesetzt):</span>
         <WordGrid words={view.words} />
         <p className="rounded-lg bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-text2">
-          Die Wörter werden nirgends gespeichert. Wer sie hat, kommt an alle Projekte der Organisation. Waren Teile in falschen Händen, richte der Besitzer den Notfall-Zugang neu ein.
+          Die Wörter werden nirgends gespeichert. Wer sie hat, kommt an alle Projekte der Organisation. Waren Wörter oder Teile in falschen Händen, richte der Besitzer den Notfall-Zugang neu ein.
         </p>
         <Button className="self-start" onClick={() => setView({ kind: 'idle' })}>
           Fertig
@@ -687,42 +712,65 @@ function Recovery({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
 
 function RestoreFromParts({ o, onDone, onBack }: { o: OrgDetail; onDone: (r: { words: string[]; regained: { spaces: number; projects: number } }) => void; onBack: () => void }) {
   const call = useShareAct()
+  const [mode, setMode] = useState<'parts' | 'words'>('parts')
   const [parts, setParts] = useState([
     { tag: '', words: '' },
     { tag: '', words: '' }
   ])
+  const [whole, setWhole] = useState('')
   const [busy, setBusy] = useState(false)
   const set = (i: number, p: Partial<{ tag: string; words: string }>) => setParts(parts.map((x, j) => (j === i ? { ...x, ...p } : x)))
-  const ready = parts.every((p) => /^\d{1,3}$/.test(p.tag.trim()) && wordsReady(p.words))
+  const ready = mode === 'words' ? wordsReady(whole) : parts.every((p) => /^\d{1,3}$/.test(p.tag.trim()) && wordsReady(p.words))
   return (
     <form
       className="flex flex-col gap-3"
       onSubmit={async (e) => {
         e.preventDefault()
         setBusy(true)
-        const r = await call('org.restoreRecovery', o.id, parts.map((p) => ({ tag: Number(p.tag.trim()), words: cleanWords(p.words) })))
+        const r =
+          mode === 'words'
+            ? await call('org.restoreRecoveryWords', o.id, cleanWords(whole))
+            : await call('org.restoreRecovery', o.id, parts.map((p) => ({ tag: Number(p.tag.trim()), words: cleanWords(p.words) })))
         setBusy(false)
         if (r) {
           setParts(parts.map(() => ({ tag: '', words: '' })))
+          setWhole('')
           onDone(r)
         }
       }}
     >
       <span className="text-[13.5px] leading-relaxed text-text2">
-        Trag zwei beliebige der {PART_COUNT} Teile ein – je Kennziffer und 24 Wörter. Danach hat dein Konto wieder die Schlüssel der Organisation, auch wenn kein anderes Admin-Gerät mehr da ist.
+        Danach hat dein Konto wieder die Schlüssel der Organisation, auch wenn kein anderes Admin-Gerät mehr da ist. Was liegt dir vor?
       </span>
-      {parts.map((p, i) => (
-        <div key={i} className="flex flex-col gap-2 rounded-xl border border-line2 p-3">
-          <label className="flex items-center gap-2 text-[13px]">
-            <span className="whitespace-nowrap font-medium">Teil {i + 1} · Kennziffer</span>
-            <input className={cx(inputCls, 'w-[90px] font-mono')} inputMode="numeric" value={p.tag} onChange={(e) => set(i, { tag: e.target.value })} aria-label={`Kennziffer von Teil ${i + 1}`} autoComplete="off" />
+      <RadioGroup label="Art des Notfall-Zugangs" className="flex flex-col gap-1.5">
+        {(
+          [
+            ['parts', `Zwei der ${PART_COUNT} Teile (je Kennziffer und 24 Wörter)`],
+            ['words', 'Die 24 Notfall-Wörter am Stück (nicht aufgeteilt)']
+          ] as const
+        ).map(([id, label]) => (
+          <label key={id} className="flex cursor-pointer items-center gap-2 text-[13.5px]">
+            <Radio checked={mode === id} onSelect={() => setMode(id)} label={label} />
+            {label}
           </label>
-          <WordsInput value={p.words} onChange={(words) => set(i, { words })} label={`Wörter von Teil ${i + 1}`} />
-        </div>
-      ))}
+        ))}
+      </RadioGroup>
+      {mode === 'words' ? (
+        <WordsInput value={whole} onChange={setWhole} label="Die 24 Notfall-Wörter" />
+      ) : (
+        parts.map((p, i) => (
+          <div key={i} className="flex flex-col gap-2 rounded-xl border border-line2 p-3">
+            <label className="flex items-center gap-2 text-[13px]">
+              <span className="whitespace-nowrap font-medium">Teil {i + 1} · Kennziffer</span>
+              <input className={cx(inputCls, 'w-[90px] font-mono')} inputMode="numeric" value={p.tag} onChange={(e) => set(i, { tag: e.target.value })} aria-label={`Kennziffer von Teil ${i + 1}`} autoComplete="off" />
+            </label>
+            <WordsInput value={p.words} onChange={(words) => set(i, { words })} label={`Wörter von Teil ${i + 1}`} />
+          </div>
+        ))
+      )}
       <div className="flex gap-2">
         <Button type="submit" variant="primary" disabled={busy || !ready}>
-          {busy ? <Spinner /> : <Puzzle size={14} />} Wiederherstellen
+          {busy ? <Spinner /> : mode === 'words' ? <KeyRound size={14} /> : <Puzzle size={14} />} Wiederherstellen
         </Button>
         <Button type="button" variant="ghost" onClick={onBack}>
           Zurück

@@ -52,8 +52,11 @@ export interface SyncTransfer {
   size: number
   /** schon übertragen (Byte, ungefähr: in ganzen Teilen) */
   done: number
-  state: 'pending' | 'running' | 'cancelled' | 'failed' | 'skipped'
+  /** pending: wartet · running: läuft · done: fertig · skipped: zu groß, bleibt lokal */
+  state: 'pending' | 'running' | 'done' | 'cancelled' | 'failed' | 'skipped'
   error: string | null
+  /** letzte Änderung (ISO) */
+  updatedAt: string
 }
 
 export interface SyncDevice {
@@ -126,8 +129,11 @@ export interface SyncApi {
   /** Projekt auf den eigenen Geräten synchronisieren (an/aus); aus = nichts wird gelöscht */
   'sync.setProject': (projectId: string, on: boolean) => SyncStatus
   'sync.now': () => SyncStatus
-  /** Übertragungen abgeglichener Anhänge (laufend, wartend, abgebrochen, fehlgeschlagen) */
-  'sync.transfers': () => SyncTransfer[]
+  /**
+   * Übertragungen abgeglichener Anhänge: laufende, wartende, abgebrochene, fehlgeschlagene; recent: dazu kürzlich fertige
+   * (Übersicht); projectId: alle dieses Projekts, auch erledigte (Anzeige am Verlauf).
+   */
+  'sync.transfers': (opts?: { projectId?: string; recent?: boolean }) => SyncTransfer[]
   /** Übertragung abbrechen (bleibt liegen, bis sie wiederholt wird) */
   'sync.cancelTransfer': (id: string) => boolean
   /** Abgebrochene oder fehlgeschlagene Übertragung beim nächsten Abgleich neu versuchen */

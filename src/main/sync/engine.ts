@@ -45,6 +45,8 @@ export interface SyncEngineDeps {
   deviceName: string
   /** Oberfläche neu laden lassen (Status) */
   emitStatus(): void
+  /** Fortschritt von Anhang-Übertragungen (häufig, eigenes Ereignis); fehlt es, geht es über emitStatus */
+  emitTransfers?(): void
   /** Daten eines Projekts kamen an */
   emitApplied(projectId: string, threadIds: string[], newProject: boolean): void
   /** Adresse der gehosteten Cloud, falls es den Dienst schon gibt */
@@ -110,14 +112,14 @@ export class SyncEngine {
       repo: deps.repo,
       dataDir: deps.dataDir,
       api: () => this.api(),
-      emit: () => this.changed(),
+      emit: () => (deps.emitTransfers ? deps.emitTransfers() : this.changed()),
       emitMessage: (projectId, threadId) => deps.emitApplied(projectId, threadId ? [threadId] : [], false)
     })
   }
 
   /** Übertragungen von Anhängen (Fortschritt, Abbruch, Wiederholen) */
-  transfers(): SyncTransfer[] {
-    return this.files.list()
+  transfers(opts: { projectId?: string; recent?: boolean } = {}): SyncTransfer[] {
+    return this.files.list(opts)
   }
   cancelTransfer(id: string): Promise<boolean> {
     return this.files.cancel(id)
@@ -304,8 +306,15 @@ export class SyncEngine {
     return { done: true }
   }
 
-  oidcCancel(): void {
+  /** „Abbrechen“: Vorgang auch auf dem Server beenden, damit ein noch offener Browser-Tab oder ein weitergegebener
+   *  Anmeldelink nichts mehr freigibt. Ist der Server nicht erreichbar, verfällt der Vorgang dort von selbst. */
+  async oidcCancel(): Promise<void> {
+    const o = this.oidc
     this.oidc = null
+    if (!o || !this.serverUrl()) return
+    await this.api()
+      .req('POST', '/v1/auth/oidc/cancel', { poll: o.poll })
+      .catch((x: unknown) => console.warn('[sync] Abbruch der Firmenkonto-Anmeldung nicht beim Server angekommen:', x instanceof Error ? x.message : x))
   }
 
   private async adoptSession(s: AuthSession): Promise<void> {

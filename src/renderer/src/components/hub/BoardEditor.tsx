@@ -28,7 +28,7 @@ import {
   AlignHorizontalJustifyEnd,
   StretchHorizontal
 } from 'lucide-react'
-import type { ArtifactComment, DesignBoard, DesignView } from '@shared/api/hub'
+import type { ArtifactComment, DesignBoard, DesignChange, DesignView } from '@shared/api/hub'
 import { CommentCard, CommentComposer } from './DesignComments'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
@@ -261,12 +261,32 @@ export function BoardEditor({
     setState('saved')
   }, [board.id, session])
 
-  // Fremde Version (z. B. eine Harness hat das Board geändert): ohne eigene offene Änderung neu laden, sonst Hinweis
+  // Fremde Version (Abgleich, Harness): ohne eigene offene Änderung neu laden. Mit offener Änderung bleibt der Stand
+  // im Editor; beim Speichern führt main beide Fassungen zusammen (baseVersion) und der Editor lädt danach neu
   useEffect(() => {
     if (readOnly || view.version === base.current || own.current.has(view.version)) return
     if (stateRef.current === 'saved') setSession((s) => s + 1)
-    else setState('conflict')
   }, [view.version])
+  /** Text, von dem der Inhalt im Editor ausgeht, solange ein zusammengeführter Stand noch nicht neu geladen ist */
+  const baseHtml = useRef<string | null>(null)
+  useEffect(() => {
+    baseHtml.current = null
+  }, [board.id, session])
+  const htmlChange = (html: string): DesignChange => ({
+    setHtml: [{ id: board.id, html, ...(baseHtml.current !== null ? { baseHtml: baseHtml.current } : {}) }],
+    baseVersion: base.current,
+    amend: true
+  })
+  /** Gespeichert: wurde mit einer gleichzeitigen Änderung zusammengeführt, den gemeinsamen Stand ins Board holen */
+  const afterMerge = (v: DesignView, sent: string) => {
+    if (!v.merge?.rebased.includes(board.id)) {
+      baseHtml.current = null
+      return
+    }
+    // Inzwischen weitergearbeitet: nicht neu laden (das verlöre die Eingabe), beim nächsten Speichern vom Gesendeten aus
+    if (stateRef.current === 'dirty') baseHtml.current = sent
+    else setSession((s) => s + 1)
+  }
 
   const startRef = useRef(startAt ?? null)
   const send = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ __ls: 1, ...m }, '*')
@@ -282,19 +302,17 @@ export function BoardEditor({
   const saveInner = async (html: string) => {
     setState('saving')
     try {
-      const v = await invoke(
-        'hub.design.change',
-        artifactId,
-        { setHtml: [{ id: board.id, html }], baseVersion: base.current, amend: true },
-        `Board „${board.name}“ bearbeitet`
-      )
+      const v = await invoke('hub.design.change', artifactId, htmlChange(html), `Board „${board.name}“ bearbeitet`)
       own.current.add(v.version)
       base.current = v.version
+      afterMerge(v, html)
       setState((s) => (s === 'saving' ? 'saved' : s))
       onSaved(v)
       if (nonce.current === null) afterSave.current?.() // nur, wenn keine neuere Abfrage mehr unterwegs ist
     } catch (e) {
       const msg = friendlyError(e)
+      // Absicherung: changeDesign führt veraltete Stände inzwischen zusammen; „inzwischen geändert“ kommt nur noch von
+      // einem älteren Hauptprozess oder einem unerwarteten Fehler beim Zusammenführen
       if (/inzwischen geändert/.test(msg)) setState('conflict')
       else {
         setState('dirty')
@@ -319,7 +337,7 @@ export function BoardEditor({
     const html = lastHtml.current
     lastHtml.current = null
     stateRef.current = 'saving'
-    const run = () => invoke('hub.design.change', artifactId, { setHtml: [{ id: board.id, html }], baseVersion: base.current, amend: true }, `Board „${board.name}“ bearbeitet`)
+    const run = () => invoke('hub.design.change', artifactId, htmlChange(html), `Board „${board.name}“ bearbeitet`)
     void (inflight.current ?? Promise.resolve())
       .catch(() => undefined)
       .then(run)

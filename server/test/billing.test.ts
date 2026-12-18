@@ -73,7 +73,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       status: 'none',
       renewsAt: null,
       limits: { devices: null, storageBytes: null, shareMembers: null, links: null, orgs: true, seats: null },
-      usage: { devices: 4, storageBytes: 0, links: 0 },
+      usage: { devices: 4, storageBytes: 0, storageLogBytes: 0, storageFileBytes: 0, links: 0 },
       plans: [],
       provider: 'none',
     })

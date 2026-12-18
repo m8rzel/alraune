@@ -355,8 +355,12 @@ export type UiEvent =
   | { type: 'files.progress'; path: string; received: number; total: number }
   /** Speicherort, Anmeldung oder Sync-Stand geändert (src/main/sync/) */
   | { type: 'sync.updated' }
+  /** Fortschritt oder Zustand einer Anhang-Übertragung geändert (gedrosselt, src/main/sync/files.ts) */
+  | { type: 'sync.transfers' }
   /** Teilen, Links, Abo oder Organisation geändert (src/main/sync/) */
   | { type: 'share.updated' }
+  /** Über das App-Schema (alraune://link/…) kam eine Link-Adresse; abholen mit share.takeIncomingLink */
+  | { type: 'link.incoming' }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
   /** Angepinntes oder Ordner der Bibliothek geändert (hub/library-prefs.ts). */

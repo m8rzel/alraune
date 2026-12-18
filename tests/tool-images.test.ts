@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ClaudeStreamParser } from '../src/main/harness/claude-code'
 import { CodexJsonParser } from '../src/main/harness/codex'
+import { GeminiStreamParser } from '../src/main/harness/gemini'
 import { GrokStreamParser } from '../src/main/harness/grok'
 import { OpenCodeEventParser } from '../src/main/harness/opencode'
 import type { HarnessEvent } from '../src/main/harness/types'
@@ -73,6 +74,81 @@ describe('Bilder in Werkzeug-Ergebnissen erkennen', () => {
     const p = new GrokStreamParser()
     const ev = p.parse({ type: 'tool_call_update', toolCallId: 'call_1', status: 'completed', content: [{ type: 'content', content: { type: 'image', data: PNG, mimeType: 'image/png' } }] })
     expect(resultOf(ev).images).toEqual([{ mediaType: 'image/png', data: PNG }])
+  })
+})
+
+// Echte Ausgabezeilen der CLIs, nachgebaut nach den lokal installierten Versionen (Quelle jeweils im Test):
+// Codex 0.178.0 (exec --json), OpenCode 1.19.6 (Server-Ereignisse), Gemini CLI 0.74.1 (--output-format stream-json),
+// Grok Build 1.0.100 (--output-format streaming-json, ACP-Inhalte). Annahmen stehen beim jeweiligen Fall.
+describe('Ausgabeformate der anderen CLIs (Bilder)', () => {
+  const line = (s: string): Record<string, any> => JSON.parse(s)
+
+  it('Codex exec --json: mcp_tool_call mit result.content (MCP-Blöcke) und structured_content', () => {
+    // Codex serialisiert die MCP-Blöcke unverändert (rmcp: {type:'image', data, mimeType}); structured_content daneben
+    const p = new CodexJsonParser()
+    const started = `{"type":"item.started","item":{"id":"item_3","type":"mcp_tool_call","server":"playwright","tool":"browser_take_screenshot","arguments":{"fullPage":false},"result":null,"error":null,"status":"in_progress"}}`
+    const done = `{"type":"item.completed","item":{"id":"item_3","type":"mcp_tool_call","server":"playwright","tool":"browser_take_screenshot","arguments":{"fullPage":false},"result":{"content":[{"type":"text","text":"Took the viewport screenshot"},{"type":"image","data":"${PNG}","mimeType":"image/png"}],"structured_content":null},"error":null,"status":"completed"}}`
+    const ev = [...p.parse(line(started)), ...p.parse(line(done))]
+    const r = resultOf(ev)
+    expect(r.id).toBe('item_3')
+    expect(r.output).toBe('Took the viewport screenshot\n[Bild]')
+    expect(r.images).toEqual([{ mediaType: 'image/png', data: PNG }])
+    // Fehlgeschlagener Aufruf: kein Bild, Meldung als Text
+    const failed = `{"type":"item.completed","item":{"id":"item_4","type":"mcp_tool_call","server":"playwright","tool":"browser_take_screenshot","arguments":{},"result":null,"error":{"message":"tool call failed"},"status":"failed"}}`
+    const f = resultOf(new CodexJsonParser().parse(line(failed)))
+    expect(f).toMatchObject({ output: 'tool call failed', isError: true })
+    expect(f.images).toBeUndefined()
+  })
+
+  it('OpenCode: MCP-Bild und Bild-Ressource (blob) als Datei-Anhänge mit data:-URL', () => {
+    // OpenCode wandelt MCP {type:'image'} in {type:'file', mime, url:'data:…;base64,…'} und Ressourcen mit blob
+    // (nur pdf/gif/jpeg/png/webp, bis 10 MB) in {type:'file', mime, url, filename: uri}
+    const p = new OpenCodeEventParser('ses_7')
+    p.parse(line(`{"type":"message.updated","properties":{"info":{"id":"msg_b","sessionID":"ses_7","role":"assistant","time":{"created":1766000000000}}}}`))
+    const ev = p.parse(
+      line(
+        `{"type":"message.part.updated","properties":{"part":{"id":"prt_9","sessionID":"ses_7","messageID":"msg_b","type":"tool","callID":"call_9","tool":"playwright_browser_take_screenshot","state":{"status":"completed","input":{},"output":"Took the viewport screenshot","title":"","metadata":{},"time":{"start":1766000000100,"end":1766000000900},"attachments":[{"id":"prt_10","sessionID":"ses_7","messageID":"msg_b","type":"file","mime":"image/png","url":"data:image/png;base64,${PNG}"},{"id":"prt_11","sessionID":"ses_7","messageID":"msg_b","type":"file","mime":"image/jpeg","url":"data:image/jpeg;base64,${JPEG}","filename":"screenshot://1"},{"id":"prt_12","sessionID":"ses_7","messageID":"msg_b","type":"file","mime":"application/pdf","url":"data:application/pdf;base64,JVBERi0=","filename":"file:///tmp/a.pdf"}]}}}}`
+      )
+    )
+    const r = resultOf(ev)
+    expect(r.output).toBe('Took the viewport screenshot')
+    expect(r.images).toEqual([
+      { mediaType: 'image/png', data: PNG },
+      { mediaType: 'image/jpeg', data: JPEG }
+    ])
+  })
+
+  it('Gemini CLI stream-json: tool_result.output ist nur Anzeigetext – Bilder kommen dort nicht an', () => {
+    // Gemini 0.74.1 schreibt output = resultDisplay (String); MCP-Bilder erscheinen darin nur als „[Image: image/png]“.
+    // Annahme: solange Gemini keine Bilddaten in stream-json ausgibt, gibt es hier nichts zu übernehmen.
+    const p = new GeminiStreamParser()
+    p.parse(line(`{"type":"tool_use","timestamp":"2026-12-18T10:00:00.000Z","tool_name":"browser_take_screenshot","tool_id":"browser_take_screenshot-1766-0","parameters":{}}`))
+    const ev = p.parse(line(`{"type":"tool_result","timestamp":"2026-12-18T10:00:01.000Z","tool_id":"browser_take_screenshot-1766-0","status":"success","output":"Took the viewport screenshot\\n[Image: image/png]"}`))
+    const r = resultOf(ev)
+    expect(r).toEqual({ type: 'tool_result', id: 'browser_take_screenshot-1766-0', output: 'Took the viewport screenshot\n[Image: image/png]', isError: false })
+    // Fehler: Meldung, kein Bild
+    const err = resultOf(
+      new GeminiStreamParser().parse(line(`{"type":"tool_result","timestamp":"2026-12-18T10:00:02.000Z","tool_id":"x-1","status":"error","error":{"type":"MCP_TOOL_ERROR","message":"Tool error"}}`))
+    )
+    expect(err).toMatchObject({ output: 'Tool error', isError: true })
+    expect(err.images).toBeUndefined()
+    // Sollte Gemini künftig MCP-Blöcke durchreichen, greift dieselbe Erkennung wie bei den anderen
+    const future = resultOf(new GeminiStreamParser().parse({ type: 'tool_result', tool_id: 'y', status: 'success', output: [{ type: 'image', data: PNG, mimeType: 'image/png' }] }))
+    expect(future.images).toEqual([{ mediaType: 'image/png', data: PNG }])
+  })
+
+  it('Grok streaming-json: ACP-Inhalt {type:content, content:{type:image,…}} neben Text und Diff', () => {
+    const p = new GrokStreamParser()
+    p.parse(line(`{"type":"tool_call","toolCallId":"call_5","title":"Screenshot","kind":"other","status":"in_progress","toolName":"mcp__playwright__browser_take_screenshot","rawInput":{},"content":[],"locations":[]}`))
+    const ev = p.parse(
+      line(
+        `{"type":"tool_call_update","toolCallId":"call_5","status":"completed","content":[{"type":"content","content":{"type":"text","text":"Took the viewport screenshot"}},{"type":"content","content":{"type":"image","data":"${PNG}","mimeType":"image/png"}},{"type":"diff","path":"/Users/test/a.txt","oldText":"a","newText":"b"}],"rawOutput":null,"locations":[]}`
+      )
+    )
+    const r = resultOf(ev)
+    expect(r.output).toContain('Took the viewport screenshot')
+    expect(r.output).not.toContain(PNG)
+    expect(r.images).toEqual([{ mediaType: 'image/png', data: PNG }])
   })
 })
 

@@ -259,3 +259,66 @@ export function mergeText(base: string, mine: string, theirs: string): string {
   b.destroy()
   return out
 }
+
+/** Stelle, an der beide Seiten dasselbe Board bzw. Element geändert haben (eine Fassung gewinnt als Ganzes) */
+export interface MergeConflict {
+  kind: 'title' | 'mode' | 'board' | 'note'
+  id: string
+  /** Welche Fassung gilt: die eigene oder die schon eingetroffene (eine Änderung gewinnt gegen das Löschen) */
+  kept: 'mine' | 'theirs'
+}
+
+export interface DesignMerge {
+  merged: DesignContent
+  /** Dasselbe Stück auf beiden Seiten verschieden geändert: eine Fassung gilt als Ganzes */
+  conflicts: MergeConflict[]
+  /** Board-HTML, das beide Seiten geändert haben: zeichengenau zusammengeführt */
+  mergedHtml: string[]
+}
+
+function changedBoth(base: string | undefined, mine: string | undefined, theirs: string | undefined): boolean {
+  return mine !== base && theirs !== base && mine !== theirs
+}
+
+const byId = (items: DesignItem[]): Map<string, string> => new Map(items.map((i) => [i.id, canonical(i)]))
+
+/**
+ * Dreiwege-Zusammenführung eines Designs mit denselben Regeln wie im Abgleich (Yjs-Abbildung aus ingest/render): `mine`
+ * und `theirs` gingen beide von `base` aus. Text zeichengenau, Boards und Elemente je Stück, Reihenfolge je Element.
+ * Haben beide dasselbe Stück geändert, gewinnt `mine` (die eigene, später gespeicherte Änderung) als Ganzes – nur gegen
+ * ein Löschen gewinnt die Änderung, egal von welcher Seite (wie Y.Map im Abgleich).
+ */
+export function mergeDesign(base: DesignContent, mine: DesignContent, theirs: DesignContent): DesignMerge {
+  const origin = new Y.Doc()
+  origin.clientID = 1
+  ingest(origin, base, null)
+  const start = Y.encodeStateAsUpdate(origin)
+  const fork = (client: number, c: DesignContent): Y.Doc => {
+    const d = new Y.Doc()
+    d.clientID = client
+    Y.applyUpdate(d, start)
+    ingest(d, c, null)
+    return d
+  }
+  // Bei gleichzeitigem Setzen desselben Schlüssels gewinnt in Yjs die höhere Kennung: die eigene Seite bekommt sie
+  const t = fork(2, theirs)
+  const m = fork(3, mine)
+  Y.applyUpdate(t, Y.encodeStateAsUpdate(m, Y.encodeStateVector(t)))
+  const merged = render(t) as DesignContent
+  for (const d of [origin, t, m]) d.destroy()
+
+  const conflicts: MergeConflict[] = []
+  const kept = (now: string | undefined, mineV: string | undefined): 'mine' | 'theirs' => (now === mineV ? 'mine' : 'theirs')
+  if (changedBoth(base.title, mine.title, theirs.title)) conflicts.push({ kind: 'title', id: '', kept: kept(merged.title, mine.title) })
+  if (changedBoth(base.mode ?? '', mine.mode ?? '', theirs.mode ?? '')) conflicts.push({ kind: 'mode', id: '', kept: kept(merged.mode ?? '', mine.mode ?? '') })
+  for (const which of ['boards', 'notes'] as const) {
+    const b = byId(base[which])
+    const mi = byId(mine[which])
+    const th = byId(theirs[which])
+    const now = byId(merged[which])
+    for (const id of new Set([...mi.keys(), ...th.keys(), ...b.keys()]))
+      if (changedBoth(b.get(id), mi.get(id), th.get(id))) conflicts.push({ kind: which === 'boards' ? 'board' : 'note', id, kept: kept(now.get(id), mi.get(id)) })
+  }
+  const mergedHtml = Object.keys(merged.html).filter((id) => changedBoth(base.html[id], mine.html[id], theirs.html[id]))
+  return { merged, conflicts, mergedHtml }
+}

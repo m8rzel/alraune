@@ -137,6 +137,7 @@ async function confirm(h: Harness, html: string, cookie: string | null, code: st
 const otherCode = (c: string): string => c.replace(/^./, (x) => (x === 'A' ? 'B' : 'A'))
 
 const poll = (h: Harness, p: string) => h.app.inject({ method: 'POST', url: '/v1/auth/oidc/poll', payload: { poll: p } })
+const cancel = (h: Harness, p: unknown) => h.app.inject({ method: 'POST', url: '/v1/auth/oidc/cancel', payload: { poll: p } })
 
 describe('OIDC-Anmeldung', () => {
   let h: Harness
@@ -412,6 +413,52 @@ function restartSuite(kind: 'sqlite' | 'postgres') {
     await restart()
     expect((await confirm(h, cb.body, r.browser.cookie, otherCode(r.userCode))).body).toMatch(/zu oft/)
     expect((await poll(h, r.poll)).statusCode).toBe(401)
+  })
+
+  it('Abbrechen aus der App: Vorgang ist weg – Startlink, Rücksprung, Bestätigen und Abholen führen ins Leere', async () => {
+    // a) vor dem Öffnen des Startlinks
+    const b = (await h.app.inject({ method: 'POST', url: '/v1/auth/oidc/begin' })).json() as { url: string; poll: string }
+    expect(await h.store.countOidcFlows(h.clock.t)).toBe(1)
+    const c = await cancel(h, b.poll)
+    expect(c.statusCode).toBe(200)
+    expect(c.json()).toEqual({ ok: true })
+    expect(await h.store.countOidcFlows(0)).toBe(0)
+    const start = await h.app.inject({ method: 'GET', url: b.url.slice(PUBLIC_URL.length) })
+    expect(start.statusCode).toBe(400)
+    expect(start.body).toMatch(/abgelaufen oder unbekannt/)
+    expect((await poll(h, b.poll)).statusCode).toBe(401)
+
+    // b) Browser war schon beim Anbieter: Rücksprung danach gibt keine Bestätigungsseite mehr
+    const r = await throughProvider(h, idp)
+    await restart()
+    expect((await cancel(h, r.poll)).statusCode).toBe(200)
+    expect((await callback(h, r.callbackPath, r.browser.cookie)).statusCode).toBe(400)
+    expect((await poll(h, r.poll)).statusCode).toBe(401)
+
+    // c) Bestätigungsseite offen, dann abgebrochen: Eintippen des richtigen Codes gibt nichts frei
+    const r2 = await throughProvider(h, idp, 'eve@firma.de')
+    const cb = await callback(h, r2.callbackPath, r2.browser.cookie)
+    expect(cb.statusCode).toBe(200)
+    await cancel(h, r2.poll)
+    expect((await confirm(h, cb.body, r2.browser.cookie, r2.userCode)).statusCode).toBe(400)
+    expect((await poll(h, r2.poll)).statusCode).toBe(401)
+    expect(await h.store.findAccountByEmail('eve@firma.de')).toBeNull()
+
+    // unbekannt oder doppelt: gleiche Antwort; kaputte Werte: 400
+    expect((await cancel(h, r2.poll)).json()).toEqual({ ok: true })
+    expect((await cancel(h, randomBytes(32).toString('base64url'))).json()).toEqual({ ok: true })
+    expect((await cancel(h, 'kurz')).statusCode).toBe(400)
+    expect((await cancel(h, 42)).statusCode).toBe(400)
+  })
+
+  it('Abbrechen trifft nur den eigenen Vorgang', async () => {
+    const mine = (await h.app.inject({ method: 'POST', url: '/v1/auth/oidc/begin' })).json() as { poll: string }
+    const other = await throughProvider(h, idp)
+    await cancel(h, mine.poll)
+    const cb = await callback(h, other.callbackPath, other.browser.cookie)
+    expect(cb.statusCode).toBe(200)
+    expect((await confirm(h, cb.body, other.browser.cookie, other.userCode)).statusCode).toBe(200)
+    expect((await poll(h, other.poll)).json().status).toBe('done')
   })
 
   it('Abgelaufene Vorgänge räumt cleanup() aus der Datenbank', async () => {

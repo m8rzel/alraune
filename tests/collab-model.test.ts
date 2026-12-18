@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
-import { applyOrder, ingest, mergeText, render, textDiff, type DesignContent, type DocContent } from '../src/main/sync/collab-model'
+import { applyOrder, ingest, mergeDesign, mergeText, render, textDiff, type DesignContent, type DocContent } from '../src/main/sync/collab-model'
 import { readLocal, writeLocal } from '../src/main/sync/collab-local'
 import { CollabSync } from '../src/main/sync/collab'
 import { makeDevice, tempRoot } from './handoff-fixture'
@@ -118,6 +118,73 @@ describe('Yjs-Abbildung', () => {
     expect(mergeText('eins\nzwei\ndrei\n', 'EINS\nzwei\ndrei\n', 'eins\nzwei\nDREI\n')).toBe('EINS\nzwei\nDREI\n')
     expect(mergeText('a', 'a', 'b')).toBe('b')
     expect(mergeText('a', 'b', 'a')).toBe('b')
+  })
+})
+
+describe('Design auf überholtem Stand speichern (mergeDesign)', () => {
+  const note = (id: string, text: string, x = 0, y = 0) => ({ id, kind: 'note', text, x, y, width: 200, group: null })
+
+  it('verschiedene Elemente: beide Änderungen bleiben, ohne Konflikt', () => {
+    const base = design()
+    const mine = design({ notes: [note('n1', 'Idee', 50, 60)] })
+    const theirs = design({ notes: [note('n1', 'Idee'), note('n2', 'Von Bea')] })
+    const r = mergeDesign(base, mine, theirs)
+    expect(r.merged.notes).toEqual([note('n1', 'Idee', 50, 60), note('n2', 'Von Bea')])
+    expect(r.conflicts).toEqual([])
+  })
+
+  it('dasselbe Element: die eigene Fassung gilt als Ganzes, der Konflikt wird gemeldet', () => {
+    const base = design()
+    const mine = design({ notes: [note('n1', 'Idee', 300, 0)] })
+    const theirs = design({ notes: [note('n1', 'Idee von Bea', 0, 400)] })
+    const r = mergeDesign(base, mine, theirs)
+    expect(r.merged.notes).toEqual([note('n1', 'Idee', 300, 0)])
+    expect(r.conflicts).toEqual([{ kind: 'note', id: 'n1', kept: 'mine' }])
+    // Gleiche Änderung auf beiden Seiten ist kein Konflikt
+    expect(mergeDesign(base, mine, mine).conflicts).toEqual([])
+  })
+
+  it('Ändern gewinnt gegen Löschen, egal auf welcher Seite (wie im Abgleich)', () => {
+    const base = design()
+    const moved = design({ notes: [note('n1', 'Idee', 9, 9)] })
+    const gone = design({ notes: [] })
+    const a = mergeDesign(base, gone, moved)
+    expect(a.merged.notes).toEqual([note('n1', 'Idee', 9, 9)])
+    expect(a.conflicts).toEqual([{ kind: 'note', id: 'n1', kept: 'theirs' }])
+    const b = mergeDesign(base, moved, gone)
+    expect(b.merged.notes).toEqual([note('n1', 'Idee', 9, 9)])
+    expect(b.conflicts).toEqual([{ kind: 'note', id: 'n1', kept: 'mine' }])
+    // Ungeändert gelöscht: bleibt gelöscht
+    expect(mergeDesign(base, base, gone).merged.notes).toEqual([])
+  })
+
+  it('Board-HTML beider Seiten zeichengenau, Board-Eigenschaften je Board, Reihenfolge je Element', () => {
+    const base = design()
+    const mine = design({
+      html: { ...base.html, start: '<h1>Start</h1>\n<p>Text von Ali</p>\n' },
+      boards: [base.boards[1], { ...base.boards[0], name: 'Startseite' }]
+    })
+    const theirs = design({
+      html: { ...base.html, start: '<h1>Start (neu)</h1>\n<p>Text</p>\n' },
+      boards: [...base.boards, { id: 'hilfe', name: 'Hilfe', group: null, width: 800, height: 600 }]
+    })
+    theirs.html.hilfe = '<p>Hilfe</p>'
+    const r = mergeDesign(base, mine, theirs)
+    expect(r.merged.html.start).toBe('<h1>Start (neu)</h1>\n<p>Text von Ali</p>\n')
+    expect(r.mergedHtml).toEqual(['start'])
+    // Beide fügen hinter „login“ ein: die Reihenfolge der beiden ist beliebig, aber „start“ steht hinter „login“
+    const ids = r.merged.boards.map((b) => b.id)
+    expect([...ids].sort()).toEqual(['hilfe', 'login', 'start'])
+    expect(ids[0]).toBe('login')
+    expect(r.merged.boards.find((b) => b.id === 'start')?.name).toBe('Startseite')
+    expect(r.merged.html.hilfe).toBe('<p>Hilfe</p>')
+    expect(r.conflicts).toEqual([])
+  })
+
+  it('Titel auf beiden Seiten geändert: eigene Fassung, gemeldet', () => {
+    const r = mergeDesign(design(), design({ title: 'Mein Titel' }), design({ title: 'Ihr Titel' }))
+    expect(r.merged.title).toBe('Mein Titel')
+    expect(r.conflicts).toEqual([{ kind: 'title', id: '', kept: 'mine' }])
   })
 })
 

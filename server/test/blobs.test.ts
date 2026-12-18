@@ -154,6 +154,23 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(log.statusCode).toBe(413)
   })
 
+  it('Abo-Seite: Speicher aufgeteilt in Log und Dateien, nur für eigene Bereiche, nie fremde Zahlen', async () => {
+    const { anna, ben, vera, object } = await trio()
+    // Ben lädt in Annas Bereich hoch, Anna schreibt ins Log: beides zählt bei Anna (Besitzerin), nicht bei Ben
+    expect((await req(ben.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: 1500, parts: 2 })).statusCode).toBe(201)
+    const before = (await req(anna.s, 'GET', '/v1/billing')).json().usage
+    expect((await req(anna.s, 'POST', `/v1/objects/${object}/log`, { entries: [{ id: rid(), body: 'x'.repeat(300) }] })).statusCode).toBe(200)
+    const u = (await req(anna.s, 'GET', '/v1/billing')).json().usage
+    expect(u.storageFileBytes).toBe(1500)
+    expect(u.storageLogBytes).toBe(before.storageLogBytes + 300)
+    expect(u.storageBytes).toBe(u.storageLogBytes + u.storageFileBytes)
+    expect(u.storageBytes).toBe(await h.store.usageBytes(anna.s.accountId))
+    // Mitglieder sehen für Annas Bereich nichts – ihre eigenen Zahlen bleiben leer
+    for (const p of [ben, vera]) expect((await req(p.s, 'GET', '/v1/billing')).json().usage).toMatchObject({ storageBytes: 0, storageLogBytes: 0, storageFileBytes: 0 })
+    // ohne Anmeldung keine Zahlen
+    expect((await h.app.inject({ method: 'GET', url: '/v1/billing' })).statusCode).toBe(401)
+  })
+
   it('entfernt nie abgeschlossene Uploads nach einem Tag (Verwaltung und Speicher)', async () => {
     const { ben, object } = await trio()
     const stale = rid()

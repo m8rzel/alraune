@@ -197,6 +197,8 @@ export interface Store {
   ): Promise<{ seq: number; removed: number } | 'quota' | 'version'>
   /** Summe der Log-Größen in allen Bereichen, deren Besitzer das Konto ist */
   usageBytes(accountId: string): Promise<number>
+  /** Dasselbe aufgeteilt: Log (Projekte, Nachrichten, Docs) und Dateien (Blobs, auch angekündigte) */
+  usageDetail(accountId: string): Promise<{ logBytes: number; fileBytes: number }>
   readLog(objectId: string, after: number, limit: number): Promise<LogRow[]>
   /** Einträge aus allen Bereichen, in denen das Konto Mitglied ist */
   feed(accountId: string, after: number, limit: number): Promise<LogRow[]>

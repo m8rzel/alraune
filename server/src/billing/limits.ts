@@ -133,11 +133,17 @@ export class LimitChecker implements Limits {
     return { bytes: Math.max(1, best.bytes), error: new LimitError(limitMessage(best.name, 'storage', best.bytes)) }
   }
 
+  /** Belegter Speicher des Kontos (nur eigene Bereiche), gesamt und aufgeteilt */
+  private async storage(accountId: string): Promise<Pick<BillingWire['usage'], 'storageBytes' | 'storageLogBytes' | 'storageFileBytes'>> {
+    const d = await this.opts.store.usageDetail(accountId)
+    return { storageBytes: d.logBytes + d.fileBytes, storageLogBytes: d.logBytes, storageFileBytes: d.fileBytes }
+  }
+
   async usage(accountId: string): Promise<BillingWire['usage']> {
     const links = this.counters.get('links')
     return {
       devices: await this.opts.store.billing.countDevices(accountId),
-      storageBytes: await this.opts.store.usageBytes(accountId),
+      ...(await this.storage(accountId)),
       links: links ? await links(accountId) : 0,
     }
   }

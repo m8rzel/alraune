@@ -33,7 +33,8 @@ export function ChatPane() {
   const s = useStore()
   const { project, busy } = useProjectData()
   const pid = project.id
-  const chat = useApi('chat.list', [pid], (e) => e.type === 'message.created' && e.projectId === pid && e.threadId === null)
+  // project.updated: Abgleich hat Nachrichten eingespielt oder geholte Anhänge vermerkt (kommt ohne message.created)
+  const chat = useApi('chat.list', [pid], (e) => (e.type === 'message.created' && e.projectId === pid && e.threadId === null) || (e.type === 'project.updated' && e.projectId === pid))
   // Live-Text je Nachricht (message.delta) und frisch angekommene Nachrichten, bis die Liste nachgeladen ist
   const [live, setLive] = useState<Record<string, string>>({})
   const [pending, setPending] = useState<Message[]>([])
