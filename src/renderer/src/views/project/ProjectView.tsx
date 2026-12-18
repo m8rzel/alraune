@@ -26,19 +26,21 @@ function ProjectHeader() {
   const content = useContent(project.id)
   const narrow = contentVisible(content)
   return (
-    <header className="drag flex h-12 flex-none items-center gap-1.5 px-3">
+    <header className="drag @container flex h-12 min-w-0 flex-none items-center gap-1.5 px-3">
       <HeaderLead />
       {/* Symbol, Name und Menü des Projekts stehen in der Titelleiste (TitleBar) */}
       <span className="ml-auto flex items-center gap-1">
         <ShowContentButton scope={project.id} />
-        {/* Neben offenem Inhalt ist die Chat-Spalte schmal: nur das Symbol */}
+        {/* Neben offenem Inhalt oder in schmaler Spalte (Container-Breite, nicht Fenster) nur das Symbol –
+            sonst rutschen die Knöpfe unter das rechte Panel */}
         <button
           aria-label="Feedback senden"
           title="Feedback senden"
           className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
           onClick={() => s.setDialog({ kind: 'feedback', projectId: project.id })}
         >
-          <MessageSquareText size={15} strokeWidth={1.8} /> {!narrow && 'Feedback senden'}
+          <MessageSquareText size={15} strokeWidth={1.8} className="flex-none" />
+          {!narrow && <span className="hidden @[460px]:inline">Feedback senden</span>}
         </button>
         <IconButton label="Projekteinstellungen" onClick={() => s.setDialog({ kind: 'projectSettings', projectId: project.id })}>
           <Settings size={16} strokeWidth={1.8} />
