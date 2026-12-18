@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { downloadMenuEntry } from './downloadMenu'
 import { overlayOpen } from '../../lib/keys'
-import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Trash2, ClipboardCopy, ClipboardPaste, Lock, Image as ImageIcon } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Trash2, ClipboardCopy, ClipboardPaste, Lock, Group, Image as ImageIcon } from 'lucide-react'
 import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
@@ -14,7 +14,7 @@ import { BoardEditor, type EditorSlots } from './BoardEditor'
 import { DesignCanvas, type CanvasSel } from './DesignCanvas'
 import { DesignSlides } from './DesignSlides'
 import { DesignPlayer } from './DesignPlayer'
-import { BoardCode, BoardTweaks, LayerSearch, layerName, matches, NoteLayers, SideTabs, type SideTab } from './DesignSidePanel'
+import { BoardCode, BoardTweaks, LayerSearch, layerName, matches, NoteLayers, ShapeProps, SideTabs, type SideTab } from './DesignSidePanel'
 import { DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
 
 /** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
@@ -236,17 +236,56 @@ export function DesignViewer({
   }
 
   /** Lage auf der Leinwand: beim ersten Ziehen bekommen alle Boards der Gruppe feste Positionen, sonst springen die übrigen. */
-  const place = (moves: { id: string; x: number; y: number }[]) => {
+  /** Boards verschieben, dabei die Elemente der Leinwand mit (nextNotes) – immer eine Änderung, eine Version */
+  const place = (moves: { id: string; x: number; y: number }[], nextNotes?: DesignNote[]) => {
     const update = new Map(moves.map((m) => [m.id, m]))
     for (const b of pageBoards) if (b.x === undefined && !update.has(b.id)) update.set(b.id, { id: b.id, ...layout.get(b.id)! })
+    const all = nextNotes && notesWithPage(nextNotes)
     // Sofort zeigen, gespeichert wird im Hintergrund
-    setView((v) => v && { ...v, manifest: { ...v.manifest, boards: v.manifest.boards.map((b) => (update.has(b.id) ? { ...b, x: update.get(b.id)!.x, y: update.get(b.id)!.y } : b)) } })
-    void change({ update: [...update.values()], amend: true }, 'Anordnung geändert')
+    setView((v) => v && { ...v, manifest: { ...v.manifest, ...(all ? { notes: all } : {}), boards: v.manifest.boards.map((b) => (update.has(b.id) ? { ...b, x: update.get(b.id)!.x, y: update.get(b.id)!.y } : b)) } })
+    void change({ update: [...update.values()], ...(all ? { notes: all } : {}), amend: true }, 'Anordnung geändert')
+  }
+  /** Elemente dieser Leinwand ersetzen, die der anderen Leinwände bleiben */
+  const notesWithPage = (next: DesignNote[]) => {
+    const group = pageGroup?.group ?? null
+    return [...notes.filter((n) => pageKey(n.group) !== pageKey(group)), ...next.map((n) => ({ ...n, group }))]
+  }
+  /** Zeichenfläche aufgezogen: leeres Board genau dort; Boards ohne feste Lage bleiben, wo sie gerade stehen */
+  const drawBoard = (box: { x: number; y: number; width: number; height: number }) => {
+    const taken = new Set(boards.map((b) => b.name))
+    let i = 1
+    while (taken.has(`Zeichenfläche ${i}`)) i++
+    const name = `Zeichenfläche ${i}`
+    const group = pageGroup?.group ?? null
+    const pin = pageBoards.filter((b) => b.x === undefined).map((b) => ({ id: b.id, ...layout.get(b.id)! }))
+    const last = pageBoards[pageBoards.length - 1]
+    void change(
+      { add: [{ name, group, html: blankBoard(name), ...box, after: last?.id }], ...(pin.length ? { update: pin } : {}) },
+      `Zeichenfläche „${name}“ aufgezogen`,
+      (v) => v.manifest.boards.find((b) => b.name === name)?.id ?? null
+    )
+  }
+  /** ⌘G: Boards und Elemente zu einer Gruppe (cluster) zusammenfassen bzw. die Gruppe auflösen – eine Version */
+  const cluster = (items: { boards: string[]; notes: string[] }, id: string | null) => {
+    const ns = new Set(items.notes)
+    const bs = new Set(items.boards)
+    const all = notes.map((n) => {
+      if (!ns.has(n.id)) return n
+      const { cluster: _old, ...rest } = n
+      return id ? { ...rest, cluster: id } : rest
+    })
+    setView((v) => v && { ...v, manifest: { ...v.manifest, notes: all, boards: v.manifest.boards.map((b) => {
+      if (!bs.has(b.id)) return b
+      const { cluster: _old, ...rest } = b
+      return id ? { ...rest, cluster: id } : rest
+    }) } })
+    void change(
+      { ...(ns.size ? { notes: all } : {}), ...(bs.size ? { update: items.boards.map((b) => ({ id: b, cluster: id })) } : {}), amend: true },
+      id ? 'Gruppiert' : 'Gruppe aufgelöst'
+    )
   }
   const setNotes = (next: DesignNote[]) => {
-    const other = notes.filter((n) => pageKey(n.group) !== pageKey(pageGroup?.group ?? null))
-    const group = pageGroup?.group ?? null
-    const all = [...other, ...next.map((n) => ({ ...n, group }))]
+    const all = notesWithPage(next)
     setView((v) => v && { ...v, manifest: { ...v.manifest, notes: all } })
     void change({ notes: all, amend: true }, 'Notizen geändert')
   }
@@ -415,6 +454,7 @@ export function DesignViewer({
   stopEditRef.current = stopEdit
   const activeId = openBoard?.id ?? (slides ? currentBoard?.id : sel?.kind === 'board' ? sel.id : null)
   const activeBoard = boards.find((b) => b.id === activeId) ?? null
+  const selNote = sel?.kind === 'note' ? pageNotes.find((n) => n.id === sel.id) ?? null : null
   const srcOf = (b: DesignBoard) => `leitstand-artifact://${artifactId}/${view.current ? '' : `@v${view.version}/`}boards/${b.id}.html?v=${view.version}`
 
   // Ebenen: Leinwände → Boards → Notizen; die Suche filtert nach Namen, Gruppe und Text der Notizen
@@ -472,6 +512,7 @@ export function DesignViewer({
                   {b.name}
                 </button>
               )}
+              {b.cluster && <Group size={12} className="mr-1 flex-none text-faint" aria-label="In einer Gruppe" />}
               <MenuButton
                 label={`Aktionen für ${b.name}`}
                 placement="bottom-end"
@@ -486,7 +527,7 @@ export function DesignViewer({
             {inPlace && b.id === open && <div ref={slotRef.layers} className="mb-1 ml-3 border-l border-line-soft pl-0.5" />}
             </Fragment>
           ))}
-          <NoteLayers notes={g.notes} query={q} onPick={pickNote} />
+          <NoteLayers notes={g.notes} query={q} onPick={pickNote} boardsIn={(c) => g.boards.filter((b) => b.cluster === c).length} />
         </div>
       ))}
     </div>
@@ -581,7 +622,11 @@ export function DesignViewer({
             <div ref={slotRef.panel} className={sideTab === 'layers' ? 'hidden' : 'flex min-h-0 flex-1 flex-col overflow-y-auto'} />
           ) : (
             <>
-              {sideTab === 'props' && boardTweaks}
+              {sideTab === 'props' && (selNote && (selNote.kind === 'shape' || selNote.kind === 'drawing') ? (
+                <ShapeProps note={selNote} editable={view.current} onChange={(patch) => setNotes(pageNotes.map((n) => (n.id === selNote.id ? { ...n, ...patch } : n)))} />
+              ) : (
+                boardTweaks
+              ))}
               {sideTab === 'code' && <BoardCode key={`${activeBoard?.id}@${view.version}`} artifactId={artifactId} board={activeBoard} version={view.current ? undefined : view.version} />}
               {sideTab === 'tweaks' && (
                 <p className="m-0 px-3 py-3 text-[12.5px] text-muted">Doppelklicke ein Board, um seine Anpassungen (Farben, Abstände und Schriften als Variablen) zu ändern.</p>
@@ -632,6 +677,8 @@ export function DesignViewer({
           selected={sel}
           focus={focus}
           onAddBoard={view.current ? () => setDialog({ kind: 'add' }) : undefined}
+          onDrawBoard={view.current ? drawBoard : undefined}
+          onCluster={view.current ? cluster : undefined}
           leading={<>{sidebarToggle}{pagePicker}</>}
           trailing={trailing}
           onSelect={(s) => {
@@ -652,6 +699,7 @@ export function DesignViewer({
           onStopEdit={stopEdit}
           boardMenu={(b) => boardMenuFor(b)}
           onMove={place}
+          onArrange={place}
           onNotes={setNotes}
           comments={comments.all}
           numbers={comments.numbers}

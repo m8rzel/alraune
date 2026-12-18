@@ -90,6 +90,10 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
       }
       note.points = pts.map((v: number) => Math.round(v))
     }
+    if (n.cluster !== undefined && n.cluster !== null) {
+      if (typeof n.cluster === 'string' && DESIGN_BOARD_ID_RE.test(n.cluster)) note.cluster = n.cluster
+      else if (strict) throw new Error('cluster: kurze Kennung aus a-z, 0-9 und -')
+    }
     // Farben nur als #rrggbb: landen als Attribut im SVG der Leinwand
     for (const k of ['fill', 'stroke'] as const) {
       if (n[k] === undefined || n[k] === null) continue
@@ -149,7 +153,8 @@ export function parseManifest(raw: string): DesignManifest {
       ...(b.fill === true ? { fill: true } : {}),
       ...(b.interactive === true ? { interactive: true } : {}),
       ...(b.locked === true ? { locked: true } : {}),
-      ...(b.cover === true ? { cover: true } : {})
+      ...(b.cover === true ? { cover: true } : {}),
+      ...(typeof b.cluster === 'string' && DESIGN_BOARD_ID_RE.test(b.cluster) ? { cluster: b.cluster } : {})
     })
   }
   const m: DesignManifest = { format: 'leitstand-design', version: 1, title: typeof j.title === 'string' ? j.title : '', boards }
@@ -307,6 +312,11 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
       b.x = cleanCoord(u.x)
       b.y = cleanCoord(u.y)
     }
+    if (u.cluster !== undefined) {
+      if (u.cluster === null || u.cluster === '') delete b.cluster
+      else if (typeof u.cluster === 'string' && DESIGN_BOARD_ID_RE.test(u.cluster)) b.cluster = u.cluster
+      else throw new Error('cluster: kurze Kennung aus a-z, 0-9 und - (oder null zum Auflösen)')
+    }
     // Schalter (Abspielen, Sperre, Vorschaubild): nur true wird gespeichert; Vorschaubild hat nur ein Board
     for (const k of ['fill', 'interactive', 'locked', 'cover'] as const) {
       if (u[k] === undefined) continue
@@ -335,6 +345,7 @@ export function changeDesign(artifactId: string, change: DesignChange, note?: st
     const copy: DesignBoard = { ...src, id, name }
     delete copy.cover // Vorschaubild bleibt eins
     delete copy.locked // die Kopie ist zum Weiterarbeiten da
+    delete copy.cluster
     if (src.x !== undefined && src.y !== undefined) copy.x = src.x + src.width + 120 // neben das Original, sonst automatisch
     m.boards.splice(m.boards.indexOf(src) + 1, 0, copy)
     html.set(id, html.get(src.id)!)

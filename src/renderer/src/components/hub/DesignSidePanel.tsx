@@ -3,7 +3,7 @@
 // Eigenschaften: Name, Größe und die Schalter fürs Abspielen des gewählten Boards. Im bearbeiteten Board zeigen
 // Eigenschaften, Code und Anpassungen das gewählte Element (der Board-Editor hängt sich dort ein).
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowUpRight, Circle, Copy, Pencil, Search, Square, StickyNote, Type } from 'lucide-react'
+import { ArrowUpRight, Circle, Copy, Group, Pencil, Search, Square, StickyNote, Type } from 'lucide-react'
 import type { DesignBoard, DesignNote } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { SHAPE_LABEL } from './DesignCanvas'
@@ -77,17 +77,35 @@ export const layerName = (n: DesignNote) =>
   n.kind === 'heading' ? 'Text' : n.kind === 'drawing' ? 'Zeichnung' : n.kind === 'shape' ? SHAPE_LABEL[n.shape ?? 'rect'] : 'Notiz'
 
 /** Notizen, Texte, Formen und Zeichnungen einer Leinwand als Ebenen unter den Boards. */
-export function NoteLayers({ notes, query, onPick }: { notes: DesignNote[]; query: string; onPick: (n: DesignNote) => void }) {
+export function NoteLayers({ notes, query, onPick, boardsIn }: { notes: DesignNote[]; query: string; onPick: (n: DesignNote) => void; /** Boards je Gruppe (zählen mit) */ boardsIn?: (cluster: string) => number }) {
   const list = notes.filter((n) => matches(query, n.text, layerName(n)))
   if (!list.length) return null
+  const row = (n: DesignNote, inGroup: boolean) => (
+    <button key={n.id} type="button" onClick={() => onPick(n)} className={cx('flex h-7 w-full items-center gap-1.5 rounded-md pr-1 text-left text-[12.5px] text-muted hover:bg-hover hover:text-ink', inGroup ? 'pl-7' : 'pl-4')}>
+      {LAYER_ICON[n.kind === 'shape' ? (n.shape ?? 'rect') : n.kind]}
+      <span className="min-w-0 truncate">{n.text.split('\n')[0] || layerName(n)}</span>
+    </button>
+  )
+  // Gruppen (⌘G) als eigener Eintrag mit ihren Teilen darunter, in der Reihenfolge ihres ersten Teils
+  const seen = new Set<string>()
   return (
     <>
-      {list.map((n) => (
-        <button key={n.id} type="button" onClick={() => onPick(n)} className="flex h-7 w-full items-center gap-1.5 rounded-md pr-1 pl-4 text-left text-[12.5px] text-muted hover:bg-hover hover:text-ink">
-          {LAYER_ICON[n.kind === 'shape' ? (n.shape ?? 'rect') : n.kind]}
-          <span className="min-w-0 truncate">{n.text.split('\n')[0] || layerName(n)}</span>
-        </button>
-      ))}
+      {list.map((n) => {
+        if (!n.cluster) return row(n, false)
+        if (seen.has(n.cluster)) return null
+        seen.add(n.cluster)
+        const members = list.filter((x) => x.cluster === n.cluster)
+        const size = notes.filter((x) => x.cluster === n.cluster).length + (boardsIn?.(n.cluster) ?? 0)
+        return (
+          <div key={`g:${n.cluster}`}>
+            <button type="button" onClick={() => onPick(n)} className="flex h-7 w-full items-center gap-1.5 rounded-md pr-1 pl-4 text-left text-[12.5px] text-text2 hover:bg-hover hover:text-ink">
+              <Group size={12} className="flex-none" />
+              <span className="min-w-0 truncate">Gruppe · {size}</span>
+            </button>
+            {members.map((m) => row(m, true))}
+          </div>
+        )
+      })}
     </>
   )
 }
@@ -225,6 +243,54 @@ export function BoardTweaks({
         'Für responsive Seiten: beim Abspielen in voller Fenstergröße.'
       )}
       {!editable && <p className="m-0 px-3 py-2.5 text-[11.5px] text-faint">Ältere Version – nur ansehen.</p>}
+    </div>
+  )
+}
+
+const SHAPE_COLORS = ['#1f1e1d', '#8b8983', '#ffffff', '#c96a4a', '#d8a24a', '#4f9d69', '#3f7fd8', '#7e5ad8', '#d65a7a', '#f4e7b8', '#dbe8f7', '#e3f0e3']
+
+/** Eigenschaften einer Form oder Zeichnung auf der Leinwand: Füllung und Linienfarbe. */
+export function ShapeProps({ note, editable, onChange }: { note: DesignNote; editable: boolean; onChange: (patch: { fill?: string; stroke?: string }) => void }) {
+  const canFill = note.kind === 'shape' && note.shape !== 'arrow'
+  const row = (label: string, value: string | undefined, key: 'fill' | 'stroke', none: string) => (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[12px] text-muted">{label}</span>
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!value}
+          aria-label={none}
+          disabled={!editable}
+          onClick={() => onChange({ [key]: undefined })}
+          className={cx('relative h-6 w-6 overflow-hidden rounded-full border border-line2 bg-surface disabled:opacity-40', !value && 'ring-2 ring-info ring-offset-1')}
+        >
+          <span className="absolute top-1/2 left-[-2px] h-px w-7 -rotate-45 bg-danger" />
+        </button>
+        {SHAPE_COLORS.map((c) => (
+          <button
+            key={c}
+            type="button"
+            role="radio"
+            aria-checked={value === c}
+            aria-label={c}
+            disabled={!editable}
+            onClick={() => onChange({ [key]: c })}
+            className={cx('h-6 w-6 rounded-full border border-line2 disabled:opacity-40', value === c && 'ring-2 ring-info ring-offset-1')}
+            style={{ background: c }}
+          />
+        ))}
+      </div>
+    </div>
+  )
+  return (
+    <div className="flex flex-col gap-4 px-3 py-3">
+      <div className="text-[13px] font-medium text-ink">{layerName(note)}</div>
+      {canFill && row('Füllung', note.fill, 'fill', 'Keine Füllung')}
+      {row('Linie', note.stroke, 'stroke', 'Standardfarbe')}
+      <p className="m-0 text-[11.5px] text-muted">
+        {note.width} × {note.height ?? note.width} px
+      </p>
     </div>
   )
 }

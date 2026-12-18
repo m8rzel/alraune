@@ -1,15 +1,15 @@
 import { keyBelongsElsewhere } from '../../lib/keys'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, Circle, Frame, Hand, Lock, Heading, Maximize2, MessageSquarePlus, MousePointer2, Pencil, Square, StickyNote, ChevronDown } from 'lucide-react'
+import { ArrowUpRight, Circle, Frame, Hand, Lock, Heading, Maximize2, MessageSquarePlus, MousePointer2, Pencil, Square, StickyNote, ChevronDown, Group, Ungroup } from 'lucide-react'
 import type { ArtifactComment, DesignBoard, DesignNote, DesignShape } from '@shared/api/hub'
 import { CommentCard, CommentComposer, PinDot } from './DesignComments'
 import { MenuButton, useContextMenu, type MenuEntry } from '../Menu'
 
 export type CanvasSel = { kind: 'board' | 'note'; id: string } | null
 type Cam = { x: number; y: number; z: number }
-type Tool = 'select' | 'hand' | 'note' | 'heading' | 'comment' | 'shape' | 'pen'
+type Tool = 'select' | 'hand' | 'note' | 'heading' | 'comment' | 'shape' | 'pen' | 'board'
 /** Gerade gezogene Form bzw. Stiftlinie (Weltkoordinaten), noch nicht gespeichert */
-type Sketch = { kind: 'shape' | 'pen'; shape: DesignShape; pts: number[] }
+type Sketch = { kind: 'shape' | 'pen' | 'board'; shape: DesignShape; pts: number[] }
 const SHAPE_ICON: Record<DesignShape, ReactNode> = { rect: <Square size={14} />, ellipse: <Circle size={14} />, arrow: <ArrowUpRight size={14} /> }
 export const SHAPE_LABEL: Record<DesignShape, string> = { rect: 'Rechteck', ellipse: 'Ellipse', arrow: 'Pfeil' }
 type Box = { x: number; y: number; w: number; h: number }
@@ -36,8 +36,11 @@ export function DesignCanvas({
   onSelect,
   onOpen,
   onAddBoard,
+  onDrawBoard,
+  onCluster,
   boardMenu,
   onMove,
+  onArrange,
   onNotes,
   comments,
   numbers,
@@ -64,11 +67,17 @@ export function DesignCanvas({
   onSelect: (s: CanvasSel) => void
   /** Doppelklick: Board an Ort und Stelle bearbeiten; at = Stelle im Board */
   onOpen: (boardId: string, at?: { x: number; y: number }) => void
-  /** Werkzeug „Zeichenfläche“: neues Board anlegen (fehlt in älteren Versionen) */
+  /** Werkzeug „Zeichenfläche“ ohne Ziehen: neues Board über den Dialog (fehlt in älteren Versionen) */
   onAddBoard?: () => void
+  /** Werkzeug „Zeichenfläche“ aufgezogen: leeres Board an dieser Stelle in dieser Größe */
+  onDrawBoard?: (box: { x: number; y: number; width: number; height: number }) => void
+  /** ⌘G / ⇧⌘G: gewählte Boards und Elemente zu einer Gruppe zusammenfassen bzw. sie auflösen (cluster null) */
+  onCluster?: (items: { boards: string[]; notes: string[] }, cluster: string | null) => void
   /** Rechtsklick auf ein Board; „Kommentieren“ ergänzt die Leinwand selbst */
   boardMenu: (b: DesignBoard) => MenuEntry[]
   onMove: (moves: { id: string; x: number; y: number }[]) => void
+  /** Boards und Elemente zusammen verschoben: eine Änderung, eine Version */
+  onArrange?: (moves: { id: string; x: number; y: number }[], notes: DesignNote[]) => void
   onNotes: (next: DesignNote[]) => void
   /** Kommentare des Designs (mit Pin werden sie auf ihrem Board gezeigt) */
   comments: ArtifactComment[]
@@ -90,13 +99,76 @@ export function DesignCanvas({
   const [cam, setCam] = useState<Cam>({ x: 40, y: 60, z: 0.25 })
   const [tool, setTool] = useState<Tool>('select')
   const [space, setSpace] = useState(false)
-  const [drag, setDrag] = useState<{ kind: 'board' | 'note'; id: string; dx: number; dy: number } | null>(null)
+  /** Laufendes Ziehen: alle mitbewegten Teile (b:<id> bzw. n:<id>), Versatz und eingerastete Hilfslinien */
+  const [drag, setDrag] = useState<{ keys: Set<string>; dx: number; dy: number; gx?: number; gy?: number } | null>(null)
+  /** Auswahlrahmen beim Ziehen über die leere Fläche (Weltkoordinaten) */
+  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  /** Weitere gewählte Teile neben `selected` (Umschalt-Klick, Auswahlrahmen, Gruppe) */
+  const [extra, setExtra] = useState<string[]>([])
   const [editing, setEditing] = useState<string | null>(null)
   const [shape, setShape] = useState<DesignShape>('rect')
   const [sketch, setSketch] = useState<Sketch | null>(null)
   const [composer, setComposer] = useState<{ board: string; x: number; y: number; sx: number; sy: number } | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
   const readOnly = !current
+
+  // ---------- Mehrfachauswahl und Gruppen ----------
+  const keyOf = (kind: 'board' | 'note', id: string) => `${kind === 'board' ? 'b' : 'n'}:${id}`
+  const primaryKey = selected ? keyOf(selected.kind, selected.id) : null
+  const selSet = new Set([...(primaryKey ? [primaryKey] : []), ...extra])
+  const clusterOf = (key: string) => (key[0] === 'b' ? boards.find((b) => b.id === key.slice(2))?.cluster : notes.find((n) => n.id === key.slice(2))?.cluster)
+  const withCluster = (key: string) => {
+    const c = clusterOf(key)
+    if (!c) return [key]
+    return [...boards.filter((b) => b.cluster === c).map((b) => keyOf('board', b.id)), ...notes.filter((n) => n.cluster === c).map((n) => keyOf('note', n.id))]
+  }
+  // Auswahl von außen (Ebenen, Pfeiltasten): die Mehrfachauswahl gilt nicht mehr, nur die Gruppe des Teils
+  const ownSelect = useRef(false)
+  useEffect(() => {
+    if (ownSelect.current) ownSelect.current = false
+    else setExtra(primaryKey ? withCluster(primaryKey).filter((k) => k !== primaryKey) : [])
+  }, [primaryKey])
+  const applySel = (keys: string[], first?: string) => {
+    const uniq = [...new Set(keys)]
+    const p = first && uniq.includes(first) ? first : uniq[0]
+    setExtra(uniq.filter((k) => k !== p))
+    if ((p ?? null) === primaryKey) return
+    ownSelect.current = true
+    onSelect(p ? { kind: p[0] === 'b' ? 'board' : 'note', id: p.slice(2) } : null)
+  }
+  /** Klick auf ein Teil: wählt es samt Gruppe; mit Umschalt dazu bzw. wieder heraus */
+  const pick = (kind: 'board' | 'note', id: string, shift: boolean) => {
+    const key = keyOf(kind, id)
+    const group = withCluster(key)
+    if (!shift || !primaryKey) return applySel(group, key)
+    const next = new Set(selSet)
+    const had = next.has(key)
+    for (const g of group) had ? next.delete(g) : next.add(g)
+    applySel([...next], next.has(primaryKey) ? primaryKey : undefined)
+  }
+  const boxOf = (key: string): Box | null => {
+    if (key[0] === 'b') {
+      const b = boards.find((x) => x.id === key.slice(2))
+      const p = b && positions.get(b.id)
+      return b && p ? { x: p.x, y: p.y, w: b.width, h: b.height } : null
+    }
+    const n = notes.find((x) => x.id === key.slice(2))
+    return n ? { x: n.x, y: n.y, w: n.width, h: n.height ?? (n.kind === 'heading' ? 60 : 140) } : null
+  }
+  const groupSelection = (cluster: string | null) => {
+    if (!onCluster || readOnly) return
+    const keys = [...selSet]
+    if (cluster && keys.length < 2) return
+    const items = { boards: keys.filter((k) => k[0] === 'b').map((k) => k.slice(2)), notes: keys.filter((k) => k[0] === 'n').map((k) => k.slice(2)) }
+    if (!cluster) {
+      // Auflösen: alle Teile der berührten Gruppen
+      const cs = new Set(keys.map(clusterOf).filter(Boolean))
+      if (!cs.size) return
+      items.boards = boards.filter((b) => b.cluster && cs.has(b.cluster)).map((b) => b.id)
+      items.notes = notes.filter((n) => n.cluster && cs.has(n.cluster)).map((n) => n.id)
+    }
+    onCluster(items, cluster)
+  }
   // Rechtsklick auf ein Board: Menü des Viewers plus „Kommentieren“
   const menuFor = useRef<DesignBoard | null>(null)
   const ctx = useContextMenu(() => {
@@ -220,7 +292,7 @@ export function DesignCanvas({
     host.current?.focus()
     if (e.button === 1 || panning) return startPan(e)
     if (e.button !== 0) return
-    if ((tool === 'shape' || tool === 'pen') && !readOnly) return startSketch(e)
+    if ((tool === 'shape' || tool === 'pen' || tool === 'board') && !readOnly) return startSketch(e)
     if ((tool === 'note' || tool === 'heading') && !readOnly) {
       e.preventDefault() // kein mousedown hinterher, das den Fokus vom neuen Textfeld zurück auf die Leinwand holt
       const p = toWorld(e.clientX, e.clientY)
@@ -232,7 +304,47 @@ export function DesignCanvas({
       setTool('select')
       return
     }
-    onSelect(null)
+    if (tool === 'select') return startMarquee(e)
+    applySel([])
+  }
+
+  /** Auswahlrahmen: alles, was er berührt, wird gewählt (mit Umschalt zur Auswahl dazu) */
+  const startMarquee = (e: React.PointerEvent) => {
+    const el = host.current!
+    el.setPointerCapture(e.pointerId)
+    const a = toWorld(e.clientX, e.clientY)
+    const sx = e.clientX
+    const sy = e.clientY
+    const shift = e.shiftKey
+    let moved = false
+    let box = { x0: a.x, y0: a.y, x1: a.x, y1: a.y }
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return
+      moved = true
+      const b = toWorld(ev.clientX, ev.clientY)
+      box = { ...box, x1: b.x, y1: b.y }
+      setMarquee(box)
+    }
+    const up = () => {
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', up)
+      setMarquee(null)
+      if (!moved) return shift ? undefined : applySel([])
+      const x0 = Math.min(box.x0, box.x1)
+      const x1 = Math.max(box.x0, box.x1)
+      const y0 = Math.min(box.y0, box.y1)
+      const y1 = Math.max(box.y0, box.y1)
+      const hit = [...boards.map((b) => keyOf('board', b.id)), ...notes.map((n) => keyOf('note', n.id))].filter((k) => {
+        const r = boxOf(k)
+        return r && r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0
+      })
+      const all = hit.flatMap(withCluster)
+      applySel(shift ? [...selSet, ...all] : all, shift && primaryKey ? primaryKey : undefined)
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
   }
 
   /** Form aufziehen bzw. mit dem Stift zeichnen; beim Loslassen wird daraus ein Element der Leinwand. */
@@ -241,7 +353,7 @@ export function DesignCanvas({
     const el = host.current!
     el.setPointerCapture(e.pointerId)
     const a = toWorld(e.clientX, e.clientY)
-    let cur: Sketch = { kind: tool === 'pen' ? 'pen' : 'shape', shape, pts: [a.x, a.y, a.x, a.y] }
+    let cur: Sketch = { kind: tool === 'pen' ? 'pen' : tool === 'board' ? 'board' : 'shape', shape, pts: [a.x, a.y, a.x, a.y] }
     setSketch(cur)
     const move = (ev: PointerEvent) => {
       const b = toWorld(ev.clientX, ev.clientY)
@@ -254,6 +366,15 @@ export function DesignCanvas({
       el.removeEventListener('pointercancel', up)
       setSketch(null)
       if (ev.type === 'pointercancel') return
+      if (cur.kind === 'board') {
+        setTool('select')
+        const [x0, y0, x1, y1] = cur.pts
+        const w = Math.abs(x1 - x0)
+        const h = Math.abs(y1 - y0)
+        // nur geklickt: Dialog mit Vorlagen und Größen
+        if (Math.hypot(w * cam.z, h * cam.z) < 8) return onAddBoard?.()
+        return onDrawBoard?.({ x: Math.round(Math.min(x0, x1)), y: Math.round(Math.min(y0, y1)), width: Math.max(40, Math.min(MAX_SIZE, Math.round(w))), height: Math.max(40, Math.min(MAX_SIZE, Math.round(h))) })
+      }
       const n = sketchToNote(cur, `n${Date.now().toString(36)}`, boards[0]?.group ?? null)
       if (!n) return
       onNotes([...notes, n])
@@ -278,7 +399,7 @@ export function DesignCanvas({
       setComposer({ board: b.id, x: Math.round(Math.min(b.width, Math.max(0, w.x - p.x))), y: Math.round(Math.max(0, w.y - p.y)), sx: e.clientX, sy: e.clientY })
       return
     }
-    if (tool === 'note' || tool === 'heading' || tool === 'shape' || tool === 'pen') {
+    if (tool === 'note' || tool === 'heading' || tool === 'shape' || tool === 'pen' || tool === 'board') {
       e.stopPropagation() // Notizen, Formen und Striche gehen überall, auch über einem Board
       return onBackground(e)
     }
@@ -286,30 +407,75 @@ export function DesignCanvas({
     if (e.button !== 0) return
     e.stopPropagation()
     host.current?.focus()
-    onSelect({ kind, id })
-    if (readOnly || (kind === 'board' && boards.find((b) => b.id === id)?.locked)) return
+    const key = keyOf(kind, id)
+    if (e.shiftKey) return pick(kind, id, true)
+    // Schon gewählt: die ganze Auswahl zieht mit; sonst nur das Teil (samt seiner Gruppe)
+    const keys = selSet.has(key) ? [...selSet] : withCluster(key)
+    if (!selSet.has(key)) pick(kind, id, false)
+    if (readOnly) return
+    const locked = (k: string) => k[0] === 'b' && !!boards.find((b) => b.id === k.slice(2))?.locked
+    if (locked(key)) return
+    const moving = new Set(keys.filter((k) => !locked(k)))
+    // Hilfslinien: Kanten und Mitten der übrigen Teile; die Auswahl rastet mit ihrer Hülle daran ein
+    const own = [...moving].map(boxOf).filter((b): b is Box => !!b)
+    const hull = own.length
+      ? { x: Math.min(...own.map((b) => b.x)), y: Math.min(...own.map((b) => b.y)), r: Math.max(...own.map((b) => b.x + b.w)), b: Math.max(...own.map((b) => b.y + b.h)) }
+      : null
+    const others = [...boards.map((b) => keyOf('board', b.id)), ...notes.map((n) => keyOf('note', n.id))].filter((k) => !moving.has(k)).map(boxOf).filter((b): b is Box => !!b)
+    const xs = others.flatMap((b) => [b.x, b.x + b.w / 2, b.x + b.w])
+    const ys = others.flatMap((b) => [b.y, b.y + b.h / 2, b.y + b.h])
+    const snap = (raw: number, lines: number[], cands: number[]) => {
+      let best: { d: number; at: number } | null = null
+      for (const l of lines) for (const c of cands) {
+        const d = c - (l + raw)
+        if (Math.abs(d) <= 6 / cam.z && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, at: c }
+      }
+      return best ? { v: raw + best.d, at: best.at } : { v: raw, at: undefined }
+    }
     const sx = e.clientX
     const sy = e.clientY
     const el = e.currentTarget as HTMLElement
     el.setPointerCapture(e.pointerId)
     let moved = false
+    let last = { dx: 0, dy: 0 }
     const move = (ev: PointerEvent) => {
-      const dx = (ev.clientX - sx) / cam.z
-      const dy = (ev.clientY - sy) / cam.z
       if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return
       moved = true
-      setDrag({ kind, id, dx, dy })
+      let dx = (ev.clientX - sx) / cam.z
+      let dy = (ev.clientY - sy) / cam.z
+      let gx: number | undefined
+      let gy: number | undefined
+      if (hull && !ev.altKey) {
+        const a = snap(dx, [hull.x, (hull.x + hull.r) / 2, hull.r], xs)
+        const b = snap(dy, [hull.y, (hull.y + hull.b) / 2, hull.b], ys)
+        dx = a.v
+        dy = b.v
+        gx = a.at
+        gy = b.at
+      }
+      last = { dx: Math.round(dx), dy: Math.round(dy) }
+      setDrag({ keys: moving, dx, dy, gx, gy })
     }
-    const up = (ev: PointerEvent) => {
+    const up = () => {
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       setDrag(null)
-      if (!moved) return
-      const dx = Math.round((ev.clientX - sx) / cam.z)
-      const dy = Math.round((ev.clientY - sy) / cam.z)
-      if (kind === 'note') return onNotes(notes.map((n) => (n.id === id ? { ...n, x: n.x + dx, y: n.y + dy } : n)))
-      const p = positions.get(id)
-      if (p) onMove([{ id, x: p.x + dx, y: p.y + dy }])
+      // Klick ohne Ziehen auf einen Teil der Mehrfachauswahl: nur noch dieser (samt Gruppe) ist gewählt
+      if (!moved) return selSet.size > 1 && applySel(withCluster(key), key)
+      if (!last.dx && !last.dy) return
+      const { dx, dy } = last
+      const movedNotes = [...moving].some((k) => k[0] === 'n') ? notes.map((n) => (moving.has(keyOf('note', n.id)) ? { ...n, x: n.x + dx, y: n.y + dy } : n)) : null
+      const ms = boards
+        .filter((b) => moving.has(keyOf('board', b.id)))
+        .flatMap((b) => {
+          const p = positions.get(b.id)
+          return p ? [{ id: b.id, x: p.x + dx, y: p.y + dy }] : []
+        })
+      if (movedNotes && ms.length && onArrange) onArrange(ms, movedNotes)
+      else {
+        if (movedNotes) onNotes(movedNotes)
+        if (ms.length) onMove(ms)
+      }
     }
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
@@ -354,6 +520,14 @@ export function DesignCanvas({
     }
     if (editing || (e.target as HTMLElement).tagName === 'TEXTAREA') return
     const k = e.key.toLowerCase()
+    if ((e.metaKey || e.ctrlKey) && k === 'g') {
+      e.preventDefault()
+      return groupSelection(e.shiftKey ? null : `g${Date.now().toString(36)}`)
+    }
+    if ((e.metaKey || e.ctrlKey) && k === 'a') {
+      e.preventDefault()
+      return applySel([...boards.map((b) => keyOf('board', b.id)), ...notes.map((n) => keyOf('note', n.id))])
+    }
     if (e.key === ' ') {
       e.preventDefault()
       setSpace(true)
@@ -378,19 +552,20 @@ export function DesignCanvas({
     else if ((k === 'r' || k === 'o' || k === 'l') && !readOnly) {
       setShape(k === 'r' ? 'rect' : k === 'o' ? 'ellipse' : 'arrow')
       setTool('shape')
-    } else if (k === 'a' && onAddBoard) onAddBoard()
+    } else if (k === 'a' && onAddBoard && !readOnly) setTool('board')
     else if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key) && boards.length) {
       e.preventDefault()
       stepBoard(e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)
     } else if (e.key === 'Enter' && selected?.kind === 'board') onOpen(selected.id)
     else if (e.key === 'Enter' && selected?.kind === 'note' && !readOnly && isTextNote(notes.find((n) => n.id === selected.id))) setEditing(selected.id)
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && selected?.kind === 'note' && !readOnly) {
-      onNotes(notes.filter((n) => n.id !== selected.id))
-      onSelect(null)
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && [...selSet].some((x) => x[0] === 'n') && !readOnly) {
+      // Elemente der Leinwand löschen; Boards nur über ihr Menü (mit Rückfrage)
+      onNotes(notes.filter((n) => !selSet.has(keyOf('note', n.id))))
+      applySel([])
     } else if (e.key === 'Escape' && (selected || tool !== 'select')) {
       e.preventDefault() // sonst schließt die Seite
       setTool('select')
-      onSelect(null)
+      applySel([])
     }
   }
 
@@ -406,7 +581,7 @@ export function DesignCanvas({
       aria-label={label}
       aria-pressed={tool === t}
       data-tip={`${label} (${key})`}
-      disabled={readOnly && t !== 'select' && t !== 'hand'}
+      disabled={(readOnly && t !== 'select' && t !== 'hand') || (t === 'board' && !onAddBoard)}
       onClick={() => setTool(t)}
       className={`flex h-7 w-7 items-center justify-center rounded-md disabled:opacity-40 ${tool === t ? 'bg-hover text-ink' : 'text-muted hover:bg-hover hover:text-ink'}`}
     >
@@ -428,16 +603,7 @@ export function DesignCanvas({
         {toolBtn('hand', 'Verschieben', <Hand size={14} />, 'H')}
         <div className="mx-1 h-4 w-px bg-line-soft" />
         {toolBtn('heading', 'Text', <Heading size={14} />, 'T')}
-        <button
-          type="button"
-          aria-label="Zeichenfläche"
-          data-tip="Zeichenfläche: neues Board (A)"
-          disabled={!onAddBoard}
-          onClick={onAddBoard}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink disabled:opacity-40"
-        >
-          <Frame size={14} />
-        </button>
+        {toolBtn('board', 'Zeichenfläche', <Frame size={14} />, 'A')}
         {toolBtn('note', 'Notiz', <StickyNote size={14} />, 'N')}
         {toolBtn('pen', 'Stift', <Pencil size={14} />, 'P')}
         <MenuButton
@@ -508,10 +674,10 @@ export function DesignCanvas({
         <div className="absolute top-0 left-0 origin-top-left" style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})` }}>
           {boards.map((b) => {
             const p = positions.get(b.id) ?? { x: 0, y: 0 }
-            const d = drag?.kind === 'board' && drag.id === b.id ? drag : null
+            const d = drag?.keys.has(keyOf('board', b.id)) ? drag : null
             const x = p.x + (d?.dx ?? 0)
             const y = p.y + (d?.dy ?? 0)
-            const sel = selected?.kind === 'board' && selected.id === b.id
+            const sel = selSet.has(keyOf('board', b.id))
             const src = `leitstand-artifact://${artifactId}/${current ? '' : `@v${version}/`}boards/${b.id}.html?v=${version}`
             return (
               <div key={b.id} className="absolute" style={{ left: x, top: y, width: b.width, height: b.height }} data-board={b.id}>
@@ -589,8 +755,8 @@ export function DesignCanvas({
             )
           })}
           {notes.map((n) => {
-            const d = drag?.kind === 'note' && drag.id === n.id ? drag : null
-            const sel = selected?.kind === 'note' && selected.id === n.id
+            const d = drag?.keys.has(keyOf('note', n.id)) ? drag : null
+            const sel = selSet.has(keyOf('note', n.id))
             if (!isTextNote(n))
               return (
                 <div
@@ -629,8 +795,33 @@ export function DesignCanvas({
             )
           })}
           {sketch && <SketchPreview s={sketch} z={cam.z} />}
+          {/* Hilfslinien beim Ziehen, über den sichtbaren Ausschnitt */}
+          {drag?.gx !== undefined && <div className="pointer-events-none absolute bg-danger" style={{ left: drag.gx, top: view.y - view.h, width: 1 / cam.z, height: view.h * 3 }} />}
+          {drag?.gy !== undefined && <div className="pointer-events-none absolute bg-danger" style={{ top: drag.gy, left: view.x - view.w, height: 1 / cam.z, width: view.w * 3 }} />}
+          {marquee && (
+            <div
+              className="pointer-events-none absolute border-info bg-info/10"
+              style={{ left: Math.min(marquee.x0, marquee.x1), top: Math.min(marquee.y0, marquee.y1), width: Math.abs(marquee.x1 - marquee.x0), height: Math.abs(marquee.y1 - marquee.y0), borderWidth: 1 / cam.z, borderStyle: 'solid' }}
+            />
+          )}
         </div>
         {!boards.length && <div className="absolute inset-0 m-auto flex items-center justify-center text-[13px] text-muted">Diese Leinwand ist leer.</div>}
+        {/* Mehrfachauswahl bzw. Gruppe: Gruppieren und Auflösen auch ohne Tastatur */}
+        {onCluster && !readOnly && !drag && (selSet.size > 1 || (primaryKey && clusterOf(primaryKey))) && (
+          <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-line-soft bg-surface px-2 py-1 text-[12.5px] shadow-[0_2px_10px_rgba(0,0,0,0.12)]" onPointerDown={(e) => e.stopPropagation()}>
+            <span className="px-1 text-muted tabular-nums">{selSet.size} ausgewählt</span>
+            {selSet.size > 1 && !([...selSet].every((k) => clusterOf(k) && clusterOf(k) === clusterOf(primaryKey!))) && (
+              <button type="button" data-tip="⌘G" className="flex h-7 items-center gap-1 rounded-md px-2 text-ink hover:bg-hover" onClick={() => groupSelection(`g${Date.now().toString(36)}`)}>
+                <Group size={13} /> Gruppieren
+              </button>
+            )}
+            {[...selSet].some((k) => clusterOf(k)) && (
+              <button type="button" data-tip="⇧⌘G" className="flex h-7 items-center gap-1 rounded-md px-2 text-ink hover:bg-hover" onClick={() => groupSelection(null)}>
+                <Ungroup size={13} /> Gruppierung aufheben
+              </button>
+            )}
+          </div>
+        )}
         {ctx.element}
         {composer && (
           <CommentComposer
@@ -707,16 +898,28 @@ function FreeShape({ n, z }: { n: DesignNote; z: number }) {
   const w = n.width
   const h = n.height ?? n.width
   return (
-    <svg width={w} height={h} overflow="visible" className="block text-ink" fill="none" stroke="currentColor" strokeWidth={STROKE / z} strokeLinecap="round" strokeLinejoin="round" aria-label={n.kind === 'drawing' ? 'Zeichnung' : SHAPE_LABEL[n.shape ?? 'rect']}>
+    <svg width={w} height={h} overflow="visible" className="block text-ink" fill="none" stroke={n.stroke ?? 'currentColor'} strokeWidth={STROKE / z} strokeLinecap="round" strokeLinejoin="round" aria-label={n.kind === 'drawing' ? 'Zeichnung' : SHAPE_LABEL[n.shape ?? 'rect']}>
       {n.kind === 'drawing' && n.points && <path d={pathOf(n.points)} />}
-      {n.shape === 'rect' && <rect x={0} y={0} width={w} height={h} rx={6} />}
-      {n.shape === 'ellipse' && <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} />}
+      {n.shape === 'rect' && <rect x={0} y={0} width={w} height={h} rx={6} fill={n.fill ?? 'none'} />}
+      {n.shape === 'ellipse' && <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} fill={n.fill ?? 'none'} />}
       {n.shape === 'arrow' && n.points && <Arrow pts={n.points} z={z} />}
     </svg>
   )
 }
 
 function SketchPreview({ s, z }: { s: Sketch; z: number }) {
+  if (s.kind === 'board') {
+    const [x0, y0, x1, y1] = s.pts
+    const w = Math.round(Math.abs(x1 - x0))
+    const h = Math.round(Math.abs(y1 - y0))
+    return (
+      <div className="pointer-events-none absolute border-info bg-white/70" style={{ left: Math.min(x0, x1), top: Math.min(y0, y1), width: w, height: h, borderWidth: 1 / z, borderStyle: 'solid' }}>
+        <span className="absolute top-full left-1/2 mt-1 rounded bg-info px-1.5 text-[11px] whitespace-nowrap text-white tabular-nums" style={{ transform: `translateX(-50%) scale(${1 / z})`, transformOrigin: 'top center' }}>
+          {w} × {h}
+        </span>
+      </div>
+    )
+  }
   const n = sketchToNote(s, 'preview', null)
   if (!n) return null
   return (

@@ -10,7 +10,8 @@ import { withPagePins } from './hub/page-pins'
 import { isBoardPath, withPlayLinks } from './hub/design-play'
 import { printPageHtml } from './hub/design-print'
 import { parseManifest } from './hub/design'
-import { DESIGN_BOARD_ID_RE } from '@shared/api/hub'
+import { designDirOf } from './hub/library'
+import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID } from '@shared/api/hub'
 
 export const ARTIFACT_SCHEME = 'leitstand-artifact'
 
@@ -38,7 +39,11 @@ const mimeFor = (f: string) => MIME[extname(f).toLowerCase()] ?? 'application/oc
  * Löst eine Anfrage-URL auf einen Dateipfad auf oder null, wenn sie aus dem Artefakt-Ordner ausbrechen würde.
  * Ältere Versionen über ein erstes Segment @v<n> (z. B. leitstand-artifact://art_x/@v2/boards/login.html).
  */
-export function resolveArtifactFile(url: string, artifactsRoot: string, lookup: (id: string, version?: number) => { path: string } | null): string | null {
+export function resolveArtifactFile(
+  url: string,
+  artifactsRoot: string,
+  lookup: (id: string, version?: number) => { path: string; draft?: boolean } | null
+): string | null {
   const u = new URL(url)
   let rel: string
   try {
@@ -51,6 +56,9 @@ export function resolveArtifactFile(url: string, artifactsRoot: string, lookup: 
   const art = lookup(u.hostname, ver ? Number(ver[1]) : undefined)
   if (!art) return null
   const base = resolve(artifactsRoot, dirname(art.path))
+  // HTML-Entwurf (noch kein Design): boards/seite.html ist die Seite selbst, boards/<x> liegt daneben –
+  // so zeigt und bearbeitet die Bearbeitungsfläche ihn wie ein Board mit relativen Bildern und Stilen
+  if (art.draft && rel.startsWith('boards/')) rel = rel === `boards/${DRAFT_BOARD_ID}.html` ? '' : rel.slice('boards/'.length)
   const file = rel ? resolve(base, normalize(rel)) : resolve(artifactsRoot, art.path)
   if (file !== base && !file.startsWith(base + sep)) return null
   return file
@@ -66,9 +74,13 @@ export function handleArtifactProtocol(): void {
   protocol.handle(ARTIFACT_SCHEME, async (req) => {
     const file = resolveArtifactFile(req.url, join(getCtx().dataDir, 'artifacts'), (id, version) => {
       const a = getRepo().getArtifact(id)
-      if (!a || version === undefined || version === a.version) return a
-      const v = getRepo().db.prepare('SELECT path FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(id, version) as { path: string } | undefined
-      return v ?? null
+      if (a && (version === undefined || version === a.version)) return { path: a.path, draft: a.kind === 'html' && !designDirOf(a.kind, a.path) }
+      if (!a) return null
+      const v = getRepo().db.prepare('SELECT kind, path FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(id, version) as
+        | { kind: string; path: string }
+        | undefined
+      // auch ältere Stände eines Entwurfs (vor dem Umwandeln) zeigt die Bearbeitungsfläche als Board
+      return v ? { path: v.path, draft: v.kind === 'html' && !designDirOf('html', v.path) } : null
     })
     if (!file) return new Response('Nicht gefunden', { status: 404 })
     let body: Buffer | string | null = await readFile(file).catch(() => null)

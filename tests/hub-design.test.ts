@@ -145,6 +145,21 @@ describe('Designs', () => {
     expect(() => changeDesign(a.id, { add: [{ name: 'Halb', html: page('H'), x: 5 }] })).toThrow(/x und y nur zusammen/)
   })
 
+  it('Leinwand: Gruppen (cluster) an Boards und Elementen, Kopie gehört nicht dazu', () => {
+    const a = make()
+    changeDesign(a.id, { update: [{ id: 'login', cluster: 'g1' }], notes: [{ id: 'r1', group: null, kind: 'shape', text: '', x: 0, y: 0, cluster: 'g1' }] })
+    let m = readDesign(a.id).manifest
+    expect(m.boards.find((b) => b.id === 'login')!.cluster).toBe('g1')
+    expect(m.notes![0].cluster).toBe('g1')
+    const r = changeDesign(a.id, { duplicate: [{ id: 'login' }] })
+    expect(readDesign(a.id).manifest.boards.find((b) => b.id === r.added[0])!.cluster).toBeUndefined()
+    expect(() => changeDesign(a.id, { update: [{ id: 'login', cluster: 'Nicht OK!' }] })).toThrow(/cluster/)
+    expect(() => changeDesign(a.id, { notes: [{ id: 'r9', group: null, kind: 'shape', text: '', x: 0, y: 0, cluster: '<g>' }] })).toThrow(/cluster/)
+    changeDesign(a.id, { update: [{ id: 'login', cluster: null }] })
+    m = readDesign(a.id).manifest
+    expect(m.boards.find((b) => b.id === 'login')!.cluster).toBeUndefined()
+  })
+
   it('Ändern: Board ersetzen, hinzufügen, umbenennen, verschieben – je eine Version, IDs bleiben', () => {
     const a = make()
     changeDesignForTool({ projectId, threadId: null }, a.id, { setHtml: [{ id: 'login', html: page('LOGIN-NEU') }] }, 'Login neu')

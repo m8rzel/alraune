@@ -85,7 +85,8 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
               fill: z.boolean().optional().describe('Abspielen: füllt das Fenster (responsive Webseiten)'),
               interactive: z.boolean().optional().describe('Abspielen: Prototyp – klickbar, Links auf boards/<id>.html springen zum Board'),
               locked: z.boolean().optional().describe('Gesperrt: in der App nicht verschieb- oder löschbar; gesperrte Boards kannst du nicht ändern, entsperren oder löschen (nur kopieren)'),
-              cover: z.boolean().optional().describe('Vorschaubild des Designs (nur ein Board)')
+              cover: z.boolean().optional().describe('Vorschaubild des Designs (nur ein Board)'),
+              cluster: z.string().nullable().optional().describe('Gruppe auf der Leinwand (gleiche Kennung wie bei Notizen = zusammen bewegt; null löst auf)')
             })
           )
           .optional(),
@@ -103,7 +104,8 @@ export function designToolDefs(scope: { projectId: string; threadId: string | nu
               shape: z.enum(['rect', 'ellipse', 'arrow']).optional(),
               points: z.array(z.number()).optional().describe('Zeichnung: x0,y0,x1,y1,… relativ zu x/y; Pfeil: Anfang und Spitze'),
               fill: z.string().optional().describe('Form: Füllfarbe #rrggbb (fehlt = durchsichtig)'),
-              stroke: z.string().optional().describe('Form oder Zeichnung: Linienfarbe #rrggbb')
+              stroke: z.string().optional().describe('Form oder Zeichnung: Linienfarbe #rrggbb'),
+              cluster: z.string().optional().describe('Gruppe auf der Leinwand (gleiche Kennung = zusammen bewegt)')
             })
           )
           .optional()

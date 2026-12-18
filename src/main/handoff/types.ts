@@ -16,7 +16,7 @@ export function peerPort(): number {
  *     Rechte-Stufe des Projekts und „Immer erlauben“ je Thread.
  * v4: Chats ohne Projekt einzeln (BundleData.threadScope) mit Sperre je Thread. Ein reiner Projektwechsel braucht
  *     am Ziel weiter nur v3 (PROJECT_HANDOFF_MIN_PROTOCOL).
- * v5: Designs mit Formen, Zeichnungen, Sperre und Vorschaubild (design.json). Ein älteres Ziel läse Formen als leere
+ * v5: Designs mit Formen (auch Farben), Zeichnungen, Gruppen (cluster), Sperre und Vorschaubild (design.json). Ein älteres Ziel läse Formen als leere
  *     Notizen und verlöre sie beim nächsten Speichern – darum brauchen jetzt auch Projektwechsel v5.
  */
 export const HANDOFF_PROTOCOL = 5

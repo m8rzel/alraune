@@ -82,6 +82,8 @@ export interface DesignBoard {
   locked?: boolean
   /** Dieses Board ist das Vorschaubild des Designs (höchstens eins; sonst das erste) */
   cover?: boolean
+  /** Gruppe auf der Leinwand (⌘G): Boards und Elemente mit derselben Kennung werden zusammen gewählt und bewegt */
+  cluster?: string
 }
 
 export type DesignShape = 'rect' | 'ellipse' | 'arrow'
@@ -105,6 +107,8 @@ export interface DesignNote {
   fill?: string
   /** Formen und Zeichnungen: Linienfarbe (#rrggbb); fehlt = Textfarbe */
   stroke?: string
+  /** Gruppe auf der Leinwand (⌘G), wie bei Boards */
+  cluster?: string
 }
 
 /** canvas: Boards nebeneinander auf Leinwänden (App-Designs); slides: eins nach dem anderen (Folien) */
@@ -120,6 +124,9 @@ export interface DesignManifest {
 }
 
 export const DESIGN_BOARD_GAP = 120
+
+/** Alter HTML-Entwurf in der Bearbeitungsfläche: eine Seite unter dieser Board-ID, bis die erste Änderung ihn umwandelt */
+export const DRAFT_BOARD_ID = 'seite'
 
 /** Lage jedes Boards auf seiner Leinwand: gespeicherte Position oder automatisch rechts neben dem vorigen. */
 export function designLayout(boards: DesignBoard[]): Map<string, { x: number; y: number }> {
@@ -178,7 +185,7 @@ export interface DesignChange {
   /** Neue Boards; after = Board-ID, hinter der sie eingefügt werden (sonst ans Ende); x/y = Lage auf der Leinwand */
   add?: (DesignBoardInput & { after?: string; x?: number; y?: number })[]
   /** Umbenennen, Gruppe, Größe, Lage auf der Leinwand */
-  update?: { id: string; name?: string; group?: string | null; width?: number; height?: number; x?: number; y?: number; fill?: boolean; interactive?: boolean; locked?: boolean; cover?: boolean }[]
+  update?: { id: string; name?: string; group?: string | null; width?: number; height?: number; x?: number; y?: number; fill?: boolean; interactive?: boolean; locked?: boolean; cover?: boolean; cluster?: string | null }[]
   /** Alle Notizen und Überschriften ersetzen (Breite optional) */
   notes?: (Omit<DesignNote, 'width'> & { width?: number })[]
   mode?: DesignMode
