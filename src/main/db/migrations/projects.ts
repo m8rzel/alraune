@@ -23,5 +23,13 @@ export const migrations: FeatureMigration[] = [
       ALTER TABLE projects ADD COLUMN coordinator_effort TEXT;
       UPDATE projects SET coordinator_harness = 'claude-code' WHERE coordinator_model IS NOT NULL;
     `
+  },
+  {
+    // Sperre je Thread: Chats ohne Projekt ziehen einzeln auf ein anderes Gerät um (Projekte sperren als Ganzes).
+    name: 'projects-3-thread-lock',
+    sql: `
+      ALTER TABLE threads ADD COLUMN locked_by_device TEXT;
+      ALTER TABLE threads ADD COLUMN locked_at TEXT;
+    `
   }
 ]

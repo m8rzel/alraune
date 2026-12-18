@@ -48,6 +48,7 @@ export function threadBlocker(thread: Thread, source: Project): string | null {
   if (open) return 'Der Thread wartet auf eine Karte – erst beantworten.'
   if ((source.location ?? 'local') !== 'local') return 'Verschieben geht bisher nur bei lokalen Projekten.'
   if (source.lockedByDevice) return `Das Projekt läuft gerade auf ${source.lockedByDevice}.`
+  if (thread.lockedByDevice) return `Der Chat läuft gerade auf ${thread.lockedByDevice} – erst zurückholen.`
   return null
 }
 

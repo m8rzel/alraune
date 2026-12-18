@@ -2,11 +2,11 @@
 // Jeder Thread darin arbeitet in einem eigenen Ordner <Datenordner>/scratch/<threadId> (kein Git, kein Worktree).
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { INBOX_PROJECT_ID, type Project } from '@shared/types'
+import { INBOX_COLOR, INBOX_NAME, INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 
-export const INBOX_NAME = 'Ohne Projekt'
+export { INBOX_NAME }
 
 export function isInbox(projectId: string | null | undefined): boolean {
   return projectId === INBOX_PROJECT_ID
@@ -33,7 +33,7 @@ export function ensureInbox(): Project {
   const existing = repo.getProject(INBOX_PROJECT_ID)
   if (existing) return existing
   mkdirSync(scratchRoot(), { recursive: true })
-  const p = repo.createProject({ id: INBOX_PROJECT_ID, name: INBOX_NAME, path: scratchRoot(), color: '#8A8780' })
+  const p = repo.createProject({ id: INBOX_PROJECT_ID, name: INBOX_NAME, path: scratchRoot(), color: INBOX_COLOR })
   emitUi({ type: 'projects.changed' })
   return p
 }

@@ -29,7 +29,7 @@ import { savedRemoteHarnesses } from '../locations/remote-harness'
 import { fallbackStatusText, pickFallbackHarness } from '../routing/fallback'
 import { buildCatchUpNote, buildHandoverContext, gitChanges } from '../routing/handover'
 import { DEFAULT_ORDER } from '../routing/router'
-import { assertProjectUnlocked } from '../services/locks'
+import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
 import { recordHarnessSwitch, recordRoutingDecision, resolveRouting } from '../routing/service'
 import { cancelOpenThreadDecisions, onDecisionAnswered } from '../services/decisions'
 import { buildProjectContext } from '../services/memory'
@@ -325,7 +325,7 @@ export async function prewarmThread(threadId: string): Promise<void> {
     const adapter = getAdapter(t.harness)
     if (!adapter.prewarm) return
     const project = repo.getProject(t.projectId)
-    if (!project) return
+    if (!project || t.lockedByDevice) return
     assertProjectUnlocked(project.id)
     const location = workLocationFor(project.location, t.worktreePath ?? project.path)
     if (location.kind !== 'local') return
@@ -966,6 +966,7 @@ export async function sendToThread(threadId: string, text: string, opts?: SendTo
   let t = repo.getThread(threadId)
   if (!t) throw new Error('Thread nicht gefunden')
   assertProjectUnlocked(t.projectId)
+  assertThreadUnlocked(threadId)
   assertNotMoving(threadId)
   if (!active.has(threadId)) startClock(threadId) // eingereihte Nachricht: die Uhr des laufenden Laufs nicht zurücksetzen
   closeChecklistTurn(t)
@@ -1044,6 +1045,7 @@ export async function resumeThread(threadId: string, note?: string): Promise<voi
   const t = repo.getThread(threadId)
   if (!t) throw new Error('Thread nicht gefunden')
   assertProjectUnlocked(t.projectId)
+  assertThreadUnlocked(threadId)
   assertNotMoving(threadId)
   const paused = repo.getSetting<string[]>(HANDOFF_KEY, [])
   if (paused.includes(threadId)) repo.setSetting(HANDOFF_KEY, paused.filter((id) => id !== threadId))

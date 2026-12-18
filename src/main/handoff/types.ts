@@ -14,8 +14,12 @@ export function peerPort(): number {
  * v2: Projekt-Rechte, Pins, Hub-Artefakte/Docs/Zeitpläne, Schema-Prüfung und Platzprüfung am Ziel.
  * v3: Bibliothek (genutzte Skills, Plugins, Connector-Definitionen ohne Geheimnisse), Auswahl je Projekt/Thread,
  *     Rechte-Stufe des Projekts und „Immer erlauben“ je Thread.
+ * v4: Chats ohne Projekt einzeln (BundleData.threadScope) mit Sperre je Thread. Ein reiner Projektwechsel braucht
+ *     am Ziel weiter nur v3 (PROJECT_HANDOFF_MIN_PROTOCOL).
  */
-export const HANDOFF_PROTOCOL = 3
+export const HANDOFF_PROTOCOL = 4
+/** Mindestversion des Ziels für einen Projektwechsel (unverändert seit v3). */
+export const PROJECT_HANDOFF_MIN_PROTOCOL = 3
 
 /** Reserve, die am Ziel nach dem Einspielen frei bleiben muss. */
 export const FREE_SPACE_RESERVE = 256 * 1024 * 1024
@@ -148,6 +152,11 @@ export interface BundleData {
   notes: { sensitiveFiles: string[]; missingTranscripts: string[] }
   /** Genutzte Bibliothek und Connector-Auswahl (ab v3; fehlt = Ziel bleibt unverändert). */
   library?: BundleLibrary
+  /**
+   * Ab v4, nur bei „Ohne Projekt“: die Chats, die umziehen. Dann gibt es keinen Projektordner und keine Projektzeile;
+   * am Ziel wird nur innerhalb dieser Threads gelöscht, andere Chats ohne Projekt dort bleiben unberührt.
+   */
+  threadScope?: string[]
 }
 
 /** Ziel-Wurzeln beim Einspielen. Heute lokal; ein entfernter Ort käme als weiteres Feld dazu. */

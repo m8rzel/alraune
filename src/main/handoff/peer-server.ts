@@ -15,6 +15,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { Repo } from '../db/repo'
+import { INBOX_PROJECT_ID } from '@shared/types'
 import { checkFreeSpace, clearBlobDir, computeMissing, importBundle, planImport, schemaGaps, type ImportResult } from './bundle'
 import { formatBytes, sha256File } from './files'
 import { CHUNK_SIZE, HANDOFF_PROTOCOL, type BundleData, type ImportPlan, type ManifestEntry, type PeerIdentity, type PeerVerifier, type TargetRoots } from './types'
@@ -32,7 +33,8 @@ export interface PeerServerOptions {
   /** Nach erfolgreichem Import: Threads fortsetzen, Oberfläche informieren. */
   onImported?: (r: ImportResult, from: PeerIdentity, sourceDevice: string) => Promise<void> | void
   /** Gegenstelle möchte ein Projekt zurück, das hier aktiv ist. */
-  onReturnRequested?: (projectId: string, from: PeerIdentity) => Promise<void> | void
+  /** threadIds nur bei Chats ohne Projekt: genau diese zurückschicken. */
+  onReturnRequested?: (projectId: string, from: PeerIdentity, threadIds?: string[]) => Promise<void> | void
   onProgress?: (projectId: string, phase: 'transferring' | 'importing' | 'resuming' | 'done' | 'failed', percent: number, detail?: string) => void
 }
 
@@ -131,7 +133,9 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
         previous = null
       }
       const fresh = planImport(data, target, opts.repo)
-      const plan = previous && previous.data.source.projectPath === data.source.projectPath ? previous.plan : fresh
+      // Chats ohne Projekt: nur dieselbe Auswahl darf den alten Plan erben (Schlüssel claude-N, att-N … zählen je Auswahl)
+      const sameScope = JSON.stringify([...(previous?.data.threadScope ?? [])].sort()) === JSON.stringify([...(data.threadScope ?? [])].sort())
+      const plan = previous && sameScope && previous.data.source.projectPath === data.source.projectPath ? previous.plan : fresh
       mkdirSync(blobDir(data.projectId), { recursive: true })
       const offer: Offer = { transferId: body.transferId, data, manifest, plan, from: who, sizeBySha: sizeMap(manifest) }
       const missing = await computeMissing(manifest, plan, blobDir(data.projectId))
@@ -226,12 +230,23 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     }
 
     if (m === 'POST' && p === '/leitstand/handoff/request-return') {
-      const body = (await readJson(req)) as { projectId?: string }
+      const body = (await readJson(req)) as { projectId?: string; threadIds?: unknown }
       const pr = opts.repo.getProject(body.projectId ?? '')
       if (!pr) throw new HttpError(404, 'Projekt ist auf diesem Gerät nicht vorhanden')
       if (pr.lockedByDevice) throw new HttpError(409, `Projekt ist hier gesperrt (läuft auf ${pr.lockedByDevice})`)
+      let threadIds: string[] | undefined
+      if (body.threadIds !== undefined || pr.id === INBOX_PROJECT_ID) {
+        if (pr.id !== INBOX_PROJECT_ID || !Array.isArray(body.threadIds) || !body.threadIds.length || body.threadIds.some((id) => typeof id !== 'string'))
+          throw new HttpError(400, 'Chats ohne Projekt nur einzeln zurückholen')
+        threadIds = body.threadIds as string[]
+        for (const id of threadIds) {
+          const t = opts.repo.getThread(id)
+          if (!t || t.projectId !== INBOX_PROJECT_ID) throw new HttpError(404, 'Chat ist auf diesem Gerät nicht vorhanden')
+          if (t.lockedByDevice) throw new HttpError(409, `Chat ist hier gesperrt (läuft auf ${t.lockedByDevice})`)
+        }
+      }
       if (!opts.onReturnRequested) throw new HttpError(501, 'Zurückholen wird hier nicht unterstützt')
-      void Promise.resolve(opts.onReturnRequested(pr.id, who)).catch((err) => console.error('[handoff] Rückgabe fehlgeschlagen:', err))
+      void Promise.resolve(opts.onReturnRequested(pr.id, who, threadIds)).catch((err) => console.error('[handoff] Rückgabe fehlgeschlagen:', err))
       return send(res, 202, { accepted: true })
     }
 
@@ -276,6 +291,18 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
 
 /** Ziel lehnt ab, wenn es das Projekt selbst ungesperrt aktiv hat und sein Stand neuer ist. */
 export function checkConflict(repo: Repo, data: BundleData): void {
+  if (data.threadScope) {
+    // Chats ohne Projekt: je Chat prüfen; einer, der hier aktiv und neuer ist (oder inzwischen in einem Projekt), gewinnt
+    for (const row of data.tables.threads ?? []) {
+      const local = repo.getThread(String(row.id))
+      if (!local) continue
+      if (local.projectId !== INBOX_PROJECT_ID)
+        throw new HttpError(409, `Konflikt: „${local.title}“ liegt auf diesem Gerät inzwischen in einem Projekt.`, { conflict: true })
+      if (!local.lockedByDevice && String(local.updatedAt) > String(row.updated_at ?? ''))
+        throw new HttpError(409, `Konflikt: „${local.title}“ ist auf dem Zielgerät aktiv und dort neuer. Erst dort abgeben oder zurückholen.`, { conflict: true })
+    }
+    return
+  }
   const local = repo.getProject(data.projectId)
   const incoming = data.tables.projects?.[0]
   if (!local || local.lockedByDevice || !incoming) return

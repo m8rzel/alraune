@@ -166,8 +166,10 @@ function maskArgs(args: string[], masked: string[]): string[] {
 const hasTable = (repo: Repo, t: string) => !!repo.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)
 
 /** Schlüssel der Connector-Auswahl dieses Projekts (Werte sind Connector-IDs); gleich wie threadKey/draftKey/coordinatorKey in hub/connectors.ts (Test: handoff-library). */
-function pickKeys(projectId: string, threadIds: string[]): string[] {
-  return [`drafts.connectorsOff.${projectId}`, `projects.coordinatorConnectors.${projectId}`, ...threadIds.map((t) => `threads.connectorsOff.${t}`)]
+// scoped: nur einzelne Chats wandern (Chats ohne Projekt) – Projekt-Schlüssel bleiben Sache des jeweiligen Geräts
+function pickKeys(projectId: string, threadIds: string[], scoped = false): string[] {
+  const own = threadIds.map((t) => `threads.connectorsOff.${t}`)
+  return scoped ? own : [`drafts.connectorsOff.${projectId}`, `projects.coordinatorConnectors.${projectId}`, ...own]
 }
 
 /** Wirksam im Projekt? (wie activeIn in hub/connectors.ts, ohne den globalen Schalter) */
@@ -184,7 +186,7 @@ export interface ExportedLibrary {
 }
 
 /** Liest die vom Projekt genutzte Bibliothek. Fehlen die Tabellen (ältere Datenbank), bleibt alles leer. */
-export function exportLibrary(repo: Repo, projectId: string, threadIds: string[], dataDir: string): ExportedLibrary {
+export function exportLibrary(repo: Repo, projectId: string, threadIds: string[], dataDir: string, scoped = false): ExportedLibrary {
   const lib: BundleLibrary = { skills: [], plugins: [], connectors: [], connectorPicks: {} }
   const roots: ExportedLibrary['roots'] = []
   const db = repo.db
@@ -216,7 +218,7 @@ export function exportLibrary(repo: Repo, projectId: string, threadIds: string[]
     const rows = db.prepare('SELECT * FROM hub_connectors ORDER BY name').all() as Row[]
     const nameOf = new Map(rows.map((r) => [String(r.id), String(r.name)]))
     const named = new Set<string>()
-    for (const key of pickKeys(projectId, threadIds)) {
+    for (const key of pickKeys(projectId, threadIds, scoped)) {
       const v = repo.getSetting<unknown>(key, null)
       if (!Array.isArray(v)) continue
       const names = v.map((id) => nameOf.get(String(id))).filter((n): n is string => !!n)
@@ -232,6 +234,8 @@ export function exportLibrary(repo: Repo, projectId: string, threadIds: string[]
       const active = activeInProject(repo, r, projectId)
       // Auch ausdrücklich im Projekt abgeschaltete: die Abschaltung ist Projektsache und soll am Ziel gelten
       if (!active && !named.has(String(r.name)) && !hasScopeRow.get(r.id, projectId)) continue
+      // Einzelne Chats: nur Connectors, die ein Chat ausdrücklich nennt (an/aus im Projekt bleibt beim Gerät)
+      if (scoped && !named.has(String(r.name))) continue
       let clientId: string | null = null
       try {
         clientId = (JSON.parse(String(r.auth_meta ?? '{}')) as { clientId?: string }).clientId ?? null
@@ -292,7 +296,7 @@ export interface LibraryImportResult {
 export function importLibrary(
   repo: Repo,
   lib: BundleLibrary,
-  o: { projectId: string; threadIds: string[]; dataDir: string; sourceDevice: string; rewrite: (p: string) => string; skipRoots?: string[] }
+  o: { projectId: string; threadIds: string[]; dataDir: string; sourceDevice: string; rewrite: (p: string) => string; skipRoots?: string[]; scoped?: boolean }
 ): LibraryImportResult {
   const res: LibraryImportResult = { addedSkills: [], addedPlugins: [], addedConnectors: [], warnings: [] }
   const db = repo.db
@@ -342,7 +346,7 @@ export function importLibrary(
     for (const c of lib.connectors) {
       let id = idByName.get(c.name)
       // Nur abgeschaltet und nirgends gewählt: am Ziel nichts anlegen, nur eine vorhandene Freischaltung anpassen
-      if (!id && !c.activeInProject && !named.has(c.name)) continue
+      if (!id && (o.scoped || !c.activeInProject) && !named.has(c.name)) continue
       if (!id) {
         id = newId('con')
         const command = c.command ? o.rewrite(c.command) : null
@@ -370,6 +374,8 @@ export function importLibrary(
         idByName.set(c.name, id)
         res.addedConnectors.push(c.name)
       }
+      // Einzelne Chats: die Freischaltung im (Inbox-)Projekt des Ziels bleibt, wie sie ist
+      if (o.scoped) continue
       // Projektsache: an/aus in diesem Projekt in der Bedeutung des Ziels (Bereich all/only bleibt dessen Sache)
       const scope = (db.prepare('SELECT scope FROM hub_connectors WHERE id = ?').get(id) as { scope: string }).scope
       db.prepare('DELETE FROM hub_connector_scopes WHERE connector_id = ? AND project_id = ?').run(id, o.projectId)
@@ -379,7 +385,7 @@ export function importLibrary(
         db.prepare("INSERT INTO hub_connector_scopes (connector_id, project_id, mode) VALUES (?, ?, 'off')").run(id, o.projectId)
     }
     // Auswahl-Schlüssel: Paket gewinnt; Namen, die das Ziel nicht kennt, fallen weg
-    for (const key of pickKeys(o.projectId, o.threadIds)) {
+    for (const key of pickKeys(o.projectId, o.threadIds, o.scoped)) {
       const names = lib.connectorPicks[key]
       if (!names) {
         db.prepare('DELETE FROM settings WHERE key = ?').run(key)

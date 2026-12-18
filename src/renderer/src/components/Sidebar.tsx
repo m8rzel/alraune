@@ -207,6 +207,7 @@ function ChatsGroup() {
             <span className="min-w-0 flex-1 truncate">{t.title}</span>
             {t.status === 'running' && <span className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-accent" aria-label="läuft" />}
             {t.status === 'needs_you' && <span className="h-1.5 w-1.5 flex-none rounded-full bg-[#D97706]" aria-label="wartet auf dich" />}
+            {t.lockedByDevice && <span title={`Läuft auf ${t.lockedByDevice}`} className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />}
           </button>
         )
       })}

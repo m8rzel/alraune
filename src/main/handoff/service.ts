@@ -2,7 +2,7 @@
 // (runner.ts) mit globalem Kontext, Thread-Manager, Tailscale und Oberfläche.
 import { homedir } from 'node:os'
 import type { HandoffStatus } from '@shared/ipc'
-import type { Device } from '@shared/types'
+import { INBOX_PROJECT_ID, type Device } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx } from '../context'
 import { discardWarmRuns, resumeThread, runningThreadIds, stopThread } from '../threads/manager'
@@ -33,9 +33,18 @@ function excludeDirs(): string[] {
   return getCtx().repo.getSetting<string[]>('handoff.excludeDirs', DEFAULT_EXCLUDE_DIRS)
 }
 
-export async function startHandoff(projectId: string, deviceId: string): Promise<void> {
+/**
+ * opts.threadIds: bei projectId = „Ohne Projekt“ die Chats, die umziehen. Bei einem echten Projekt ziehen damit
+ * zusätzlich diese Chats ohne Projekt mit um („Alles mitnehmen“) – erst das Projekt, dann die Chats.
+ */
+export async function startHandoff(projectId: string, deviceId: string, opts: { threadIds?: string[] } = {}): Promise<void> {
+  if (projectId !== INBOX_PROJECT_ID && opts.threadIds?.length) {
+    await startHandoff(projectId, deviceId)
+    await startHandoff(INBOX_PROJECT_ID, deviceId, { threadIds: opts.threadIds })
+    return
+  }
   const { repo, dataDir, deviceName } = getCtx()
-  if (active.has(projectId)) throw new Error('Für dieses Projekt läuft bereits ein Gerätewechsel')
+  if (active.has(projectId)) throw new Error(projectId === INBOX_PROJECT_ID ? 'Für Chats ohne Projekt läuft bereits ein Gerätewechsel' : 'Für dieses Projekt läuft bereits ein Gerätewechsel')
   let device = repo.listDevices().find((d) => d.id === deviceId)
   if (!device || !device.leitstandRunning) {
     await refreshDeviceList()
@@ -63,15 +72,21 @@ export async function startHandoff(projectId: string, deviceId: string): Promise
         onStatus: setStatus
       },
       projectId,
-      { baseUrl, name: device.name }
+      { baseUrl, name: device.name },
+      projectId === INBOX_PROJECT_ID ? { threadIds: opts.threadIds ?? [] } : {}
     )
     // Läuft jetzt drüben: vorgewärmte Prozesse hier (Koordinator, Threads) hätten beim Zurückholen einen alten Sitzungsstand
-    void discardWarmRuns(`coordinator:${projectId}`)
-    for (const t of repo.listThreads(projectId)) void discardWarmRuns(t.id)
+    if (projectId === INBOX_PROJECT_ID) for (const id of opts.threadIds ?? []) void discardWarmRuns(id)
+    else {
+      void discardWarmRuns(`coordinator:${projectId}`)
+      for (const t of repo.listThreads(projectId)) void discardWarmRuns(t.id)
+    }
   } finally {
     active.delete(projectId)
     emitUi({ type: 'project.updated', projectId })
     emitUi({ type: 'projects.changed' })
+    // Chats ohne Projekt: die offene Chat-Ansicht braucht ihre eigene Meldung (Sperre, Banner, Eingabefeld)
+    if (projectId === INBOX_PROJECT_ID) for (const id of opts.threadIds ?? []) emitUi({ type: 'thread.updated', projectId, threadId: id })
   }
 }
 
@@ -97,6 +112,32 @@ export async function reclaimProject(projectId: string): Promise<void> {
     if (statuses.get(projectId) !== asked) return
     setStatus({ projectId, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: `${device.name} hat die Rückholung nicht begonnen – dort Konrad öffnen und den Wechsel von dort aus prüfen.` }, 'receive')
   }, RETURN_START_TIMEOUT_MS).unref?.()
+}
+
+/** Chats ohne Projekt von dem Gerät zurückholen, auf dem sie gerade laufen (je Gerät eine Anfrage). */
+export async function reclaimThreads(threadIds: string[]): Promise<void> {
+  const { repo } = getCtx()
+  const byDevice = new Map<string, string[]>()
+  for (const id of new Set(threadIds)) {
+    const t = repo.getThread(id)
+    if (!t || t.projectId !== INBOX_PROJECT_ID) throw new Error('Chat ohne Projekt nicht gefunden')
+    if (!t.lockedByDevice) continue
+    byDevice.set(t.lockedByDevice, [...(byDevice.get(t.lockedByDevice) ?? []), id])
+  }
+  if (!byDevice.size) throw new Error('Der Chat läuft bereits hier')
+  await refreshDeviceList()
+  for (const [name, ids] of byDevice) {
+    const device = repo.listDevices().find((d) => !d.isSelf && d.name === name)
+    if (!device?.online || !device.tailscaleIp) throw new Error(`${name} ist gerade nicht erreichbar`)
+    await requestReturn(peerUrl(device.tailscaleIp, peerPort()), INBOX_PROJECT_ID, { timeoutMs: 10_000, threadIds: ids })
+    setStatus({ projectId: INBOX_PROJECT_ID, phase: 'transferring', percent: 5, targetDevice: getCtx().deviceName, detail: `Rückholung von ${name} angefordert` }, 'receive')
+    // Wie bei Projekten: beginnt das andere Gerät nicht, nicht bei 5 % stehen bleiben
+    const asked = statuses.get(INBOX_PROJECT_ID)
+    setTimeout(() => {
+      if (statuses.get(INBOX_PROJECT_ID) !== asked) return
+      setStatus({ projectId: INBOX_PROJECT_ID, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: `${name} hat die Rückholung nicht begonnen – dort Konrad öffnen und den Wechsel von dort aus prüfen.` }, 'receive')
+    }, RETURN_START_TIMEOUT_MS).unref?.()
+  }
 }
 
 export async function refreshDeviceList(): Promise<Device[]> {
@@ -131,6 +172,8 @@ export async function startHandoffServices(): Promise<void> {
           repo.addEvent('handoff.received', { source: sourceDevice, threads: result.resumeThreadIds, warnings: result.warnings }, result.projectId)
           emitUi({ type: 'projects.changed' })
           emitUi({ type: 'project.updated', projectId: result.projectId })
+          // Zurückgeholte Chats ohne Projekt sind hier wieder frei: offene Ansichten auffrischen
+          if (result.projectId === INBOX_PROJECT_ID) for (const t of repo.listThreads(INBOX_PROJECT_ID)) emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
           await resumeAfterHandoff(
             {
               repo,
@@ -150,11 +193,11 @@ export async function startHandoffServices(): Promise<void> {
             sourceDevice
           )
         },
-        onReturnRequested: async (projectId, from) => {
+        onReturnRequested: async (projectId, from, threadIds) => {
           await refreshDeviceList()
           const dev = repo.listDevices().find((d) => d.id === from.nodeId) ?? repo.listDevices().find((d) => !d.isSelf && from.nodeName && d.hostname === from.nodeName)
           if (!dev) throw new Error('Anfragendes Gerät nicht gefunden')
-          await startHandoff(projectId, dev.id)
+          await startHandoff(projectId, dev.id, threadIds ? { threadIds } : {})
         }
       })
       console.log(`[handoff] Peer-Server auf ${server.host}:${server.port}`)

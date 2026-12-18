@@ -20,7 +20,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { splitAttachments } from '@shared/attachments'
-import { INBOX_PROJECT_ID } from '@shared/types'
+import { INBOX_COLOR, INBOX_NAME, INBOX_PROJECT_ID } from '@shared/types'
 import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import { fileMatches, toManifestEntry, volumeSpace, walkTree } from './files'
@@ -61,6 +61,8 @@ export interface ExportOptions {
   deviceName: string
   excludeDirs?: string[]
   resumeThreadIds?: string[]
+  /** Nur „Ohne Projekt“ (Pflicht dort): diese Chats ziehen einzeln um, samt Ordner, Anhängen und Artefakten. */
+  threadIds?: string[]
 }
 
 export interface ExportedBundle {
@@ -78,8 +80,11 @@ const SENSITIVE_RE = /(^|\/)(\.env(\..*)?|.*\.pem|.*\.key|id_rsa|id_ed25519|\.np
 
 export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle> {
   const db = opts.repo.db
-  // „Ohne Projekt“ teilt sich den Scratch-Ordner mit allen Chats: wandert nicht (einzelne Chats vorher in ein Projekt verschieben)
-  if (opts.projectId === INBOX_PROJECT_ID) throw new Error('„Ohne Projekt“ kann nicht auf ein anderes Gerät – den Chat vorher in ein Projekt verschieben')
+  // „Ohne Projekt“ teilt sich den Scratch-Ordner mit allen Chats: es wandern nur einzelne Chats (threadScope),
+  // nie das versteckte Projekt als Ganzes
+  const scope = opts.projectId === INBOX_PROJECT_ID ? [...new Set(opts.threadIds ?? [])] : null
+  if (scope && !scope.length) throw new Error('Keine Chats ohne Projekt ausgewählt')
+  if (!scope && opts.threadIds) throw new Error('Einzelne Threads wandern nur bei Chats ohne Projekt')
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(opts.projectId) as Row | undefined
   if (!project) throw new Error('Projekt nicht gefunden')
   const location = String(project.location ?? 'local')
@@ -87,28 +92,36 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
   const projectPath = normalizeDir(String(project.path))
   if (!existsSync(projectPath)) throw new Error(`Projektordner fehlt: ${projectPath}`)
   const excludeDirs = opts.excludeDirs ?? DEFAULT_EXCLUDE_DIRS
-  const tables = readTables(opts.repo, opts.projectId)
+  const tables = scope ? readThreadTables(opts.repo, scope) : readTables(opts.repo, opts.projectId)
+  if (scope) {
+    const found = new Map(tables.threads.map((t) => [String(t.id), t]))
+    const missing = scope.filter((id) => !found.has(id))
+    if (missing.length) throw new Error(`Chat nicht gefunden: ${missing.join(', ')}`)
+    const locked = tables.threads.find((t) => t.locked_by_device)
+    if (locked) throw new Error(`„${String(locked.title)}“ läuft gerade auf ${String(locked.locked_by_device)} – erst zurückholen`)
+  }
 
-  // Wurzeln
-  const roots: BundleRoot[] = [{ key: 'project', kind: 'project', sourcePath: projectPath, partial: false }]
-  const seenRoots = new Set([projectPath])
+  // Wurzeln (ohne Projekt: kein Projektordner, jeder Chat bringt seinen eigenen Ordner als Wurzel mit)
+  const roots: BundleRoot[] = scope ? [] : [{ key: 'project', kind: 'project', sourcePath: projectPath, partial: false }]
+  const seenRoots = new Set(scope ? [] : [projectPath])
   for (const t of tables.threads) {
-    const wt = t.worktree_path ? normalizeDir(String(t.worktree_path)) : null
+    // Ohne Projekt: immer genau der eigene Chat-Ordner (worktree_path kann auch auf den ganzen Scratch-Ordner zeigen)
+    const wt = scope ? join(opts.dataDir, 'scratch', String(t.id)) : t.worktree_path ? normalizeDir(String(t.worktree_path)) : null
     if (!wt || !existsSync(wt) || [...seenRoots].some((r) => isInside(wt, r))) continue
     seenRoots.add(wt)
     roots.push({ key: `wt-${keySafe(String(t.id))}`, kind: 'worktree', sourcePath: wt, partial: false, threadId: String(t.id) })
   }
   const artifactsDir = join(opts.dataDir, 'artifacts', opts.projectId)
-  if (existsSync(artifactsDir)) roots.push({ key: 'artifacts', kind: 'artifacts', sourcePath: artifactsDir, partial: false })
+  if (!scope && existsSync(artifactsDir)) roots.push({ key: 'artifacts', kind: 'artifacts', sourcePath: artifactsDir, partial: false })
   const artifactFileRoots = [...collectArtifactFileRoots(tables, opts.dataDir, roots)]
   artifactFileRoots.push(...collectAttachmentRoots(tables, opts.dataDir, [...roots, ...artifactFileRoots]))
   // Genutzte Bibliothek (v3): Skills und Plugins als eigene Wurzeln (nie löschend), Connectors nur als Beschreibung
-  const lib = exportLibrary(opts.repo, opts.projectId, tables.threads.map((t) => String(t.id)), opts.dataDir)
+  const lib = exportLibrary(opts.repo, opts.projectId, tables.threads.map((t) => String(t.id)), opts.dataDir, !!scope)
   const libraryRoots: BundleRoot[] = lib.roots.map((r) => ({ key: r.key, kind: r.kind, sourcePath: r.sourcePath, partial: true }))
 
   // Claude-Code-Transkripte für --resume (Koordinator + jede Thread-Sitzung)
   const sessions: { sid: string; cwd: string }[] = []
-  if (project.coordinator_session_id) sessions.push({ sid: String(project.coordinator_session_id), cwd: projectPath })
+  if (!scope && project.coordinator_session_id) sessions.push({ sid: String(project.coordinator_session_id), cwd: projectPath })
   for (const t of tables.threads) {
     if (t.session_id && (t.harness ?? 'claude-code') === 'claude-code')
       sessions.push({ sid: String(t.session_id), cwd: t.worktree_path ? normalizeDir(String(t.worktree_path)) : projectPath })
@@ -131,7 +144,7 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
   }
   // Claude-Code-Memory des Projekts (~/.claude/projects/<Projektordner>/memory, gilt auch für dessen Worktrees) zieht mit
   const memHome = join(opts.home, '.claude', 'projects', claudeProjectDirName(projectPath))
-  if (safeLstat(join(memHome, 'memory'))?.isDirectory()) {
+  if (!scope && safeLstat(join(memHome, 'memory'))?.isDirectory()) {
     let r = claudeRoots.get(memHome)
     if (!r) {
       r = { key: `claude-${claudeRoots.size + 1}`, kind: 'claude', sourcePath: memHome, partial: true, cwd: projectPath, only: [] }
@@ -179,7 +192,8 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
     resumeThreadIds: opts.resumeThreadIds ?? [],
     excludeDirs,
     notes: { sensitiveFiles, missingTranscripts },
-    library: lib.library
+    library: lib.library,
+    ...(scope ? { threadScope: scope } : {})
   }
   return {
     data,
@@ -239,6 +253,45 @@ export function readTables(repo: Repo, projectId: string): Record<TableName, Row
       { ids: threadIds, pid: projectId, libKeys: JSON.stringify([...artifacts.map((a) => a.id), ...hubDocs.map((d) => `doc:${d.id}`)]) }
     )
   }
+}
+
+/**
+ * Einstellungen einzelner Threads (ohne Projekt-Schlüssel wie Rechte-Stufe oder Entwürfe – die bleiben geräteeigen).
+ * @ids = Thread-IDs als JSON.
+ */
+const THREAD_SETTINGS_SCOPE = `(settings.key IN (SELECT 'threads.fallback.' || value FROM json_each(@ids) UNION SELECT 'threads.nextModel.' || value FROM json_each(@ids)
+    UNION SELECT 'threads.skillsOff.' || value FROM json_each(@ids) UNION SELECT 'threads.pluginsOff.' || value FROM json_each(@ids)
+    UNION SELECT 'mcp.alwaysAllow.' || value FROM json_each(@ids))
+  OR EXISTS (SELECT 1 FROM json_each(@ids) t WHERE substr(settings.key, 1, length('threads.harnessModel.' || t.value || '.')) = 'threads.harnessModel.' || t.value || '.'))
+  AND NOT EXISTS (SELECT 1 FROM threads x WHERE x.project_id <> @inbox AND x.id IN (SELECT value FROM json_each(@ids)))`
+/** Gewählte IDs, soweit sie hier nicht zu einem echten Projekt gehören (fehlende IDs = neu ankommende Chats). */
+const IDS = 'SELECT value FROM json_each(@ids) WHERE value NOT IN (SELECT id FROM threads WHERE project_id <> @inbox)'
+/** Lösch- und Lesebereich je Tabelle, wenn nur einzelne Chats ohne Projekt wandern (@ids = Thread-IDs als JSON). */
+const THREAD_SCOPED: Partial<Record<TableName, string>> = {
+  threads: `id IN (${IDS})`,
+  thread_sessions: `thread_id IN (${IDS})`,
+  messages: `thread_id IN (${IDS})`,
+  checklist_items: `thread_id IN (${IDS})`,
+  decisions: `thread_id IN (${IDS})`,
+  events: `thread_id IN (${IDS})`,
+  routing_decisions: `thread_id IN (${IDS})`,
+  artifacts: `thread_id IN (${IDS})`,
+  hub_artifact_meta: `artifact_id IN (SELECT id FROM artifacts WHERE thread_id IN (${IDS}))`,
+  hub_artifact_versions: `artifact_id IN (SELECT id FROM artifacts WHERE thread_id IN (${IDS}))`,
+  hub_artifact_comments: `artifact_id IN (SELECT id FROM artifacts WHERE thread_id IN (${IDS}))`,
+  settings: THREAD_SETTINGS_SCOPE
+}
+
+/** DB-Zeilen einzelner Chats ohne Projekt. Nur diese Tabellen stehen im Arbeitsstand; alle anderen bleiben am Ziel unberührt. */
+export function readThreadTables(repo: Repo, threadIds: string[]): Record<TableName, Row[]> {
+  const ids = JSON.stringify(threadIds)
+  const out: Partial<Record<TableName, Row[]>> = {}
+  for (const [t, where] of Object.entries(THREAD_SCOPED) as [TableName, string][]) {
+    // Nur Zeilen von „Ohne Projekt“: eine fremde Thread-ID darf nichts aus einem Projekt mitziehen
+    const own = t === 'threads' || t === 'messages' || t === 'decisions' || t === 'artifacts' ? ' AND project_id = @inbox' : ''
+    out[t] = repo.db.prepare(`SELECT * FROM ${t} WHERE ${where}${own}`).all({ ids, inbox: INBOX_PROJECT_ID }) as Row[]
+  }
+  return out as Record<TableName, Row[]>
 }
 
 /**
@@ -336,8 +389,14 @@ export function planImport(data: BundleData, target: TargetRoots, repo: Repo): I
 
   const homeRelative = (p: string, fallback: string): string => (isInside(p, src.home) ? join(home, relative(src.home, p)) : fallback)
 
-  let projectPath = target.projectPath ? normalizeDir(target.projectPath) : existing ? normalizeDir(existing.path) : homeRelative(src.projectPath, join(home, 'Leitstand-Projekte', basename(src.projectPath)))
-  if (!target.projectPath && !existing) projectPath = freeDir(projectPath)
+  let projectPath = data.threadScope
+    ? join(dataDir, 'scratch')
+    : target.projectPath
+      ? normalizeDir(target.projectPath)
+      : existing
+        ? normalizeDir(existing.path)
+        : homeRelative(src.projectPath, join(home, 'Leitstand-Projekte', basename(src.projectPath)))
+  if (!data.threadScope && !target.projectPath && !existing) projectPath = freeDir(projectPath)
 
   const rootTargets: Record<string, string> = {}
   const rules: PathRule[] = [{ from: src.projectPath, to: projectPath }]
@@ -349,7 +408,11 @@ export function planImport(data: BundleData, target: TargetRoots, repo: Repo): I
         ? join(dataDir, relative(src.dataDir, r.sourcePath))
         : homeRelative(r.sourcePath, join(dataDir, 'artifacts', data.projectId, '_extern', r.key))
     else if (r.kind === 'skill' || r.kind === 'plugin') rootTargets[r.key] = libraryRootTarget(data, r, dataDir)
-    else if (r.kind === 'worktree') {
+    else if (r.kind === 'worktree' && data.threadScope) {
+      // Ohne Projekt: nur Ordner gewählter Chats, Ziel immer scratch/<id> (nie der ganze Scratch-Ordner)
+      if (!r.threadId || !data.threadScope.includes(r.threadId)) throw new Error(`Unerwarteter Ordner im Arbeitsstand: ${r.key}`)
+      rootTargets[r.key] = join(dataDir, 'scratch', r.threadId)
+    } else if (r.kind === 'worktree') {
       const known = r.threadId ? repo.getThread(r.threadId)?.worktreePath : null
       const t = known && existing
         ? normalizeDir(known)
@@ -392,10 +455,44 @@ function freeDir(p: string): string {
   throw new Error(`Kein freier Zielordner für ${p}`)
 }
 
+/** Ohne Projekt: jede Zeile muss zu einem der gewählten Chats gehören, Einstellungen nur deren eigene Schlüssel. */
+function validateScopedRows(data: BundleData, scope: Set<string>): void {
+  const bad = (t: string) => new Error(`Arbeitsstand enthält fremde Zeilen (${t})`)
+  const artifactIds = new Set<string>()
+  for (const [t, rows] of Object.entries(data.tables) as [string, Row[] | undefined][]) {
+    if (!Array.isArray(rows) || !rows.length) continue
+    if (!(t in THREAD_SCOPED)) continue // wird beim Import ohnehin übergangen
+    for (const r of rows) {
+      if (t === 'threads') continue
+      if (t === 'hub_artifact_meta' || t === 'hub_artifact_versions' || t === 'hub_artifact_comments') continue
+      if (t === 'settings') {
+        const k = String(r.key ?? '')
+        const m = /^(?:threads\.(?:fallback|nextModel|skillsOff|pluginsOff)|mcp\.alwaysAllow)\.([A-Za-z0-9_-]+)$/.exec(k) ?? /^threads\.harnessModel\.([A-Za-z0-9_-]+)\./.exec(k)
+        if (!m || !scope.has(m[1])) throw bad(t)
+        continue
+      }
+      if (!scope.has(String(r.thread_id))) throw bad(t)
+      if ((t === 'messages' || t === 'decisions' || t === 'artifacts') && r.project_id !== INBOX_PROJECT_ID) throw bad(t)
+      if (t === 'artifacts') artifactIds.add(String(r.id))
+    }
+  }
+  for (const t of ['hub_artifact_meta', 'hub_artifact_versions', 'hub_artifact_comments'])
+    for (const r of data.tables[t as TableName] ?? []) if (!artifactIds.has(String(r.artifact_id))) throw bad(t)
+}
+
 function validateData(data: BundleData): void {
   if (data?.format !== 1) throw new Error('Unbekanntes Format des Arbeitsstands')
   if (!data.projectId || !Array.isArray(data.roots) || !data.tables) throw new Error('Arbeitsstand unvollständig')
-  if (data.projectId === INBOX_PROJECT_ID) throw new Error('„Ohne Projekt“ wandert nicht zwischen Geräten')
+  if (data.threadScope !== undefined) {
+    if (data.projectId !== INBOX_PROJECT_ID) throw new Error('Einzelne Chats wandern nur ohne Projekt')
+    if (!Array.isArray(data.threadScope) || !data.threadScope.length || !data.threadScope.every((id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(id)))
+      throw new Error('Ungültige Auswahl an Chats')
+    const scope = new Set(data.threadScope)
+    const rows = data.tables.threads ?? []
+    if (rows.some((r) => !scope.has(String(r.id)) || r.project_id !== INBOX_PROJECT_ID)) throw new Error('Arbeitsstand enthält fremde Threads')
+    if (rows.length !== scope.size) throw new Error('Arbeitsstand passt nicht zur Auswahl an Chats')
+    validateScopedRows(data, scope)
+  } else if (data.projectId === INBOX_PROJECT_ID) throw new Error('„Ohne Projekt“ wandert nur als einzelne Chats')
   validateLibrary(data.library)
   const keys = new Set<string>()
   for (const r of data.roots) {
@@ -403,7 +500,8 @@ function validateData(data: BundleData): void {
     if (!BUNDLE_ROOT_KINDS.includes(r.kind)) throw new Error(`Ungültige Wurzelart: ${r.kind}`)
     keys.add(r.key)
   }
-  if (data.roots.filter((r) => r.kind === 'project').length !== 1) throw new Error('Arbeitsstand ohne Projektordner')
+  const projectRoots = data.roots.filter((r) => r.kind === 'project').length
+  if (data.threadScope ? projectRoots !== 0 || data.roots.some((r) => r.kind === 'artifacts') : projectRoots !== 1) throw new Error('Arbeitsstand ohne Projektordner')
 }
 
 /** Zielpfad eines Manifest-Eintrags. */
@@ -646,7 +744,8 @@ export async function importBundle(input: ImportInput, target: TargetRoots, repo
       dataDir: normalizeDir(target.dataDir),
       sourceDevice: data.sourceDevice,
       rewrite: (p) => rewritePath(p, plan.rules),
-      skipRoots: plan.skipRoots
+      skipRoots: plan.skipRoots,
+      scoped: !!data.threadScope
     })
   })()
   if (lib) {
@@ -752,19 +851,30 @@ function importTables(repo: Repo, data: BundleData, plan: ImportPlan): void {
   const columnsOf = (t: string) => new Set((db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name))
   const pid = data.projectId
   const rowKey = (t: TableName, r: Row) => JSON.stringify(keyColumnsOf(t).map((k) => r[k] ?? null))
+  const scope = data.threadScope
   db.transaction(() => {
-    const [projectRow] = data.tables.projects
-    if (!projectRow || projectRow.id !== pid) throw new Error('Projektzeile fehlt im Arbeitsstand')
-    upsert('projects', { ...projectRow, path: plan.projectPath, locked_by_device: null, locked_at: null })
+    if (scope) {
+      // Eine gewählte ID, die hier zu einem echten Projekt gehört, darf nie überschrieben werden
+      const clash = db.prepare('SELECT id FROM threads WHERE project_id <> ? AND id IN (SELECT value FROM json_each(?))').get(pid, JSON.stringify(scope))
+      if (clash) throw new Error('Ein gewählter Chat gehört hier zu einem Projekt – Wechsel abgebrochen')
+      // Chats ohne Projekt: das versteckte Projekt hier nur anlegen, wenn es fehlt – nie mit der Zeile der Quelle überschreiben
+      if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(pid)) repo.createProject({ id: pid, name: INBOX_NAME, path: plan.projectPath, color: INBOX_COLOR })
+    } else {
+      const [projectRow] = data.tables.projects
+      if (!projectRow || projectRow.id !== pid) throw new Error('Projektzeile fehlt im Arbeitsstand')
+      upsert('projects', { ...projectRow, path: plan.projectPath, locked_by_device: null, locked_at: null })
+    }
     for (const t of TABLE_ORDER) {
       if (t === 'projects') continue
       if (!columnsOf(t).size) continue // Tabelle gibt es auf diesem Gerät (noch) nicht
       if (!Array.isArray(data.tables[t])) continue // älteres Quellgerät kennt die Tabelle nicht → Ziel bleibt
+      if (scope && !THREAD_SCOPED[t]) continue // ohne Projekt: nur Tabellen einzelner Threads
       const rows = data.tables[t]
-      const where = t === 'settings' ? settingsScopeFor(data.protocol ?? 1) : PROJECT_SCOPED[t]
+      const where = scope ? THREAD_SCOPED[t] : t === 'settings' ? settingsScopeFor(data.protocol ?? 1) : PROJECT_SCOPED[t]
       if (where) {
         const keep = new Set(rows.map((r) => rowKey(t, r)))
-        const existing = db.prepare(`SELECT rowid AS _rid, ${keyColumnsOf(t).join(', ')} FROM ${t} WHERE ${where}`).all({ pid }) as Row[]
+        const params = scope ? { ids: JSON.stringify(scope), inbox: INBOX_PROJECT_ID } : { pid }
+        const existing = db.prepare(`SELECT rowid AS _rid, ${keyColumnsOf(t).join(', ')} FROM ${t} WHERE ${where}`).all(params) as Row[]
         const del = db.prepare(`DELETE FROM ${t} WHERE rowid = ?`)
         for (const e of existing) if (!keep.has(rowKey(t, e))) del.run(e._rid)
       }

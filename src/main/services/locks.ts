@@ -10,3 +10,11 @@ export function assertProjectUnlocked(projectId: string): void {
     throw new ProjectLockedError(`Projekt läuft gerade auf ${p.lockedByDevice}. Erst zurückholen, dann hier weiterarbeiten.`)
   }
 }
+
+/** Chats ohne Projekt ziehen einzeln um: dann ist nur dieser Thread gesperrt, nicht das ganze (versteckte) Projekt. */
+export function assertThreadUnlocked(threadId: string): void {
+  const t = getRepo().getThread(threadId)
+  if (t?.lockedByDevice) {
+    throw new ProjectLockedError(`Dieser Chat läuft gerade auf ${t.lockedByDevice}. Erst zurückholen, dann hier weiterarbeiten.`)
+  }
+}

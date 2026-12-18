@@ -5,6 +5,9 @@ export const HARNESS_IDS = ['claude-code', 'codex', 'gemini', 'opencode', 'grok'
 
 /** Eingebautes Projekt für Chats ohne Projekt: nie in Projektlisten, jeder Thread arbeitet in einem eigenen Scratch-Ordner. */
 export const INBOX_PROJECT_ID = 'prj_inbox'
+export const INBOX_NAME = 'Ohne Projekt'
+/** Farbe des versteckten Projekts „Ohne Projekt“. */
+export const INBOX_COLOR = '#8A8780'
 export type HarnessId = (typeof HARNESS_IDS)[number]
 
 export const HARNESS_LABELS: Record<HarnessId, string> = {
@@ -93,6 +96,9 @@ export interface Thread {
   stepText: string | null
   reminderAt: string | null
   unread: boolean
+  /** Nur Chats ohne Projekt: auf dieses Gerät umgezogen (dort weiterarbeiten oder zurückholen). */
+  lockedByDevice: string | null
+  lockedAt: string | null
   createdAt: string
   updatedAt: string
 }

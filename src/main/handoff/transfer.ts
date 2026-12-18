@@ -56,8 +56,9 @@ export const fetchLock = (baseUrl: string, projectId: string, o?: PeerCallOption
 export const fetchHello = (baseUrl: string, o?: PeerCallOptions) =>
   call<{ app: string; deviceName: string; version?: number; protocol?: number }>(baseUrl, 'GET', '/leitstand/hello', undefined, o)
 
-export const requestReturn = (baseUrl: string, projectId: string, o?: PeerCallOptions) =>
-  call<{ accepted: boolean }>(baseUrl, 'POST', '/leitstand/handoff/request-return', { projectId }, o)
+/** threadIds nur bei Chats ohne Projekt (ab v4): das andere Gerät schickt genau diese Chats zurück. */
+export const requestReturn = (baseUrl: string, projectId: string, o?: PeerCallOptions & { threadIds?: string[] }) =>
+  call<{ accepted: boolean }>(baseUrl, 'POST', '/leitstand/handoff/request-return', o?.threadIds ? { projectId, threadIds: o.threadIds } : { projectId }, o)
 
 export interface CommitResult {
   ok: boolean

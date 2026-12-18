@@ -148,9 +148,12 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubAp
 
   'devices.list': () => Device[]
   'devices.refresh': () => Device[]
-  'handoff.start': (projectId: string, deviceId: string) => void
+  /** opts.threadIds: Chats ohne Projekt, die umziehen (bei einem Projekt zusätzlich, „Alles mitnehmen“). */
+  'handoff.start': (projectId: string, deviceId: string, opts?: { threadIds?: string[] }) => void
   'handoff.status': (projectId: string) => HandoffStatus
   'handoff.reclaim': (projectId: string) => void
+  /** Chats ohne Projekt zurückholen, die auf ein anderes Gerät umgezogen sind. */
+  'handoff.reclaimThreads': (threadIds: string[]) => void
 }
 
 export type ApiChannel = keyof LeitstandApi

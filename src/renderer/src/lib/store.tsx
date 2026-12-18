@@ -30,7 +30,7 @@ export type DialogState =
   | { kind: 'about' }
   | { kind: 'feedback'; projectId: string }
   | { kind: 'newThread'; projectId: string }
-  | { kind: 'handoff'; projectId: string }
+  | { kind: 'handoff'; projectId: string; threadIds?: string[] }
   | null
 
 interface Recent {

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CircleCheck, FolderOpen, Laptop } from 'lucide-react'
 import type { HarnessId, Project, RoutingResolution, Thread } from '@shared/types'
-import { HARNESS_LABELS, TASK_KINDS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
+import { HARNESS_LABELS, INBOX_PROJECT_ID, TASK_KINDS, TASK_KIND_LABELS, THREAD_STATUS_LABELS } from '@shared/types'
 import { act, invoke, onUiEvent, useApi } from '../lib/api'
 import { useStore } from '../lib/store'
 import { cx, PROJECT_COLORS } from '../lib/format'
@@ -10,7 +10,7 @@ import { Button, Field, HarnessBadge, inputCls, Modal, ProgressRing, ProjectIcon
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
 import { BrandSvg, HarnessLogo } from './HarnessLogo'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from './HarnessModelEffortFields'
-import { Select } from './controls'
+import { Checkbox, Select } from './controls'
 import { RepoPicker } from './github/RepoPicker'
 
 export function NewProjectDialog({ onClose, initialPath }: { onClose: () => void; initialPath?: string }) {
@@ -175,7 +175,7 @@ export function HandoffNotices() {
     () =>
       onUiEvent((e) => {
         if (e.type !== 'handoff.progress' || e.role !== 'receive') return
-        const name = s.projects.find((p) => p.id === e.projectId)?.name ?? 'Projekt'
+        const name = e.projectId === INBOX_PROJECT_ID ? 'Chats ohne Projekt' : (s.projects.find((p) => p.id === e.projectId)?.name ?? 'Projekt')
         if (e.phase === 'failed') toast.error(`Gerätewechsel „${name}“ fehlgeschlagen: ${e.detail ?? 'unbekannter Fehler'}`)
         else if (e.phase === 'done') toast.success(`${name}: ${e.detail ?? 'übernommen'}`)
       }),
@@ -184,13 +184,31 @@ export function HandoffNotices() {
   return null
 }
 
-export function HandoffDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+/**
+ * Gerätewechsel. Aus einem Projekt: das Projekt, dazu wahlweise Chats ohne Projekt („Alles mitnehmen“ = alle).
+ * Aus einem Chat ohne Projekt (projectId = INBOX_PROJECT_ID): nur die gewählten Chats.
+ */
+export function HandoffDialog({ projectId, threadIds, onClose }: { projectId: string; threadIds?: string[]; onClose: () => void }) {
   const s = useStore()
+  const onlyChats = projectId === INBOX_PROJECT_ID
   const project = s.projects.find((p) => p.id === projectId)
   const devices = useApi('devices.list', [], (e) => e.type === 'devices.updated')
   const threads = useApi('threads.list', [projectId], (e) => e.type === 'thread.updated')
-  const moving = (threads.data ?? []).filter((t) => t.status !== 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const inboxThreads = useApi('threads.list', [INBOX_PROJECT_ID], (e) => e.type === 'thread.updated')
+  const moving = onlyChats ? [] : (threads.data ?? []).filter((t) => t.status !== 'done').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  // Chats ohne Projekt, die hier laufen (gesperrte sind schon auf einem anderen Gerät)
+  const chats = (inboxThreads.data ?? []).filter((t) => !t.lockedByDevice).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(threadIds ?? []))
+  const pickedIds = chats.filter((t) => picked.has(t.id)).map((t) => t.id)
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   const [target, setTarget] = useState<string | null>(null)
+  const pickedRef = useRef<string[]>([])
   const [progress, setProgress] = useState<{ phase: string; percent: number; detail?: string } | null>(null)
   // Beim Öffnen frisch suchen: die gespeicherte Liste kann bis zu 60 s alt sein (Leitstand dort inzwischen beendet)
   useEffect(() => {
@@ -200,16 +218,20 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
   useEffect(
     () =>
       onUiEvent((e) => {
-        if (e.type === 'handoff.progress' && e.projectId === projectId) setProgress({ phase: e.phase, percent: e.percent, detail: e.detail })
+        // „Alles mitnehmen“: erst das Projekt, dann die Chats – beide Fortschritte hier zeigen
+        if (e.type !== 'handoff.progress' || (e.projectId !== projectId && e.projectId !== INBOX_PROJECT_ID)) return
+        if (!onlyChats && e.projectId === projectId && e.phase === 'done' && pickedRef.current.length) return setProgress({ phase: 'transferring', percent: 50, detail: 'Projekt umgezogen, jetzt die Chats ohne Projekt' })
+        setProgress({ phase: e.phase, percent: e.percent, detail: e.detail })
       }),
-    [projectId]
+    [projectId, onlyChats]
   )
   const rank = (d: { online: boolean; leitstandRunning: boolean }) => (d.online && d.leitstandRunning ? 0 : d.online ? 1 : 2)
   const others = (devices.data ?? []).filter((d) => !d.isSelf).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
-  const start = async () => {
-    if (!target) return
+  const start = async (ids: string[]) => {
+    if (!target || (onlyChats && !ids.length)) return
+    pickedRef.current = onlyChats ? [] : ids
     setProgress({ phase: 'pausing', percent: 0 })
-    const ok = await act('handoff.start', projectId, target)
+    const ok = await act('handoff.start', projectId, target, ids.length ? { threadIds: ids } : {})
     if (ok === undefined) setProgress(null)
   }
   const running = progress && progress.phase !== 'failed' && progress.phase !== 'done'
@@ -229,7 +251,12 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
             <Button variant="ghost" onClick={onClose}>
               {running ? 'Im Hintergrund weiter' : 'Abbrechen'}
             </Button>
-            <Button variant="primary" disabled={!target || !!running} onClick={start}>
+            {!onlyChats && chats.length > 0 && (
+              <Button disabled={!target || !!running} onClick={() => void start(chats.map((t) => t.id))}>
+                Alles mitnehmen
+              </Button>
+            )}
+            <Button variant="primary" disabled={!target || !!running || (onlyChats && !pickedIds.length)} onClick={() => void start(pickedIds)}>
               Umziehen
             </Button>
           </>
@@ -238,7 +265,9 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
     >
       <div className="flex flex-col gap-3 pt-1">
         <p className="m-0 text-[13px] leading-normal text-muted">
-          Laufende Threads halten an einem sicheren Punkt an. Chat, Threads, Memory und die Arbeitsordner von {project?.name ?? 'diesem Projekt'} ziehen über dein Tailnet um und laufen dort weiter.
+          {onlyChats
+            ? 'Die gewählten Chats halten an einem sicheren Punkt an und ziehen mit Ordner, Anhängen und Artefakten über dein Tailnet um. Hier sind sie danach gesperrt, bis du sie zurückholst; alle anderen Chats bleiben hier.'
+            : `Laufende Threads halten an einem sicheren Punkt an. Chat, Threads, Memory und die Arbeitsordner von ${project?.name ?? 'diesem Projekt'} ziehen über dein Tailnet um und laufen dort weiter.`}
         </p>
         {moving.length > 0 && (
           <div className="flex flex-col gap-1 rounded-xl border border-line px-3 py-2.5">
@@ -251,6 +280,30 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
               </span>
             ))}
             {moving.length > 5 && <span className="text-xs text-faint">und {moving.length - 5} weitere</span>}
+          </div>
+        )}
+        {chats.length > 0 && (
+          <div className="flex flex-col gap-1 rounded-xl border border-line px-3 py-2.5">
+            <span className="flex items-center text-xs text-muted">
+              <span className="flex-1">{onlyChats ? 'Chats' : 'Chats ohne Projekt mitnehmen'} · {pickedIds.length} von {chats.length}</span>
+              <button
+                className="text-xs text-muted underline decoration-line underline-offset-2 hover:text-ink disabled:opacity-55"
+                disabled={!!running}
+                onClick={() => setPicked(pickedIds.length === chats.length ? new Set() : new Set(chats.map((t) => t.id)))}
+              >
+                {pickedIds.length === chats.length ? 'Keine' : 'Alle'}
+              </button>
+            </span>
+            <div className="flex max-h-[180px] flex-col gap-0.5 overflow-y-auto">
+              {chats.map((t) => (
+                <label key={t.id} className="flex cursor-pointer items-center gap-2 rounded-md py-0.5 text-[13px]">
+                  <Checkbox checked={picked.has(t.id)} disabled={!!running} onChange={() => toggle(t.id)} />
+                  <HarnessLogo harness={t.harness} size={16} />
+                  <span className="min-w-0 flex-1 truncate">{t.title || 'Neuer Chat'}</span>
+                  <span className="text-xs text-muted">{THREAD_STATUS_LABELS[t.status]}</span>
+                </label>
+              ))}
+            </div>
           </div>
         )}
         <div className="flex items-center justify-between">

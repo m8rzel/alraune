@@ -43,7 +43,7 @@ import { MessageShell } from '../../components/MessageActions'
 import { MoveThreadDialog } from '../../components/MoveThreadDialog'
 import { VirtualList } from '../../components/VirtualList'
 import { TerminalView } from '../../components/TerminalView'
-import { Chip, Empty, IconButton, Spinner } from '../../components/ui'
+import { Button, Chip, Empty, IconButton, Spinner } from '../../components/ui'
 import { act, invoke, onUiEvent, run, useApi } from '../../lib/api'
 import { useStickToBottom } from '../../lib/stickToBottom'
 import { cx, STATUS_CHIP } from '../../lib/format'
@@ -284,7 +284,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
   // Die laufende Checkliste gehört zum aktuellen Durchgang: direkt unter die neueste Nutzernachricht
   const lastUserIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role === 'user')
   const isRunning = t.status === 'running' || t.status === 'queued'
-  const lockedBy = project.lockedByDevice
+  // Projekt umgezogen oder (ohne Projekt) nur dieser Chat
+  const lockedBy = project.lockedByDevice ?? t.lockedByDevice
   const canResume = !lockedBy && (t.status === 'stopped' || t.status === 'failed')
   const hl = HARNESS_LABELS[t.harness] ?? t.harness
   const nextHarness = pendingSwitch?.harness ?? t.harness
@@ -354,13 +355,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
     { label: 'Routing-Regeln ansehen', icon: <Route size={14} />, onSelect: () => s.go('harness') }
   ]
   const moveItems = (): MenuEntry[] => [
-    ...(inbox ? [] : [{
+    {
       label: 'Auf ein anderes Gerät',
-      description: 'zieht das ganze Projekt um',
+      description: inbox ? 'zieht diesen Chat um' : 'zieht das ganze Projekt um',
       icon: <Laptop size={14} />,
       disabled: lockedBy ? `Läuft gerade auf ${lockedBy}` : false,
-      onSelect: () => s.setDialog({ kind: 'handoff', projectId: project.id })
-    } satisfies MenuEntry]),
+      onSelect: () => s.setDialog(inbox ? { kind: 'handoff', projectId: INBOX_PROJECT_ID, threadIds: [t.id] } : { kind: 'handoff', projectId: project.id })
+    } satisfies MenuEntry,
     {
       label: inbox ? 'In ein Projekt' : 'In ein anderes Projekt',
       description: 'samt Verlauf, Kosten und Artefakten',
@@ -466,6 +467,17 @@ export function ThreadView({ threadId }: { threadId: string }) {
           <PanelRight size={15} />
         </IconButton>
       </div>
+      {inbox && t.lockedByDevice && (
+        <div className="flex items-center gap-3 border-y border-[#E6D3A8] bg-[#FFFBF0] px-4 py-2.5 text-[13px]">
+          <span className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />
+          <span className="flex-1">
+            <b className="font-medium">Läuft jetzt auf {t.lockedByDevice}.</b> <span className="text-muted">Hier ist der Chat gesperrt, damit nie zwei Geräte am selben Stand arbeiten.</span>
+          </span>
+          <Button size="sm" onClick={() => void run('handoff.reclaimThreads', [t.id]).then((ok) => ok && toast.info('Chat wird zurückgeholt …'))}>
+            Zurückholen
+          </Button>
+        </div>
+      )}
       {tab !== 'log' && (
         <div className="flex items-center gap-2 border-y border-line-soft bg-sidebar px-3 py-1 text-xs">
           <button type="button" onClick={() => setTab('log')} className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-text2 hover:bg-hover hover:text-ink">

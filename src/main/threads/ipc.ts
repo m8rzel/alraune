@@ -5,6 +5,7 @@ import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { listHarnesses, refreshHarnesses } from '../harness/registry'
 import { handle } from '../ipc/handle'
+import { assertThreadUnlocked } from '../services/locks'
 import { dismissInterrupted, interruptedNotice, resumeInterrupted } from './interrupted'
 import { prewarmNewChat, prewarmThread, resumeThread, sendToThread, startThread, stopThread } from './manager'
 import { closePty, openPty, resizePty, writePty } from './pty'
@@ -38,6 +39,8 @@ export function registerThreadIpc(): void {
   handle('threads.dismissInterrupted', (threadIds) => dismissInterrupted(threadIds))
   handle('threads.resumeInterrupted', (threadIds) => resumeInterrupted(threadIds))
   handle('threads.setStatus', (threadId, status) => {
+    // Gesperrter Chat (läuft auf einem anderen Gerät): die Änderung ginge beim Zurückholen verloren
+    assertThreadUnlocked(threadId)
     const t = getRepo().updateThread(threadId, { status })
     getRepo().addEvent('thread.status', { status, by: 'user' }, t.projectId, threadId)
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
@@ -46,6 +49,7 @@ export function registerThreadIpc(): void {
     const repo = getRepo()
     const cur = repo.getThread(threadId)
     if (!cur) throw new Error('Thread nicht gefunden')
+    assertThreadUnlocked(threadId)
     const t = repo.updateThread(threadId, at ? { reminderAt: at, status: 'reminder' } : { reminderAt: null, status: cur.status === 'reminder' ? 'review' : cur.status })
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
   })

@@ -70,6 +70,8 @@ export const mapThread = (r: Row): Thread => ({
   stepText: r.step_text ?? null,
   reminderAt: r.reminder_at ?? null,
   unread: bool(r.unread),
+  lockedByDevice: r.locked_by_device ?? null,
+  lockedAt: r.locked_at ?? null,
   createdAt: r.created_at,
   updatedAt: r.updated_at
 })
@@ -319,7 +321,9 @@ export class Repo {
       sessionId: 'session_id',
       stepText: 'step_text',
       reminderAt: 'reminder_at',
-      unread: 'unread'
+      unread: 'unread',
+      lockedByDevice: 'locked_by_device',
+      lockedAt: 'locked_at'
     }
     const sets: string[] = []
     const vals: unknown[] = []

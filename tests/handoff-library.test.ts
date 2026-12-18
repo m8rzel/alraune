@@ -333,9 +333,9 @@ describe('Gerätewechsel v3: Bibliothek und Auswahl', () => {
     expect(result.warnings.some((w) => w.includes('waise') && w.includes('gab es hier schon'))).toBe(true)
   })
 
-  it('„Ohne Projekt“ wandert nicht', async () => {
+  it('„Ohne Projekt“ wandert nur als einzelne Chats (siehe handoff-inbox.test.ts)', async () => {
     const root = tempRoot()
     const A = makeDevice(root, 'A')
-    await expect(exportBundle({ repo: A.repo, projectId: 'prj_inbox', dataDir: A.dataDir, home: A.home, deviceName: 'A' })).rejects.toThrow(/Ohne Projekt/)
+    await expect(exportBundle({ repo: A.repo, projectId: 'prj_inbox', dataDir: A.dataDir, home: A.home, deviceName: 'A' })).rejects.toThrow(/Keine Chats ohne Projekt/)
   })
 })

@@ -125,7 +125,7 @@ function Dialogs() {
     case 'newThread':
       return <NewThreadDialog projectId={d.projectId} onClose={close} />
     case 'handoff':
-      return <HandoffDialog projectId={d.projectId} onClose={close} />
+      return <HandoffDialog projectId={d.projectId} threadIds={d.threadIds} onClose={close} />
     case 'projectSettings':
       return <ProjectSettingsDialog projectId={d.projectId} onClose={close} />
     case 'renameProject':
