@@ -84,14 +84,14 @@ function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; o
   const shown = names.slice(0, 3)
   return (
     <div className="flex flex-col gap-1">
-      <button onClick={onToggle} aria-expanded={open} className="flex items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-[13px] text-muted hover:bg-hover hover:text-ink">
-        <Wrench size={13} />
-        <span>
+      <button onClick={onToggle} aria-expanded={open} title={names.join(', ')} className="flex max-w-full items-center gap-1.5 self-start rounded-md px-1.5 py-0.5 text-left text-[13px] text-muted hover:bg-hover hover:text-ink">
+        <Wrench size={13} className="flex-none" />
+        <span className="min-w-0 truncate">
           {shown.join(', ') || 'Werkzeuge'}
           {names.length > shown.length ? ` und ${names.length - shown.length} weitere` : ''}
         </span>
-        <span className="text-faint">· {uses.length || list.length}×</span>
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        <span className="flex-none text-faint">· {uses.length || list.length}×</span>
+        {open ? <ChevronDown size={12} className="flex-none" /> : <ChevronRight size={12} className="flex-none" />}
       </button>
       {open && (
         <div className="flex flex-col gap-1 rounded-[10px] border border-line-soft bg-raised p-2">

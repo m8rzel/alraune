@@ -717,7 +717,7 @@ export function BoardEditor({
             label="Zoom"
             placement="bottom-end"
             width={170}
-            className="flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted tabular-nums hover:bg-hover hover:text-ink"
+            className="flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[12.5px] whitespace-nowrap text-muted tabular-nums hover:bg-hover hover:text-ink"
             items={[
               { id: 'fit', label: 'Einpassen', checked: zoom === 'fit', onSelect: () => setZoom('fit') },
               { id: '50', label: '50 %', checked: zoom === 0.5, onSelect: () => setZoom(0.5) },

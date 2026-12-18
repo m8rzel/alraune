@@ -218,7 +218,8 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
         </div>
       }
     >
-      <div className="flex h-[62vh] items-center justify-center overflow-auto rounded-lg bg-raised2">
+      {/* Modal ohne feste Höhe: höchstens 76vh, davon gehen Kopf und Fuß (zusammen gut 140 px) ab */}
+      <div className="flex h-[min(62vh,calc(76vh-150px))] min-h-[180px] items-center justify-center overflow-auto rounded-lg bg-raised2">
         {!exists ? (
           <div className="flex flex-col items-center gap-2 text-[13px] text-muted">
             <Icon size={32} strokeWidth={1.4} className="text-faint" />

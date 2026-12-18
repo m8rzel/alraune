@@ -140,6 +140,14 @@ describe('Lesbare Werkzeugnamen', () => {
     expect(toolLabel('Bash', JSON.stringify({ command: 'git status' }))).toBe('Git-Stand ansehen')
     expect(toolLabel('Read', { file_path: '/a.ts' })).toBe('Datei lesen')
     expect(toolLabel('mcp__github__create_issue', {})).toBe('github: create issue')
+    // Eigene Werkzeuge der App: deutsche Namen, unbekannte mit Produktname
+    expect(toolLabel('mcp__leitstand__result_attach', {})).toBe('Ergebnis-Dateien zeigen')
+    expect(toolLabel('mcp__leitstand__whiteboard_edit', {})).toBe('Whiteboard ändern')
+    expect(toolLabel('mcp__leitstand__neu_hier', {})).toMatch(/: neu hier$/)
+    // Jedes eigene Werkzeug braucht einen deutschen Namen (sonst steht die Kennung roh im Verlauf)
+    const { MCP_TOOL_NAMES, COORDINATOR_MCP_TOOL_NAMES } = await import('../src/main/mcp/endpoint')
+    const raw = [...Object.values(MCP_TOOL_NAMES), ...Object.values(COORDINATOR_MCP_TOOL_NAMES)].filter((n) => /: /.test(toolLabel(`mcp__leitstand__${n}`, {})))
+    expect(raw).toEqual([])
   })
 })
 

@@ -46,6 +46,22 @@ const NAMED: Record<string, string> = {
   task: 'Teilaufgabe', agent: 'Teilaufgabe', todowrite: 'Checkliste', write_todos: 'Checkliste'
 }
 
+/** Eigene Werkzeuge der App (MCP-Server „leitstand“): deutsche Namen statt Kennungen */
+const OWN: Record<string, string> = {
+  artifact_publish: 'Artefakt anlegen', artifact_update: 'Artefakt ändern', artifact_read: 'Artefakt lesen', artifact_list: 'Artefakte auflisten',
+  artifact_export: 'Artefakt exportieren', result_attach: 'Ergebnis-Dateien zeigen', checklist_set: 'Checkliste', decision_request: 'Rückfrage',
+  design_create: 'Design anlegen', design_update: 'Design ändern', design_read: 'Design lesen', design_add_board: 'Board hinzufügen',
+  design_set_board: 'Board ändern', design_comments: 'Kommentare lesen', design_reply_comment: 'Kommentar beantworten',
+  design_resolve_comment: 'Kommentar erledigen', whiteboard_create: 'Whiteboard anlegen', whiteboard_edit: 'Whiteboard ändern',
+  whiteboard_read: 'Whiteboard lesen', memory_read: 'Gedächtnis lesen', memory_write: 'Gedächtnis speichern', message_react: 'Reagieren',
+  thread_start: 'Thread starten', thread_message: 'An Thread schreiben', thread_list: 'Threads auflisten', message_coordinator: 'An Koordinator schreiben', handoff_start: 'Gerätewechsel',
+  routing_resolve: 'Routing wählen', routing_suggest: 'Routing vorschlagen', routing_rule_save: 'Routing-Regel speichern',
+  routing_feedback: 'Routing-Rückmeldung', permission_request: 'Freigabe anfragen', browser_open: 'Webseite öffnen',
+  browser_click: 'Im Browser klicken', browser_type: 'Im Browser tippen', browser_snapshot: 'Webseite lesen', browser_screenshot: 'Bildschirmfoto',
+  browser_back: 'Im Browser zurück', browser_close: 'Browser schließen', app_list: 'Apps auflisten', app_focus: 'App nach vorn holen',
+  app_click: 'In App klicken', app_type: 'In App tippen', app_ui_tree: 'App-Oberfläche lesen', app_control_status: 'App-Steuerung prüfen'
+}
+
 /** Lesbarer Name eines Werkzeugaufrufs aus Name und Eingabe (Eingabe als JSON-Text oder Objekt). */
 export function toolLabel(name: string, input?: unknown): string {
   let i: Record<string, unknown> = {}
@@ -60,7 +76,7 @@ export function toolLabel(name: string, input?: unknown): string {
     return describeShell(Array.isArray(cmd) ? cmd.join(' ') : String(cmd ?? ''))
   }
   if (NAMED[n]) return NAMED[n]
-  if (n.startsWith('mcp__leitstand__')) return `${PRODUCT_NAME}: ${n.slice(16).replace(/_/g, ' ')}`
+  if (n.startsWith('mcp__leitstand__')) return OWN[n.slice(16)] ?? `${PRODUCT_NAME}: ${n.slice(16).replace(/_/g, ' ')}`
   if (n.startsWith('mcp__')) {
     const [server, tool] = name.slice(5).split('__')
     return `${server}: ${(tool ?? '').replace(/_/g, ' ')}`

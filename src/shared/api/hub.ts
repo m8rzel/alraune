@@ -13,6 +13,9 @@ export interface ArtifactCardInfo {
   version: number
   isDesign: boolean
   slides: boolean
+  /** Whiteboard: Notizen, Bereiche und Verbinder statt Boards; dann zählt notes. */
+  whiteboard?: boolean
+  notes?: number
   boards: { id: string; name: string }[]
 }
 

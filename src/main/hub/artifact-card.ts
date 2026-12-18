@@ -11,12 +11,16 @@ export function artifactCardInfo(id: string): ArtifactCardInfo | null {
   if (!a) return null
   let boards: ArtifactCardInfo['boards'] = []
   let slides = false
+  let whiteboard = false
+  let notes = 0
   const isDesign = !!designDirOf(a.kind, a.path)
   if (isDesign) {
     try {
       const v = readDesign(a.id)
       boards = v.manifest.boards.map((b) => ({ id: b.id, name: b.name }))
       slides = v.manifest.mode === 'slides'
+      whiteboard = v.manifest.mode === 'whiteboard'
+      notes = v.manifest.notes?.length ?? 0
     } catch {
       /* Design unlesbar: Karte zeigt es trotzdem, nur ohne Boards */
     }
@@ -30,6 +34,7 @@ export function artifactCardInfo(id: string): ArtifactCardInfo | null {
     version: a.version,
     isDesign,
     slides,
+    ...(whiteboard ? { whiteboard, notes } : {}),
     boards
   }
 }

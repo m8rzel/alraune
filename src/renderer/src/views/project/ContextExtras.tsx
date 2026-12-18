@@ -35,9 +35,11 @@ export function PinnedFilesSection({ project }: { project: Project }) {
   }
   return (
     <div className="flex flex-col gap-1.5" data-testid="pinned-files">
-      <div className="flex items-center text-[13px] text-muted">
-        Angeheftete Dateien · {list.length}
-        <span className="ml-auto text-xs">Koordinator und Threads bekommen die Pfade als Kontext</span>
+      <div className="flex items-center gap-3 text-[13px] text-muted">
+        <span className="flex-none whitespace-nowrap">Angeheftete Dateien · {list.length}</span>
+        <span className="ml-auto min-w-0 truncate text-xs" title="Koordinator und Threads bekommen die Pfade als Kontext">
+          Koordinator und Threads bekommen die Pfade als Kontext
+        </span>
       </div>
       {pins.error && <span className="text-xs text-danger">{pins.error}</span>}
       <div className="flex flex-wrap gap-1.5">

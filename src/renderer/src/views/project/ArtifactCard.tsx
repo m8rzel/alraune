@@ -38,8 +38,14 @@ export function ArtifactCard({ m }: { m: Message }) {
     )
   if (!a) return <div className="h-[68px] w-full max-w-[360px] animate-pulse rounded-xl border border-line bg-raised" />
   const elsewhere = a.projectId !== project.id
-  const kind = a.isDesign ? (a.slides ? 'Folien' : 'Design') : KIND_TINT[a.kind].label
-  const detail = a.isDesign ? boardsLabel(a.boards.length, a.slides) : a.version > 1 ? `Version ${a.version}` : null
+  const kind = a.whiteboard ? 'Whiteboard' : a.isDesign ? (a.slides ? 'Folien' : 'Design') : KIND_TINT[a.kind].label
+  const detail = a.whiteboard
+    ? `${a.notes ?? 0} ${a.notes === 1 ? 'Element' : 'Elemente'}`
+    : a.isDesign
+      ? boardsLabel(a.boards.length, a.slides)
+      : a.version > 1
+        ? `Version ${a.version}`
+        : null
   return (
     <button
       type="button"
