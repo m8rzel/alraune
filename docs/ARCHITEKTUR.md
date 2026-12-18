@@ -164,7 +164,8 @@ etwas an. Jede Version trägt ihren Urheber (`author`: „Du“, Harness-Name od
 Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne neue Protokollversion). Der Gerätewechsel nimmt Dateien und Tabellen mit (handoff/bundle.ts).
 
 - **Werkzeuge für alle Harnesses** (Leitstand-MCP, auch für den Koordinator): `artifact_publish` (neu), `artifact_list`,
-  `artifact_read` (HTML bzw. Markdown-Quelle, 1 MB), `artifact_update` (neue Version). Scope: nur Artefakte des eigenen Projekts.
+  `artifact_read` (HTML bzw. Markdown-Quelle, 1 MB), `artifact_update` (neue Version), `artifact_export` (Datei in
+  `<Projektordner>/Exporte/`: html, zip, pdf, png, md, original – dieselben Formate wie „Herunterladen“, src/main/hub/download.ts). Scope: nur Artefakte des eigenen Projekts.
 - **Ohne Leitstand-Werkzeuge** (z. B. Grok an Docker-Orten; Thread-Regeln dann ohne MCP): Harness legt Dateien direkt unter
   `.leitstand/artifacts/` im Arbeitsordner ab; der Thread zeigt „Als Artefakt übernehmen“ (gleiche Datei → neue Version,
   Herkunft in `hub_artifact_meta.origin_url = workdir:<thread>/<pfad>`; Symlinks nie, auch nicht als Ordner). Am SSH-Ziel

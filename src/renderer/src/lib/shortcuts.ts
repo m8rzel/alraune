@@ -17,6 +17,7 @@ export type ShortcutId =
   | 'saveDoc'
   | 'paletteNav'
   | 'menuLetters'
+  | 'boardNav'
 
 export interface Shortcut {
   id: ShortcutId
@@ -44,6 +45,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'newline', keys: '⇧Enter', label: 'Neue Zeile', group: 'Eingabe', inTerminal: false, local: true },
   { id: 'saveDoc', keys: '⌘S', label: 'Doc oder Memory speichern', group: 'Eingabe', inTerminal: false, local: true },
   { id: 'paletteNav', keys: '↑ ↓ · Enter', label: 'In Suche und Menüs auswählen und öffnen', group: 'In Menüs und Suche', inTerminal: false, local: true },
+  { id: 'boardNav', keys: '← → ↑ ↓ · Enter', label: 'In Folien, Boards und geöffneten Seiten blättern, Enter öffnet', group: 'Navigation', inTerminal: false, local: true },
   { id: 'menuLetters', keys: 'P · U · R · S · A', label: 'Im Projektmenü: Anheften, Ungelesen, Umbenennen, Einstellungen, Archivieren', group: 'In Menüs und Suche', inTerminal: false, local: true }
 ]
 

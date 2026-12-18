@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, FileArchive, FileImage, FileText, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
+import { downloadMenuEntry } from './downloadMenu'
+import { overlayOpen } from '../../lib/keys'
+import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, PanelLeft, Pencil, Plus, Presentation, Trash2 } from 'lucide-react'
 import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
@@ -87,6 +89,24 @@ export function DesignViewer({
   const pageNotes = notes.filter((n) => pageKey(n.group) === pageKey(pageGroup?.group ?? null))
   const openBoard = open ? boards.find((b) => b.id === open) ?? null : null
   const currentBoard = boards.find((b) => b.id === current) ?? flat[0] ?? null
+
+  // Geöffnetes Board: Bild auf/ab bzw. ⌥← ⌥→ blättert zum vorigen/nächsten (Pfeiltasten allein gehören dem Editor)
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      const step = e.key === 'PageDown' || (e.altKey && e.key === 'ArrowRight') ? 1 : e.key === 'PageUp' || (e.altKey && e.key === 'ArrowLeft') ? -1 : 0
+      if (!step || e.metaKey || e.ctrlKey || e.defaultPrevented || overlayOpen()) return
+      const t = e.target as HTMLElement | null
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+      const i = flat.findIndex((b) => b.id === open)
+      const next = flat[i + step]
+      if (!next) return
+      e.preventDefault()
+      leaveEditor(() => setOpen(next.id))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   // Änderungen nacheinander speichern, keine geht verloren, auch wenn schnell hintereinander gezogen wird
   const queue = useRef(Promise.resolve())
@@ -182,11 +202,6 @@ export function DesignViewer({
       }Ändern mit design_set_board – vorher design_read lesen, damit nichts anderes verloren geht.`
     })
   }
-  const exportAs = (format: 'zip' | 'pdf') =>
-    void invoke('hub.design.export', artifactId, format, view?.version).then(
-      (p) => p && toast.success(format === 'pdf' ? 'Als PDF exportiert' : 'Als ZIP exportiert'),
-      (e) => toast.error(friendlyError(e))
-    )
 
   /** Ältere Versionen: nur ansehen, besprechen, exportieren */
   const boardMenuFor = (b: DesignBoard): MenuEntry[] =>
@@ -320,9 +335,7 @@ export function DesignViewer({
         { kind: 'separator' },
         { id: 'resolved', label: 'Erledigte Kommentare zeigen', icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
         { kind: 'separator' },
-        { kind: 'label', label: 'Exportieren' },
-        { id: 'zip', label: 'Als ZIP', description: 'Alle Boards als HTML-Dateien', icon: <FileArchive size={14} />, onSelect: () => exportAs('zip') },
-        { id: 'pdf', label: 'Als PDF', description: 'Ein Board je Seite', icon: <FileText size={14} />, onSelect: () => exportAs('pdf') },
+        downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: true }, view.current ? undefined : view.version)!,
         { kind: 'separator' },
         { id: 'add', label: 'Board hinzufügen …', icon: <Plus size={14} />, disabled: !view.current, onSelect: () => setDialog({ kind: 'add' }) }
       ]}

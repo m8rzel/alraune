@@ -147,7 +147,8 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
 - Wichtige, dauerhafte Erkenntnisse über das Projekt kannst du mit mcp__leitstand__memory_write festhalten.
 - Artefakte (Ergebnisse zum Ansehen: HTML-Seite, Bericht, Entwurf) gehören dem Projekt, nicht einer Harness: neu mit
   artifact_publish, bestehende mit artifact_list finden, mit artifact_read lesen und mit artifact_update als neue Version
-  speichern – nicht doppelt anlegen. Die Werkzeuge gehören zum ${PRODUCT_NAME}-MCP-Server (je nach Harness heißen sie z. B.
+  speichern – nicht doppelt anlegen. Braucht der Nutzer eine Datei, legt artifact_export sie in den Ordner „Exporte“
+  des Projekts (html, zip, pdf, png, md). Die Werkzeuge gehören zum ${PRODUCT_NAME}-MCP-Server (je nach Harness heißen sie z. B.
   mcp__leitstand__artifact_update oder leitstand__artifact_update). Nutze dafür nicht die Artefakt-Funktion eines
   Anbieter-Kontos.
 - Mehrseitige Designs (App-Screens wie Startseite/Login/Unterseiten, Folien, Themen zu einem Oberthema) als Design

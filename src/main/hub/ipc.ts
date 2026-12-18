@@ -4,8 +4,8 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { handle } from '../ipc/handle'
 import { PAGE_PIN_BOARD } from '@shared/api/hub'
-import { addBoardsFromVersion, addDesignComment, changeDesign, listVersionsDescribed, designChatTarget, designExportBase, exportDesignZip, resendDesignComment, sendDesignDrafts, getDesignOrNull, requestBoard } from './design'
-import { exportBoardPng, exportDesignPdf } from './design-pdf'
+import { addBoardsFromVersion, addDesignComment, changeDesign, listVersionsDescribed, designChatTarget, designExportBase, resendDesignComment, sendDesignDrafts, getDesignOrNull, requestBoard } from './design'
+import { exportBoardPng } from './design-pdf'
 import { applyImport, scanImportCandidates } from './connector-import'
 import { installFromCatalog, searchCatalog } from './connector-catalog'
 import { needsRefresh, refreshConnectorToken, setOAuthUrlOpener, signInConnector, signOutConnector } from './connector-oauth'
@@ -65,8 +65,6 @@ import {
   clipboardPayload,
   deleteArtifact,
   duplicateArtifact,
-  exportArtifact,
-  exportFileName,
   listLibraryItems,
   moveArtifact,
   renameArtifact,
@@ -76,6 +74,8 @@ import {
 } from './library-browse'
 import { artifactCardInfo } from './artifact-card'
 import { renderedThumbnail } from './thumbnail-render'
+import { downloadFileName, downloadToProjectFolder, writeDownload } from './download'
+import { DOWNLOAD_FORMATS } from '@shared/download'
 import { getLibraryPrefs, importLocalLibraryPrefs, setLibraryFolder, setLibraryPin } from './library-prefs'
 import { deleteSchedule, listSchedules, runScheduleNow, saveSchedule, setScheduleEnabled } from './scheduler'
 import { adoptWorkdirArtifactAny, listWorkdirArtifactsAny } from './workdir-remote'
@@ -147,20 +147,6 @@ export function registerHubIpc(): void {
     if (res.canceled || !res.filePath) return null
     return exportBoardPng(id, boardId, res.filePath, d.version)
   })
-  handle('hub.design.export', async (id, format, version) => {
-    const d = getDesignOrNull(id, version)
-    if (!d) throw new Error('Kein Design')
-    const ext = format === 'pdf' ? '.pdf' : '.zip'
-    const win = BrowserWindow.getFocusedWindow()
-    const o: Electron.SaveDialogOptions = {
-      title: format === 'pdf' ? 'Design als PDF exportieren' : 'Design als ZIP exportieren',
-      defaultPath: designExportBase(d.title) + (d.current ? '' : ` v${d.version}`) + ext,
-      filters: [{ name: format === 'pdf' ? 'PDF' : 'ZIP-Archiv', extensions: [ext.slice(1)] }]
-    }
-    const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
-    if (res.canceled || !res.filePath) return null
-    return format === 'pdf' ? exportDesignPdf(id, res.filePath, d.version) : exportDesignZip(id, res.filePath, d.version)
-  })
 
   // Block 5: Bibliothek mit Vorschau, Suche, Aktionen
   setImageThumbnailer((src, dest, width) => {
@@ -179,14 +165,16 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.card', (id) => artifactCardInfo(id))
   handle('hub.artifacts.rename', (id, title) => renameArtifact(id, title))
   handle('hub.artifacts.delete', (id) => deleteArtifact(id))
-  handle('hub.artifacts.export', async (id) => {
+  handle('hub.artifacts.download', async (id, format, opts) => {
+    if (opts?.toProjectFolder) return downloadToProjectFolder(id, format ?? undefined, opts.version)
+    if (!format || !DOWNLOAD_FORMATS.includes(format)) throw new Error('Unbekanntes Format')
     const win = BrowserWindow.getFocusedWindow()
-    // Designs bestehen aus mehreren Dateien: als ZIP, nicht nur die Übersichtsseite
-    const design = getDesignOrNull(id)
-    const o: Electron.SaveDialogOptions = { title: 'Artefakt exportieren', defaultPath: design ? designExportBase(design.title) + '.zip' : exportFileName(id) }
+    const name = downloadFileName(id, format, opts?.version)
+    const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : ''
+    const o: Electron.SaveDialogOptions = { title: 'Herunterladen', defaultPath: name, ...(ext ? { filters: [{ name: ext.toUpperCase(), extensions: [ext] }] } : {}) }
     const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
     if (res.canceled || !res.filePath) return null
-    return design ? exportDesignZip(id, res.filePath) : exportArtifact(id, res.filePath)
+    return writeDownload(id, format, res.filePath, opts?.version)
   })
   handle('hub.artifacts.copy', async (id) => {
     const p = clipboardPayload(id)

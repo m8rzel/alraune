@@ -1,5 +1,6 @@
 // IPC-Kanäle und Typen für Phase 4: Bibliothek, Docs, geplante Aufgaben, Connectors.
 // Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
+import type { DownloadFormat } from '../download'
 import type { Artifact, HarnessId } from '../types'
 
 /** Artefakt-Karte im Verlauf (Thread, Projekt-Chat): Stand, Ort und bei Designs die Boards. */
@@ -744,8 +745,6 @@ export interface HubApi {
   /** null, wenn das Artefakt kein Design ist */
   'hub.design.get': (artifactId: string, version?: number) => DesignView | null
   'hub.design.change': (artifactId: string, change: DesignChange, note: string) => DesignView
-  /** Export eines Designs: ZIP (Ordner mit Boards) oder PDF (je Board eine Seite); null = abgebrochen */
-  'hub.design.export': (artifactId: string, format: 'zip' | 'pdf', version?: number) => string | null
   /** Ein Board als PNG; null = abgebrochen */
   'hub.design.exportBoard': (artifactId: string, boardId: string, version?: number) => string | null
   /** Ziel für „Im Chat besprechen“: Thread des Designs, sonst Projekt-Chat */
@@ -767,8 +766,8 @@ export interface HubApi {
   'hub.artifacts.rename': (artifactId: string, title: string) => HubArtifact
   /** Löscht nur den DB-Eintrag und den eigenen Artefakt-Ordner im Datenordner, nie Projektdateien. */
   'hub.artifacts.delete': (artifactId: string) => ArtifactDeleteResult
-  /** Speichern-Dialog und Kopie der aktuellen Version. null = abgebrochen. */
-  'hub.artifacts.export': (artifactId: string) => string | null
+  /** Herunterladen in einem Format: Speichern-Dialog, oder mit toProjectFolder in den Ordner „Exporte“ des Projekts. null = abgebrochen. */
+  'hub.artifacts.download': (artifactId: string, format: DownloadFormat | null, opts?: { version?: number; toProjectFolder?: boolean }) => string | null
   /** In die Zwischenablage: Text/HTML-Quelle, Bild oder Link. */
   'hub.artifacts.copy': (artifactId: string) => 'text' | 'image' | 'link'
   /** Aktuelle Versionsdatei im Finder zeigen (Links: Fehler). */

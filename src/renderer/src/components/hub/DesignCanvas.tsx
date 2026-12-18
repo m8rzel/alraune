@@ -1,3 +1,4 @@
+import { keyBelongsElsewhere } from '../../lib/keys'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Hand, Heading, Maximize2, MessageSquarePlus, MousePointer2, StickyNote, ChevronDown } from 'lucide-react'
 import type { ArtifactComment, DesignBoard, DesignNote } from '@shared/api/hub'
@@ -260,6 +261,35 @@ export function DesignCanvas({
     el.addEventListener('pointerup', up)
   }
 
+  /** Pfeiltasten: in Lesereihenfolge (Zeilen von oben nach unten, darin von links nach rechts) zum nächsten Board. */
+  const stepBoard = (d: 1 | -1) => {
+    const order = [...boards].filter((b) => positions.has(b.id)).sort((a, b) => {
+      const pa = positions.get(a.id)!
+      const pb = positions.get(b.id)!
+      return Math.abs(pa.y - pb.y) > 40 ? pa.y - pb.y : pa.x - pb.x
+    })
+    const at = selected?.kind === 'board' ? order.findIndex((b) => b.id === selected.id) : -1
+    const next = order[at < 0 ? (d > 0 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, at + d))]
+    const p = next && positions.get(next.id)
+    if (next && p) {
+      onSelect({ kind: 'board', id: next.id })
+      fitTo([{ x: p.x, y: p.y, w: next.width, h: next.height }])
+    }
+  }
+  // Auch ohne Klick in die Fläche: liegt der Fokus nirgends, gehören die Pfeiltasten der Leinwand
+  useEffect(() => {
+    const onWin = (e: KeyboardEvent) => {
+      if (document.activeElement && document.activeElement !== document.body) return
+      if (editing || keyBelongsElsewhere(e) || !boards.length) return
+      const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+      if (!d) return
+      e.preventDefault()
+      stepBoard(d)
+    }
+    window.addEventListener('keydown', onWin)
+    return () => window.removeEventListener('keydown', onWin)
+  })
+
   const onKey = (e: React.KeyboardEvent) => {
     if (editing || (e.target as HTMLElement).tagName === 'TEXTAREA') return
     const k = e.key.toLowerCase()
@@ -283,7 +313,10 @@ export function DesignCanvas({
     else if (k === 'n' && !readOnly) setTool('note')
     else if (k === 't' && !readOnly) setTool('heading')
     else if (k === 'c' && !readOnly) setTool('comment')
-    else if (e.key === 'Enter' && selected?.kind === 'board') onOpen(selected.id)
+    else if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key) && boards.length) {
+      e.preventDefault()
+      stepBoard(e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)
+    } else if (e.key === 'Enter' && selected?.kind === 'board') onOpen(selected.id)
     else if (e.key === 'Enter' && selected?.kind === 'note' && !readOnly) setEditing(selected.id)
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selected?.kind === 'note' && !readOnly) {
       onNotes(notes.filter((n) => n.id !== selected.id))

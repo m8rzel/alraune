@@ -23,6 +23,7 @@ import {
   publishArtifact,
   readArtifactForTool,
   updateArtifactForTool,
+  exportArtifactForTool,
   readMemory,
   requestDecisionAndWait,
   requestPermission,
@@ -31,6 +32,7 @@ import {
   writeMemory
 } from './tools'
 import { PRODUCT_NAME } from '@shared/brand'
+import { DOWNLOAD_FORMATS, type DownloadFormat } from '@shared/download'
 
 export interface McpScope {
   projectId: string
@@ -228,6 +230,19 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
         const a = updateArtifactForTool(scope, artifact_id, { html, markdown, note })
         return text(`Gespeichert: ${a.title} (${a.id}) ist jetzt Version ${a.version}. ${linkHint(a)}`)
       })
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.artifactExport,
+    {
+      description: 'Legt ein Artefakt als Datei im Ordner „Exporte“ des Projektordners ab: html (eine eigenständige Datei), zip (alles mit index.html und README), pdf, png, md (Markdown-Quelle) oder original. Ohne format das Vollständigste. Antwortet mit dem Pfad.',
+      inputSchema: {
+        artifact_id: z.string().min(1),
+        format: z.enum(DOWNLOAD_FORMATS as [DownloadFormat, ...DownloadFormat[]]).optional(),
+        version: z.number().int().positive().optional()
+      }
+    },
+    async ({ artifact_id, format, version }) => run(async () => text(await exportArtifactForTool(scope.projectId, artifact_id, format, version)))
   )
 
   server.registerTool(

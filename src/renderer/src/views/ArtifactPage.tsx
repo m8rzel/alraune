@@ -2,10 +2,11 @@
 // rechts „Kommentieren“ (Leiste mit Kommentaren) und „Chatten“ – das wechselt ins Projekt in die geteilte Ansicht:
 // Chat links (Thread, in dem das Artefakt entstand, sonst Projekt-Chat, jeweils mit Harness-Auswahl), Artefakt rechts als Tab.
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronLeft, Columns2, Copy, Download, Eye, FolderInput, FolderKanban, FolderOpen, History, LayoutGrid, MessageSquare, MessagesSquare, Redo2, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Columns2, Copy, Eye, FolderInput, FolderKanban, FolderOpen, History, LayoutGrid, MessageSquare, MessagesSquare, Redo2, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react'
 import { PAGE_PIN_BOARD, type ArtifactVersion, type HubArtifact } from '@shared/api/hub'
 import { ArtifactDetail, CurrentPreview, OldPreview } from '../components/hub/ArtifactDetail'
 import { ArtifactThumbnail } from '../components/hub/ArtifactThumbnail'
+import { downloadMenuEntry } from '../components/hub/downloadMenu'
 import { MenuButton, type MenuEntry } from '../components/Menu'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { confirmDialog } from '../components/controls'
@@ -133,23 +134,19 @@ export function ArtifactPage({
       { label: 'Alle Versionen und Details …', icon: <History size={14} />, onSelect: () => setDetails(true) }
     ]
   }
-  // Pfeil hoch/runter blättert in der Vorschau durch die Versionen, Esc kehrt zur aktuellen zurück
+  // Esc kehrt aus der Versionsvorschau zur aktuellen zurück (Pfeiltasten gehören dem Inhalt: Folien, Boards)
   useEffect(() => {
     if (viewing === null) return
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null
-      if (t && (t.closest('input, textarea, [contenteditable="true"]') || document.querySelector('[role="dialog"], [role="menu"]'))) return
-      const idx = sorted.findIndex((v) => v.version === viewing)
-      if (e.key === 'Escape') setViewing(null)
-      else if (e.key === 'ArrowDown' && idx >= 0 && idx < sorted.length - 1) setViewing(sorted[idx + 1].version)
-      else if (e.key === 'ArrowUp' && idx > 0) setViewing(sorted[idx - 1].version === artifact.version ? null : sorted[idx - 1].version)
-      else return
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return
       e.preventDefault()
+      setViewing(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [viewing, sorted, artifact.version])
+  }, [viewing])
 
+  const downloadEntry = downloadMenuEntry(artifact, viewing ?? undefined)
   const menu: MenuEntry[] = [
     { label: 'Versionen und Details', icon: <History size={14} />, onSelect: () => setDetails(true) },
     {
@@ -160,15 +157,7 @@ export function ArtifactPage({
         if (kind) toast.success(kind === 'image' ? 'Bild kopiert' : kind === 'link' ? 'Link kopiert' : 'Inhalt kopiert')
       }
     },
-    {
-      label: 'Exportieren …',
-      icon: <Download size={14} />,
-      disabled: artifact.kind === 'link' ? 'Links lassen sich nicht exportieren' : undefined,
-      onSelect: async () => {
-        const path = await act('hub.artifacts.export', artifact.id)
-        if (path) toast.success(`Exportiert nach ${path}`)
-      }
-    },
+    ...(downloadEntry ? [downloadEntry] : []),
     {
       label: 'Im Finder zeigen',
       icon: <FolderOpen size={14} />,

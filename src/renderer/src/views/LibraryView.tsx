@@ -40,6 +40,7 @@ import { HeaderLead } from '../components/HeaderLead'
 import { ArtifactPage } from './ArtifactPage'
 import { ImportDialog, type ImportMode } from '../components/hub/ImportDialog'
 import { Highlight } from '../components/hub/LibraryCard'
+import { downloadMenuEntry } from '../components/hub/downloadMenu'
 import { DOC_TEMPLATES } from '../components/docTemplates'
 import { CreateRow } from '../components/library/CreateRow'
 import { EntryCard, EntryRow, FolderCard, FolderRow } from '../components/library/EntryCard'
@@ -373,10 +374,6 @@ export function LibraryView() {
     const kind = await act('hub.artifacts.copy', a.id)
     if (kind) toast.success(kind === 'image' ? 'Bild kopiert' : kind === 'link' ? 'Link kopiert' : 'Inhalt kopiert')
   }
-  const exportItem = async (a: LibraryEntry) => {
-    const path = await act('hub.artifacts.export', a.id)
-    if (path) toast.success(`Exportiert nach ${path}`)
-  }
   const duplicate = async (a: LibraryEntry) => {
     const title = `${a.title} (Kopie)`
     if (a.docId) {
@@ -472,7 +469,7 @@ export function LibraryView() {
         ? []
         : ([
             { label: 'Inhalt kopieren', icon: <Copy size={15} />, onSelect: () => void copyContent(a), disabled: noFile },
-            { label: 'Exportieren …', icon: <Download size={15} />, onSelect: () => void exportItem(a), disabled: noFile }
+            ...(noFile ? [{ label: 'Herunterladen', icon: <Download size={15} />, disabled: noFile } as MenuEntry] : [downloadMenuEntry(a, undefined, 15)].filter((x): x is MenuEntry => !!x))
           ] as MenuEntry[])),
       { kind: 'separator' },
       { label: 'Löschen', icon: <Trash2 size={15} />, danger: true, shortcut: '⌫', onSelect: () => setDeleting(a) }

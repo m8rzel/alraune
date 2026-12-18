@@ -1,5 +1,6 @@
 // Gemeinsame Werkzeug-Logik für den MCP-Server (Threads) und den Koordinator (In-Process-MCP).
 // Ohne Electron, ohne Transport – testbar.
+import type { DownloadFormat } from '@shared/download'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Artifact, ChecklistItem, ChecklistState, Decision, DecisionKind, DecisionOption, MemoryDoc } from '@shared/types'
@@ -421,6 +422,15 @@ export function listArtifactsText(projectId: string): string {
 function artifactOfProject(projectId: string, artifactId: string): void {
   const a = getRepo().getArtifact(artifactId)
   if (!a || a.projectId !== projectId) throw new ToolError(`Artefakt ${artifactId} gibt es in diesem Projekt nicht (artifact_list zeigt alle).`)
+}
+
+/** Exportiert ein Artefakt in den Ordner „Exporte“ des Projekts; Antwort mit dem absoluten Pfad (Threads arbeiten oft im Worktree). */
+export async function exportArtifactForTool(projectId: string, artifactId: string, format?: DownloadFormat, version?: number): Promise<string> {
+  artifactOfProject(projectId, artifactId)
+  const { downloadToProjectFolder } = await import('../hub/download')
+  const dest = await downloadToProjectFolder(artifactId, format, version)
+  // Absoluter Pfad: Threads arbeiten oft in einem eigenen Worktree, der Ordner „Exporte“ liegt im Projektordner
+  return `Exportiert nach ${dest} (Ordner „Exporte“ im Projektordner, nicht im Worktree)`
 }
 
 /** Quelltext einer Version (Markdown-Quelle bzw. HTML) – Grundlage für artifact_update. */

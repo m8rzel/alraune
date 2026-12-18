@@ -9,7 +9,8 @@ import { HARNESS_EFFORTS } from '@shared/api/phase2'
 import { getRepo } from '../context'
 import { resolveDevice } from '../handoff/devices'
 import { startHandoff } from '../handoff/service'
-import { linkHint, listArtifactsText, publishArtifact, readArtifactForTool, readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, updateArtifactForTool, writeMemory } from '../mcp/tools'
+import { linkHint, listArtifactsText, publishArtifact, readArtifactForTool, readMemory, requestDecisionAndWait, setThreadChecklist, ToolError, updateArtifactForTool, exportArtifactForTool, writeMemory } from '../mcp/tools'
+import { DOWNLOAD_FORMATS, type DownloadFormat } from '@shared/download'
 import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule, suggestRule } from '../routing/service'
 import { ruleLabel } from '../routing/router'
 import { sendToThread, startThread } from '../threads/manager'
@@ -204,6 +205,12 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           const art = updateArtifactForTool({ projectId, threadId: null }, a.artifact_id, a)
           return text(`Gespeichert: ${art.title} (${art.id}) ist jetzt Version ${art.version}. ${linkHint(art)}`)
         })
+    ),
+    tool(
+      'artifact_export',
+      'Legt ein Artefakt als Datei im Ordner „Exporte“ des Projektordners ab: html (eine eigenständige Datei), zip (alles mit index.html und README), pdf, png, md (Markdown-Quelle) oder original. Ohne format das Vollständigste. Antwortet mit dem Pfad.',
+      { artifact_id: z.string().min(1), format: z.enum(DOWNLOAD_FORMATS as [DownloadFormat, ...DownloadFormat[]]).optional(), version: z.number().int().positive().optional() },
+      async (a) => run(async () => text(await exportArtifactForTool(projectId, a.artifact_id, a.format, a.version)))
     ),
     ...designToolDefs({ projectId, threadId: null }),
     tool(

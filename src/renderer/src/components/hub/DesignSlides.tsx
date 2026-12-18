@@ -1,3 +1,4 @@
+import { keyBelongsElsewhere } from '../../lib/keys'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Maximize2, Play, X } from 'lucide-react'
 import type { DesignBoard } from '@shared/api/hub'
@@ -57,6 +58,23 @@ export function DesignSlides({
     const n = boards[Math.min(boards.length - 1, Math.max(0, idx + d))]
     if (n) onCurrent(n.id)
   }
+  // Pfeiltasten wirken, solange die Folien zu sehen sind – nicht erst nach einem Klick in die Fläche
+  useEffect(() => {
+    if (presenting) return
+    const onKey = (e: KeyboardEvent) => {
+      if (keyBelongsElsewhere(e)) return
+      const d = ['ArrowRight', 'ArrowDown', 'PageDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key) ? -1 : 0
+      if (d) {
+        e.preventDefault()
+        go(d)
+      } else if (e.key === 'Home' || e.key === 'End') {
+        e.preventDefault()
+        go(e.key === 'Home' ? -boards.length : boards.length)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
   useEffect(() => {
     strip.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [idx])
@@ -69,9 +87,7 @@ export function DesignSlides({
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return // Knöpfe, Miniaturen und Präsentation behandeln ihre Tasten selbst
-        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') go(1)
-        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') go(-1)
-        else if (e.key === 'Enter') onOpen(board.id)
+        if (e.key === 'Enter') onOpen(board.id) // Pfeiltasten: siehe oben, fensterweit
       }}
     >
       <div className="flex h-9 flex-none items-center gap-1 border-b border-line-soft px-2">
