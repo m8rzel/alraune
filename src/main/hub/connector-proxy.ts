@@ -2,13 +2,17 @@
 // (http://127.0.0.1:<port>/connector/<id>?project=…&thread=…, Bearer = Thread-Token). Leitstand setzt die gespeicherten
 // Kopfzeilen und das OAuth-Token ein, frischt es bei Bedarf auf und reicht Anfrage und Antwort (auch SSE) durch.
 // Damit landen keine Zugangsdaten in Harness-Konfigurationen, und gesperrte Werkzeuge werden hier abgewiesen.
+import { existsSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { homedir } from 'node:os'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { connectorPolicy } from '@shared/connector-policy'
 import { effectivePermissions } from '../permissions/store'
-import { connectorDisabledTools, connectorUpstream, coordinatorConnectorTools } from './connectors'
+import { getRepo } from '../context'
+import { bridgeRequest } from './connector-bridge'
+import { connectorDisabledTools, connectorUpstream, coordinatorConnectorTools, transportFor, type ConnectorUpstream } from './connectors'
 import { needsRefresh, refreshConnectorToken } from './connector-oauth'
 
 /** Kopfzeilen, die zwischen Harness und Server durchgereicht werden (alles andere bleibt hier). */
@@ -136,6 +140,9 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     body = Buffer.from(JSON.stringify(parsed), 'utf8')
   }
 
+  // stdio und SSE: Leitstands Brücke statt Weiterleitung (Sperren oben gelten genauso)
+  if (up.transport !== 'http') return bridged(req, res, up, projectId, threadId, coordinator, method, body, listsTools, (n) => allowed(n), disabledNow.size > 0 || !!coordinatorTools)
+
   const abort = new AbortController()
   res.on('close', () => abort.abort())
   const call = async () => {
@@ -235,4 +242,59 @@ export async function proxyConnectorRequest(req: IncomingMessage, res: ServerRes
     /* Verbindung von einer Seite beendet */
     abort.abort()
   }
+}
+
+/** Vorgemerkter Arbeitsordner eines vorgewärmten, noch nicht angelegten Threads (setzt threads/manager.ts). */
+let pendingWorkdir: (threadId: string) => string | null = () => null
+export function setPendingWorkdirResolver(fn: (threadId: string) => string | null): void {
+  pendingWorkdir = fn
+}
+
+/** Arbeitsordner für einen stdio-Server: Worktree des Threads (auch vorgewärmt), sonst der Projektordner (falls vorhanden). */
+export function bridgeCwd(projectId: string, threadId?: string | null): string {
+  const repo = getRepo()
+  const t = threadId ? repo.getThread(threadId) : null
+  const dir = t?.worktreePath ?? (threadId ? pendingWorkdir(threadId) : null) ?? repo.getProject(projectId)?.path ?? null
+  return dir && existsSync(dir) ? dir : homedir()
+}
+
+async function bridged(
+  req: IncomingMessage,
+  res: ServerResponse,
+  up: ConnectorUpstream,
+  projectId: string,
+  threadId: string | null | undefined,
+  coordinator: boolean,
+  method: string,
+  body: Buffer | undefined,
+  listsTools: boolean,
+  allowed: (name: string) => boolean,
+  filtering: boolean
+): Promise<void> {
+  const sid = req.headers['mcp-session-id']
+  const cwd = up.transport === 'stdio' ? bridgeCwd(projectId, threadId) : undefined
+  const spec =
+    up.transport === 'stdio'
+      ? { name: up.name, transport: 'stdio' as const, command: up.command, args: up.args, env: up.env }
+      : { name: up.name, transport: 'sse' as const, url: up.url, headers: up.headers }
+  const reply = await bridgeRequest(
+    {
+      connectorId: up.id,
+      name: up.name,
+      // Sitzung gehört genau diesem Bezug (das Token ist an Projekt, Thread und Rolle gebunden)
+      scope: `${projectId}|${threadId ?? ''}|${coordinator ? 'coordinator' : ''}`,
+      open: (stderr) => transportFor(spec, stderr, cwd),
+      secrets: [...Object.values(up.env), ...Object.values(up.headers)]
+    },
+    method,
+    typeof sid === 'string' ? sid : undefined,
+    body?.length ? JSON.parse(body.toString('utf8')) : undefined
+  )
+  const headers: Record<string, string> = { ...(reply.headers ?? {}) }
+  if (reply.body === undefined) return void res.writeHead(reply.status, headers).end()
+  let text = JSON.stringify(reply.body)
+  // Abgeschaltete Werkzeuge auch hier nicht zeigen
+  if (listsTools && filtering && reply.status === 200) text = filterToolList(text, 'application/json', allowed)
+  res.writeHead(reply.status, { ...headers, 'content-type': 'application/json' })
+  res.end(text)
 }

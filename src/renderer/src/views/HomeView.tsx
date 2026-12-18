@@ -84,12 +84,14 @@ export function HomeView() {
     if (!t) return false
     s.openThread(projectId, t.id, t.title)
   }
-  // Neuer Chat ohne Projekt mit fester Harness: CLI schon starten, während getippt wird (der Main-Prozess prüft, ob es passt)
-  const warmTarget = !project && target !== 'auto' && target !== 'coordinator' ? target : null
+  // Neuer Chat mit fester Harness (ohne Projekt oder im gewählten Projekt): CLI schon starten, während getippt wird
+  // (der Main-Prozess prüft, ob es passt; im Projekt nur lokal, mit eigenem Worktree)
+  const warmTarget = target !== 'auto' && target !== 'coordinator' ? target : null
+  const warmProject = project?.id ?? null
   const prewarm = () => {
     if (!warmTarget) return
-    void invoke('inbox.ensure')
-      .then((inbox) => inbox && invoke('threads.prewarmNew', { projectId: inbox.id, harness: warmTarget, model }))
+    void (warmProject ? Promise.resolve({ id: warmProject }) : invoke('inbox.ensure'))
+      .then((p) => p && invoke('threads.prewarmNew', { projectId: p.id, harness: warmTarget, model }))
       .catch(() => null)
   }
   useEffect(() => {
@@ -97,7 +99,7 @@ export function HomeView() {
     const timer = setTimeout(prewarm, 1500)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [warmTarget, model])
+  }, [warmTarget, model, warmProject])
   const ringHarness = target === 'coordinator' ? (coordinator.data?.harness ?? null) : target === 'auto' ? null : target
   const placeholder =
     project && target === 'coordinator'

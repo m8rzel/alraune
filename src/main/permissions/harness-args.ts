@@ -302,7 +302,7 @@ const GROK_PROTECTED_GLOBS = [
  * „Bash(<präfix> *)“ (Grok vergleicht Präfixe ohne Wortgrenze, deshalb immer mit Leerzeichen); „immer fragen“ und
  * „abgelehnt“ werden zu --deny. Nach Doku (user-guide 14/22), Flags gegen `grok --help` 1.0.100 abgeglichen; Wirkung im echten Lauf noch ungeprüft.
  */
-export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitstandMcp = false): string[] {
+export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitstandMcp = false, readDirs: string[] = []): string[] {
   const level = perms ? levelOf(perms) : 'ask'
   if (perms && level === 'free') {
     // „Frei“: Grok darf alles selbst; ausdrücklich Abgelehntes bleibt gesperrt
@@ -321,6 +321,11 @@ export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitsta
     return args
   }
   const allow: string[] = ['Edit(./**)', 'Write(./**)']
+  // Skills des Laufs liegen in Leitstands Bibliothek außerhalb des Projekts: nur lesen (Grok kann nicht nachfragen)
+  for (const d of readDirs) {
+    const dir = d.replace(/\/+$/, '')
+    if (dir && !/[()]/.test(dir)) allow.push(`Read(${dir}/**)`)
+  }
   // Leitstand-Werkzeuge (Checkliste, Entscheidungen, Artefakte …) prüfen ihre Rechte selbst
   if (withLeitstandMcp) allow.push('MCPTool(leitstand__*)')
   const deny: string[] = []

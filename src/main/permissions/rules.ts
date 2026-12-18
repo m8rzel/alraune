@@ -1206,6 +1206,8 @@ export interface PermissionContext {
   roots: string[]
   /** Basis für relative Pfade (Arbeitsordner des Threads). */
   cwd: string
+  /** Nur lesend freie Ordner (Leitstands Skill-Bibliothek): Lesen ohne Karte, Schreiben fragt weiter. */
+  readRoots?: string[]
 }
 
 const SHELL_TOOLS = new Set(['bash', 'shell', 'run_shell_command', 'command_execution', 'exec_command'])
@@ -1484,6 +1486,8 @@ export function evaluatePermission(perms: ProjectPermissions, ctx: PermissionCon
     if (perms.allowTools.includes(toolName))
       return { verdict: 'allow', reason: `‚${toolName}‘ ist in diesem Projekt erlaubt`, canRemember: false, remember: null }
     if (isInside(abs, [...ctx.roots, ...perms.allowedDirs])) return { verdict: 'allow', reason: 'Im erlaubten Ordner', canRemember: false, remember: null }
+    if (ctx.readRoots?.length && !WRITE_TOOLS.has(toolName.toLowerCase()) && isInside(abs, ctx.readRoots))
+      return { verdict: 'allow', reason: 'Skill-Bibliothek: Lesen ist frei', canRemember: false, remember: null }
     const dir = toolName.toLowerCase() === 'external_directory' || toolName.toLowerCase() === 'ls' || toolName.toLowerCase() === 'glob' ? abs : dirname(abs)
     return { verdict: 'ask', reason: 'Außerhalb der erlaubten Ordner', canRemember: true, remember: { kind: 'dir', value: dir } }
   }

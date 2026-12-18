@@ -6,8 +6,9 @@ import type { Artifact, HarnessId } from '../types'
 export interface McpServerSpec {
   /** Eindeutiger Name, nur [a-z0-9_-]. */
   name: string
-  transport: 'http' | 'stdio'
-  /** http: URL */
+  /** sse = alter MCP-Transport (2024-11-05); geht nur über Leitstands Brücke, Harnesses bekommen dann http */
+  transport: 'http' | 'stdio' | 'sse'
+  /** http/sse: URL */
   url?: string
   /** stdio: Befehl und Argumente */
   command?: string
@@ -348,7 +349,7 @@ export interface MaskedEntry {
 export interface ConnectorView {
   id: string
   name: string
-  transport: 'http' | 'stdio'
+  transport: 'http' | 'stdio' | 'sse'
   url: string | null
   command: string | null
   args: string[]
@@ -653,7 +654,7 @@ export interface ConnectorImportResult {
 export interface ConnectorInput {
   id?: string
   name: string
-  transport: 'http' | 'stdio'
+  transport: 'http' | 'stdio' | 'sse'
   url?: string | null
   command?: string | null
   args?: string[]

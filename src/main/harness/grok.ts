@@ -44,7 +44,7 @@ export function buildGrokArgs(input: HarnessRunInput, perms?: ProjectPermissions
   if (input.systemContext.trim()) args.push(`--rules=${input.systemContext.trim()}`)
   if (pluginDir) args.push('--plugin-dir', pluginDir)
   if (isCoordinatorRun(input)) args.push(...grokCoordinatorPermissionArgs(!!pluginDir))
-  else args.push(...grokPermissionArgs(perms ?? null, !!pluginDir))
+  else args.push(...grokPermissionArgs(perms ?? null, !!pluginDir, (input.skills ?? []).map((s) => s.dir)))
   return args
 }
 

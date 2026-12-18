@@ -21,7 +21,7 @@ import {
   grokPermissionArgs,
   opencodePermissionConfig
 } from '../src/main/permissions/harness-args'
-import { evaluateWithLevel } from '../src/main/permissions/levels'
+import { evaluateWithLevel, setConnectorReadOnlyLookup } from '../src/main/permissions/levels'
 import { defaultPermissions } from '../src/main/permissions/rules'
 import {
   effectivePermissions,
@@ -230,6 +230,22 @@ describe('Stufen „Frei“ und „Nachfragen“', () => {
     expect(verdict(p, 'rm -rf /')).toBe('deny')
     expect(evaluateWithLevel(p, ctx, 'Write', { file_path: '/etc/x' }).verdict).toBe('allow')
     expect(evaluateWithLevel({ ...p, denyTools: ['mcp__gh'] }, ctx, 'mcp__gh__delete', {}).verdict).toBe('deny')
+  })
+
+  it('„Frei im Arbeitsordner“: als lesend gemeldete Connector-Werkzeuge ohne Karte, sonst Regel bzw. Karte', () => {
+    setConnectorReadOnlyLookup((server, tool) => server === 'gh' && tool === 'list_issues')
+    try {
+      const p: ProjectPermissions = { ...defaultPermissions('p1'), level: 'workspace' }
+      expect(evaluateWithLevel(p, ctx, 'mcp__gh__list_issues', {}).verdict).toBe('allow')
+      expect(evaluateWithLevel(p, ctx, 'mcp__gh__create_issue', {}).verdict).toBe('ask')
+      // eigene Regel geht vor: „ablehnen“ bleibt, ausdrücklich nur der Connector abgelehnt ebenso
+      expect(evaluateWithLevel({ ...p, denyTools: ['mcp__gh__list_issues'] }, ctx, 'mcp__gh__list_issues', {}).verdict).toBe('deny')
+      expect(evaluateWithLevel({ ...p, denyTools: ['mcp__gh'] }, ctx, 'mcp__gh__list_issues', {}).verdict).toBe('deny')
+      // „Nachfragen“ fragt weiter
+      expect(evaluateWithLevel({ ...p, level: 'ask' }, ctx, 'mcp__gh__list_issues', {}).verdict).toBe('ask')
+    } finally {
+      setConnectorReadOnlyLookup(() => false)
+    }
   })
 
   it('„Nachfragen“ = bisheriges Verhalten (auch ohne gesetzte Stufe)', () => {

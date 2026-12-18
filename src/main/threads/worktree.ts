@@ -116,3 +116,22 @@ async function excludeLeitstandDir(wtRoot: string): Promise<void> {
     // nicht schlimm: dann zeigt git status die Ablage als neue Dateien
   }
 }
+
+/** Branch eines Worktrees umbenennen (vorgewärmter Thread bekommt erst beim Absenden seinen Titel). */
+export async function renameWorktreeBranch(cwd: string, branch: string): Promise<boolean> {
+  return (await git(cwd, ['branch', '-m', branch])).ok
+}
+
+/**
+ * Nie benutzten, vorgewärmten Arbeitsordner wegräumen: Scratch-Ordner nur wenn leer, Worktree nur ohne Änderungen
+ * (git worktree remove ohne --force) und den Branch nur ohne eigene Commits (git branch -d). Sonst bleibt alles stehen.
+ */
+export async function discardPreparedWorkdir(opts: { projectPath: string; dataDir: string; projectId: string; threadId: string; wd: Workdir }): Promise<void> {
+  if (opts.wd.kind !== 'worktree' || !opts.wd.branch) return
+  const wtRoot = join(opts.dataDir, 'worktrees', opts.projectId, opts.threadId)
+  if (!existsSync(wtRoot)) return
+  const top = await git(opts.projectPath, ['rev-parse', '--show-toplevel'])
+  if (!top.ok) return
+  if (!(await git(top.out, ['worktree', 'remove', wtRoot])).ok) return
+  await git(top.out, ['branch', '-d', opts.wd.branch])
+}

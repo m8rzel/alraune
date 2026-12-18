@@ -39,6 +39,12 @@ import {
 } from './rules'
 
 export const levelOf = (perms: ProjectPermissions): PermissionLevel => perms.level ?? 'ask'
+
+/** Meldet der Connector das Werkzeug als nur lesend (letzte Prüfung)? Wird vom Hauptprozess gesetzt (connectors.ts). */
+let connectorToolReadOnly: (server: string, tool: string) => boolean = () => false
+export function setConnectorReadOnlyLookup(fn: (server: string, tool: string) => boolean): void {
+  connectorToolReadOnly = fn
+}
 export const sensitiveOn = (perms: ProjectPermissions, id: SensitiveId): boolean => perms.sensitive?.[id] !== false
 
 const allow = (reason: string): PermissionCheck => ({ verdict: 'allow', reason, canRemember: false, remember: null })
@@ -56,8 +62,10 @@ export function evaluateWithLevel(perms: ProjectPermissions, ctx: PermissionCont
   const mcp = splitMcpToolName(toolName)
   if (mcp?.tool) {
     // Connector-Werkzeuge folgen ihrer eigenen Regel; „fragen“ ist nur in „Frei“ frei
-    const { policy } = connectorPolicy(perms, mcp.server, mcp.tool)
+    const { policy, source } = connectorPolicy(perms, mcp.server, mcp.tool)
     if (policy === 'allow' || level === 'free') return allow('Connector-Werkzeug ist erlaubt')
+    // „Frei im Arbeitsordner“: Lesendes ohne Karte – auch bei Connectors, solange keine eigene Regel gesetzt ist
+    if (source === 'default' && connectorToolReadOnly(mcp.server, mcp.tool)) return allow('Connector-Werkzeug liest nur')
     return evaluatePermission(perms, ctx, toolName, input)
   }
   if (level === 'free') return allow('Stufe „Frei“: alles ohne Nachfrage')

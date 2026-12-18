@@ -4,11 +4,15 @@
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorPick, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
+import { setConnectorReadOnlyLookup } from '../permissions/levels'
+import { closeBridgeSessions, closeThreadBridgeSessions } from './connector-bridge'
+import { redact } from './redact'
 
 type Row = Record<string, any>
 type SecretKind = 'header' | 'env' | 'oauth'
@@ -50,7 +54,7 @@ export function validateConnector(input: ConnectorInput): void {
   if (RESERVED_NAMES.has(name)) throw new Error(`Der Name „${name}“ ist für Leitstand reserviert`)
   // „__“ trennt in mcp__<connector>__<werkzeug> Connector und Werkzeug (Rechte)
   if (name.includes('__')) throw new Error('Name: bitte kein doppeltes „__“')
-  if (input.transport === 'http') {
+  if (input.transport === 'http' || input.transport === 'sse') {
     let u: URL
     try {
       u = new URL((input.url ?? '').trim())
@@ -69,7 +73,7 @@ export function validateConnector(input: ConnectorInput): void {
     if ((input.args ?? []).some((a) => typeof a !== 'string' || /[\0]/.test(a))) throw new Error('Ungültiges Argument')
     for (const e of input.env ?? []) if (!ENV_RE.test(e.key.trim())) throw new Error(`Ungültiger Variablenname „${e.key}“`)
   } else {
-    throw new Error('Transport muss http oder stdio sein')
+    throw new Error('Transport muss http, sse oder stdio sein')
   }
   const dup = (list: { key: string }[] | undefined, what: string) => {
     const keys = (list ?? []).map((x) => x.key.trim().toLowerCase())
@@ -266,10 +270,11 @@ export function saveConnector(input: ConnectorInput): ConnectorView {
   const ts = nowIso()
   const clash = db().prepare('SELECT id FROM hub_connectors WHERE name = ?').get(name) as Row | undefined
   if (clash && clash.id !== input.id) throw new Error(`Es gibt schon einen Connector „${name}“`)
-  const url = input.transport === 'http' ? (input.url ?? '').trim() : null
+  const web = input.transport === 'http' || input.transport === 'sse'
+  const url = web ? (input.url ?? '').trim() : null
   const command = input.transport === 'stdio' ? (input.command ?? '').trim() : null
   const args = input.transport === 'stdio' ? (input.args ?? []) : []
-  const headers = input.transport === 'http' ? input.headers : []
+  const headers = web ? input.headers : []
   const env = input.transport === 'stdio' ? input.env : []
   let id = input.id
   const prev = id ? row(id) : null
@@ -301,17 +306,21 @@ export function saveConnector(input: ConnectorInput): ConnectorView {
     db().prepare('UPDATE hub_connectors SET auth = ?, auth_meta = ? WHERE id = ?').run(auth, JSON.stringify(meta), id!)
   })()
   getRepo().addEvent('connector.saved', { connectorId: id, name, transport: input.transport })
+  // Laufende Brücken-Sitzungen arbeiten noch mit den alten Werten: beenden, die Harness verbindet sich neu
+  closeBridgeSessions(id!)
   return getConnector(id!)
 }
 
 export function setConnectorEnabled(id: string, enabled: boolean): ConnectorView {
   row(id)
   db().prepare('UPDATE hub_connectors SET enabled = ?, updated_at = ? WHERE id = ?').run(enabled ? 1 : 0, nowIso(), id)
+  if (!enabled) closeBridgeSessions(id)
   return getConnector(id)
 }
 
 export function deleteConnector(id: string): void {
   db().prepare('DELETE FROM hub_connectors WHERE id = ?').run(id)
+  closeBridgeSessions(id)
 }
 
 function decryptAll(connectorId: string, kind: SecretKind): Record<string, string> {
@@ -334,9 +343,15 @@ function upstreamHeaders(r: Row): Record<string, string> {
 /** Proxy-Adresse eines Connectors für einen Lauf (Leitstands MCP-Endpunkt mit Thread-Bezug), siehe connector-proxy.ts. */
 export type ConnectorProxy = (connectorId: string) => { url: string; token: string }
 
-function specOf(r: Row, proxy?: ConnectorProxy): McpServerSpec {
+function specOf(r: Row, proxy?: ConnectorProxy, remote = false): McpServerSpec {
+  // stdio und SSE laufen über Leitstands Brücke (connector-bridge.ts): die Harness sieht nur die Proxy-Adresse.
+  // Ausnahme: stdio bei Arbeitsorten über ssh/docker startet weiter dort, wo die Harness läuft (Dateien, localhost).
+  if (proxy && (r.transport === 'sse' || (r.transport === 'stdio' && !remote))) {
+    const p = proxy(r.id)
+    return { name: r.name, transport: 'http', url: p.url, headers: { Authorization: `Bearer ${p.token}` } }
+  }
   const spec: McpServerSpec = { name: r.name, transport: r.transport }
-  if (r.transport === 'http') {
+  if (r.transport === 'http' || r.transport === 'sse') {
     // Über den Proxy sieht die Harness nur Leitstands Thread-Token; Kopfzeilen und OAuth-Token bleiben im Hauptprozess
     if (proxy) {
       const p = proxy(r.id)
@@ -360,7 +375,7 @@ function specOf(r: Row, proxy?: ConnectorProxy): McpServerSpec {
  * Aktive Connectors mit entschlüsselten Werten für die Harness-Adapter (HarnessRunInput.extraMcp).
  * Nicht entschlüsselbare Connectors werden ausgelassen (ohne Werte im Log).
  */
-export function getActiveConnectors(projectId?: string | null, proxy?: ConnectorProxy, ctx: { threadId?: string | null; harness?: string | null; draft?: boolean } = {}): McpServerSpec[] {
+export function getActiveConnectors(projectId?: string | null, proxy?: ConnectorProxy, ctx: { threadId?: string | null; harness?: string | null; draft?: boolean; remote?: boolean } = {}): McpServerSpec[] {
   const out: McpServerSpec[] = []
   const threadOff = ctx.threadId ? threadOffList(ctx.threadId) : ctx.draft && projectId ? draftOffList(projectId) : []
   for (const r of db().prepare('SELECT * FROM hub_connectors WHERE enabled = 1 ORDER BY name').all() as Row[]) {
@@ -369,8 +384,10 @@ export function getActiveConnectors(projectId?: string | null, proxy?: Connector
     if (threadOff.includes(r.id)) continue
     // Ohne Proxy (Leitstands MCP-Server läuft nicht) könnte niemand abgeschaltete HTTP-Werkzeuge sperren: dann ganz weglassen
     if (!proxy && r.transport === 'http' && jsonList(r.disabled_tools).length) continue
+    // SSE geht nur über die Brücke (die Harness-Adapter kennen den alten Transport nicht)
+    if (!proxy && r.transport === 'sse') continue
     try {
-      out.push(specOf(r, proxy))
+      out.push(specOf(r, proxy, !!ctx.remote))
     } catch {
       console.error(`[connectors] „${r.name}“ ausgelassen: gespeicherte Werte lassen sich nicht entschlüsseln`)
     }
@@ -382,16 +399,33 @@ export function getActiveConnectors(projectId?: string | null, proxy?: Connector
  * Ziel eines Proxy-Aufrufs: nur aktive HTTP-Connectors, die im Projekt gelten. Werte entschlüsselt – nur im
  * Hauptprozess verwenden, nie loggen oder an eine Harness geben.
  */
-export function connectorUpstream(id: string, projectId: string, threadId?: string | null): { id: string; name: string; url: string; auth: ConnectorAuth; headers: Record<string, string> } | null {
+export interface ConnectorUpstream {
+  id: string
+  name: string
+  transport: 'http' | 'sse' | 'stdio'
+  /** http/sse */
+  url: string
+  auth: ConnectorAuth
+  headers: Record<string, string>
+  /** stdio */
+  command: string
+  args: string[]
+  env: Record<string, string>
+}
+
+export function connectorUpstream(id: string, projectId: string, threadId?: string | null): ConnectorUpstream | null {
   const r = db().prepare('SELECT * FROM hub_connectors WHERE id = ?').get(id) as Row | undefined
-  if (!r || r.enabled !== 1 || r.transport !== 'http' || !r.url || !activeIn(r, projectId)) return null
+  if (!r || r.enabled !== 1 || !activeIn(r, projectId)) return null
+  if (r.transport === 'stdio' ? !r.command : !r.url) return null
   // Im Thread abgewählt oder für dessen Harness ausgeschlossen: auch ein noch laufender Prozess kommt nicht mehr durch
   if (threadId) {
     if (threadOffList(threadId).includes(r.id)) return null
     const h = getRepo().getThread(threadId)?.harness
     if (h && jsonList(r.off_harnesses).includes(h)) return null
   }
-  return { id: r.id, name: r.name, url: r.url, auth: r.auth, headers: upstreamHeaders(r) }
+  if (r.transport === 'stdio')
+    return { id: r.id, name: r.name, transport: 'stdio', url: '', auth: 'none', headers: {}, command: r.command, args: JSON.parse(r.args || '[]') as string[], env: decryptAll(r.id, 'env') }
+  return { id: r.id, name: r.name, transport: r.transport === 'sse' ? 'sse' : 'http', url: r.url, auth: r.auth, headers: upstreamHeaders(r), command: '', args: [], env: {} }
 }
 
 // ---------- Bereich: alle Projekte oder nur bestimmte ----------
@@ -449,12 +483,15 @@ export function setConnectorOffHarnesses(id: string, harnesses: string[]): Conne
   row(id)
   const list = [...new Set(harnesses.filter((h) => /^[a-z0-9-]{1,40}$/.test(h)))].sort()
   db().prepare('UPDATE hub_connectors SET off_harnesses = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(list), nowIso(), id)
+  // Betroffene Threads bekommen ab jetzt 404; ihre Prozesse gleich beenden (die übrigen verbinden sich einfach neu)
+  if (list.length) closeBridgeSessions(id)
   return getConnector(id)
 }
 
 /**
  * Abgeschaltete Werkzeuge lokaler (stdio-)Connectors, die im Projekt aktiv sind, als Rechte-Schlüssel
- * mcp__<connector>__<werkzeug>: die laufen nicht über den Proxy, also muss die Harness sie sperren.
+ * mcp__<connector>__<werkzeug>: bei Arbeitsorten über ssh/docker (und ohne Leitstand-Endpunkt) laufen sie nicht über die
+ * Brücke, dann muss die Harness sie sperren; über die Brücke sperrt zusätzlich der Proxy.
  * HTTP-Connectors sperrt der Proxy selbst – so bleibt „Frei“ ohne Rückfragen, wo kein lokaler betroffen ist.
  */
 export function disabledToolKeys(projectId: string): string[] {
@@ -497,6 +534,22 @@ function coordinatorOnList(projectId: string): string[] {
 }
 /** Harnesses, deren Koordinator-Lauf Connectors annimmt (die übrigen haben eigene Freigabe-Regeln für den Koordinator). */
 export const COORDINATOR_CONNECTOR_HARNESSES = ['claude-code', 'codex']
+/**
+ * Für die Rechte-Stufe „Frei im Arbeitsordner“: nur Werkzeuge, die der Server bei der letzten Prüfung ausdrücklich als
+ * lesend gemeldet hat (readOnlyHint). Alte Einträge ohne Angaben zählen nicht, abgeschaltete auch nicht.
+ */
+setConnectorReadOnlyLookup((server, tool) => {
+  const r = db().prepare('SELECT * FROM hub_connectors WHERE name = ? AND enabled = 1').get(server) as Row | undefined
+  if (!r || jsonList(r.disabled_tools).includes(tool)) return false
+  let raw: unknown
+  try {
+    raw = JSON.parse(r.tools || '[]')
+  } catch {
+    return false
+  }
+  return Array.isArray(raw) && raw.some((t) => t && typeof t === 'object' && (t as ConnectorTool).name === tool && (t as ConnectorTool).writes === false)
+})
+
 const readOnlyTools = (r: Row): string[] => {
   const disabled = new Set(jsonList(r.disabled_tools))
   return toolInfoOf(r)
@@ -568,6 +621,8 @@ export function setConnectorInPick(pick: ConnectorPick, id: string, on: boolean)
   if (pick.kind === 'thread') {
     if (!getRepo().getThread(pick.threadId)) throw new Error('Thread nicht gefunden')
     getRepo().setSetting(threadKey(pick.threadId), toggleOff(threadOffList(pick.threadId)))
+    // Abgewählt: laufenden Prozess dieses Threads gleich beenden (nicht erst nach dem Leerlauf)
+    if (!on) closeThreadBridgeSessions(id, pick.threadId)
   } else if (pick.kind === 'draft') {
     // Posteingang gibt es erst nach dem ersten Chat ohne Projekt – die Auswahl gilt trotzdem schon
     if (!getRepo().getProject(pick.projectId) && pick.projectId !== INBOX_PROJECT_ID) throw new Error('Projekt nicht gefunden')
@@ -612,22 +667,26 @@ export function connectorsForProject(projectId: string): ProjectConnector[] {
 
 // ---------- Status prüfen ----------
 
-/** Ersetzt alle geheimen Werte in einem Text durch ••••. */
-export function redact(text: string, secrets: string[]): string {
-  let out = text
-  for (const s of secrets.filter((x) => x.length >= 3).sort((a, b) => b.length - a.length)) out = out.split(s).join('••••')
-  return out
-}
+export { redact } from './redact'
 
-function transportFor(spec: McpServerSpec, stderrTail: { text: string }): Transport {
+/** Verbindung zu einem MCP-Server (Prüfung und Brücke). stdio startet im Ordner `cwd`, falls angegeben. */
+export function transportFor(spec: McpServerSpec, stderrTail: { text: string }, cwd?: string): Transport {
   if (spec.transport === 'http') {
     return new StreamableHTTPClientTransport(new URL(spec.url!), { requestInit: { headers: spec.headers ?? {} } })
+  }
+  if (spec.transport === 'sse') {
+    const headers = spec.headers ?? {}
+    // Kopfzeilen für alle Anfragen: Ereignisstrom (GET) und Nachrichten (POST)
+    return new SSEClientTransport(new URL(spec.url!), {
+      fetch: (u, init) => fetch(u, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers).entries()), ...headers } })
+    })
   }
   const t = new StdioClientTransport({
     command: spec.command!,
     args: spec.args ?? [],
     env: { ...getDefaultEnvironment(), ...(spec.env ?? {}) },
-    stderr: 'pipe'
+    stderr: 'pipe',
+    ...(cwd ? { cwd } : {})
   })
   // Nur die letzten Zeilen für die Fehlermeldung behalten, nichts ins Log
   t.stderr?.on('data', (d: Buffer) => {
@@ -689,14 +748,16 @@ export async function checkConnector(id: string): Promise<ConnectorView> {
     status = 'error'
     detail = (err instanceof Error ? err.message : String(err)).slice(0, 500)
     // 401 bei HTTP: Hinweis auf die Anmeldung
-    if (r.transport === 'http' && /\b401\b|unauthori[sz]ed|invalid_token/i.test(detail)) {
+    if (r.transport !== 'stdio' && /\b401\b|unauthori[sz]ed|invalid_token/i.test(detail)) {
       const signedIn = r.auth === 'oauth' && !!db().prepare("SELECT 1 FROM hub_connector_secrets WHERE connector_id = ? AND kind = 'oauth' AND key = 'tokens'").get(id)
       detail =
         r.auth === 'oauth'
           ? signedIn
             ? `Anmeldung abgelaufen oder abgelehnt – bitte neu anmelden (${detail.slice(0, 200)})`
             : 'Nicht angemeldet – „Anmelden“ klicken'
-          : `Der Server verlangt eine Anmeldung (401) – Kopfzeile eintragen oder „Anmeldung: OAuth“ wählen`
+          : r.transport === 'sse'
+            ? 'Der Server verlangt eine Anmeldung (401) – Kopfzeile eintragen (z. B. Authorization)'
+            : `Der Server verlangt eine Anmeldung (401) – Kopfzeile eintragen oder „Anmeldung: OAuth“ wählen`
     }
   }
   db().prepare('UPDATE hub_connectors SET status = ?, status_detail = ?, tools = ?, checked_at = ? WHERE id = ?').run(status, detail, JSON.stringify(tools), nowIso(), id)

@@ -13,6 +13,7 @@ import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { nowIso } from '../db/db'
 import { disabledToolKeys } from '../hub/connectors'
+import { skillsRoot } from '../hub/skills'
 import { applyRemember, defaultPermissions, normalizePatterns, type PermissionContext } from './rules'
 import type { PermissionCheck } from '@shared/api/phase2'
 
@@ -167,7 +168,7 @@ export function permissionContext(projectId: string, threadId: string | null): P
   const project = repo.getProject(projectId)
   const thread = threadId ? repo.getThread(threadId) : null
   const roots = [project?.path, thread?.worktreePath].filter((x): x is string => !!x)
-  return { roots, cwd: thread?.worktreePath ?? project?.path ?? process.cwd() }
+  return { roots, cwd: thread?.worktreePath ?? project?.path ?? process.cwd(), readRoots: [skillsRoot()] }
 }
 
 /** Für Adapter: Rechte, falls der Kontext steht (in reinen Parser-Tests nicht) – sonst null. */

@@ -36,7 +36,8 @@ import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
 import { rmdirSync } from 'node:fs'
 import { isInbox, scratchDirIn } from './inbox'
-import { prepareWorkdir } from './worktree'
+import { setPendingWorkdirResolver } from '../hub/connector-proxy'
+import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, type Workdir } from './worktree'
 
 export interface StartThreadOptions extends StartThreadInput {
   /** Bereits getroffene Routing-Entscheidung (sonst löst der Manager selbst auf). */
@@ -163,13 +164,14 @@ const ABLAGE_LOCAL = `- Ergebnisse zum Ansehen (HTML-Seite oder Markdown) legst 
 
 function buildSystemContext(
   t: Thread,
-  opts: { reason?: string | null; workdirNote?: string | null; history?: string | null; withMcp: boolean }
+  opts: { reason?: string | null; workdirNote?: string | null; history?: string | null; withMcp: boolean; warmStart?: boolean }
 ): string {
   const parts = [buildProjectContext(t.projectId), opts.withMcp ? THREAD_RULES : THREAD_RULES_NO_MCP.replace('{ABLAGE}', ABLAGE_LOCAL)]
   // Chat ohne Projekt: kein Titel (er stammt aus dem Auftrag und stünde dem vorgewärmten Start im Weg)
-  const info: string[] = isInbox(t.projectId) ? [] : [`Thread: ${t.title}`]
+  // Vorgewärmter Start: Titel und Branch-Name ergeben sich erst aus dem Auftrag (der Branch wird dann umbenannt)
+  const info: string[] = isInbox(t.projectId) || opts.warmStart ? [] : [`Thread: ${t.title}`]
   if (t.worktreePath) info.push(`Arbeitsordner: ${t.worktreePath}`)
-  if (t.branch) info.push(`Branch: ${t.branch}`)
+  if (t.branch) info.push(opts.warmStart ? 'Branch: eigener Branch dieses Threads (Name: git branch --show-current)' : `Branch: ${t.branch}`)
   if (opts.workdirNote) info.push(opts.workdirNote)
   if (opts.reason) info.push(`Routing: ${opts.reason}`)
   if (isInbox(t.projectId))
@@ -224,6 +226,8 @@ interface RunOptions {
   workdirNote?: string | null
   /** Harnesses, die in dieser Kette schon ins Limit gelaufen sind (Ausweich nicht im Kreis). */
   tried?: HarnessId[]
+  /** Start eines vorgewärmten neuen Chats: Kontext ohne Titel und Branch-Namen (stehen beim Vorwärmen noch nicht fest). */
+  warmStart?: boolean
 }
 
 function launch(threadId: string, opts: RunOptions): ActiveRun {
@@ -290,7 +294,7 @@ function runInput(t: Thread, location: WorkLocation, opts: RunOptions, resumeSes
   const plugins = local ? activePlugins(pick, t.harness) : []
   // Claude Code lädt Plugins vollständig; die übrigen Harnesses bekommen die Skills daraus
   const skills = local ? [...activeSkills(pick, t.harness), ...(t.harness === 'claude-code' ? [] : plugins.flatMap((p) => p.skills))] : []
-  const base = buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local') })
+  const base = buildSystemContext(t, { reason: opts.reason, workdirNote: opts.workdirNote, history: opts.history, withMcp: !!mcp.url && !(t.harness === 'grok' && location.kind !== 'local'), warmStart: opts.warmStart })
   return {
     threadId: t.id,
     projectId: t.projectId,
@@ -342,8 +346,18 @@ interface PendingNewChat {
   harness: HarnessId
   model: string | null
   routing: RoutingResolution
+  /** Schon angelegter Arbeitsordner (Projekt: Worktree mit vorläufigem Branch) – verfällt der Chat, wird er weggeräumt. */
+  wd: Workdir
+  projectPath: string
 }
 let pendingNew: PendingNewChat | null = null
+// Brücke: stdio-Connectors eines vorgewärmten Chats im vorbereiteten Arbeitsordner starten (der Thread existiert noch nicht)
+setPendingWorkdirResolver((threadId) => (pendingNew?.id === threadId ? pendingNew.wd.path : null))
+
+/** Steht ein vorbereiteter, nie benutzter Arbeitsordner an (App-Ende räumt ihn weg)? */
+export function hasPendingNewChat(): boolean {
+  return !!pendingNew
+}
 
 const sameRouting = (a: RoutingResolution, b: RoutingResolution): boolean =>
   a.harness === b.harness && (a.model ?? null) === (b.model ?? null) && (a.effort ?? null) === (b.effort ?? null) && (a.reason ?? '') === (b.reason ?? '')
@@ -353,7 +367,8 @@ function dropPendingNew(): void {
   if (!p) return
   pendingNew = null
   releaseMcpThread(p.id)
-  void discardWarmRuns(p.id)
+  // Erst den Prozess beenden, dann den Worktree wegräumen (sonst hielte die CLI ihn als Arbeitsordner)
+  void discardWarmRuns(p.id).then(() => discardPreparedWorkdir({ projectPath: p.projectPath, dataDir: getCtx().dataDir, projectId: p.projectId, threadId: p.id, wd: p.wd }).catch(() => undefined))
   // Leerer Scratch-Ordner des nie angelegten Chats; ein nicht leerer bleibt (rmdir löscht nur Leeres)
   try {
     rmdirSync(scratchDirIn(getCtx().dataDir, p.id))
@@ -367,8 +382,9 @@ let newChatQueue: Promise<void> = Promise.resolve()
 let newChatGen = 0
 
 /**
- * Neuer Chat ohne Projekt mit fest gewählter Harness: CLI schon starten, solange der Nutzer noch tippt.
- * Nur wenn alles, was den Prozess bestimmt, vom Text unabhängig ist (feste Harness, Scratch-Ordner je Thread).
+ * Neuer Chat (ohne Projekt oder in einem lokalen Projekt) mit fest gewählter Harness: CLI schon starten, solange der
+ * Nutzer noch tippt. Nur wenn alles, was den Prozess bestimmt, vom Text unabhängig ist (feste Harness, eigener Ordner je
+ * Thread; im Projekt ein Worktree mit vorläufigem Branch, der beim Absenden den Namen aus dem Titel bekommt).
  * startThread übernimmt die vorgemerkte ID, wenn das Routing für den echten Text gleich ausfällt; sonst verfällt sie.
  */
 export function prewarmNewChat(opts: { projectId: string; harness: HarnessId; model?: string | null }): Promise<void> {
@@ -379,13 +395,15 @@ export function prewarmNewChat(opts: { projectId: string; harness: HarnessId; mo
 async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; model?: string | null }): Promise<void> {
   const gen = newChatGen
   try {
-    if (shuttingDown || !isInbox(opts.projectId)) return
+    if (shuttingDown) return
     const adapter = getAdapter(opts.harness)
     if (!adapter.prewarm) return
     const repo = getRepo()
     const project = repo.getProject(opts.projectId)
     if (!project) return
     assertProjectUnlocked(project.id)
+    // Nur lokale Projekte: ein Worktree auf einem anderen Rechner soll nicht auf Verdacht entstehen
+    if (workLocationFor(project.location, project.path).kind !== 'local') return
     const model = opts.model ?? null
     const routing = await resolveRouting({ projectId: opts.projectId, prompt: '', explicitHarness: opts.harness, explicitModel: model ?? undefined })
     if (routing.harness !== opts.harness) return
@@ -399,15 +417,17 @@ async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; 
     const location = workLocationFor(project.location, wd.path)
     // Inzwischen abgeschickt (startThread lief): diese ID nimmt niemand mehr
     if (location.kind !== 'local' || shuttingDown || gen !== newChatGen) {
-      try {
-        rmdirSync(wd.path)
-      } catch {
-        /* nicht leer oder schon weg */
-      }
+      if (isInbox(project.id))
+        try {
+          rmdirSync(wd.path)
+        } catch {
+          /* nicht leer oder schon weg */
+        }
+      else await discardPreparedWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: project.id, threadId: id, wd }).catch(() => undefined)
       return
     }
     reserveMcpThread(id, project.id)
-    pendingNew = { id, projectId: project.id, harness: opts.harness, model, routing }
+    pendingNew = { id, projectId: project.id, harness: opts.harness, model, routing, wd, projectPath: project.path }
     const draft = {
       id,
       projectId: project.id,
@@ -422,7 +442,7 @@ async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; 
     const extraMcp = await activeConnectors(project.id, mcp, { harness: routing.harness, draft: true })
     if (pendingNew?.id !== id) return
     if (gen !== newChatGen) return void dropPendingNew()
-    adapter.prewarm(runInput(draft, location, { prompt: '', resume: false, reason: routing.reason, workdirNote: wd.kind === 'project' ? wd.note : null }, null, mcp, extraMcp, { kind: 'draft', projectId: project.id }))
+    adapter.prewarm(runInput(draft, location, { prompt: '', resume: false, reason: routing.reason, workdirNote: wd.kind === 'project' ? wd.note : null, warmStart: true }, null, mcp, extraMcp, { kind: 'draft', projectId: project.id }))
   } catch (err) {
     console.warn('[threads] Neuen Chat vorwärmen übersprungen:', (err as Error).message)
   }
@@ -433,12 +453,15 @@ async function prewarmNewChatNow(opts: { projectId: string; harness: HarnessId; 
 let shuttingDown = false
 
 export async function discardWarmRuns(threadId?: string): Promise<void> {
+  const leftover = !threadId ? pendingNew : null
   if (!threadId) {
     shuttingDown = true
     if (pendingNew) releaseMcpThread(pendingNew.id)
     pendingNew = null
   }
   await Promise.all(HARNESS_IDS.map((id) => getAdapter(id).discardWarm?.(threadId)))
+  // App-Ende: vorbereiteten, nie benutzten Worktree nicht liegen lassen
+  if (leftover) await discardPreparedWorkdir({ projectPath: leftover.projectPath, dataDir: getCtx().dataDir, projectId: leftover.projectId, threadId: leftover.id, wd: leftover.wd }).catch(() => undefined)
 }
 
 /** Gibt es gerade vorgewärmte Prozesse (für das App-Ende)? */
@@ -464,7 +487,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   assertLocationSupported(location)
   const resumeSessionId = opts.resume ? t.sessionId : null
   t = patchThread(t.id, { status: 'running', stepText: resumeSessionId ? 'Setzt fort …' : 'Startet …' })
-  const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness })
+  const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness, remote: location.kind !== 'local' })
   mark(t.id, 'connectors')
   const run = adapter.start(runInput(t, location, opts, resumeSessionId, mcp, extraMcp))
   mark(t.id, 'spawn')
@@ -689,7 +712,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
 // Sitzungen je Harness, Übergabe und Ausweich bei Limit
 
 /** Connectors des Nutzers (entschlüsselt); Fehler dürfen den Lauf nicht verhindern. OAuth-Token vorher auffrischen (höchstens 10 s). */
-async function activeConnectors(projectId: string, mcp?: { url: string; token: string }, ctx: { threadId?: string | null; harness?: string | null; draft?: boolean } = {}): Promise<McpServerSpec[]> {
+async function activeConnectors(projectId: string, mcp?: { url: string; token: string }, ctx: { threadId?: string | null; harness?: string | null; draft?: boolean; remote?: boolean } = {}): Promise<McpServerSpec[]> {
   try {
     // Mit Leitstand-Endpunkt laufen HTTP-Connectors über den Proxy (Token bleibt hier, Auffrischen beim Aufruf)
     if (mcp?.url) return getActiveConnectors(projectId, (id) => ({ url: connectorProxyUrl(mcp.url, id), token: mcp.token }), ctx)
@@ -892,12 +915,18 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
     addMsg({ projectId: t.projectId, threadId: null, role: 'system', kind: 'thread_card', content: t.title, meta: { threadId: t.id, threadTitle: t.title, harness: t.harness, reason: routing.reason } })
   }
 
-  const wd = await prepareWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: t.projectId, threadId: t.id, title: t.title, location: project.location })
+  let wd = await prepareWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: t.projectId, threadId: t.id, title: t.title, location: project.location })
+  // Vorgewärmter Worktree: vorläufigen Branch nach dem Titel benennen (die CLI kennt den Namen nicht, siehe warmStart)
+  if (reuse && wd.kind === 'worktree' && wd.branch) {
+    const want = branchNameFor(t.title, t.id)
+    if (wd.branch !== want && (await renameWorktreeBranch(wd.path, want))) wd = { ...wd, branch: want, note: `Eigener Worktree auf Branch ${want}.` }
+    else if (wd.branch === want || wd.note.includes('weiter genutzt')) wd = { ...wd, note: `Eigener Worktree auf Branch ${wd.branch}.` }
+  }
   mark(t.id, 'workdir')
   t = patchThread(t.id, { worktreePath: wd.path, branch: wd.branch })
   statusLine(t, wd.note, { workdir: wd.kind, path: wd.path, branch: wd.branch })
 
-  launch(t.id, { prompt: opts.prompt, resume: false, reason: routing.reason, workdirNote: wd.kind === 'project' ? wd.note : null })
+  launch(t.id, { prompt: opts.prompt, resume: false, reason: routing.reason, workdirNote: wd.kind === 'project' ? wd.note : null, warmStart: reuse })
   return repo.getThread(t.id)!
 }
 

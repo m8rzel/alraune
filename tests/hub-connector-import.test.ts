@@ -125,7 +125,8 @@ describe('Connector-Import', () => {
     expect(by('claude-code', 'Linear')).toMatchObject({ name: 'linear', transport: 'http', status: 'new', headers: [{ key: 'Authorization', masked: 'aus $LINEAR_TOKEN', resolved: true }] })
     expect(by('claude-code', 'files')).toMatchObject({ status: 'new', env: [{ key: 'FILES_KEY', resolved: true }] })
     expect(by('claude-code', 'files').env[0].masked).toMatch(/^•+ \(17 Zeichen\)$/)
-    expect(by('claude-code', 'old').status).toBe('unsupported')
+    // SSE (alter Transport) läuft jetzt über Leitstands Brücke
+    expect(by('claude-code', 'old')).toMatchObject({ status: 'new', transport: 'sse', url: 'https://old.example/sse' })
     expect(by('claude-code', 'leaky')).toMatchObject({ status: 'unsupported' })
     expect(by('claude-code', 'leaky').args).toContain('••••••')
     expect(by('claude-code', 'local1').origin).toMatch(/Projekt ~\/proj/)
@@ -148,7 +149,7 @@ describe('Connector-Import', () => {
     const ids = list.filter((c) => c.status !== 'unsupported').map((c) => c.id)
     const res = applyImport(ids, ctx)
     const names = res.imported.map((c) => c.name).sort()
-    expect(names).toEqual(['blender', 'files', 'github-2', 'linear', 'local1', 'local2', 'remote1'])
+    expect(names).toEqual(['blender', 'files', 'github-2', 'linear', 'local1', 'local2', 'old', 'remote1'])
     // Dubletten aus anderen Quellen dieses Scans: Original wurde übernommen → übersprungen
     expect(res.skipped.filter((s) => /Schon übernommen als/.test(s.reason)).length).toBe(2)
     expect(res.imported.find((c) => c.name === 'local2')!.enabled).toBe(false)

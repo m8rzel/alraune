@@ -403,6 +403,12 @@ describe('Muster', () => {
       expect(r.canRemember, path).toBe(false)
     }
     expect(evaluatePermission(p, ctx, 'Read', { file_path: '.git/config' }).verdict).toBe('allow') // lesen ist frei
+    // Skill-Bibliothek außerhalb des Projekts: lesen (auch OpenCodes external_directory) ohne Karte, schreiben fragt
+    const lib = { ...ctx, readRoots: ['/daten/skills'] }
+    expect(evaluatePermission(p, lib, 'Read', { file_path: '/daten/skills/pdf/SKILL.md' }).verdict).toBe('allow')
+    expect(evaluatePermission(p, lib, 'external_directory', { path: '/daten/skills/pdf' }).verdict).toBe('allow')
+    expect(evaluatePermission(p, lib, 'Edit', { file_path: '/daten/skills/pdf/SKILL.md' }).verdict).toBe('ask')
+    expect(evaluatePermission(p, lib, 'Read', { file_path: '/daten/andere/x.md' }).verdict).toBe('ask')
     expect(evaluatePermission(p, ctx, 'Edit', { file_path: 'src/.gitkeep' }).verdict).toBe('allow')
     expect(evaluatePermission(p, ctx, 'Edit', { file_path: '.github/workflows/ci.yml' }).verdict).toBe('allow')
     // package.json: nur wenn Skripte geändert werden, die ohne Rückfrage laufen

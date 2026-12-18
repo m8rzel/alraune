@@ -10,6 +10,7 @@ import { addUiSink, internal } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
 import { answerDecision, createDecision, waitForDecision } from '../src/main/services/decisions'
 import { coordinatorToolDefs } from '../src/main/coordinator/tools'
+import { bridgeCwd } from '../src/main/hub/connector-proxy'
 import { setAdapterForTests } from '../src/main/harness/registry'
 import type { HarnessAdapter, HarnessEvent, HarnessRun, HarnessRunInput } from '../src/main/harness/types'
 import { AsyncQueue } from '../src/main/harness/util'
@@ -428,11 +429,58 @@ describe('Neuen Chat vorwärmen', () => {
       expect(discarded).toContain(id2)
       expect(reservedMcpThreadProject(id2)).toBeNull()
       await waitForThreadIdle(t2.id)
-      // Projekt-Threads (Worktree, Branch aus dem Titel) werden nie vorgewärmt
-      const p = getRepo().createProject({ name: 'Repo', path: gitProject() })
-      const before = warmed.length
+    } finally {
+      setMcpEndpointResolver(null)
+    }
+  })
+
+  it('Projekt-Thread: Worktree mit vorläufigem Branch, beim Absenden umbenannt; gleiche Eingaben; verworfener Worktree verschwindet', async () => {
+    const warmed: HarnessRunInput[] = []
+    const discarded: string[] = []
+    Object.assign(claude, {
+      prewarm: (i: HarnessRunInput) => void warmed.push(i),
+      discardWarm: async (id?: string) => void discarded.push(id ?? '*'),
+      warmCount: () => warmed.length - discarded.length,
+      isWarm: (id: string) => warmed.some((w) => w.threadId === id) && !discarded.includes(id)
+    })
+    setMcpEndpointResolver((scope) => ({ url: `http://127.0.0.1:1/mcp?thread=${scope.threadId}`, token: 'x' }))
+    const repoDir = gitProject()
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: repoDir }).toString().trim()
+    try {
+      const p = getRepo().createProject({ name: 'Repo', path: repoDir })
       await prewarmNewChat({ projectId: p.id, harness: 'claude-code' })
-      expect(warmed.length).toBe(before)
+      expect(warmed).toHaveLength(1)
+      const w = warmed[0]
+      const id = w.threadId
+      // Worktree existiert schon, Kontext ohne Titel und Branch-Namen
+      expect(git('worktree', 'list')).toContain(id)
+      expect(w.systemContext).not.toMatch(/Thread: /)
+      expect(w.systemContext).toContain('git branch --show-current')
+      // stdio-Connectors über die Brücke starten schon beim Vorwärmen im Worktree, nicht im Haupt-Checkout
+      expect(bridgeCwd(p.id, id)).toBe(w.location.cwd)
+      expect(w.location.cwd).not.toBe(repoDir)
+      const t = await startThread({ projectId: p.id, title: '', prompt: 'Login-Seite bauen', harness: 'claude-code' })
+      expect(t.id).toBe(id)
+      await waitForThreadIdle(t.id)
+      const { prompt: _a, ...run } = claude.inputs.at(-1)!
+      const { prompt: _b, ...warm } = w
+      expect(run).toEqual(warm)
+      // Branch trägt jetzt den Titel, der vorläufige ist weg
+      const now = getRepo().getThread(id)!
+      expect(now.branch).toMatch(/^leitstand\/login-seite-bauen-/)
+      expect(git('branch', '--list', now.branch!)).toContain(now.branch!)
+      expect(git('branch', '--list', 'leitstand/thread-*')).toBe('')
+
+      // Vorgewärmt, dann andere Harness gesendet → Worktree und vorläufiger Branch werden weggeräumt
+      await prewarmNewChat({ projectId: p.id, harness: 'claude-code' })
+      const id2 = warmed.at(-1)!.threadId
+      expect(git('worktree', 'list')).toContain(id2)
+      const t2 = await startThread({ projectId: p.id, title: '', prompt: 'Etwas anderes', harness: 'codex' })
+      expect(t2.id).not.toBe(id2)
+      await waitForThreadIdle(t2.id)
+      for (let i = 0; i < 50 && git('worktree', 'list').includes(id2); i++) await new Promise((r) => setTimeout(r, 20))
+      expect(git('worktree', 'list')).not.toContain(id2)
+      expect(git('branch', '--list', 'leitstand/thread-*')).toBe('')
     } finally {
       setMcpEndpointResolver(null)
     }

@@ -124,6 +124,10 @@ describe('Grok Build: Argumente und Rechte', () => {
     // find kann per -exec Befehle starten → keine Pauschalfreigabe an die CLI
     expect(pairs('--allow').some((x) => x.startsWith('Bash(find'))).toBe(false)
     expect(pairs('--deny')).toEqual(expect.arrayContaining(['Bash(sudo*)', 'Bash(git push*)', 'Edit(**/.git/**)', 'Edit(**/.envrc)', 'Write(**/.grok/**)', 'MCPTool(linear__delete_issue)', 'MCPTool(sales__*)']))
+    // Skills des Laufs: nur lesen
+    const withSkills = grokPermissionArgs(perms, false, ['/daten/skills/pdf/'])
+    expect(withSkills.flatMap((x, i) => (withSkills[i - 1] === '--allow' ? [x] : []))).toContain('Read(/daten/skills/pdf/**)')
+    expect(withSkills.join(' ')).not.toContain('Edit(/daten/skills')
     // Netzwerk aus → Web gesperrt
     const off = grokPermissionArgs({ ...perms, network: 'deny' })
     expect(off.flatMap((x, i) => (off[i - 1] === '--deny' ? [x] : []))).toEqual(expect.arrayContaining(['WebFetch', 'WebSearch']))

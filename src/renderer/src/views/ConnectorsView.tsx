@@ -61,9 +61,12 @@ function EntryEditor({ label, keyPlaceholder, entries, onChange }: { label: stri
   )
 }
 
+type Transport = Connector['transport']
+
 function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | null; onClose: () => void; onSaved: (c: Connector) => void }) {
   const [name, setName] = useState(initial?.name ?? '')
-  const [transport, setTransport] = useState<'http' | 'stdio'>(initial?.transport ?? 'http')
+  const [transport, setTransport] = useState<Transport>(initial?.transport ?? 'http')
+  const web = transport !== 'stdio'
   const [url, setUrl] = useState(initial?.url ?? '')
   const [command, setCommand] = useState(initial?.command ?? '')
   const [args, setArgs] = useState(joinArgs(initial?.args ?? []))
@@ -80,10 +83,10 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
       id: initial?.id,
       name: name.trim(),
       transport,
-      url: transport === 'http' ? url : null,
+      url: web ? url : null,
       command: transport === 'stdio' ? command : null,
       args: transport === 'stdio' ? splitArgs(args) : [],
-      headers: transport === 'http' ? toInput(headers) : [],
+      headers: web ? toInput(headers) : [],
       env: transport === 'stdio' ? toInput(env) : [],
       auth: transport === 'http' ? auth : 'none',
       oauthClientId: transport === 'http' && auth === 'oauth' ? clientId.trim() || null : null
@@ -110,7 +113,7 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
           <Button variant="ghost" onClick={onClose}>
             Abbrechen
           </Button>
-          <Button variant="primary" disabled={busy || !name.trim() || (transport === 'http' ? !url.trim() : !command.trim()) || (scope === 'only' && onlyIn.length === 0)} onClick={() => void submit()}>
+          <Button variant="primary" disabled={busy || !name.trim() || (web ? !url.trim() : !command.trim()) || (scope === 'only' && onlyIn.length === 0)} onClick={() => void submit()}>
             {busy ? <Spinner /> : null} Speichern und prüfen
           </Button>
         </>
@@ -127,32 +130,37 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
               value={transport}
               onChange={setTransport}
               options={[
-                { value: 'http' as 'http' | 'stdio', label: 'HTTP (URL)' },
-                { value: 'stdio' as 'http' | 'stdio', label: 'Lokaler Befehl (stdio)' }
+                { value: 'http' as Transport, label: 'HTTP (URL)' },
+                { value: 'sse' as Transport, label: 'SSE (älterer Server)' },
+                { value: 'stdio' as Transport, label: 'Lokaler Befehl (stdio)' }
               ]}
             />
           </Field>
         </div>
-        {transport === 'http' ? (
+        {web ? (
           <>
-            <Field label="URL">
-              <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://mcp.example.com/mcp" />
+            <Field label="URL" hint={transport === 'sse' ? 'Leitstand verbindet sich selbst und reicht den Server an jede Harness weiter.' : undefined}>
+              <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={transport === 'sse' ? 'https://mcp.example.com/sse' : 'https://mcp.example.com/mcp'} />
             </Field>
-            <Field label="Anmeldung" hint={auth === 'oauth' ? 'Nach dem Speichern „Anmelden“ klicken – die Anmeldung läuft in deinem Browser.' : undefined}>
-              <Select
-                label="Anmeldung"
-                value={auth}
-                onChange={setAuth}
-                options={[
-                  { value: 'none' as ConnectorAuth, label: 'Keine bzw. Kopfzeilen (z. B. API-Token)' },
-                  { value: 'oauth' as ConnectorAuth, label: 'OAuth (Anmeldung im Browser)' }
-                ]}
-              />
-            </Field>
-            {auth === 'oauth' && (
-              <Field label="Client-ID (optional)" hint="Nur nötig, wenn der Anbieter keine automatische Registrierung kennt. Weiterleitung dann: http://127.0.0.1:33418/callback">
-                <input className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="leer = automatisch registrieren" />
-              </Field>
+            {transport === 'http' && (
+              <>
+                <Field label="Anmeldung" hint={auth === 'oauth' ? 'Nach dem Speichern „Anmelden“ klicken – die Anmeldung läuft in deinem Browser.' : undefined}>
+                  <Select
+                    label="Anmeldung"
+                    value={auth}
+                    onChange={setAuth}
+                    options={[
+                      { value: 'none' as ConnectorAuth, label: 'Keine bzw. Kopfzeilen (z. B. API-Token)' },
+                      { value: 'oauth' as ConnectorAuth, label: 'OAuth (Anmeldung im Browser)' }
+                    ]}
+                  />
+                </Field>
+                {auth === 'oauth' && (
+                  <Field label="Client-ID (optional)" hint="Nur nötig, wenn der Anbieter keine automatische Registrierung kennt. Weiterleitung dann: http://127.0.0.1:33418/callback">
+                    <input className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="leer = automatisch registrieren" />
+                  </Field>
+                )}
+              </>
             )}
             <EntryEditor label="Kopfzeilen" keyPlaceholder="Authorization" entries={headers} onChange={setHeaders} />
           </>
@@ -378,11 +386,11 @@ export function ConnectorsView() {
                       title={c.status === 'ok' ? 'Verbunden' : c.status === 'error' ? 'Fehler' : 'Nicht geprüft'}
                     />
                     <span className="text-[14px] font-medium">{c.name}</span>
-                    <span className="rounded-md bg-[#F3F1EC] px-1.5 text-[11px] text-[#4A4945]">{c.transport === 'http' ? 'HTTP' : 'stdio'}</span>
+                    <span className="rounded-md bg-[#F3F1EC] px-1.5 text-[11px] text-[#4A4945]">{c.transport === 'http' ? 'HTTP' : c.transport === 'sse' ? 'SSE' : 'stdio'}</span>
                     <span className="truncate text-xs text-muted">{scopeText(c, projectNames)}</span>
                   </div>
-                  <div className="truncate font-mono text-xs text-[#4A4945]" title={c.transport === 'http' ? (c.url ?? '') : `${c.command} ${joinArgs(c.args)}`}>
-                    {c.transport === 'http' ? c.url : `${c.command} ${joinArgs(c.args)}`}
+                  <div className="truncate font-mono text-xs text-[#4A4945]" title={c.transport !== 'stdio' ? (c.url ?? '') : `${c.command} ${joinArgs(c.args)}`}>
+                    {c.transport !== 'stdio' ? c.url : `${c.command} ${joinArgs(c.args)}`}
                   </div>
                   {(c.headers.length > 0 || c.env.length > 0) && (
                     <div className="text-xs text-muted">

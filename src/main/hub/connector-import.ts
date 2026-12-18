@@ -407,10 +407,7 @@ function prepare(ctx: ImportContext, existing: ConnectorView[]): { items: Prepar
     let status: ConnectorImportCandidate['status'] = 'new'
     let duplicateOf: string | null = null
     if (r.disabled) warnings.push('In der Quelle ausgeschaltet')
-    if (r.transport === 'sse') {
-      status = 'unsupported'
-      warnings.push('SSE-Verbindung (alter MCP-Transport) wird nicht unterstützt – nur Streamable HTTP')
-    } else if (r.transport === 'unknown' || (r.transport === 'http' && !r.url) || (r.transport === 'stdio' && !r.command)) {
+    if (r.transport === 'unknown' || ((r.transport === 'http' || r.transport === 'sse') && !r.url) || (r.transport === 'stdio' && !r.command)) {
       status = 'unsupported'
       warnings.push('Unvollständiger Eintrag (weder Befehl noch URL)')
     }
@@ -538,12 +535,12 @@ export function applyImport(ids: string[], ctx: ImportContext = defaultImportCon
     try {
       const saved = saveConnector({
         name,
-        transport: raw.transport as 'http' | 'stdio',
-        url: raw.transport === 'http' ? raw.url : null,
+        transport: raw.transport as 'http' | 'stdio' | 'sse',
+        url: raw.transport === 'http' || raw.transport === 'sse' ? raw.url : null,
         command: raw.transport === 'stdio' ? raw.command : null,
         args: raw.transport === 'stdio' ? raw.args : [],
         enabled: !raw.disabled,
-        headers: raw.transport === 'http' ? entries(raw.headers) : [],
+        headers: raw.transport === 'http' || raw.transport === 'sse' ? entries(raw.headers) : [],
         env: raw.transport === 'stdio' ? entries(raw.env).filter((e) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(e.key)) : []
       })
       imported.push(saved)

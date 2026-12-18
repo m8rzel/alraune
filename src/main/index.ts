@@ -25,8 +25,9 @@ import { registerReviewIpc } from './review/ipc'
 import { registerGithubIpc } from './github/ipc'
 import { registerThreadIpc } from './threads/ipc'
 import { rememberRunningAtQuit } from './threads/interrupted'
-import { discardWarmRuns, runningCount, stopAllThreads, warmRunCount } from './threads/manager'
+import { discardWarmRuns, hasPendingNewChat, runningCount, stopAllThreads, warmRunCount } from './threads/manager'
 import { closeAllPtys } from './threads/pty'
+import { closeAllBridgeSessions } from './hub/connector-bridge'
 
 // Zweite Instanz für Tests/Gerätewechsel: LEITSTAND_DATA_DIR=/pfad npm run dev
 const dataDir = process.env.LEITSTAND_DATA_DIR || join(app.getPath('userData'), 'data')
@@ -143,7 +144,10 @@ function installQuitHook(): void {
   app.on('before-quit', (e) => {
     closeAllPtys()
     stopScheduler()
-    if (quitting || (runningCount() === 0 && warmRunCount() === 0)) return
+    // Von Leitstand gestartete stdio-Connectors (und SSE-Verbindungen) beenden
+    closeAllBridgeSessions()
+    // Auch ohne warme Prozesse: ein vorbereiteter Worktree eines nie gesendeten Chats wird noch weggeräumt
+    if (quitting || (runningCount() === 0 && warmRunCount() === 0 && !hasPendingNewChat())) return
     quitting = true
     e.preventDefault()
     // Vorgewärmte Harness-Prozesse beenden (samt Temp-Konfiguration), auch wenn gerade nichts läuft
