@@ -6,7 +6,7 @@ import { HeaderLead } from '../components/HeaderLead'
 import { ProjectSelect, selectCls } from '../components/hub/ImportDialog'
 import { Markdown } from '../components/Markdown'
 import { Button, Empty, inputCls, Spinner, textareaCls } from '../components/ui'
-import { act, useApi } from '../lib/api'
+import { act, friendlyError, invoke, useApi } from '../lib/api'
 import { agoShort, cx } from '../lib/format'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
@@ -132,6 +132,26 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
       versions.reload()
     }
   }
+  // Ungespeicherten Stand beim Verlassen sichern: Fenster zu, anderes Doc, andere Ansicht
+  const pending = useRef({ id: doc.id, title, draft, dirty, onSaved })
+  pending.current = { id: doc.id, title, draft, dirty, onSaved }
+  useEffect(() => {
+    const flush = () => {
+      const p = pending.current
+      if (!p.dirty || p.id !== doc.id) return
+      pending.current = { ...p, dirty: false }
+      // Liste danach auffrischen, sonst zeigt das Doc beim Zurückkehren den alten Stand
+      invoke('hub.docs.save', p.id, { content: p.draft, title: p.title })
+        .then((d) => p.onSaved(d))
+        .catch((e) => toast.error(`„${p.title}“ nicht gespeichert: ${friendlyError(e)}`))
+    }
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('beforeunload', flush)
+      flush()
+    }
+  }, [doc.id])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
