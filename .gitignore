@@ -18,3 +18,5 @@ mcp.json
 # zeigt echte Tailnet-Gerätenamen und -IPs
 docs/screenshots/10-geraetewechsel.png
 .handoff-test/
+# Sicherung der Historie vor der Bereinigung für GitHub (nie pushen)
+.sicherung/
