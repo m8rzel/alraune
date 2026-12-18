@@ -419,6 +419,17 @@ export interface MaskedEntry {
   hasValue: boolean
 }
 
+/**
+ * Woher ein Connector stammt. verified: Herausgeber von der MCP-Registry geprüft (Domain oder GitHub-Konto) –
+ * alles andere ist ungeprüft. kind 'source' ist für eigene Quellen (Bereich „Quellen“) reserviert.
+ */
+export interface ConnectorOrigin {
+  kind: 'registry' | 'source' | 'manual' | 'import' | 'device'
+  /** Registry-Name, Quelle, Programm („Claude Code“) oder Gerät */
+  label?: string
+  verified: boolean
+}
+
 export interface ConnectorView {
   id: string
   name: string
@@ -453,6 +464,8 @@ export interface ConnectorView {
   handoffFrom?: string | null
   /** Dabei in Adresse/Argumenten geleerte Werte (neu eintragen). */
   handoffMasked?: string[]
+  /** Herkunft; fehlt bei Connectors von vor dieser Angabe. */
+  origin?: ConnectorOrigin
 }
 
 /** Einstellungs-Schlüssel des Übernahme-Hinweises (Gerätewechsel, handoff/library.ts). */

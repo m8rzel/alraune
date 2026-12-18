@@ -1,6 +1,6 @@
 // Connectors: eigene MCP-Server (http oder stdio), gelten für alle Harnesses. Werte nur maskiert, nie zurückgelesen.
 import { useEffect, useState } from 'react'
-import { ChevronRight, Download, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
+import { BadgeCheck, ChevronRight, Download, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
 import { MAX_CONNECTOR_HEADERS, type ConnectorClientMode, type ConnectorImportCandidate, type ConnectorInput, type ConnectorScope, type ConnectorView as Connector } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
@@ -359,6 +359,37 @@ function scopeText(c: Connector, names: Map<string, string>): string {
   return c.offIn.length ? `Alle Projekte, aus in: ${c.offIn.map(name).join(', ')}` : 'Alle Projekte und Chats'
 }
 
+/** Herkunft eines Connectors in einer Zeile; null bei Altdaten ohne Angabe. */
+function OriginLine({ c }: { c: Connector }) {
+  const o = c.origin
+  // Geräte-Übernahme hat bis zur Freigabe ihre eigene Zeile
+  if (!o || (o.kind === 'device' && c.handoffFrom)) return null
+  const text =
+    o.kind === 'registry'
+      ? `Aus der MCP-Registry${o.label ? ` · ${o.label}` : ''}`
+      : o.kind === 'import'
+        ? `Aus ${o.label ?? 'einem anderen Programm'} übernommen`
+        : o.kind === 'device'
+          ? `Von ${o.label ?? 'einem anderen Gerät'} übernommen`
+          : o.kind === 'source'
+            ? `Aus der Quelle ${o.label ?? ''}`.trim()
+            : 'Selbst hinzugefügt'
+  return (
+    <div className="flex items-center gap-1 text-xs text-muted">
+      <span className="truncate">{text}</span>
+      {o.verified ? (
+        <span className="inline-flex flex-none items-center gap-0.5 text-ok" title="Herausgeber (Domain oder GitHub-Konto) von der MCP-Registry geprüft">
+          <BadgeCheck size={12} /> geprüft
+        </span>
+      ) : (
+        <span className="flex-none" title="Herausgeber nicht von der MCP-Registry geprüft">
+          · ungeprüft
+        </span>
+      )}
+    </div>
+  )
+}
+
 const SOURCE_LABELS: Record<ConnectorImportCandidate['source'], string> = { 'claude-code': 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', grok: 'Grok Build' }
 
 /** Vorhandene MCP-Server aus den CLI-Konfigurationen (nur lesend, Werte maskiert) auswählen und übernehmen. */
@@ -562,6 +593,7 @@ export function ConnectorsView() {
                     {c.status === 'unknown' ? 'Noch nicht geprüft' : c.statusDetail}
                     {c.checkedAt && <span className="text-muted"> · geprüft {relTime(c.checkedAt)}</span>}
                   </div>
+                  <OriginLine c={c} />
                   {c.handoffFrom && (
                     <div className="text-xs text-ink2">Übernommen von {c.handoffFrom} – ohne Zugangsdaten. Vor dem Einschalten ansehen und freigeben.</div>
                   )}

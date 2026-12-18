@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { getRepo, initContext } from '../src/main/context'
 import { connectorNameFor, dockerEnvFlags, filledValues, installFromCatalog, optionsOf, publisherOf, searchCatalog, setCatalogBase } from '../src/main/hub/connector-catalog'
-import { getActiveConnectors } from '../src/main/hub/connectors'
+import { getActiveConnectors, listConnectors, saveConnector } from '../src/main/hub/connectors'
 
 let reg: Server
 let oauthSrv: Server
@@ -156,9 +156,18 @@ describe('Connector-Katalog', () => {
     const r = await installFromCatalog({ registryName: e.name, version: e.version, optionId: opt.id, values: { NOTION_TOKEN: 'secret_abc' } })
     expect(r.needsSignIn).toBe(false)
     expect(r.connector).toMatchObject({ name: 'notion-tool', transport: 'stdio', command: 'npx', args: ['-y', 'notion-tool@0.1.0'], status: 'unknown' })
+    expect(r.connector.origin).toEqual({ kind: 'registry', label: e.name, verified: true }) // io.github.someone: GitHub-Konto von der Registry geprüft
     expect(JSON.stringify(r.connector)).not.toContain('secret_abc')
     expect(JSON.stringify(getRepo().db.prepare('SELECT * FROM hub_connectors').all())).not.toContain('secret_abc')
     expect(getActiveConnectors().find((c) => c.name === 'notion-tool')?.env?.NOTION_TOKEN).toBe('secret_abc')
+    // Name geändert: bleibt geprüft; Befehl selbst geändert: nicht mehr
+    expect(saveConnector({ id: r.connector.id, name: 'notion-umbenannt', transport: 'stdio', command: 'npx', args: ['-y', 'notion-tool@0.1.0'] }).origin?.verified).toBe(true)
+    expect(saveConnector({ id: r.connector.id, name: 'notion-umbenannt', transport: 'stdio', command: 'npx', args: ['-y', 'anderes@1.0.0'] }).origin).toEqual({ kind: 'registry', label: e.name, verified: false })
+    // Gefälschte Angabe in der Datenbank: geprüft gilt nur für die Registry
+    getRepo().db.prepare("UPDATE hub_connectors SET origin = ? WHERE id = ?").run(JSON.stringify({ kind: 'manual', verified: true }), r.connector.id)
+    expect(listConnectors().find((c) => c.id === r.connector.id)!.origin).toEqual({ kind: 'manual', verified: false })
+    getRepo().db.prepare("UPDATE hub_connectors SET origin = 'kaputt' WHERE id = ?").run(r.connector.id)
+    expect(listConnectors().find((c) => c.id === r.connector.id)!.origin).toBeUndefined()
   })
 
   it('Installation nimmt die Option aus der Registry, nicht vom Aufrufer', async () => {

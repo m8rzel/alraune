@@ -16,6 +16,7 @@ import { getRepo } from '../context'
 import { listConnectors, saveConnector } from './connectors'
 import { ConfigSyntaxError, parseJson, parseJsonc, parseTomlLite } from './toml-lite'
 import { PRODUCT_NAME } from '@shared/brand'
+import { HARNESS_LABELS, type HarnessId } from '@shared/types'
 
 type Source = ConnectorImportCandidate['source']
 type Val = { raw: string; value: string | null; refs: string[] }
@@ -543,7 +544,7 @@ export function applyImport(ids: string[], ctx: ImportContext = defaultImportCon
         enabled: !raw.disabled,
         headers: raw.transport === 'http' || raw.transport === 'sse' ? entries(raw.headers) : [],
         env: raw.transport === 'stdio' ? entries(raw.env).filter((e) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(e.key)) : []
-      })
+      }, { kind: 'import', label: HARNESS_LABELS[c.source as HarnessId] ?? c.source, verified: false })
       imported.push(saved)
       importedPrints.set(fingerprint(raw), saved.name)
       taken.add(saved.name)

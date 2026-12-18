@@ -389,11 +389,12 @@ export async function installFromCatalog(input: CatalogInstallInput): Promise<{ 
   const taken = new Set(listConnectors().map((c) => c.name))
   const name = input.name?.trim() || connectorNameFor(entry.name, taken)
   const entries = filledValues(opt, input.values)
+  const origin = { kind: 'registry' as const, label: entry.name, verified: entry.publisherKind !== 'other' }
   if (opt.kind === 'remote') {
     const needsSignIn = entries.length === 0 && (await detectOAuth(opt.url!))
-    const connector = saveConnector({ name, transport: 'http', url: opt.url, headers: entries, auth: needsSignIn ? 'oauth' : 'none' })
+    const connector = saveConnector({ name, transport: 'http', url: opt.url, headers: entries, auth: needsSignIn ? 'oauth' : 'none' }, origin)
     return { connector, needsSignIn }
   }
-  const connector = saveConnector({ name, transport: 'stdio', command: opt.command, args: dockerEnvFlags(opt, entries), env: entries })
+  const connector = saveConnector({ name, transport: 'stdio', command: opt.command, args: dockerEnvFlags(opt, entries), env: entries }, origin)
   return { connector, needsSignIn: false }
 }

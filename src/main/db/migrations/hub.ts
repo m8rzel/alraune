@@ -220,5 +220,12 @@ export const migrations: FeatureMigration[] = [
     sql: `
   ALTER TABLE hub_artifact_versions ADD COLUMN author TEXT;
   `
+  },
+  {
+    // Herkunft eines Connectors (MCP-Registry, selbst angelegt, aus Claude Code/Codex …, anderes Gerät); alte: unbekannt
+    name: 'hub-10-connector-origin',
+    sql: `
+  ALTER TABLE hub_connectors ADD COLUMN origin TEXT NOT NULL DEFAULT '{}';
+  `
   }
 ]

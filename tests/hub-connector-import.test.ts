@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getRepo, initContext } from '../src/main/context'
 import { applyImport, type ImportContext, normalizeName, resolveRefs, scanImportCandidates, secretArgIndexes, urlSecretReason } from '../src/main/hub/connector-import'
-import { getActiveConnectors, saveConnector } from '../src/main/hub/connectors'
+import { getActiveConnectors, listConnectors, saveConnector } from '../src/main/hub/connectors'
 import { parseJsonc, parseTomlLite } from '../src/main/hub/toml-lite'
 
 let ctx: ImportContext
@@ -153,6 +153,8 @@ describe('Connector-Import', () => {
     // Dubletten aus anderen Quellen dieses Scans: Original wurde übernommen → übersprungen
     expect(res.skipped.filter((s) => /Schon übernommen als/.test(s.reason)).length).toBe(2)
     expect(res.imported.find((c) => c.name === 'local2')!.enabled).toBe(false)
+    expect(res.imported.every((c) => c.origin?.kind === 'import' && !c.origin.verified && !!c.origin.label)).toBe(true)
+    expect(listConnectors().find((c) => c.name === 'github')!.origin).toEqual({ kind: 'manual', verified: false })
     expect(res.imported.find((c) => c.name === 'remote1')!.headers).toEqual([]) // nicht gesetzte Variable ausgelassen
     const db = JSON.stringify(getRepo().db.prepare('SELECT * FROM hub_connectors').all()) + JSON.stringify(getRepo().db.prepare('SELECT * FROM events').all())
     for (const s of ['klartext-geheim-1', 'lin-geheim-2', 'gh-geheim-3', 'durchgereicht-4']) expect(db).not.toContain(s)

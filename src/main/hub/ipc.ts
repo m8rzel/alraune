@@ -228,7 +228,7 @@ export function registerHubIpc(): void {
 
   // ---------- Connectors ----------
   handle('hub.connectors.list', () => listConnectors())
-  handle('hub.connectors.save', (input) => saveConnector(input))
+  handle('hub.connectors.save', (input) => saveConnector(input)) // Herkunft: selbst hinzugefügt
   handle('hub.connectors.setEnabled', (id, enabled) => setConnectorEnabled(id, enabled))
   handle('hub.connectors.check', async (id) => {
     // OAuth: abgelaufenes Token vorher auffrischen (Fehler landen im Zustand, die Prüfung zeigt dann 401)

@@ -8,7 +8,7 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { connectorHandoffNoteKey, type ConnectorClientMode, type ConnectorHandoffNote } from '@shared/api/hub'
-import type { ConnectorAuth, ConnectorInput, ConnectorOAuthState, ConnectorPick, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
+import type { ConnectorAuth, ConnectorInput, ConnectorOrigin, ConnectorOAuthState, ConnectorPick, ConnectorScope, ConnectorTool, ConnectorView, McpServerSpec, ProjectConnector, ThreadConnector } from '@shared/api/hub'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { setConnectorReadOnlyLookup } from '../permissions/levels'
@@ -235,6 +235,7 @@ function toView(r: Row): ConnectorView {
     offIn: scopes.filter((x) => x.mode === 'off').map((x) => x.project_id),
     handoffFrom: note?.from ?? null,
     handoffMasked: note?.masked ?? [],
+    ...(originOf(r.origin) ? { origin: originOf(r.origin) } : {}),
     id: r.id,
     name: r.name,
     transport: r.transport,
@@ -294,7 +295,22 @@ function writeSecrets(connectorId: string, kind: SecretKind, entries: { key: str
   }
 }
 
-export function saveConnector(input: ConnectorInput): ConnectorView {
+/** Gespeicherte Herkunft lesen (leer/kaputt = unbekannt). */
+function originOf(raw: unknown): ConnectorOrigin | undefined {
+  try {
+    const o = JSON.parse(String(raw ?? '{}')) as Partial<ConnectorOrigin>
+    if (!o.kind || !['registry', 'source', 'manual', 'import', 'device'].includes(o.kind)) return undefined
+    return { kind: o.kind, ...(typeof o.label === 'string' && o.label ? { label: o.label.slice(0, 200) } : {}), verified: o.kind === 'registry' && o.verified === true }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Speichert einen Connector. origin nur aus dem Hauptprozess (Katalog, Übernahme); über IPC Angelegtes gilt als
+ * „selbst hinzugefügt“. Beim Bearbeiten bleibt die Herkunft, wie sie war.
+ */
+export function saveConnector(input: ConnectorInput, origin: ConnectorOrigin = { kind: 'manual', verified: false }): ConnectorView {
   validateConnector(input)
   const name = input.name.trim()
   const ts = nowIso()
@@ -320,11 +336,15 @@ export function saveConnector(input: ConnectorInput): ConnectorView {
           `UPDATE hub_connectors SET name=?, transport=?, url=?, command=?, args=?, enabled=COALESCE(?, enabled), status='unknown', status_detail=NULL, tools='[]', checked_at=NULL, updated_at=? WHERE id=?`
         )
         .run(name, input.transport, url, command, JSON.stringify(args), input.enabled === undefined ? null : input.enabled ? 1 : 0, ts, id)
+      // Selbst geänderte Adresse oder Befehl: für diesen Server bürgt die Registry nicht mehr
+      const was = prev ? originOf(prev.origin) : undefined
+      if (was?.verified && prev && (prev.url !== url || prev.command !== command || prev.args !== JSON.stringify(args)))
+        db().prepare('UPDATE hub_connectors SET origin = ? WHERE id = ?').run(JSON.stringify({ ...was, verified: false }), id)
     } else {
       id = newId('con')
       db()
-        .prepare('INSERT INTO hub_connectors (id, name, transport, url, command, args, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, name, input.transport, url, command, JSON.stringify(args), input.enabled === false ? 0 : 1, ts, ts)
+        .prepare('INSERT INTO hub_connectors (id, name, transport, url, command, args, enabled, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, name, input.transport, url, command, JSON.stringify(args), input.enabled === false ? 0 : 1, JSON.stringify(origin), ts, ts)
     }
     writeSecrets(id!, 'header', headers)
     writeSecrets(id!, 'env', env)

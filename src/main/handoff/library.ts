@@ -355,8 +355,8 @@ export function importLibrary(
         const command = c.command ? o.rewrite(c.command) : null
         const args = c.args.map((a) => (a.startsWith('/') ? o.rewrite(a) : a))
         db.prepare(
-          `INSERT INTO hub_connectors (id, name, transport, url, command, args, enabled, status, auth, auth_meta, scope, disabled_tools, off_harnesses, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 0, 'unknown', ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO hub_connectors (id, name, transport, url, command, args, enabled, status, auth, auth_meta, scope, disabled_tools, off_harnesses, origin, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, 'unknown', ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           id,
           c.name,
@@ -369,6 +369,7 @@ export function importLibrary(
           c.scope,
           JSON.stringify(c.disabledTools),
           JSON.stringify(c.offHarnesses),
+          JSON.stringify({ kind: 'device', label: o.sourceDevice, verified: false }),
           now,
           now
         )
