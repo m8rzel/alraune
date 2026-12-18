@@ -5,19 +5,49 @@ import { getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { isLocal } from '@shared/result-files'
 import { copyInto, fileInfos, filesInText, filesOfProject, filesOfThread, mayAccess, openTarget, realTarget, textHead, thumbnail } from './result-files'
+import { REMOTE_PREVIEW_MAX, ensureLocalCopy, isRemoteUrl, remoteCachedPath, remoteInfo, remoteTextHead } from './remote-result-files'
+
+/**
+ * Ergebnisse von SSH-Zielen (ssh://host/…) werden für die Oberfläche durch ihre lokale Kopie ersetzt; max begrenzt, was
+ * dafür von selbst geholt wird (Vorschau) – Öffnen, Zeigen und Sichern holen auch große Dateien.
+ */
+async function local(path: string, max?: number): Promise<string | null> {
+  return isRemoteUrl(path) ? ensureLocalCopy(path, max) : path
+}
+
+async function localAll(paths: string[]): Promise<string[]> {
+  return (await Promise.all(paths.map((p) => local(p)))).filter((p): p is string => !!p)
+}
 
 export function registerFilesIpc(): void {
-  handle('files.info', (paths, root) => fileInfos(paths, root))
-  handle('files.thumbnail', (path, size) => (mayAccess(path) ? thumbnail(path, size) : null))
-  handle('files.textHead', (path) => (mayAccess(path) ? textHead(path) : null))
-  handle('files.reveal', (path) => {
-    const real = realTarget(path)
+  handle('files.info', (paths, root) => {
+    const remote = paths.filter(isRemoteUrl)
+    if (!remote.length) return fileInfos(paths, root)
+    const near = fileInfos(paths.filter((p) => !isRemoteUrl(p)), root)
+    return paths.map((p) => (isRemoteUrl(p) ? remoteInfo(p) : near.shift()!))
+  })
+  handle('files.thumbnail', async (path, size) => {
+    const p = await local(path, REMOTE_PREVIEW_MAX)
+    return p && mayAccess(p) ? thumbnail(p, size) : null
+  })
+  handle('files.textHead', async (path) => {
+    if (isRemoteUrl(path)) {
+      const copy = remoteCachedPath(path)
+      return copy ? textHead(copy) : remoteTextHead(path)
+    }
+    return mayAccess(path) ? textHead(path) : null
+  })
+  handle('files.fetch', async (path) => !!(isRemoteUrl(path) ? await ensureLocalCopy(path) : mayAccess(path)))
+  handle('files.reveal', async (path) => {
+    const p = await local(path)
+    const real = p ? realTarget(p) : null
     if (!real) return false
     shell.showItemInFolder(real)
     return true
   })
   handle('files.open', async (path) => {
-    const real = openTarget(path)
+    const p = await local(path)
+    const real = p ? openTarget(p) : null
     if (!real) return false
     return (await shell.openPath(real)) === ''
   })
@@ -26,12 +56,12 @@ export function registerFilesIpc(): void {
     const opts: Electron.OpenDialogOptions = { title: 'In Ordner sichern', buttonLabel: 'Hier sichern', properties: ['openDirectory', 'createDirectory'] }
     const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     if (res.canceled || !res.filePaths[0]) return 0
-    return copyInto(paths, res.filePaths[0]).length
+    return copyInto(await localAll(paths), res.filePaths[0]).length
   })
-  handle('files.copyToProject', (paths, projectId) => {
+  handle('files.copyToProject', async (paths, projectId) => {
     const p = getRepo().getProject(projectId)
     if (!p?.path || !isLocal(p.location)) throw new Error('Das Projekt hat keinen Ordner auf diesem Gerät')
-    return copyInto(paths, join(p.path, 'Ergebnisse')).length
+    return copyInto(await localAll(paths), join(p.path, 'Ergebnisse')).length
   })
   handle('files.ofThread', (threadId) => filesOfThread(threadId))
   handle('files.ofProject', (projectId) => filesOfProject(projectId))

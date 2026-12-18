@@ -102,7 +102,7 @@ export interface HarnessAdapter {
 }
 
 /** Erlaubte Zeichen für SSH-Hosts und Container-Namen (kein führendes „-“, damit nichts als Option gelesen wird). */
-const HOST_RE = /^[A-Za-z0-9_][A-Za-z0-9_.@:%+-]*$/
+export const HOST_RE = /^[A-Za-z0-9_][A-Za-z0-9_.@:%+-]*$/
 
 /**
  * Arbeitsort aus Project.location ('local' | 'docker:<container>' | 'ssh:<host>' | 'cloud:<umgebung>').

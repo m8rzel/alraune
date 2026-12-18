@@ -7,6 +7,10 @@ export interface ResultFileInfo {
   kind: ResultFileKind
   size: number
   mtime: number
+  /** Liegt auf diesem SSH-Ziel (Vorschau über ssh geholt) */
+  remote?: string
+  /** Kopie liegt schon hier (Vorschau und Öffnen ohne Warten) */
+  cached?: boolean
 }
 
 /** Ergebnis-Dateien eines Chats oder Projekts, neueste zuerst; threadId für die Zuordnung in der Bibliothek */
@@ -23,6 +27,8 @@ export interface FilesApi {
   'files.thumbnail': (path: string, size?: number) => string | null
   /** Anfang einer Textdatei */
   'files.textHead': (path: string) => string | null
+  /** Datei von einem SSH-Ziel holen (große Dateien erst auf Klick); true = Kopie liegt jetzt hier */
+  'files.fetch': (path: string) => boolean
   'files.reveal': (path: string) => boolean
   /** Mit der Standard-App öffnen – nur Dokumente, Bilder und Medien */
   'files.open': (path: string) => boolean

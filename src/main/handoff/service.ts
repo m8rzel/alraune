@@ -184,7 +184,7 @@ export async function startHandoffServices(): Promise<void> {
                 if (h.loggedIn === false || h.status === 'not_logged_in') return { ready: false, reason: 'nicht angemeldet' }
                 return { ready: true, reason: '' }
               },
-              resume: (id, note) => resumeThread(id, note).catch((err) => console.error('[handoff] Fortsetzen:', err)),
+              resume: (id, note, context) => resumeThread(id, note, context).catch((err) => console.error('[handoff] Fortsetzen:', err)),
               notify: (t) => {
                 emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
                 emitUi({ type: 'project.updated', projectId: t.projectId })

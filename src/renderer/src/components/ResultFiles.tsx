@@ -90,7 +90,8 @@ function FileTile({ f, info, root, missingNote, onOpen }: { f: ResultFile; info?
   const head = useTextHead(f.path, exists && f.kind === 'text')
   const Icon = KIND_ICON[f.kind]
   const name = nameOf(f.path)
-  const sub = exists ? formatSize(info?.size ?? f.size) : missingNote
+  // SSH-Ergebnisse: Host dazu (die Datei bleibt dort, die Vorschau kommt über ssh)
+  const sub = exists ? formatSize(info?.size ?? f.size) + (info?.remote ? ` · auf ${info.remote}` : '') : missingNote
   const title = displayPath(f.path, root)
   // Bilder: große Vorschau ohne Rahmentext
   if (f.kind === 'image' && exists && thumb !== null)
@@ -171,8 +172,18 @@ void localDevice()
 function FileGallery({ files, root, infos, missingNote, start, onClose }: { files: ResultFile[]; root: string | null; infos?: ResultFileInfo[]; missingNote: string; start: number; onClose: () => void }) {
   const [i, setI] = useState(start)
   const f = files[i]
-  const exists = infos?.find((x) => x.path === f.path)?.exists ?? true
-  const big = useThumb(f.path, f.kind, exists, infos?.find((x) => x.path === f.path)?.mtime ?? f.mtime, 1600)
+  const info = infos?.find((x) => x.path === f.path)
+  const exists = info?.exists ?? true
+  // Große Dateien auf einem SSH-Ziel kommen erst auf Klick; danach neue Vorschau (Zähler im Schlüssel)
+  const [fetched, setFetched] = useState<Record<string, 'loading' | 'done' | 'failed'>>({})
+  const state = fetched[f.path]
+  const big = useThumb(f.path, f.kind, exists, (info?.mtime ?? f.mtime) + (state === 'done' ? 1 : 0), 1600)
+  const fetchRemote = async () => {
+    setFetched((s) => ({ ...s, [f.path]: 'loading' }))
+    const ok = await invoke('files.fetch', f.path).catch(() => false)
+    setFetched((s) => ({ ...s, [f.path]: ok ? 'done' : 'failed' }))
+    if (!ok) toast.error(`${nameOf(f.path)} ließ sich nicht von ${info?.remote ?? 'dem Ziel'} holen`)
+  }
   const head = useTextHead(f.path, exists && f.kind === 'text')
   const Icon = KIND_ICON[f.kind]
   useEffect(() => {
@@ -229,8 +240,18 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
           <img src={big} alt={nameOf(f.path)} className="max-h-full max-w-full object-contain" />
         ) : head !== null && f.kind === 'text' ? (
           <pre className="selectable m-0 h-full w-full overflow-auto p-4 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap text-ink2">{head}</pre>
-        ) : big === undefined ? (
+        ) : big === undefined || state === 'loading' ? (
           <Spinner />
+        ) : info?.remote && !info.cached && state !== 'done' ? (
+          <div className="flex flex-col items-center gap-2.5 text-[13px] text-muted">
+            <Icon size={36} strokeWidth={1.4} className="text-faint" />
+            <span>
+              {formatSize(f.size)} · liegt auf {info.remote}
+            </span>
+            <button type="button" onClick={() => void fetchRemote()} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] text-ink hover:bg-hover">
+              <FolderDown size={14} /> Hierher holen und ansehen
+            </button>
+          </div>
         ) : (
           <div className="flex flex-col items-center gap-2 text-[13px] text-muted">
             <Icon size={36} strokeWidth={1.4} className="text-faint" />

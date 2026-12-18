@@ -46,6 +46,8 @@ import { stripArtifactLinks } from '@shared/artifact-links'
 import { withReactionHints } from '../messages/reactions'
 import { PRODUCT_NAME } from '@shared/brand'
 import { collectResultFiles, forgetAccessCache, resultFilesMeta, takeSnapshot } from './result-files'
+import { handoffContextKey } from '../handoff/resume'
+import { forgetRemoteCache, remoteCollect as collectRemoteResultFiles, remoteMark, remoteResultFilesMeta } from './remote-result-files'
 import type { ResultFilesMeta } from '@shared/result-files'
 
 export interface StartThreadOptions extends StartThreadInput {
@@ -521,11 +523,13 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   assertLocationSupported(location)
   const resumeSessionId = opts.resume ? t.sessionId : null
   t = patchThread(t.id, { status: 'running', stepText: resumeSessionId ? 'Setzt fort …' : 'Startet …' })
-  // Ergebnis-Dateien: Schnappschuss des Arbeitsordners (nur lokal; läuft parallel zum Start). Arbeitet gleichzeitig ein
-  // anderer Thread im selben Ordner, zählen nur gemeldete und angehängte Dateien – sonst würden seine Dateien diesem zugeordnet.
-  const resultRoot = location.kind === 'local' ? (t.worktreePath ?? project.path ?? null) : null
+  // Ergebnis-Dateien: Schnappschuss des Arbeitsordners (läuft parallel zum Start). Arbeitet gleichzeitig ein anderer Thread
+  // im selben Ordner, zählen nur gemeldete und angehängte Dateien – sonst würden seine Dateien diesem zugeordnet.
+  // Docker: der Ordner ist per Bind-Mount derselbe Pfad auf diesem Mac. SSH: Markierung am Ziel, danach neuere Dateien.
+  const resultRoot = location.kind === 'local' ? (t.worktreePath ?? project.path ?? null) : location.kind === 'docker' ? location.cwd || null : null
+  const remoteTarget = location.kind === 'ssh' && location.host && location.cwd ? { kind: 'ssh' as const, host: location.host } : null
   // In beide Richtungen: wer später im selben Ordner startet, markiert auch die schon laufenden als „geteilt“
-  const dirKey = resultRoot ? resolve(resultRoot) : null
+  const dirKey = resultRoot ? resolve(resultRoot) : remoteTarget ? `ssh:${remoteTarget.host}:${location.cwd}` : null
   let sharedDir = false
   if (dirKey) {
     const others = runsInDir.get(dirKey) ?? new Set<string>()
@@ -538,6 +542,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     runsInDir.set(dirKey, others)
   }
   const snapshotBefore = resultRoot && !sharedDir ? takeSnapshot(resultRoot).catch(() => null) : Promise.resolve(null)
+  const remoteMarked = remoteTarget && !sharedDir ? remoteMark(remoteTarget, t.id).catch(() => false) : Promise.resolve(false)
   const reportedFiles: string[] = []
   const runStartedAt = new Date().toISOString()
   const extraMcp = await activeConnectors(t.projectId, mcp, { threadId: t.id, harness: t.harness, remote: location.kind !== 'local' })
@@ -747,6 +752,26 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       }
     } catch (err) {
       console.error('[threads] Ergebnis-Dateien nicht ermittelt:', err)
+    } finally {
+      leaveRunDirs(t.id)
+    }
+  } else if (remoteTarget) {
+    try {
+      const attached = new Set(
+        repo
+          .listMessages(t.projectId, t.id, 5000)
+          .filter((m) => m.kind === 'result_files' && m.createdAt >= runStartedAt)
+          .flatMap((m) => (m.meta as unknown as ResultFilesMeta).files.map((f) => f.path))
+      )
+      // Geteilter Ordner (auch wenn der andere Lauf erst später kam) oder keine Markierung: nur gemeldete Dateien
+      await remoteMarked
+      const files = await collectRemoteResultFiles(remoteTarget, location.cwd, t.id, reportedFiles, attached, { scan: !sharedDir && !sharedRuns.has(t.id) })
+      if (files.length) {
+        forgetRemoteCache()
+        addMsg({ projectId: t.projectId, threadId: t.id, role: 'thread', kind: 'result_files', content: '', meta: { ...remoteResultFilesMeta(files, remoteTarget.host, location.cwd) } })
+      }
+    } catch (err) {
+      console.error('[threads] Ergebnis-Dateien am Ziel nicht ermittelt:', err)
     } finally {
       leaveRunDirs(t.id)
     }
@@ -1129,7 +1154,7 @@ export async function stopThread(threadId: string, opts?: { reason?: string; /**
   statusLine(u, opts?.reason ? `Gestoppt: ${opts.reason}` : opts?.forHandoff ? 'Angehalten für den Gerätewechsel.' : 'Gestoppt.', { forHandoff: !!opts?.forHandoff })
 }
 
-export async function resumeThread(threadId: string, note?: string): Promise<void> {
+export async function resumeThread(threadId: string, note?: string, context?: string): Promise<void> {
   initThreadManager()
   const repo = getRepo()
   const t = repo.getThread(threadId)
@@ -1140,7 +1165,10 @@ export async function resumeThread(threadId: string, note?: string): Promise<voi
   const paused = repo.getSetting<string[]>(HANDOFF_KEY, [])
   if (paused.includes(threadId)) repo.setSetting(HANDOFF_KEY, paused.filter((id) => id !== threadId))
   if (active.has(threadId)) return
-  const prompt = note?.trim() || 'Mach dort weiter, wo du aufgehört hast.'
+  // Nach einem Gerätewechsel, bei dem der Thread warten musste: die Dateiliste einmal mitgeben
+  const pendingCtx = context ?? repo.getSetting<string | null>(handoffContextKey(threadId), null) ?? undefined
+  if (pendingCtx) repo.deleteSetting(handoffContextKey(threadId))
+  const prompt = [note?.trim() || 'Mach dort weiter, wo du aufgehört hast.', pendingCtx?.trim()].filter(Boolean).join('\n\n')
   statusLine(t, note?.trim() ? `Fortgesetzt: ${note.trim()}` : 'Fortgesetzt.')
   if (!t.worktreePath) {
     const project = repo.getProject(t.projectId)

@@ -43,6 +43,27 @@ function who(m: HandoverInput['messages'][number]): string {
   return 'System'
 }
 
+/**
+ * Ergebnis-Dateien des Threads (Nachrichten kind 'result_files'): Pfade relativ zum Arbeitsordner, neueste zuletzt,
+ * ohne Doppelte. Die neue Harness weiß so, was schon erzeugt wurde, und kann darauf aufbauen.
+ */
+export function resultFileLines(messages: HandoverInput['messages'], max = 30): string[] {
+  const seen = new Map<string, string>()
+  for (const m of messages) {
+    if (m.kind !== 'result_files') continue
+    const meta = m.meta as { files?: { path: string; size?: number }[]; root?: string | null; location?: string } | undefined
+    const root = meta?.root ? meta.root.replace(/\/+$/, '') + '/' : null
+    const where = meta?.location && meta.location !== 'local' ? ` (auf ${meta.location.replace(/^ssh:/, '')})` : ''
+    for (const f of meta?.files ?? []) {
+      const shown = root && f.path.startsWith(root) ? f.path.slice(root.length) : f.path
+      seen.delete(f.path)
+      seen.set(f.path, `- ${shown}${where}`)
+    }
+  }
+  const all = [...seen.values()]
+  return all.length > max ? [...all.slice(-max), `- … und ${all.length - max} ältere`] : all
+}
+
 /** Baut den Übergabe-Text (Markdown). */
 export function buildHandoverContext(input: HandoverInput, opts: HandoverOptions = {}): string {
   const maxMessages = opts.maxMessages ?? 12
@@ -74,6 +95,8 @@ export function buildHandoverContext(input: HandoverInput, opts: HandoverOptions
     const ds = input.git.diffStat.trim()
     out.push(`### Geänderte Dateien im Arbeitsordner\n${st || ds ? '```\n' + clip([st && `$ git status --short\n${st}`, ds && `$ git diff --stat\n${ds}`].filter(Boolean).join('\n\n'), 2500) + '\n```' : 'Keine uncommitteten Änderungen.'}`)
   }
+  const files = resultFileLines(input.messages)
+  if (files.length) out.push(`### Ergebnis-Dateien dieses Threads\nSchon erzeugt (Pfade relativ zum Arbeitsordner):\n${files.join('\n')}`)
   out.push('### Hinweis\nDu übernimmst diesen Thread. Prüfe zuerst den Stand im Arbeitsordner und mach dann dort weiter, wo aufgehört wurde. Wiederhole keine erledigten Schritte.')
 
   let text = out.join('\n\n')
@@ -84,8 +107,10 @@ export function buildHandoverContext(input: HandoverInput, opts: HandoverOptions
 /** Kurzer Nachtrag beim Zurückwechseln in eine alte Sitzung: was inzwischen bei anderen Harnesses passiert ist. */
 export function buildCatchUpNote(from: HarnessId, messages: HandoverInput['messages'], max = 8): string {
   const texts = messages.filter((m) => (m.kind === 'text' || m.kind === 'error') && m.content.trim()).slice(-max)
-  if (!texts.length) return ''
-  return `[${PRODUCT_NAME}: Inzwischen hat ${HARNESS_LABELS[from]} in diesem Thread gearbeitet. Kurzfassung:]\n${texts.map((m) => `${who(m)}: ${clip(m.content, 500)}`).join('\n')}\n[Ende der Kurzfassung]`
+  const files = resultFileLines(messages, 15)
+  if (!texts.length && !files.length) return ''
+  const filePart = files.length ? `\nNeue Ergebnis-Dateien:\n${files.join('\n')}` : ''
+  return `[${PRODUCT_NAME}: Inzwischen hat ${HARNESS_LABELS[from]} in diesem Thread gearbeitet. Kurzfassung:]\n${texts.map((m) => `${who(m)}: ${clip(m.content, 500)}`).join('\n')}${filePart}\n[Ende der Kurzfassung]`
 }
 
 function git(cwd: string, args: string[]): Promise<string | null> {

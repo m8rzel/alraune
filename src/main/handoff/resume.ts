@@ -4,6 +4,7 @@
 import type { HarnessId, Thread } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import type { Repo } from '../db/repo'
+import { resultFileLines } from '../routing/handover'
 
 export interface HarnessReadiness {
   ready: boolean
@@ -14,7 +15,8 @@ export interface HarnessReadiness {
 export interface ResumeAfterHandoffDeps {
   repo: Repo
   harnessReady(harness: HarnessId): Promise<HarnessReadiness>
-  resume(threadId: string, note: string): Promise<void>
+  /** context: geht nur an die Harness mit (z. B. die Ergebnis-Dateien), nicht in die Statuszeile */
+  resume(threadId: string, note: string, context?: string): Promise<void>
   /** Oberfläche über geänderte Threads/Nachrichten informieren. */
   notify?(thread: Thread): void
 }
@@ -22,6 +24,14 @@ export interface ResumeAfterHandoffDeps {
 export interface ResumeAfterHandoffResult {
   resumed: string[]
   waiting: string[]
+}
+
+export const handoffContextKey = (threadId: string) => `handoff.context.${threadId}`
+
+/** Ergebnis-Dateien des Threads für die Harness nach dem Gerätewechsel (Pfade sind schon aufs Ziel umgeschrieben) */
+export function handoffFilesContext(repo: Repo, t: Thread): string | undefined {
+  const files = resultFileLines(repo.listMessages(t.projectId, t.id, 5000))
+  return files.length ? `Ergebnis-Dateien dieses Threads (jetzt auf diesem Gerät, relativ zum Arbeitsordner):\n${files.join('\n')}` : undefined
 }
 
 export async function resumeAfterHandoff(deps: ResumeAfterHandoffDeps, threadIds: string[], sourceDevice: string): Promise<ResumeAfterHandoffResult> {
@@ -36,10 +46,16 @@ export async function resumeAfterHandoff(deps: ResumeAfterHandoffDeps, threadIds
       readiness.set(t.harness, r)
     }
     if (r.ready) {
-      await deps.resume(id, `Fortgesetzt nach Gerätewechsel von ${sourceDevice}`)
+      // Ergebnis-Dateien im Arbeitsordner sind mitgewandert (Pfade schon aufs Ziel umgeschrieben): die Harness soll wissen,
+      // was es gibt und wo es jetzt liegt
+      deps.repo.deleteSetting(handoffContextKey(id)) // alte Liste aus einem früheren Wechsel gilt nicht mehr
+      await deps.resume(id, `Fortgesetzt nach Gerätewechsel von ${sourceDevice}`, handoffFilesContext(deps.repo, t))
       out.resumed.push(id)
       continue
     }
+    // Wartet: die Liste geht beim ersten Fortsetzen von Hand mit (resumeThread liest und löscht sie)
+    const ctx = handoffFilesContext(deps.repo, t)
+    if (ctx) deps.repo.setSetting(handoffContextKey(id), ctx)
     const label = HARNESS_LABELS[t.harness] ?? t.harness
     const u = deps.repo.updateThread(id, { status: 'stopped', stepText: `Wartet auf ${label} (hier ${r.reason})` })
     deps.repo.addMessage({

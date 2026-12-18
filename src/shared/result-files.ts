@@ -19,6 +19,8 @@ export interface ResultFilesMeta {
   root: string | null
   /** Gerät, auf dem die Dateien liegen */
   device?: string
+  /** Arbeitsort des Laufs, wenn nicht dieser Mac: 'ssh:<host>' (Pfade dann als ssh://<host>/…) */
+  location?: string
 }
 
 const EXT: Record<string, ResultFileKind> = {}

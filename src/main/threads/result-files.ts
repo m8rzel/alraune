@@ -10,6 +10,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import type { ResultFileEntry, ResultFileInfo } from '@shared/api/files'
 import type { Message } from '@shared/types'
 import { emitUi } from '../bus'
+import { REMOTE_PREFIX, remoteCacheDir } from './remote-result-files'
 import { getCtx, getRepo } from '../context'
 import { changedSince, isLocal, isOpenable, isResultCandidate, kindOf, pathsInText, showAsResult, type ResultFile, type ResultFilesMeta, type Snapshot } from '@shared/result-files'
 
@@ -149,14 +150,26 @@ function accessState(): { roots: string[]; recorded: Set<string> } {
   if (accessCache && Date.now() - accessCache.at < ACCESS_CACHE_MS) return accessCache
   const repo = getRepo()
   const roots = new Set<string>()
-  // Nur lokale Projekte: Pfade von SSH-/Docker-Projekten liegen auf einem anderen Rechner
+  // Lokale und Docker-Projekte (Bind-Mount: derselbe Pfad auf diesem Mac); SSH-Pfade liegen auf einem anderen Rechner
   for (const p of repo.listProjects(true)) {
-    if (p.path && isLocal(p.location)) roots.add(realOr(p.path))
-    for (const t of repo.listThreads(p.id)) if (t.worktreePath && isLocal(p.location)) roots.add(realOr(t.worktreePath))
+    // Docker nur mit echtem Ordner hier, nie / oder das ganze Home (falsch eingebundener Container)
+    const here = isLocal(p.location) || (!!p.location?.startsWith('docker:') && !!p.path && dockerRootOk(p.path))
+    if (p.path && here) roots.add(realOr(p.path))
+    for (const t of repo.listThreads(p.id)) if (t.worktreePath && here) roots.add(realOr(t.worktreePath))
   }
+  // Kopien von SSH-Ergebnissen (nur verzeichnete werden geholt)
+  roots.add(realOr(remoteCacheDir()))
   const recorded = new Set(repo.listMessagesByKind('result_files').flatMap((m) => ((m.meta as unknown as ResultFilesMeta).files ?? []).map((f) => f.path)))
   accessCache = { at: Date.now(), roots: [...roots], recorded }
   return accessCache
+}
+
+/** Docker-Projektordner als Zugriffswurzel: muss hier existieren und darf weder / noch das Home oder ein Ordner darüber sein */
+function dockerRootOk(path: string): boolean {
+  const real = realOr(path)
+  if (!existsSync(real)) return false
+  const home = realOr(homedir()) + sep
+  return !home.startsWith(real.endsWith(sep) ? real : real + sep)
 }
 
 /** Außerhalb der Projekt-/Chat-Ordner nur diese üblichen Ablageorte (Export auf den Schreibtisch, Downloads) */
@@ -312,6 +325,11 @@ function entriesOf(messages: Message[]): ResultFileEntry[] {
     for (const f of meta.files ?? []) {
       if (seen.has(f.path)) continue
       seen.add(f.path)
+      // SSH-Ergebnisse liegen am Ziel: gelten als vorhanden (die Vorschau holt der Kanal), lokale werden geprüft
+      if (f.path.startsWith(REMOTE_PREFIX)) {
+        out.push({ ...f, threadId: m.threadId, root: meta.root ?? null, exists: true })
+        continue
+      }
       const now = mayAccess(f.path) ? fileOf(f.path) : null
       out.push({ ...f, size: now?.size ?? f.size, mtime: now?.mtime ?? f.mtime, threadId: m.threadId, root: meta.root ?? null, exists: !!now })
     }

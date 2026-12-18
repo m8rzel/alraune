@@ -4,7 +4,7 @@
 // Eine Fake-„CLI“ (Shellskript) gibt JSONL aus, weil am Ziel keine echten CLIs installiert sind.
 import { execFileSync } from 'node:child_process'
 import { createServer, type Server } from 'node:http'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { HarnessEvent } from '../src/main/harness/types'
@@ -12,6 +12,7 @@ import { spawnJsonlRun } from '../src/main/harness/util'
 import { createProjectContainer, dockerStatus, inspectContainer, mountsCover, removeContainer } from '../src/main/locations/docker'
 import { ensureRemoteFolder, prepareRemoteWorktree, probeContainer, probeSsh, runRemoteScript, shq, STALE_RUN_SWEEP, terminalCommand } from '../src/main/locations/remote'
 import { prepareWorkdir } from '../src/main/threads/worktree'
+import { fetchRemoteFile, parseRemoteUrl, remoteCollect, remoteMark } from '../src/main/threads/remote-result-files'
 
 const SSH_HOST = process.env.LEITSTAND_LIVE_SSH
 const DOCKER_IMAGE = process.env.LEITSTAND_LIVE_DOCKER
@@ -280,6 +281,51 @@ describe.skipIf(!DOCKER_IMAGE)('Docker live', () => {
     const t = terminalCommand({ kind: 'docker', host: name, cwd: project })!
     const out = await ptyRun(t.cmd, t.args, 'echo "PW""D=$(pwd)"; exit\r', /PWD=\S+/)
     expect(out).toContain(`PWD=${project}`)
+  })
+
+  it('Ergebnis-Dateien am Ziel: Markierung, neue Dateien gefiltert, Holen über den Kanal', async () => {
+    const t = { kind: 'docker' as const, host: name }
+    const tid = 'thr_res01'
+    // Vorher schon da: zählt nicht
+    const pre = await runRemoteScript(t, `cd ${shq(project)} && mkdir -p alt && printf alt > alt/vorher.png`)
+    expect(pre?.code).toBe(0)
+    await new Promise((r) => setTimeout(r, 1100)) // -newer vergleicht sekundengenau
+    expect(await remoteMark(t, tid)).toBe(true)
+    await new Promise((r) => setTimeout(r, 1100))
+    const make = [
+      `cd ${shq(project)}`,
+      'mkdir -p renders node_modules/x .cache',
+      'printf PNGDATA > renders/frame_001.png',
+      'head -c 300000 /dev/zero > renders/gross.zip',
+      'printf x > node_modules/x/nicht.png',
+      'printf x > .cache/nicht.png',
+      'printf "console.log(1)" > neu.js' // Git-Projekt: Quelltext zeigt der Reiter Änderungen, keine Kachel
+    ].join(' && ')
+    expect((await runRemoteScript(t, make))?.code).toBe(0)
+    const files = await remoteCollect(t, project, tid, ['renders/frame_001.png', '/etc/hosts'], new Set())
+    const names = files.map((f) => f.path.slice(f.path.indexOf(project) + project.length + 1))
+    console.log('[live docker] Ergebnisse:', JSON.stringify(names))
+    expect(names).toEqual(['renders/frame_001.png', 'renders/gross.zip'])
+    expect(files[1].size).toBe(300000)
+    // Markierung ist weg: ein zweites Sammeln findet nur noch Gemeldetes
+    expect((await remoteCollect(t, project, tid, [], new Set())).length).toBe(0)
+    // Geteilter Ordner: trotz Markierung nur Gemeldetes, Markierung danach weg
+    expect(await remoteMark(t, 'thr_res02')).toBe(true)
+    await new Promise((r) => setTimeout(r, 1100))
+    await runRemoteScript(t, `cd ${shq(project)} && printf y > renders/fremd.png && printf z > renders/meins.png`)
+    const own = await remoteCollect(t, project, 'thr_res02', ['renders/meins.png'], new Set(), { scan: false })
+    expect(own.map((f) => f.path.split('/').pop())).toEqual(['meins.png'])
+    expect((await runRemoteScript(t, 'ls "${TMPDIR:-/tmp}"/leitstand-mark-thr_res02 2>/dev/null'))?.code).not.toBe(0)
+    // Holen über den Kanal, Größe geprüft
+    const target = parseRemoteUrl(files[0].path)!
+    const dest = join(dataDir, 'geholt', 'frame_001.png')
+    expect(await fetchRemoteFile(t, target.path, dest, 7)).toBe(dest)
+    expect(readFileSync(dest, 'utf8')).toBe('PNGDATA')
+    // Falsche Größe (Datei inzwischen geändert) oder Link: nichts behalten
+    expect(await fetchRemoteFile(t, target.path, join(dataDir, 'geholt', 'falsch.png'), 99)).toBeNull()
+    expect(existsSync(join(dataDir, 'geholt', 'falsch.png'))).toBe(false)
+    await runRemoteScript(t, `cd ${shq(project)} && ln -sf /etc/hosts renders/link.png`)
+    expect(await fetchRemoteFile(t, `${project}/renders/link.png`, join(dataDir, 'geholt', 'link.png'), 1)).toBeNull()
   })
 
   it('räumt Reste abgebrochener Läufe weg und entfernt nur eigene Container', async () => {

@@ -55,6 +55,23 @@ const info = (id: HarnessInfo['id'], status: HarnessInfo['status'] = 'connected'
 })
 
 describe('Übergabe-Kontext (rein)', () => {
+  it('nennt die Ergebnis-Dateien des Threads – relativ zum Arbeitsordner, ohne Doppelte, auch im Nachtrag', () => {
+    const files = (paths: string[], extra: Record<string, unknown> = {}) => ({
+      role: 'thread' as const,
+      kind: 'result_files' as const,
+      content: '',
+      meta: { root: '/w/demo', files: paths.map((path) => ({ path, kind: 'image', size: 1, mtime: 1 })), ...extra }
+    })
+    const msgs = [files(['/w/demo/renders/a.png', '/w/demo/bericht.pdf']), files(['/w/demo/renders/a.png']), files(['/srv/x/out.png'], { root: '/srv/x', location: 'ssh:mini' })]
+    const text = buildHandoverContext({ title: 'T', from: 'claude-code', to: 'codex', reason: 'r', goal: null, memoryTitles: [], checklist: [], messages: msgs, git: null })
+    expect(text).toContain('### Ergebnis-Dateien dieses Threads')
+    expect(text).toContain('- bericht.pdf\n- renders/a.png\n- out.png (auf mini)')
+    expect(text.match(/renders\/a\.png/g)).toHaveLength(1)
+    expect(buildCatchUpNote('codex', [files(['/w/demo/neu.png'])])).toContain('Neue Ergebnis-Dateien:\n- neu.png')
+    // Ohne Ergebnis-Dateien kein leerer Abschnitt
+    expect(buildHandoverContext({ title: 'T', from: 'claude-code', to: 'codex', reason: 'r', goal: null, memoryTitles: [], checklist: [], messages: [], git: null })).not.toContain('Ergebnis-Dateien')
+  })
+
   it('enthält Zielbild, Memory, Checkliste, Auftrag, gekürzten Verlauf und git-Stand', () => {
     const long = 'x'.repeat(5000)
     const text = buildHandoverContext({

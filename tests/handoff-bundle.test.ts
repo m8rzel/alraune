@@ -4,6 +4,7 @@ import { joinAttachments, splitAttachments } from '@shared/attachments'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { computeMissing, exportBundle, importBundle, planImport } from '../src/main/handoff/bundle'
+import { handoffContextKey, resumeAfterHandoff } from '../src/main/handoff/resume'
 import { claudeProjectDirName, rewritePath, rewriteText, sortRules, splitManifestPath } from '../src/main/handoff/paths'
 import { git, makeDevice, setupSource, tempRoot } from './handoff-fixture'
 
@@ -121,6 +122,49 @@ describe('Arbeitsstand packen und einspielen', () => {
     const p = splitAttachments(moved).attachments[0]
     expect(p.kind !== 'doc' && p.path).toBe(join(B.dataDir, 'attachments', src.projectId, '2026-12', 'ab12cd34ef56', 'Angebot.pdf'))
     expect(readFileSync(join(B.dataDir, 'attachments', src.projectId, '2026-12', 'ab12cd34ef56', 'Angebot.pdf'), 'utf8')).toBe('%PDF-1.4 demo')
+  })
+
+  it('Ergebnis-Dateien im Arbeitsordner ziehen mit; Kacheln zeigen aufs Ziel, die Harness bekommt die Liste', async () => {
+    const root = tempRoot()
+    const A = makeDevice(root, 'A')
+    const B = makeDevice(root, 'B')
+    const src = setupSource(A)
+    mkdirSync(join(src.worktreePath, 'renders'), { recursive: true })
+    writeFileSync(join(src.worktreePath, 'renders', 'frame_001.png'), 'PNGDATA')
+    const msg = A.repo.addMessage({
+      projectId: src.projectId,
+      threadId: src.threadId,
+      role: 'thread',
+      kind: 'result_files',
+      content: '',
+      meta: { root: src.worktreePath, device: 'A', files: [{ path: join(src.worktreePath, 'renders', 'frame_001.png'), kind: 'image', size: 7, mtime: 1 }] }
+    })
+    const bundle = await exportBundle({ repo: A.repo, projectId: src.projectId, dataDir: A.dataDir, home: A.home, deviceName: 'A' })
+    expect(bundle.manifest.some((e) => e.path.endsWith('/renders/frame_001.png'))).toBe(true)
+    const target = { home: B.home, dataDir: B.dataDir, projectPath: join(B.home, 'woanders', 'demo-res') }
+    const plan = planImport(bundle.data, target, B.repo)
+    const blobDir = join(B.dataDir, 'handoff', 'blobs')
+    mkdirSync(blobDir, { recursive: true })
+    for (const m of await computeMissing(bundle.manifest, plan, blobDir)) {
+      const e = bundle.manifest.find((x) => x.sha256 === m.sha256)!
+      copyFileSync(bundle.sourcePathOf(e.path), join(blobDir, m.sha256))
+    }
+    await importBundle({ data: bundle.data, manifest: bundle.manifest, blobDir, plan }, target, B.repo)
+    const meta = JSON.parse((B.repo.db.prepare('SELECT meta FROM messages WHERE id = ?').get(msg.id) as { meta: string }).meta)
+    const moved = meta.files[0].path as string
+    // Zeigt aufs Zielgerät (Worktree liegt dort im Datenordner), nicht mehr auf die Quelle
+    expect(moved.startsWith(B.home) || moved.startsWith(B.dataDir)).toBe(true)
+    expect(moved).not.toContain(src.worktreePath)
+    expect(moved.startsWith(meta.root)).toBe(true)
+    expect(readFileSync(moved, 'utf8')).toBe('PNGDATA')
+    // Fortsetzen: die Liste geht als Kontext an die Harness (nicht in die Statuszeile)
+    const calls: { note: string; context?: string }[] = []
+    await resumeAfterHandoff({ repo: B.repo, harnessReady: async () => ({ ready: true, reason: '' }), resume: async (_id, note, context) => void calls.push({ note, context }) }, [src.threadId], 'A')
+    expect(calls[0].note).toBe('Fortgesetzt nach Gerätewechsel von A')
+    expect(calls[0].context).toContain('- renders/frame_001.png')
+    // Wartet der Thread (Harness hier nicht angemeldet), geht die Liste beim ersten Fortsetzen von Hand mit
+    await resumeAfterHandoff({ repo: B.repo, harnessReady: async () => ({ ready: false, reason: 'nicht angemeldet' }), resume: async () => undefined }, [src.threadId], 'A')
+    expect(B.repo.getSetting<string | null>(handoffContextKey(src.threadId), null)).toContain('- renders/frame_001.png')
   })
 
   it('Claude-Code-Memory des Projekts zieht mit, unter dem Ordnernamen des neuen Projektpfads', async () => {
