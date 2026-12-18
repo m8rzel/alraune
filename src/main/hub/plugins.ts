@@ -7,9 +7,12 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import {
+  pluginCommandKinds,
   pluginRunsCommands,
   type ConnectorPick,
   type MarketplaceCandidate,
+  type MarketplaceChanges,
+  type MarketplaceCheck,
   type MarketplaceEntry,
   type MarketplaceView,
   type PluginCandidate,
@@ -20,6 +23,7 @@ import {
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { getCtx, getRepo } from '../context'
 import { nowIso } from '../db/db'
+import { emitUi } from '../bus'
 import { parseSkillMd, type SkillRef } from './skills'
 
 const db = () => getRepo().db
@@ -213,6 +217,37 @@ function treeSize(dir: string, depth = 0): number {
 
 // ---------- Marktplätze ----------
 
+// Namen, die Claude Code für offizielle Marktplätze reserviert – nur aus dem Repo-Besitzer „anthropics“ zulässig.
+const RESERVED_MARKET_NAMES = new Set([
+  'claude-code-marketplace',
+  'claude-code-plugins',
+  'claude-plugins-official',
+  'anthropic-marketplace',
+  'anthropic-plugins',
+  'agent-skills',
+  'knowledge-work-plugins',
+  'life-sciences'
+])
+const OFFICIAL_OWNER = 'anthropics'
+
+/** Ein Name, der offiziell aussieht: reserviert, enthält „anthropic“ oder „claude“ zusammen mit „official“. */
+export function looksOfficial(name: string): boolean {
+  const n = name.toLowerCase()
+  return RESERVED_MARKET_NAMES.has(n) || /anthropic/.test(n) || (/claude/.test(n) && /official/.test(n))
+}
+const fromOfficialOwner = (src: Source) =>
+  src.source === 'github'
+    ? src.repo.split('/')[0].toLowerCase() === OFFICIAL_OWNER
+    : src.source === 'url' && /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)anthropics\//i.test(src.url)
+
+/** Prüft den Namen eines neuen Marktplatzes: gültig, nicht vorgetäuscht offiziell, nicht doppelt (auch nicht in anderer Schreibung). */
+export function checkMarketName(name: string, src: Source, replacing: string | null = null): void {
+  checkName(name, 'Marktplatz')
+  if (looksOfficial(name) && !fromOfficialOwner(src)) throw new Error(`„${name}“ ist offiziellen Marktplätzen vorbehalten – dieses Repo darf den Namen nicht verwenden`)
+  const clash = (db().prepare('SELECT name FROM hub_marketplaces').all() as { name: string }[]).find((r) => r.name.toLowerCase() === name.toLowerCase() && r.name !== replacing)
+  if (clash) throw new Error(`Marktplatz „${clash.name}“ ist schon eingetragen`)
+}
+
 function readMarketplace(dir: string): { name: string; description: string; plugins: Record<string, unknown>[] } | null {
   const m = readJson(join(dir, '.claude-plugin', 'marketplace.json'))
   if (!m) return null
@@ -230,11 +265,13 @@ function marketView(r: MarketRow): MarketplaceView {
     name: r.name,
     description: m?.description ?? '',
     source: src.source === 'github' ? src.repo : src.source === 'local' ? 'lokal' : src.url,
-    canUpdate: src.source !== 'local',
+    canUpdate: src.source !== 'local' || (r.origin === 'aus Claude Code' && claudeGitSourceFor(r.name) !== null),
     origin: r.origin,
     plugins: m?.plugins.length ?? 0,
     missing: !m,
-    updatedAt: r.updated_at
+    updatedAt: r.updated_at,
+    autoCheck: autoCheckable(src),
+    check: checks.get(r.name) ?? null
   }
 }
 
@@ -256,9 +293,8 @@ export function parseMarketplaceInput(input: string): Source {
 function storeMarketplace(fromDir: string, src: Source, origin: string, replace = false): MarketplaceView {
   const m = readMarketplace(fromDir)
   if (!m) throw new Error('Kein Marktplatz: .claude-plugin/marketplace.json fehlt oder ist ungültig')
-  checkName(m.name, 'Marktplatz')
   const exists = db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(m.name)
-  if (exists && !replace) throw new Error(`Marktplatz „${m.name}“ ist schon eingetragen`)
+  checkMarketName(m.name, src, replace && exists ? m.name : null)
   const target = marketDir(m.name)
   if (treeSize(fromDir) > MAX_PLUGIN_BYTES) throw new Error(`Marktplatz „${m.name}“ ist größer als 200 MB`)
   const staged = `${target}.neu-${Date.now()}`
@@ -286,20 +322,145 @@ export async function addMarketplace(input: string): Promise<MarketplaceView> {
   }
 }
 
-export async function updateMarketplace(name: string): Promise<MarketplaceView> {
+// ---------- Aktualisieren ----------
+// Erst prüfen (Quelle holen, Unterschied zeigen), dann auf Klick übernehmen. Der geholte Stand wird kurz aufbewahrt,
+// damit „Übernehmen“ genau das übernimmt, was angezeigt wurde. Installierte Plugins ändern sich dabei nie von selbst.
+
+const checks = new Map<string, MarketplaceCheck>()
+const fetched = new Map<string, { dir: string; at: number; source: string }>()
+const FETCHED_TTL_MS = 15 * 60_000
+
+const autoCheckable = (src: Source) => src.source === 'github' || (src.source === 'url' && src.url.startsWith('https://'))
+
+function dropFetched(name: string): void {
+  const f = fetched.get(name)
+  if (f) rmSync(dirname(f.dir), { recursive: true, force: true })
+  fetched.delete(name)
+}
+/** Geholten Stand merken; nach 15 min räumt ein Zeitgeber ihn weg (und beim Beenden der App alle). */
+function keepFetched(name: string, dir: string, source: string): void {
+  dropFetched(name)
+  const entry = { dir, at: Date.now(), source }
+  fetched.set(name, entry)
+  setTimeout(() => {
+    if (fetched.get(name) === entry) dropFetched(name)
+  }, FETCHED_TTL_MS).unref?.()
+}
+process.on('exit', () => {
+  for (const n of [...fetched.keys()]) dropFetched(n)
+})
+
+/** Unterschied zweier Kataloge nach Eintragsnamen; „geändert“ heißt andere Version, Quelle oder Beschreibung. */
+export function diffCatalog(before: Record<string, unknown>[], after: Record<string, unknown>[]): MarketplaceChanges {
+  const byName = (l: Record<string, unknown>[]) => new Map(l.flatMap((e) => (str(e.name) ? [[str(e.name)!, e] as const] : [])))
+  const a = byName(before)
+  const b = byName(after)
+  const sig = (e: Record<string, unknown>) => JSON.stringify([e.version ?? null, e.source ?? null, e.description ?? null, e.strict ?? null])
+  return {
+    added: [...b.keys()].filter((n) => !a.has(n)),
+    removed: [...a.keys()].filter((n) => !b.has(n)),
+    changed: [...b.entries()].filter(([n, e]) => a.has(n) && sig(a.get(n)!) !== sig(e)).map(([n, e]) => ({ name: n, from: str(a.get(n)!.version) ?? null, to: str(e.version) ?? null }))
+  }
+}
+
+/** Git-Quelle eines Marktplatzes laut Claude Codes Liste (nur lesend). */
+function claudeGitSourceFor(name: string, home = homedir()): Source | null {
+  const e = (readJson(join(claudePluginsDir(home), 'known_marketplaces.json')) ?? {})[name]
+  return e && typeof e === 'object' ? claudeGitSource((e as Record<string, unknown>).source) : null
+}
+
+/**
+ * Quelle zum Aktualisieren. Früher lokal übernommene Marktplätze aus Claude Code (z. B. mit SSH-Adresse) bekommen
+ * ihre Git-Quelle aus Claude Codes Liste nachgetragen, sofern sie dort eine hat.
+ */
+function updateSource(r: MarketRow, home = homedir()): Source {
+  const src = JSON.parse(r.source) as Source
+  if (src.source !== 'local') return src
+  if (r.origin === 'aus Claude Code') {
+    const git = claudeGitSourceFor(r.name, home)
+    // gespeichert wird die Quelle erst, wenn die Übernahme klappt (storeMarketplace)
+    if (git) return git
+  }
+  throw new Error('Dieser Marktplatz wurde lokal übernommen – zum Aktualisieren erneut übernehmen')
+}
+
+const rowOf = (name: string) => {
   const r = db().prepare('SELECT * FROM hub_marketplaces WHERE name = ?').get(name) as MarketRow | undefined
   if (!r) throw new Error('Marktplatz nicht gefunden')
-  const src = JSON.parse(r.source) as Source
-  if (src.source === 'local') throw new Error('Dieser Marktplatz wurde lokal übernommen – zum Aktualisieren erneut übernehmen')
-  // selbst eingetragen bzw. aus Claude Code übernommen: mit deiner Git-Anmeldung
-  const repo = await fetchSource(src, true)
+  return r
+}
+
+/** Quelle holen und den Unterschied zum eingetragenen Katalog merken (selbst eingetragen bzw. übernommen: mit deiner Git-Anmeldung). */
+export async function checkMarketplace(name: string, home = homedir()): Promise<MarketplaceCheck> {
+  const r = rowOf(name)
+  let result: MarketplaceCheck
+  try {
+    const src = updateSource(r, home)
+    const repo = await fetchSource(src, true)
+    const next = readMarketplace(repo)
+    if (!next) {
+      rmSync(dirname(repo), { recursive: true, force: true })
+      throw new Error('Im Repo fehlt .claude-plugin/marketplace.json')
+    }
+    if (next.name !== name) {
+      rmSync(dirname(repo), { recursive: true, force: true })
+      throw new Error(`Das Repo heißt jetzt „${next.name}“ – bitte neu hinzufügen`)
+    }
+    // während des Holens entfernt? Dann nichts merken
+    if (!db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) {
+      rmSync(dirname(repo), { recursive: true, force: true })
+      throw new Error('Marktplatz nicht gefunden')
+    }
+    keepFetched(name, repo, JSON.stringify(src))
+    result = { at: nowIso(), changes: diffCatalog(readMarketplace(marketDir(name))?.plugins ?? [], next.plugins), error: null }
+  } catch (e) {
+    // ein älterer geholter Stand darf nach einer gescheiterten Prüfung nicht mehr übernommen werden
+    dropFetched(name)
+    if (!db().prepare('SELECT 1 FROM hub_marketplaces WHERE name = ?').get(name)) throw e
+    result = { at: nowIso(), changes: null, error: e instanceof Error ? e.message : String(e) }
+  }
+  checks.set(name, result)
+  emitUi({ type: 'marketplaces.updated' })
+  return result
+}
+
+/** Übernimmt den zuletzt geprüften Stand (oder holt neu, wenn keiner da oder älter als 15 min ist). */
+export async function updateMarketplace(name: string, home = homedir()): Promise<MarketplaceView> {
+  const r = rowOf(name)
+  const src = updateSource(r, home)
+  // geholten Stand sofort aus der Merkliste nehmen (eine gleichzeitige Prüfung legt dann einen eigenen an)
+  const f = fetched.get(name)
+  fetched.delete(name)
+  const fresh = f && Date.now() - f.at < FETCHED_TTL_MS && f.source === JSON.stringify(src)
+  if (f && !fresh) rmSync(dirname(f.dir), { recursive: true, force: true })
+  const repo = fresh ? f.dir : await fetchSource(src, true)
   try {
     const m = readMarketplace(repo)
     if (m && m.name !== name) throw new Error(`Das Repo heißt jetzt „${m.name}“ – bitte neu hinzufügen`)
-    return storeMarketplace(repo, src, r.origin, true)
+    const v = storeMarketplace(repo, src, r.origin, true)
+    checks.set(name, { at: nowIso(), changes: { added: [], removed: [], changed: [] }, error: null })
+    emitUi({ type: 'marketplaces.updated' })
+    return { ...v, check: checks.get(name)! }
   } finally {
     rmSync(dirname(repo), { recursive: true, force: true })
   }
+}
+
+/** Hintergrund-Prüfung aller https-Marktplätze (SSH nur auf Klick). Ändert nichts, merkt sich nur den Unterschied. */
+export async function checkMarketplacesInBackground(): Promise<void> {
+  const rows = db().prepare('SELECT * FROM hub_marketplaces ORDER BY name').all() as MarketRow[]
+  for (const r of rows) {
+    if (!autoCheckable(JSON.parse(r.source) as Source)) continue
+    await checkMarketplace(r.name).catch(() => undefined)
+  }
+}
+
+/** Was beim Entfernen eines Marktplatzes verschwindet. */
+export function marketplaceRemovalInfo(name: string): { entries: number; installed: string[] } {
+  rowOf(name)
+  checkName(name, 'Marktplatz')
+  const installed = (db().prepare('SELECT name FROM hub_plugins WHERE marketplace = ? ORDER BY name').all(name) as { name: string }[]).map((x) => x.name)
+  return { entries: readMarketplace(marketDir(name))?.plugins.length ?? 0, installed }
 }
 
 /** Entfernt nur den Marktplatz; installierte Plugins daraus bleiben. */
@@ -311,9 +472,20 @@ export function removeMarketplace(name: string): void {
     renameSync(marketDir(name), join(trashDir(), `marktplatz-${name}-${Date.now()}`))
   }
   db().prepare('DELETE FROM hub_marketplaces WHERE name = ?').run(name)
+  dropFetched(name)
+  checks.delete(name)
 }
 
 const claudePluginsDir = (home: string) => join(home, '.claude', 'plugins')
+
+/** Git-Quelle aus Claude Codes Eintrag: github, oder git/url mit https- bzw. SSH-Adresse (nicht eine einzelne marketplace.json). */
+function claudeGitSource(v: unknown): Source | null {
+  const s = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  if (s.source === 'github' && str(s.repo)) return { source: 'github', repo: str(s.repo)!, ref: str(s.ref) }
+  const url = str(s.url)
+  if ((s.source === 'git' || s.source === 'url') && url && !/\.json$/i.test(url) && (/^https:\/\/[^\s@]+$/.test(url) || SSH_URL_RE.test(url))) return { source: 'url', url, ref: str(s.ref) }
+  return null
+}
 
 /** Marktplätze, die Claude Code kennt (nur lesend). */
 export function scanClaudeMarketplaces(home = homedir()): MarketplaceCandidate[] {
@@ -346,11 +518,10 @@ export function importClaudeMarketplaces(names: string[], home = homedir()): { i
   for (const name of names) {
     if (!ok.has(name)) continue
     const e = known[name] as Record<string, unknown>
-    const s = (e.source ?? {}) as Record<string, unknown>
-    const src: Source =
-      s.source === 'github' && str(s.repo) ? { source: 'github', repo: str(s.repo)! } : str(s.url)?.startsWith('https://') ? { source: 'url', url: str(s.url)! } : { source: 'local', path: str(e.installLocation)! }
+    const src: Source = claudeGitSource(e.source) ?? { source: 'local', path: str(e.installLocation)! }
     try {
-      out.push(storeMarketplace(str(e.installLocation)!, src, 'aus Claude Code'))
+      const v = storeMarketplace(str(e.installLocation)!, src, 'aus Claude Code')
+      out.push(v.name !== name ? { ...v, warning: `In Claude Code als „${name}“ eingetragen, das Repo nennt sich „${v.name}“ – übernommen als „${v.name}“` } : v)
     } catch (err) {
       failed.push({ name, reason: err instanceof Error ? err.message : String(err) })
     }
@@ -379,12 +550,32 @@ export function marketplaceCatalog(name: string): MarketplaceEntry[] {
   checkName(name, 'Marktplatz')
   const m = readMarketplace(marketDir(name))
   if (!m) throw new Error('Marktplatz nicht gefunden')
-  const installed = new Set((db().prepare('SELECT name FROM hub_plugins WHERE marketplace = ?').all(name) as { name: string }[]).map((r) => r.name))
+  const installedRows = db().prepare('SELECT name, version, source FROM hub_plugins WHERE marketplace = ?').all(name) as { name: string; version: string | null; source: string }[]
+  const installed = new Set(installedRows.map((r) => r.name))
+  const installedVersion = new Map(installedRows.map((r) => [r.name, r.version]))
+  const installedSig = new Map(
+    installedRows.map((r) => {
+      try {
+        return [r.name, (JSON.parse(r.source) as { entry?: string }).entry ?? null] as const
+      } catch {
+        return [r.name, null] as const
+      }
+    })
+  )
+  // neue Fassung: Eintrag hat sich seit der Installation geändert; ältere Installationen ohne Fingerabdruck nur nach Version
+  const newer = (pn: string, e: Record<string, unknown>) => {
+    const sig = installedSig.get(pn)
+    if (sig) return sig !== entrySig(e)
+    const v = str(e.version)
+    return !!v && !!installedVersion.get(pn) && installedVersion.get(pn) !== v
+  }
   return m.plugins.flatMap((e) => {
     const pn = str(e.name)
     if (!pn) return []
     const { kind, src, rel } = entrySource(e)
     const author = e.author && typeof e.author === 'object' ? str((e.author as Record<string, unknown>).name) : undefined
+    const relRoot = rel !== null ? resolve(marketDir(name), rel) : null
+    const nameWarning = relRoot && inside(marketDir(name), relRoot) ? manifestNameWarning(pn, relRoot) : null
     return [
       {
         marketplace: name,
@@ -396,10 +587,18 @@ export function marketplaceCatalog(name: string): MarketplaceEntry[] {
         homepage: str(e.homepage) ?? null,
         sourceKind: kind,
         supported: PLUGIN_NAME_RE.test(pn) && ((rel !== null && inside(marketDir(name), resolve(marketDir(name), rel))) || src !== null),
-        installed: installed.has(pn)
+        installed: installed.has(pn),
+        updateAvailable: installed.has(pn) && newer(pn, e) ? { from: installedVersion.get(pn) ?? null, to: str(e.version) ?? null } : null,
+        nameWarning
       }
     ]
   })
+}
+
+/** Warnung, wenn das Manifest des Plugins einen anderen Namen trägt als sein Eintrag im Marktplatz. */
+function manifestNameWarning(entryName: string, root: string): string | null {
+  const mn = str(readJson(join(root, '.claude-plugin', 'plugin.json'))?.name)
+  return mn && mn !== entryName ? `Das Plugin nennt sich im eigenen Manifest „${mn}“, im Marktplatz „${entryName}“ – es läuft unter „${entryName}“` : null
 }
 
 const COMPONENT_KEYS = ['skills', 'commands', 'agents', 'hooks', 'mcpServers', 'outputStyles', 'lspServers'] as const
@@ -430,14 +629,28 @@ function stagePlugin(entry: Record<string, unknown>, root: string, target: strin
   }
 }
 
-function insertPlugin(name: string, marketplace: string, dir: string, source: unknown, origin: string): PluginView {
+/** Fingerabdruck eines Katalog-Eintrags: ändert er sich, gibt es eine neue Fassung (auch ohne Versionsnummer). */
+const entrySig = (e: Record<string, unknown>) => JSON.stringify([e.version ?? null, e.source ?? null, e.strict ?? null, ...COMPONENT_KEYS.map((k) => e[k] ?? null)])
+
+function insertPlugin(name: string, marketplace: string, dir: string, source: unknown, origin: string, entry?: Record<string, unknown>): PluginView {
   const pj = readJson(join(dir, '.claude-plugin', 'plugin.json')) ?? {}
   const c = componentsOf(dir)
   const now = nowIso()
   db()
     .prepare('INSERT INTO hub_plugins (id, name, marketplace, version, description, source, enabled, off_harnesses, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     // Hooks, MCP- und LSP-Server starten Befehle ohne Rückfrage: erst nach ausdrücklichem Einschalten aktiv
-    .run(`${name}@${marketplace}`, name, marketplace, str(pj.version) ?? null, str(pj.description) ?? '', JSON.stringify({ origin, source }), pluginRunsCommands(c) ? 0 : 1, '[]', now, now)
+    .run(
+      `${name}@${marketplace}`,
+      name,
+      marketplace,
+      (entry && str(entry.version)) ?? str(pj.version) ?? null,
+      str(pj.description) ?? '',
+      JSON.stringify({ origin, source, ...(entry ? { entry: entrySig(entry) } : {}) }),
+      pluginRunsCommands(c) ? 0 : 1,
+      '[]',
+      now,
+      now
+    )
   return pluginView(row(`${name}@${marketplace}`))
 }
 
@@ -450,32 +663,114 @@ function moveIn(staged: string, marketplace: string, name: string): string {
   return target
 }
 
-export async function installPlugin(marketplace: string, name: string): Promise<PluginView> {
-  checkName(marketplace, 'Marktplatz')
-  checkName(name, 'Plugin')
-  if (db().prepare('SELECT 1 FROM hub_plugins WHERE id = ?').get(`${name}@${marketplace}`)) throw new Error(`„${name}“ ist schon installiert`)
+/** Holt ein Plugin laut Katalog in einen Ordner neben dem Ziel; der Aufrufer verschiebt ihn hinein. */
+async function buildPlugin(
+  marketplace: string,
+  name: string,
+  stage: string
+): Promise<{ staged: string; source: unknown; entry: Record<string, unknown>; warning: string | null; cleanup: () => void }> {
   const m = readMarketplace(marketDir(marketplace))
   const entry = m?.plugins.find((p) => p.name === name)
   if (!entry) throw new Error('Plugin nicht im Marktplatz gefunden')
   const { src, rel } = entrySource(entry)
-  const stage = mkdtempSync(join(tmpdir(), 'leitstand-plugin-'))
-  let fetched: string | null = null
+  let got: string | null = null
+  const cleanup = () => {
+    if (got) rmSync(dirname(got), { recursive: true, force: true })
+  }
   try {
     let root: string
     if (rel !== null) {
       root = resolve(marketDir(marketplace), rel)
       if (!inside(marketDir(marketplace), root) || !existsSync(root)) throw new Error('Quellpfad liegt außerhalb des Marktplatzes oder fehlt')
     } else if (src) {
-      fetched = await fetchSource(src)
-      root = src.source === 'git-subdir' ? resolve(fetched, src.path) : fetched
-      if (!inside(fetched, root) || !existsSync(root)) throw new Error('Unterordner im Repo nicht gefunden')
+      got = await fetchSource(src)
+      root = src.source === 'git-subdir' ? resolve(got, src.path) : got
+      if (!inside(got, root) || !existsSync(root)) throw new Error('Unterordner im Repo nicht gefunden')
     } else throw new Error('Diese Quellart wird nicht unterstützt')
+    const warning = manifestNameWarning(name, root)
     stagePlugin(entry, root, join(stage, 'p'))
-    const dir = moveIn(join(stage, 'p'), marketplace, name)
-    return insertPlugin(name, marketplace, dir, src ?? { source: 'marketplace', path: rel }, 'Marktplatz')
+    return { staged: join(stage, 'p'), source: src ?? { source: 'marketplace', path: rel }, entry, warning, cleanup }
+  } catch (e) {
+    cleanup()
+    throw e
+  }
+}
+
+export async function installPlugin(marketplace: string, name: string): Promise<PluginView> {
+  checkName(marketplace, 'Marktplatz')
+  checkName(name, 'Plugin')
+  if (db().prepare('SELECT 1 FROM hub_plugins WHERE id = ?').get(`${name}@${marketplace}`)) throw new Error(`„${name}“ ist schon installiert`)
+  const stage = mkdtempSync(join(tmpdir(), 'leitstand-plugin-'))
+  try {
+    const b = await buildPlugin(marketplace, name, stage)
+    try {
+      const dir = moveIn(b.staged, marketplace, name)
+      const view = insertPlugin(name, marketplace, dir, b.source, 'Marktplatz', b.entry)
+      return b.warning ? { ...view, warning: b.warning } : view
+    } finally {
+      b.cleanup()
+    }
   } finally {
     rmSync(stage, { recursive: true, force: true })
-    if (fetched) rmSync(dirname(fetched), { recursive: true, force: true })
+  }
+}
+
+/**
+ * Bringt ein installiertes Plugin auf den Stand des Katalogs (nur auf Klick). Der alte Stand wandert in den Papierkorb.
+ * Startet die neue Fassung Befehle, die die alte nicht startete, wird es ausgeschaltet – Einschalten bestätigst du neu.
+ */
+export async function updatePlugin(id: string): Promise<PluginView> {
+  const r = row(id)
+  checkName(r.marketplace, 'Marktplatz')
+  checkName(r.name, 'Plugin')
+  const dir = pluginDir(r.marketplace, r.name)
+  const before = existsSync(dir) ? componentsOf(dir) : null
+  const stage = mkdtempSync(join(tmpdir(), 'leitstand-plugin-'))
+  try {
+    const b = await buildPlugin(r.marketplace, r.name, stage)
+    try {
+      if (treeSize(b.staged) > MAX_PLUGIN_BYTES) throw new Error(`„${r.name}“ ist größer als 200 MB`)
+      // alten Stand erst beiseitelegen, wenn der neue bereitliegt; scheitert das Einsetzen, kommt der alte zurück
+      const old = join(trashDir(), `${r.name}@${r.marketplace}-${Date.now()}`)
+      if (existsSync(dir)) {
+        mkdirSync(trashDir(), { recursive: true })
+        renameSync(dir, old)
+      }
+      let target: string
+      try {
+        target = moveIn(b.staged, r.marketplace, r.name)
+      } catch (e) {
+        if (existsSync(old) && !existsSync(dir)) renameSync(old, dir)
+        throw e
+      }
+      const after = componentsOf(target)
+      const kinds = (c: PluginComponents | null) => (c ? pluginCommandKinds(c).join(',') : '')
+      const newCommands = pluginRunsCommands(after) && kinds(after) !== kinds(before)
+      const pj = readJson(join(target, '.claude-plugin', 'plugin.json')) ?? {}
+      const origin = (() => {
+        try {
+          return (JSON.parse(r.source) as { origin?: string }).origin ?? 'Marktplatz'
+        } catch {
+          return 'Marktplatz'
+        }
+      })()
+      db()
+        .prepare('UPDATE hub_plugins SET version = ?, description = ?, source = ?, enabled = ?, updated_at = ? WHERE id = ?')
+        .run(
+          str(b.entry.version) ?? str(pj.version) ?? null,
+          str(pj.description) ?? '',
+          JSON.stringify({ origin, source: b.source, entry: entrySig(b.entry) }),
+          newCommands ? 0 : r.enabled,
+          nowIso(),
+          id
+        )
+      const view = pluginView(row(id))
+      return b.warning ? { ...view, warning: b.warning } : view
+    } finally {
+      b.cleanup()
+    }
+  } finally {
+    rmSync(stage, { recursive: true, force: true })
   }
 }
 

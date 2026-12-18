@@ -28,12 +28,14 @@ import {
 } from './connectors'
 import {
   addMarketplace,
+  checkMarketplace,
   importClaudeMarketplaces,
   importClaudePlugins,
   installPlugin,
   listMarketplaces,
   listPlugins,
   marketplaceCatalog,
+  marketplaceRemovalInfo,
   pluginsForPick,
   removeMarketplace,
   scanClaudeMarketplaces,
@@ -42,7 +44,8 @@ import {
   setPluginInPick,
   setPluginOffHarnesses,
   uninstallPlugin,
-  updateMarketplace
+  updateMarketplace,
+  updatePlugin
 } from './plugins'
 import { deleteSkill, getSkill, importSkills, listSkills, saveSkill, scanSkillSources, setSkillEnabled, setSkillInPick, setSkillOffHarnesses, skillsForPick } from './skills'
 import { addDocComment, createDoc, deleteDoc, moveDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
@@ -274,6 +277,9 @@ export function registerHubIpc(): void {
   handle('hub.marketplaces.add', (input) => addMarketplace(input))
   handle('hub.marketplaces.update', (name) => updateMarketplace(name))
   handle('hub.marketplaces.remove', (name) => removeMarketplace(name))
+  handle('hub.marketplaces.check', (name) => checkMarketplace(name))
+  handle('hub.marketplaces.removalInfo', (name) => marketplaceRemovalInfo(name))
+  handle('hub.plugins.update', (id) => updatePlugin(id))
   handle('hub.marketplaces.catalog', (name) => marketplaceCatalog(name))
   handle('hub.marketplaces.scanClaude', () => scanClaudeMarketplaces())
   handle('hub.marketplaces.importClaude', (names) => importClaudeMarketplaces(names))

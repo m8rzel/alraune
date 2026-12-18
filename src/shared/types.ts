@@ -355,4 +355,6 @@ export type UiEvent =
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
   /** Angepinntes oder Ordner der Bibliothek geändert (hub/library-prefs.ts). */
   | { type: 'library.updated' }
+  /** Marktplätze geändert oder im Hintergrund auf Änderungen geprüft (hub/plugins.ts). */
+  | { type: 'marketplaces.updated' }
   | { type: 'dictation.event'; sessionId: string; event: import('./api/dictation').DictationEvent }

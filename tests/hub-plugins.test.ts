@@ -8,8 +8,13 @@ import { claudePluginArgs } from '../src/main/harness/claude-code'
 import { pluginRunsCommands } from '../src/shared/api/hub'
 import {
   activePlugins,
+  checkMarketName,
   componentsOf,
+  diffCatalog,
   gitUrlOf,
+  listMarketplaces,
+  marketplaceRemovalInfo,
+  updatePlugin,
   importClaudeMarketplaces,
   importClaudePlugins,
   installPlugin,
@@ -50,7 +55,8 @@ beforeAll(() => {
         { name: 'beta', description: 'Nur ein Skill', source: './', strict: false, skills: ['./skills/beta'] },
         { name: 'gamma', source: { source: 'github', repo: 'beispiel/gamma' } },
         { name: 'delta', source: { source: 'npm', package: 'x' } },
-        { name: 'flucht', source: '../../..' }
+        { name: 'flucht', source: '../../..' },
+        { name: 'anders', source: './plugins/anders' }
       ]
     })
   )
@@ -59,6 +65,7 @@ beforeAll(() => {
   w(join(mk, 'plugins', 'alpha', 'commands', 'los.md'), 'los')
   w(join(mk, 'plugins', 'alpha', 'hooks', 'hooks.json'), '{"hooks":{}}')
   w(join(mk, 'skills', 'beta', 'SKILL.md'), skill('beta', 'BETA-2'))
+  w(join(mk, 'plugins', 'anders', '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'ganz-anders' }))
   w(join(mk, 'skills', 'andere', 'SKILL.md'), skill('andere', 'NICHT-MIT'))
   // Verknüpfung im (fremden) Repo darf nicht mitkopiert werden
   w(join(home, 'geheim', 'daten.txt'), 'x')
@@ -101,7 +108,7 @@ describe('Plugins', () => {
   })
 
   it('Marktplatz aus Claude übernehmen, Katalog lesen', () => {
-    expect(scanClaudeMarketplaces(home)).toMatchObject([{ name: 'testmarkt', plugins: 5, exists: false, problem: null }])
+    expect(scanClaudeMarketplaces(home)).toMatchObject([{ name: 'testmarkt', plugins: 6, exists: false, problem: null }])
     importClaudeMarketplaces(['testmarkt'], home)
     const cat = marketplaceCatalog('testmarkt')
     expect(cat.map((e) => [e.name, e.supported])).toEqual([
@@ -109,8 +116,27 @@ describe('Plugins', () => {
       ['beta', true],
       ['gamma', true],
       ['delta', false],
-      ['flucht', false]
+      ['flucht', false],
+      ['anders', true]
     ])
+    expect(cat.find((e) => e.name === 'anders')?.nameWarning).toMatch(/„ganz-anders“/)
+    expect(cat.find((e) => e.name === 'alpha')?.nameWarning).toBeNull()
+  })
+
+  it('Namensregeln: reservierte Namen nur von anthropics, keine Doppelten (auch nicht anders geschrieben)', () => {
+    const fremd = { source: 'github', repo: 'jemand/markt' } as const
+    expect(() => checkMarketName('claude-plugins-official', fremd)).toThrow(/vorbehalten/)
+    expect(() => checkMarketName('anthropic-tools-v2', fremd)).toThrow(/vorbehalten/)
+    expect(() => checkMarketName('official-claude-plugins', { source: 'url', url: 'https://example.com/m.git' })).toThrow(/vorbehalten/)
+    expect(() => checkMarketName('claude-plugins-official', { source: 'github', repo: 'anthropics/claude-plugins-official' })).not.toThrow()
+    expect(() => checkMarketName('claude-plugins-official', { source: 'url', url: 'https://github.com/anthropics/claude-plugins-official.git' })).not.toThrow()
+    expect(() => checkMarketName('claude-plugins-official', { source: 'url', url: 'git@github.com:anthropics/claude-plugins-official.git' })).not.toThrow()
+    expect(() => checkMarketName('claude-plugins-official', { source: 'url', url: 'git@github.com:anthropics-fake/x.git' })).toThrow(/vorbehalten/)
+    expect(() => checkMarketName('mein-claude-markt', fremd)).not.toThrow()
+    // schon eingetragen – auch in anderer Schreibung; beim Aktualisieren desselben Marktplatzes erlaubt
+    expect(() => checkMarketName('testmarkt', fremd)).toThrow(/schon eingetragen/)
+    expect(() => checkMarketName('TestMarkt', fremd)).toThrow(/schon eingetragen/)
+    expect(() => checkMarketName('testmarkt', fremd, 'testmarkt')).not.toThrow()
   })
 
   it('Installieren: Hooks erst nach Einschalten, strict:false nur mit seinen Teilen, kein Ausbruch', async () => {
@@ -126,6 +152,9 @@ describe('Plugins', () => {
     await expect(installPlugin('testmarkt', 'flucht')).rejects.toThrow(/außerhalb/)
     await expect(installPlugin('testmarkt', 'delta')).rejects.toThrow(/nicht unterstützt/)
     expect(marketplaceCatalog('testmarkt').find((e) => e.name === 'beta')?.installed).toBe(true)
+    expect(b.warning).toBeUndefined()
+    expect((await installPlugin('testmarkt', 'anders')).warning).toMatch(/„ganz-anders“.*„anders“/)
+    uninstallPlugin('anders@testmarkt')
   })
 
   it('Aus Claude Code übernehmen (Quelle unberührt)', () => {
@@ -168,6 +197,52 @@ describe('Plugins', () => {
     w(join(l, '.lsp.json'), '{}')
     const cl = componentsOf(l)
     expect([cl.mcp, cl.lsp, pluginRunsCommands(cl)]).toEqual([false, true, true])
+  })
+
+  it('Aktualisieren: Unterschied der Kataloge, Plugin auf Klick neu, neue Befehle schalten aus', async () => {
+    expect(
+      diffCatalog(
+        [{ name: 'a', version: '1' }, { name: 'b', version: '1' }, { name: 'c', source: './c' }],
+        [{ name: 'a', version: '2' }, { name: 'c', source: './c' }, { name: 'd' }]
+      )
+    ).toEqual({ added: ['d'], removed: ['b'], changed: [{ name: 'a', from: '1', to: '2' }] })
+    // Katalog nennt für beta eine neue Version, die jetzt einen MCP-Server mitbringt
+    const mk = join(dataDir, 'marketplaces', 'testmarkt')
+    const mj = join(mk, '.claude-plugin', 'marketplace.json')
+    const cat = JSON.parse(readFileSync(mj, 'utf8'))
+    cat.plugins = cat.plugins.map((e: { name: string }) => (e.name === 'beta' ? { ...e, version: '2.0.0', mcpServers: './skills/beta/mcp.json' } : e))
+    writeFileSync(mj, JSON.stringify(cat))
+    w(join(mk, 'skills', 'beta', 'mcp.json'), '{"mcpServers":{}}')
+    expect(marketplaceCatalog('testmarkt').find((e) => e.name === 'beta')?.updateAvailable).toEqual({ from: null, to: '2.0.0' })
+    expect(listPlugins().find((p) => p.id === 'beta@testmarkt')?.enabled).toBe(true)
+    const b2 = await updatePlugin('beta@testmarkt')
+    expect([b2.version, b2.enabled, b2.components.mcp]).toEqual(['2.0.0', false, true])
+    expect(marketplaceCatalog('testmarkt').find((e) => e.name === 'beta')?.updateAvailable).toBeNull()
+    // eigenes Manifest mit anderer Version: kein Dauer-„Aktualisieren“, erst eine Änderung im Katalog zählt
+    expect(marketplaceCatalog('testmarkt').find((e) => e.name === 'alpha')?.updateAvailable).toBeNull()
+    const cat2 = JSON.parse(readFileSync(mj, 'utf8'))
+    cat2.plugins = cat2.plugins.map((e: { name: string }) => (e.name === 'alpha' ? { ...e, version: '1.1.0' } : e))
+    writeFileSync(mj, JSON.stringify(cat2))
+    expect(marketplaceCatalog('testmarkt').find((e) => e.name === 'alpha')?.updateAvailable).toEqual({ from: '1.0.0', to: '1.1.0' })
+    const a2 = await updatePlugin('alpha@testmarkt')
+    expect([a2.version, a2.enabled]).toEqual(['1.1.0', true]) // eingeschaltet, gleiche Befehlsarten: bleibt an (die Oberfläche fragt vorher)
+    expect(marketplaceCatalog('testmarkt').find((e) => e.name === 'alpha')?.updateAvailable).toBeNull()
+    // Entfernen zeigt vorher, was verschwindet
+    expect(marketplaceRemovalInfo('testmarkt')).toEqual({ entries: 6, installed: ['alpha', 'beta', 'omega'] })
+  })
+
+  it('Aus Claude Code mit SSH-Adresse: als Git-Quelle übernommen und aktualisierbar', () => {
+    const h = mkdtempSync(join(tmpdir(), 'leitstand-plugins-ssh-'))
+    const loc = join(h, '.claude', 'plugins', 'marketplaces', 'intern')
+    w(join(loc, '.claude-plugin', 'marketplace.json'), JSON.stringify({ name: 'intern', plugins: [] }))
+    w(
+      join(h, '.claude', 'plugins', 'known_marketplaces.json'),
+      JSON.stringify({ intern: { source: { source: 'git', url: 'git@github.com:firma/intern.git' }, installLocation: loc } })
+    )
+    importClaudeMarketplaces(['intern'], h)
+    const m = listMarketplaces().find((x) => x.name === 'intern')
+    expect(m).toMatchObject({ source: 'git@github.com:firma/intern.git', canUpdate: true, autoCheck: false })
+    removeMarketplace('intern')
   })
 
   it('Entfernen: wiederherstellbar, Abwahl aufgeräumt; Marktplatz entfernen lässt Plugins stehen', () => {

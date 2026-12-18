@@ -1,8 +1,8 @@
 // Plugins (Format von Claude Code) und Marktplätze: installieren, aus Claude Code übernehmen, je Harness und Thread schalten.
 // Claude Code lädt Plugins vollständig; Codex, Gemini, OpenCode und Grok bekommen die Skills daraus.
 import { useMemo, useState } from 'react'
-import { ChevronDown, Download, Plus, Puzzle, RefreshCw, Search, Store, X } from 'lucide-react'
-import { pluginCommandKinds, pluginRunsCommands, type MarketplaceView, type PluginView as Plugin } from '@shared/api/hub'
+import { ChevronDown, Download, Plus, Puzzle, RefreshCw, Search, Store, TriangleAlert, X } from 'lucide-react'
+import { pluginCommandKinds, pluginRunsCommands, type MarketplaceChanges, type MarketplaceCheck, type MarketplaceView, type PluginView as Plugin } from '@shared/api/hub'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { HarnessLogo } from '../components/HarnessLogo'
@@ -30,6 +30,8 @@ function componentText(p: Plugin): string {
   return parts.length ? parts.join(' · ') : 'keine erkannten Teile'
 }
 
+const UPDATE_WARNING =
+  'Die neue Fassung kann andere Hooks, MCP- oder LSP-Server mitbringen, die bei jedem Lauf ohne Rückfrage Befehle auf deinem Rechner ausführen. Nur aktualisieren, wenn du der Quelle vertraust.'
 const HOOKS_WARNING =
   'Dieses Plugin bringt Hooks, MCP- oder LSP-Server mit: Claude Code startet deren Befehle ohne Rückfrage. Nur einschalten, wenn du der Quelle vertraust.'
 const runsCommands = (p: Plugin) => pluginRunsCommands(p.components)
@@ -54,6 +56,7 @@ function ImportClaudeDialog({ onClose, onDone }: { onClose: () => void; onDone: 
     setBusy(true)
     const rm = sm.size ? await act('hub.marketplaces.importClaude', [...sm]) : { imported: [], failed: [] }
     if (rm) for (const f of rm.failed.slice(0, 3)) toast.error(`Marktplatz „${f.name}“ nicht übernommen: ${f.reason}`)
+    if (rm) for (const m of rm.imported) if (m.warning) toast.info(m.warning)
     const rp = sp.size ? await act('hub.plugins.importClaude', [...sp]) : { imported: [], failed: [] }
     setBusy(false)
     if (rp) for (const f of rp.failed.slice(0, 3)) toast.error(`„${f.name}“ nicht übernommen: ${f.reason}`)
@@ -140,7 +143,17 @@ function AddMarketplaceDialog({ onClose, onDone }: { onClose: () => void; onDone
 
 const OFFICIAL_MARKETPLACE = 'anthropics/claude-plugins-official'
 
-function Discover({ markets, onInstalled, onMarketAdded }: { markets: MarketplaceView[]; onInstalled: () => void; onMarketAdded: () => void }) {
+function Discover({
+  markets,
+  installedPlugins,
+  onInstalled,
+  onMarketAdded
+}: {
+  markets: MarketplaceView[]
+  installedPlugins: Plugin[]
+  onInstalled: () => void
+  onMarketAdded: () => void
+}) {
   const [market, setMarket] = useState(markets[0]?.name ?? '')
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -171,6 +184,20 @@ function Discover({ markets, onInstalled, onMarketAdded }: { markets: Marketplac
         </span>
       </Empty>
     )
+  const updatePlugin = async (name: string) => {
+    const p = installedPlugins.find((x) => x.id === `${name}@${market}`)
+    // eingeschaltet und startet Befehle (oder Liste noch nicht geladen): neuen Code nur nach Rückfrage
+    if ((!p || (runsCommands(p) && p.enabled)) && !(await confirmDialog(UPDATE_WARNING, { title: `„${name}“ aktualisieren`, confirmLabel: 'Aktualisieren' }))) return
+    setBusy(name)
+    const r = await act('hub.plugins.update', `${name}@${market}`)
+    setBusy(null)
+    if (!r) return
+    cat.reload()
+    onInstalled()
+    if (!r.enabled && runsCommands(r)) toast.success(`„${name}“ aktualisiert – startet jetzt Befehle (${pluginCommandKinds(r.components).join(', ')}), daher ausgeschaltet`)
+    else toast.success(`„${name}“ aktualisiert`)
+    if (r.warning) toast.info(r.warning)
+  }
   const install = async (name: string) => {
     setBusy(name)
     const r = await act('hub.plugins.install', market, name)
@@ -180,6 +207,7 @@ function Discover({ markets, onInstalled, onMarketAdded }: { markets: Marketplac
     onInstalled()
     if (runsCommands(r)) toast.success(`„${name}“ installiert – startet Befehle (${pluginCommandKinds(r.components).join(', ')}), daher noch ausgeschaltet`)
     else toast.success(`„${name}“ installiert`)
+    if (r.warning) toast.info(r.warning)
   }
   return (
     <div className="flex flex-col gap-3">
@@ -203,9 +231,19 @@ function Discover({ markets, onInstalled, onMarketAdded }: { markets: Marketplac
                 {e.author && <span className="text-xs text-muted">{e.author}</span>}
               </div>
               {e.description && <span className="line-clamp-2 text-xs text-muted">{e.description}</span>}
+              {e.nameWarning && (
+                <span className="flex items-start gap-1 text-xs text-muted">
+                  <TriangleAlert size={12} className="mt-px flex-none text-wait" />
+                  {e.nameWarning}
+                </span>
+              )}
             </div>
             <div className="flex-none">
-              {e.installed ? (
+              {e.installed && e.updateAvailable ? (
+                <Button size="sm" onClick={() => void updatePlugin(e.name)} disabled={busy !== null} title={`${e.updateAvailable.from ?? '–'} → ${e.updateAvailable.to ?? '–'}`}>
+                  {busy === e.name ? <Spinner /> : <RefreshCw size={12} />} Aktualisieren
+                </Button>
+              ) : e.installed ? (
                 <span className="text-xs text-muted">Installiert</span>
               ) : !e.supported ? (
                 <span className="text-xs text-muted" title={`Quelle „${e.sourceKind}“ wird nicht unterstützt`}>
@@ -225,9 +263,45 @@ function Discover({ markets, onInstalled, onMarketAdded }: { markets: Marketplac
   )
 }
 
+const changeCount = (c: MarketplaceChanges) => c.added.length + c.removed.length + c.changed.length
+
+/** Ergebnis der letzten Prüfung: was eine Übernahme am Katalog ändern würde. */
+function CheckResult({ check }: { check: MarketplaceCheck }) {
+  const [open, setOpen] = useState(false)
+  const at = new Date(check.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  if (check.error) return <span className="text-xs text-danger">Prüfung um {at} fehlgeschlagen: {check.error}</span>
+  const c = check.changes
+  if (!c || changeCount(c) === 0) return <span className="text-xs text-faint">Aktuell · geprüft {at}</span>
+  const parts = [c.added.length && `${c.added.length} neu`, c.changed.length && `${c.changed.length} geändert`, c.removed.length && `${c.removed.length} entfällt`].filter(Boolean)
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      <button type="button" className="inline-flex w-fit items-center gap-1 text-ink2 hover:text-ink" onClick={() => setOpen(!open)} aria-expanded={open}>
+        Änderungen: {parts.join(' · ')} <ChevronDown size={11} className={open ? 'rotate-180' : ''} />
+      </button>
+      {open && (
+        <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-muted">
+          {c.added.map((n) => (
+            <li key={`a${n}`}>+ {n}</li>
+          ))}
+          {c.changed.map((x) => (
+            <li key={`c${x.name}`}>
+              ~ {x.name}
+              {(x.from || x.to) && x.from !== x.to ? ` (${x.from ?? '–'} → ${x.to ?? '–'})` : ''}
+            </li>
+          ))}
+          {c.removed.map((n) => (
+            <li key={`r${n}`}>− {n}</li>
+          ))}
+          <li className="text-faint">Übernehmen ändert nur den Katalog; installierte Plugins aktualisierst du einzeln.</li>
+        </ul>
+      )}
+    </div>
+  )
+}
+
 export function PluginsView() {
   const list = useApi('hub.plugins.list', [])
-  const markets = useApi('hub.marketplaces.list', [])
+  const markets = useApi('hub.marketplaces.list', [], (e) => e.type === 'marketplaces.updated')
   const [tab, setTab] = useState<Tab>('installed')
   const [importing, setImporting] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -250,15 +324,38 @@ export function PluginsView() {
     await act('hub.plugins.uninstall', p.id)
     list.reload()
   }
+  const check = async (m: MarketplaceView) => {
+    setUpdating(m.name)
+    const r = await act('hub.marketplaces.check', m.name)
+    setUpdating(null)
+    if (r && !r.error && r.changes && changeCount(r.changes) === 0) toast.success(`„${m.name}“ ist aktuell`)
+    markets.reload()
+  }
   const update = async (m: MarketplaceView) => {
     setUpdating(m.name)
     const r = await act('hub.marketplaces.update', m.name)
     setUpdating(null)
-    if (r) toast.success(`„${m.name}“ aktualisiert`)
+    if (r) toast.success(`„${m.name}“ aktualisiert – installierte Plugins aktualisierst du einzeln unter „Entdecken“`)
     markets.reload()
   }
   const removeMarket = async (m: MarketplaceView) => {
-    if (!(await confirmDialog(`Marktplatz „${m.name}“ entfernen? Installierte Plugins daraus bleiben.`, { title: 'Marktplatz entfernen', confirmLabel: 'Entfernen', danger: true }))) return
+    const info = await act('hub.marketplaces.removalInfo', m.name)
+    if (!info) return
+    const lines = [
+      `${info.entries} ${info.entries === 1 ? 'Eintrag verschwindet' : 'Einträge verschwinden'} aus „Entdecken“.`,
+      info.installed.length
+        ? `Installiert und bleibt, bekommt aber keine Aktualisierung mehr: ${info.installed.slice(0, 8).join(', ')}${info.installed.length > 8 ? ` und ${info.installed.length - 8} weitere` : ''}.`
+        : 'Aus diesem Marktplatz ist nichts installiert.'
+    ]
+    const text = (
+      <span className="flex flex-col gap-2">
+        <span>Marktplatz „{m.name}“ entfernen?</span>
+        {lines.map((l) => (
+          <span key={l}>{l}</span>
+        ))}
+      </span>
+    )
+    if (!(await confirmDialog(text, { title: 'Marktplatz entfernen', confirmLabel: 'Entfernen', danger: true }))) return
     await act('hub.marketplaces.remove', m.name)
     markets.reload()
   }
@@ -363,7 +460,7 @@ export function PluginsView() {
             </>
           )}
 
-          {tab === 'discover' && <Discover key={markets.data?.map((m) => m.name).join()} markets={markets.data ?? []} onInstalled={list.reload} onMarketAdded={markets.reload} />}
+          {tab === 'discover' && <Discover key={markets.data?.map((m) => m.name).join()} markets={markets.data ?? []} installedPlugins={items} onInstalled={list.reload} onMarketAdded={markets.reload} />}
 
           {tab === 'marketplaces' && (
             <div className="-mt-2 flex flex-col">
@@ -384,13 +481,18 @@ export function PluginsView() {
                     <span className="truncate text-xs text-muted">
                       {m.source} · {m.plugins} Plugins
                     </span>
+                    {m.check && <CheckResult check={m.check} />}
                   </div>
                   <div className="flex flex-none items-center gap-1">
-                    {m.canUpdate && (
-                      <Button size="sm" onClick={() => void update(m)} disabled={updating !== null}>
-                        {updating === m.name ? <Spinner /> : <RefreshCw size={12} />} Aktualisieren
+                    {m.canUpdate && m.check?.changes && changeCount(m.check.changes) > 0 ? (
+                      <Button size="sm" variant="primary" onClick={() => void update(m)} disabled={updating !== null}>
+                        {updating === m.name ? <Spinner /> : <Download size={12} />} Übernehmen
                       </Button>
-                    )}
+                    ) : m.canUpdate ? (
+                      <Button size="sm" onClick={() => void check(m)} disabled={updating !== null} title={m.autoCheck ? 'Wird auch im Hintergrund alle 6 Stunden geprüft' : 'SSH-Quellen werden nur auf Klick geprüft'}>
+                        {updating === m.name ? <Spinner /> : <RefreshCw size={12} />} Prüfen
+                      </Button>
+                    ) : null}
                     <IconButton label="Entfernen" onClick={() => void removeMarket(m)}>
                       <X size={15} />
                     </IconButton>

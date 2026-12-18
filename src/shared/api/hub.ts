@@ -555,6 +555,21 @@ export interface PluginView {
   components: PluginComponents
   missing: boolean
   updatedAt: string
+  /** nur direkt nach Installation: Manifest-Name weicht vom Eintrag ab */
+  warning?: string
+}
+
+/** Was eine Aktualisierung des Marktplatz-Katalogs ändern würde (installierte Plugins bleiben, bis du sie aktualisierst). */
+export interface MarketplaceChanges {
+  added: string[]
+  removed: string[]
+  changed: { name: string; from: string | null; to: string | null }[]
+}
+
+export interface MarketplaceCheck {
+  at: string
+  changes: MarketplaceChanges | null
+  error: string | null
 }
 
 export interface MarketplaceView {
@@ -567,6 +582,12 @@ export interface MarketplaceView {
   plugins: number
   missing: boolean
   updatedAt: string
+  /** im Hintergrund prüfbar (https-Quelle); SSH-Quellen nur auf Klick, damit kein Schlüssel-Dialog von selbst aufgeht */
+  autoCheck: boolean
+  /** letzte Prüfung auf Änderungen, null = noch nicht geprüft */
+  check: MarketplaceCheck | null
+  /** nur direkt nach Übernahme: Name in Claude Code weicht vom Namen im Repo ab */
+  warning?: string
 }
 
 export interface MarketplaceEntry {
@@ -580,6 +601,10 @@ export interface MarketplaceEntry {
   sourceKind: string
   supported: boolean
   installed: boolean
+  /** installiert, aber der Katalog nennt eine andere Version */
+  updateAvailable: { from: string | null; to: string | null } | null
+  /** Manifest-Name weicht vom Eintragsnamen ab (nur bei Quellen im Marktplatz prüfbar) */
+  nameWarning: string | null
 }
 
 export interface MarketplaceCandidate {
@@ -923,6 +948,12 @@ export interface HubApi {
   'hub.marketplaces.add': (input: string) => MarketplaceView
   'hub.marketplaces.update': (name: string) => MarketplaceView
   'hub.marketplaces.remove': (name: string) => void
+  /** Holt die Quelle und zeigt, was sich am Katalog ändern würde (nichts wird übernommen). */
+  'hub.marketplaces.check': (name: string) => MarketplaceCheck
+  /** Was beim Entfernen verschwindet: Einträge im Katalog und installierte Plugins (die bleiben, bekommen aber keine Aktualisierung mehr). */
+  'hub.marketplaces.removalInfo': (name: string) => { entries: number; installed: string[] }
+  /** Installiertes Plugin auf den Stand des Katalogs bringen (nur auf Klick). */
+  'hub.plugins.update': (id: string) => PluginView
   'hub.marketplaces.catalog': (name: string) => MarketplaceEntry[]
   'hub.marketplaces.scanClaude': () => MarketplaceCandidate[]
   'hub.marketplaces.importClaude': (names: string[]) => { imported: MarketplaceView[]; failed: { name: string; reason: string }[] }
