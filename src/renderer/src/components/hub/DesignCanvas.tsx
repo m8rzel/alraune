@@ -2,7 +2,7 @@ import { keyBelongsElsewhere } from '../../lib/keys'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowUpRight, Circle, Frame, Hand, Lock, Heading, Maximize2, MessageSquarePlus, MousePointer2, Pencil, Search, Spline, Square, SquareDashed, StickyNote, ChevronDown, Group, Trash2, Ungroup, X } from 'lucide-react'
 import { NOTE_COLORS, type ArtifactComment, type DesignBoard, type DesignNote, type DesignShape, type NoteColor } from '@shared/api/hub'
-import { FRAME_DEFAULT, NOTE_PALETTE, connectorLine, insideFrame, noteRect, searchNotes, type Rect } from '@shared/whiteboard'
+import { FRAME_DEFAULT, NOTE_PALETTE, connectorLine, cullNotes, insideFrame, noteRect, searchNotes, type Rect } from '@shared/whiteboard'
 import { CommentCard, CommentComposer, PinDot } from './DesignComments'
 import { MenuButton, useContextMenu, type MenuEntry } from '../Menu'
 
@@ -791,12 +791,23 @@ export function DesignCanvas({
   const cursor = panning ? 'cursor-grab active:cursor-grabbing' : tool !== 'select' ? 'cursor-crosshair' : 'cursor-default'
   const nextNumber = numbers.size + 1
 
+  // Nur zeichnen, was im Ausschnitt (plus Rand) liegt – große Whiteboards bleiben so flüssig. Gewählte, gezogene
+  // und bearbeitete Elemente immer, damit Ziehen und Bearbeiten nicht abreißen, wenn sie aus dem Bild wandern.
+  const keep = new Set<string>()
+  for (const k of selSet) if (k[0] === 'n') keep.add(k.slice(2))
+  if (drag) for (const k of drag.keys) if (k[0] === 'n') keep.add(k.slice(2))
+  if (editing) keep.add(editing)
+  if (connectFrom) keep.add(connectFrom)
+  if (resize) keep.add(resize.id)
+  // Vor dem ersten Messen (Größe 0) nur das Nötigste zeichnen – sonst landen beim Öffnen einmal alle Elemente im DOM
+  const drawn = size.w ? cullNotes(notes, view, { keep, rectOf: liveRect }) : keep
+  const isDrawn = (n: DesignNote) => drawn.has(n.id)
   // Elemente nach Ebene: Bereiche unten, dann Boards, Verbinder, übrige Elemente
-  const frames = notes.filter((n) => n.kind === 'frame')
-  const rest = notes.filter((n) => n.kind !== 'frame' && n.kind !== 'connector')
+  const frames = notes.filter((n) => n.kind === 'frame' && isDrawn(n))
+  const rest = notes.filter((n) => n.kind !== 'frame' && n.kind !== 'connector' && isDrawn(n))
   const byId = new Map(notes.map((n) => [n.id, n]))
   const lines = notes.flatMap((n) => {
-    if (n.kind !== 'connector' || !n.from || !n.to || n.from === n.to) return []
+    if (n.kind !== 'connector' || !n.from || !n.to || n.from === n.to || !isDrawn(n)) return []
     const a = byId.get(n.from)
     const b = byId.get(n.to)
     const ra = a && liveRect(a)

@@ -7,7 +7,7 @@ import { basename, dirname, join, relative, sep } from 'node:path'
 import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID, NOTE_COLORS, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { FRAME_DEFAULT, whiteboardHtml } from '@shared/whiteboard'
-import { whiteboardReadText } from '@shared/whiteboard-ops'
+import { READ_MAX_ITEMS, whiteboardReadText } from '@shared/whiteboard-ops'
 import { getCtx, getRepo } from '../context'
 import { renameArtifact } from './library-browse'
 import { buildZip } from './zip'
@@ -15,7 +15,8 @@ import { MD_BLOCK_ANCHOR, PDF_PAGE_ANCHOR, addComment, addPageComment, addVersio
 
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_BOARDS = 60
-const MAX_NOTES = 400
+/** Ab so vielen Elementen ein ruhiger Hinweis im Log – nie eine Sperre: ein Whiteboard öffnet und speichert immer vollständig */
+const NOTES_HINT = 50_000
 const MAX_NOTE_TEXT = 2000
 const COORD = 200_000
 const DEFAULT_SIZE = { width: 1440, height: 1024 }
@@ -59,7 +60,7 @@ function cleanNotes(raw: unknown, strict: boolean): DesignNote[] {
     if (strict && raw !== undefined) throw new Error('notes muss eine Liste sein')
     return []
   }
-  if (raw.length > MAX_NOTES) throw new Error(`Höchstens ${MAX_NOTES} Notizen`)
+  if (raw.length > NOTES_HINT) console.warn(`[design] ${raw.length} Elemente auf einer Leinwand – das Öffnen kann dauern`)
   const seen = new Set<string>()
   const out: DesignNote[] = []
   for (const n of raw) {
@@ -590,7 +591,8 @@ export function designSummaryText(v: DesignView): string {
   if (v.manifest.notes?.length) {
     const label = { note: 'Notiz', heading: 'Überschrift', shape: 'Form', drawing: 'Zeichnung', frame: 'Bereich', connector: 'Verbinder' } as const
     lines.push('', 'Notizen, Texte, Formen und Zeichnungen auf den Leinwänden:')
-    for (const n of v.manifest.notes) lines.push(`- ${label[n.kind]}${n.shape ? ` (${n.shape})` : ''} (${n.group ?? 'ohne Gruppe'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
+    for (const n of v.manifest.notes.slice(0, READ_MAX_ITEMS)) lines.push(`- ${label[n.kind]}${n.shape ? ` (${n.shape})` : ''} (${n.group ?? 'ohne Gruppe'}): ${n.text.replace(/\s+/g, ' ').slice(0, 160)}`)
+    if (v.manifest.notes.length > READ_MAX_ITEMS) lines.push(`- … gekürzt: ${v.manifest.notes.length - READ_MAX_ITEMS} weitere Elemente (gespeichert, nur hier nicht aufgeführt)`)
     // design_update ersetzt alle Elemente: die vollständige Liste, damit nichts verloren geht
     const json = JSON.stringify(v.manifest.notes)
     if (json.length <= MAX_NOTES_JSON) lines.push('', 'Als JSON (bei design_update notes unverändert mitgeben, was bleiben soll):', json)

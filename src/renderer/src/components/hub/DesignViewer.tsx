@@ -149,6 +149,8 @@ export function DesignViewer({
 
   // Esc beendet das Bearbeiten an Ort und Stelle, egal wo der Fokus liegt (nicht in Feldern und offenen Menüs)
   const stopEditRef = useRef<() => void>(() => undefined)
+  /** Scrollbereich der Ebenenliste (lange Elementlisten zeichnen nur ihren sichtbaren Teil) */
+  const layersScroll = useRef<HTMLDivElement>(null)
   const editingInPlace = !!open && !slides && !!view?.current
   useEffect(() => {
     if (!editingInPlace) return
@@ -484,7 +486,7 @@ export function DesignViewer({
     }))
     .filter((g) => g.boards.length || g.notes.some((n) => matches(q, n.text, layerName(n))))
   const boardsList = (
-    <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
+    <div ref={layersScroll} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
       {whiteboard && !pageNotes.length && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">Noch keine Elemente.</p>}
       {visibleGroups.length === 0 && !(whiteboard && !pageNotes.length) && <p className="m-0 px-2 py-3 text-[12.5px] text-muted">Keine Ebene passt zu „{q.trim()}“.</p>}
       {visibleGroups.map((g) => (
@@ -539,7 +541,7 @@ export function DesignViewer({
             {inPlace && b.id === open && <div ref={slotRef.layers} className="mb-1 ml-3 border-l border-line-soft pl-0.5" />}
             </Fragment>
           ))}
-          <NoteLayers notes={g.notes} query={q} onPick={pickNote} boardsIn={(c) => g.boards.filter((b) => b.cluster === c).length} />
+          <NoteLayers notes={g.notes} query={q} onPick={pickNote} scrollRef={layersScroll} boardsIn={(c) => g.boards.filter((b) => b.cluster === c).length} />
         </div>
       ))}
     </div>

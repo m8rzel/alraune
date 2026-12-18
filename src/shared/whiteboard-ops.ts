@@ -302,6 +302,9 @@ export function applyWhiteboardOps(current: DesignNote[], ops: WhiteboardOps): {
   return { notes, added }
 }
 
+/** So viele Einträge listet whiteboard_read höchstens auf (der Rest bleibt gespeichert und wird nur nicht ausgegeben) */
+export const READ_MAX_ITEMS = 1500
+
 /** Lesbare Liste für die Harness: Bereiche mit Inhalt, freie Elemente, Verbinder – mit IDs zum Weiterarbeiten. */
 export function whiteboardReadText(title: string, artifactId: string, version: number, notes: DesignNote[]): string {
   const lines = [`# ${title} (${artifactId}) – Whiteboard, Version ${version}`, '']
@@ -312,27 +315,31 @@ export function whiteboardReadText(title: string, artifactId: string, version: n
     const r = noteRect(n)
     return `${indent}- ${n.id} · ${kindLabel[n.kind]}${n.shape ? ` (${n.shape})` : ''}${colorLabel(n.color)} · „${n.text.replace(/\s+/g, ' ').slice(0, 200)}“${r ? ` · ${r.x},${r.y} ${r.w}×${r.h}` : ''}`
   }
+  const byId = new Map(notes.map((n) => [n.id, n]))
+  // Große Boards: die Ausgabe an die Harness wird gekürzt (mit Hinweis) – gespeichert bleibt immer alles
+  let listed = 0
+  const push = (s: string) => {
+    if (listed++ < READ_MAX_ITEMS) lines.push(s)
+  }
   const frames = notes.filter((n) => n.kind === 'frame')
   const inFrame = new Set<string>()
   for (const f of frames) {
-    lines.push(line(f))
+    push(line(f))
     for (const id of insideFrame(f, notes)) {
-      const c = notes.find((n) => n.id === id)!
+      const c = byId.get(id)!
       if (c.kind === 'frame') continue
       inFrame.add(id)
-      lines.push(line(c, '  '))
+      push(line(c, '  '))
     }
   }
   const rest = notes.filter((n) => n.kind !== 'frame' && n.kind !== 'connector' && !inFrame.has(n.id))
-  if (rest.length) {
-    lines.push('', 'Ohne Bereich:')
-    for (const n of rest) lines.push(line(n))
-  }
+  if (rest.length && listed < READ_MAX_ITEMS) lines.push('', 'Ohne Bereich:')
+  for (const n of rest) push(line(n))
   const conns = notes.filter((n) => n.kind === 'connector')
-  if (conns.length) {
-    lines.push('', 'Verbinder:')
-    for (const c of conns) lines.push(`- ${c.id} · ${c.from} → ${c.to}${c.text ? ` · „${c.text}“` : ''}`)
-  }
+  if (conns.length && listed < READ_MAX_ITEMS) lines.push('', 'Verbinder:')
+  for (const c of conns) push(`- ${c.id} · ${c.from} → ${c.to}${c.text ? ` · „${c.text}“` : ''}`)
+  if (listed > READ_MAX_ITEMS)
+    lines.push('', `Gekürzt: ${listed - READ_MAX_ITEMS} von ${listed} Einträgen nicht aufgeführt. Das Whiteboard selbst ist vollständig; whiteboard_edit ändert nur, was du nennst, und lässt den Rest unverändert.`)
   lines.push('', 'Ändern mit whiteboard_edit: add, update (nur genannte Felder), remove, arrange. Lage weglassen = automatisch angeordnet.')
   return lines.join('\n')
 }

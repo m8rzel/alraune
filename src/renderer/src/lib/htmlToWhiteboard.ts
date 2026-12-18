@@ -17,7 +17,8 @@ const COLORS: [RegExp, NoteColor][] = [
   [/pink|rosa|rose|red|rot/i, 'pink'],
   [/gray|grey|grau/i, 'gray']
 ]
-const MAX_CARDS = 150
+// Nur Schutz gegen absurde Seiten (keine künstliche Grenze): große Whiteboards zeichnet die Leinwand ohnehin nur im Ausschnitt
+const MAX_CARDS = 5000
 
 const clean = (s: string | null | undefined, max = 300) => (s ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 const tag = (el: Element) => el.tagName.toLowerCase()

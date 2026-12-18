@@ -67,6 +67,62 @@ export function insideFrame(frame: DesignNote, notes: DesignNote[]): string[] {
     .map((n) => n.id)
 }
 
+/**
+ * Fläche, die ein Element auf der Leinwand höchstens einnimmt: Notizzettel und Texte ohne feste Höhe wachsen mit
+ * ihrem Text, deshalb hier großzügig nach Textlänge geschätzt (lieber zu viel zeichnen als abgeschnitten).
+ */
+export function drawBounds(n: DesignNote, r: Rect | null = noteRect(n)): Rect | null {
+  if (!r || n.height !== undefined || (n.kind !== 'note' && n.kind !== 'heading')) return r
+  const charW = n.kind === 'heading' ? 24 : 10
+  const lineH = n.kind === 'heading' ? 50 : 26
+  const perLine = Math.max(4, Math.floor((r.w - (n.kind === 'note' ? 32 : 0)) / charW))
+  const lines = n.text.split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / perLine)), 0)
+  return { ...r, h: Math.max(r.h, (n.kind === 'note' ? 40 : 0) + lines * lineH) }
+}
+
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+
+/**
+ * Welche Elemente die Leinwand zeichnen muss: alles, was den sichtbaren Ausschnitt (plus Rand, Anteil der
+ * Ausschnittsgröße je Seite) berührt, dazu immer die in keep genannten (Auswahl, gezogene, bearbeitete). Verbinder
+ * erscheinen, wenn die Hülle ihrer beiden Enden den Ausschnitt berührt oder ein Ende in keep steht.
+ * rectOf liefert den aktuellen Rahmen (z. B. mit laufendem Ziehen); Standard ist noteRect.
+ */
+export function cullNotes(
+  notes: DesignNote[],
+  view: Rect,
+  opts: { margin?: number; keep?: ReadonlySet<string>; rectOf?: (n: DesignNote) => Rect | null } = {}
+): Set<string> {
+  const m = opts.margin ?? 0.5
+  const area: Rect = { x: view.x - view.w * m, y: view.y - view.h * m, w: view.w * (1 + 2 * m), h: view.h * (1 + 2 * m) }
+  const keep = opts.keep ?? new Set<string>()
+  const rectOf = opts.rectOf ?? noteRect
+  const out = new Set<string>()
+  const rects = new Map<string, Rect>()
+  for (const n of notes) {
+    if (n.kind === 'connector') continue
+    const r = drawBounds(n, rectOf(n))
+    if (!r) continue
+    rects.set(n.id, r)
+    if (keep.has(n.id) || overlaps(r, area)) out.add(n.id)
+  }
+  for (const n of notes) {
+    if (n.kind !== 'connector' || !n.from || !n.to) continue
+    const a = rects.get(n.from)
+    const b = rects.get(n.to)
+    if (!a || !b) continue
+    if (keep.has(n.id) || keep.has(n.from) || keep.has(n.to)) {
+      out.add(n.id)
+      continue
+    }
+    const x = Math.min(a.x, b.x)
+    const y = Math.min(a.y, b.y)
+    const hull = { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }
+    if (overlaps(hull, area)) out.add(n.id)
+  }
+  return out
+}
+
 export type WhiteboardLayout = 'grid' | 'columns' | 'row' | 'tree'
 
 /**

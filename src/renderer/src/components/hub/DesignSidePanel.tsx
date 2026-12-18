@@ -2,7 +2,8 @@
 // Ebenen: Leinwände → Boards → Notizen, mit Suche; Klick zoomt hin. Code: Quelltext des gewählten Boards (nur lesen).
 // Eigenschaften: Name, Größe und die Schalter fürs Abspielen des gewählten Boards. Im bearbeiteten Board zeigen
 // Eigenschaften, Code und Anpassungen das gewählte Element (der Board-Editor hängt sich dort ein).
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowUpRight, Circle, Copy, Group, Pencil, Search, Spline, Square, SquareDashed, StickyNote, Type } from 'lucide-react'
 import type { DesignBoard, DesignNote } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
@@ -88,37 +89,92 @@ export const layerName = (n: DesignNote) =>
             ? 'Verbinder'
             : 'Notiz'
 
+type LayerRow = { kind: 'note'; n: DesignNote; inGroup: boolean } | { kind: 'group'; n: DesignNote; size: number }
+/** Ab so vielen Zeilen zeichnet die Ebenenliste nur den sichtbaren Teil */
+const LAYER_VIRTUAL_FROM = 150
+const LAYER_ROW_H = 28
+
 /** Notizen, Texte, Formen und Zeichnungen einer Leinwand als Ebenen unter den Boards. */
-export function NoteLayers({ notes, query, onPick, boardsIn }: { notes: DesignNote[]; query: string; onPick: (n: DesignNote) => void; /** Boards je Gruppe (zählen mit) */ boardsIn?: (cluster: string) => number }) {
+export function NoteLayers({
+  notes,
+  query,
+  onPick,
+  boardsIn,
+  scrollRef
+}: {
+  notes: DesignNote[]
+  query: string
+  onPick: (n: DesignNote) => void
+  /** Boards je Gruppe (zählen mit) */
+  boardsIn?: (cluster: string) => number
+  /** Scrollbereich der Liste: mit ihm werden lange Listen nur im sichtbaren Teil gezeichnet */
+  scrollRef?: RefObject<HTMLDivElement | null>
+}) {
   const list = notes.filter((n) => matches(query, n.text, layerName(n)))
-  if (!list.length) return null
-  const row = (n: DesignNote, inGroup: boolean) => (
-    <button key={n.id} type="button" onClick={() => onPick(n)} className={cx('flex h-7 w-full items-center gap-1.5 rounded-md pr-1 text-left text-[12.5px] text-muted hover:bg-hover hover:text-ink', inGroup ? 'pl-7' : 'pl-4')}>
+  // Gruppen (⌘G) als eigener Eintrag mit ihren Teilen darunter, in der Reihenfolge ihres ersten Teils
+  const members = new Map<string, DesignNote[]>()
+  const sizes = new Map<string, number>()
+  for (const n of list) {
+    if (!n.cluster) continue
+    const m = members.get(n.cluster)
+    if (m) m.push(n)
+    else members.set(n.cluster, [n])
+  }
+  for (const n of notes) if (n.cluster) sizes.set(n.cluster, (sizes.get(n.cluster) ?? 0) + 1)
+  const rows: LayerRow[] = []
+  for (const n of list) {
+    if (!n.cluster) rows.push({ kind: 'note', n, inGroup: false })
+    else if (members.get(n.cluster)![0] === n) {
+      rows.push({ kind: 'group', n, size: (sizes.get(n.cluster) ?? 0) + (boardsIn?.(n.cluster) ?? 0) })
+      for (const m of members.get(n.cluster)!) rows.push({ kind: 'note', n: m, inGroup: true })
+    }
+  }
+  const virtual = !!scrollRef && rows.length >= LAYER_VIRTUAL_FROM
+  if (!rows.length) return null
+  return virtual ? <VirtualLayers rows={rows} onPick={onPick} scrollRef={scrollRef!} /> : <>{rows.map((r) => layerRow(r, onPick))}</>
+}
+
+function layerRow(r: LayerRow, onPick: (n: DesignNote) => void, style?: CSSProperties) {
+  if (r.kind === 'group')
+    return (
+      <button key={`g:${r.n.cluster}`} type="button" style={style} onClick={() => onPick(r.n)} className="flex h-7 w-full items-center gap-1.5 rounded-md pr-1 pl-4 text-left text-[12.5px] text-text2 hover:bg-hover hover:text-ink">
+        <Group size={12} className="flex-none" />
+        <span className="min-w-0 truncate">Gruppe · {r.size}</span>
+      </button>
+    )
+  const n = r.n
+  return (
+    <button key={n.id} type="button" style={style} onClick={() => onPick(n)} className={cx('flex h-7 w-full items-center gap-1.5 rounded-md pr-1 text-left text-[12.5px] text-muted hover:bg-hover hover:text-ink', r.inGroup ? 'pl-7' : 'pl-4')}>
       {LAYER_ICON[n.kind === 'shape' ? (n.shape ?? 'rect') : n.kind]}
       <span className="min-w-0 truncate">{n.text.split('\n')[0] || layerName(n)}</span>
     </button>
   )
-  // Gruppen (⌘G) als eigener Eintrag mit ihren Teilen darunter, in der Reihenfolge ihres ersten Teils
-  const seen = new Set<string>()
+}
+
+/** Lange Ebenenliste: feste Zeilenhöhe, nur die Zeilen im sichtbaren Teil des Scrollbereichs liegen im DOM. */
+function VirtualLayers({ rows, onPick, scrollRef }: { rows: LayerRow[]; onPick: (n: DesignNote) => void; scrollRef: RefObject<HTMLDivElement | null> }) {
+  const box = useRef<HTMLDivElement>(null)
+  // Abstand der Liste vom Anfang des Scrollbereichs (darüber stehen Boards und andere Leinwände)
+  const [offset, setOffset] = useState(0)
+  useLayoutEffect(() => {
+    const el = box.current
+    const sc = scrollRef.current
+    if (!el || !sc) return
+    const at = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop
+    if (Math.abs(at - offset) > 0.5) setOffset(at)
+  })
+  const v = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => LAYER_ROW_H,
+    getItemKey: (i) => (rows[i].kind === 'group' ? `g:${rows[i].n.cluster}` : rows[i].n.id),
+    scrollMargin: offset,
+    overscan: 12
+  })
   return (
-    <>
-      {list.map((n) => {
-        if (!n.cluster) return row(n, false)
-        if (seen.has(n.cluster)) return null
-        seen.add(n.cluster)
-        const members = list.filter((x) => x.cluster === n.cluster)
-        const size = notes.filter((x) => x.cluster === n.cluster).length + (boardsIn?.(n.cluster) ?? 0)
-        return (
-          <div key={`g:${n.cluster}`}>
-            <button type="button" onClick={() => onPick(n)} className="flex h-7 w-full items-center gap-1.5 rounded-md pr-1 pl-4 text-left text-[12.5px] text-text2 hover:bg-hover hover:text-ink">
-              <Group size={12} className="flex-none" />
-              <span className="min-w-0 truncate">Gruppe · {size}</span>
-            </button>
-            {members.map((m) => row(m, true))}
-          </div>
-        )
-      })}
-    </>
+    <div ref={box} className="relative w-full" style={{ height: v.getTotalSize() }}>
+      {v.getVirtualItems().map((it) => layerRow(rows[it.index], onPick, { position: 'absolute', top: 0, left: 0, transform: `translateY(${it.start - offset}px)` }))}
+    </div>
   )
 }
 
