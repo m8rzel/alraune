@@ -27,6 +27,7 @@ import { assertLocationSupported, type HarnessEvent, type HarnessRun, type Harne
 import { connectorProxyUrl, getMcpEndpoint, releaseMcpThread, reserveMcpThread } from '../mcp/endpoint'
 import { availabilityForLocation, clearHarnessLimit, getHarnessAvailability, harnessLimitedUntil, markHarnessLimited } from '../routing/availability'
 import { savedRemoteHarnesses } from '../locations/remote-harness'
+import { isOnline, offlineRunError } from '../net/online'
 import { fallbackStatusText, pickFallbackHarness } from '../routing/fallback'
 import { buildCatchUpNote, buildHandoverContext, gitChanges } from '../routing/handover'
 import { DEFAULT_ORDER } from '../routing/router'
@@ -551,6 +552,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   let result: { text: string; isError: boolean } | null = null
   let exitCode: number | null = null
   const errors: string[] = []
+  // SSH-Ziele haben ihr eigenes Netz (LAN geht oft auch ohne Internet) – dort keine Offline-Deutung
+  const offlineHere = () => location.kind !== 'ssh' && !isOnline()
   let limitHit = false
   let limitResetsAt: string | null = null
   let retryNoted = false
@@ -662,11 +665,14 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         if (e.costUsd !== undefined || e.durationMs !== undefined || e.inputTokens !== undefined || e.outputTokens !== undefined || timing)
           repo.addEvent('thread.run', { costUsd: e.costUsd, durationMs: e.durationMs, inputTokens: e.inputTokens, outputTokens: e.outputTokens, harness: t.harness, timing }, t.projectId, t.id)
         break
-      case 'error':
+      case 'error': {
         finalizeStream()
         errors.push(e.message)
-        addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: e.message })
+        // Lauf auf diesem Mac (lokal oder Docker) ohne Netz: die Ursache vorne nennen statt nur der Fehlermeldung der CLI
+        const offline = offlineHere()
+        addMsg({ projectId: t.projectId, threadId: t.id, role: 'system', kind: 'error', content: offline ? offlineRunError(HARNESS_LABELS[t.harness], e.message) : e.message, ...(offline ? { meta: { offline: true } } : {}) })
         break
+      }
       case 'limit': {
         finalizeStream()
         // Ein Limit kommt oft doppelt (Rate-Limit-Event und Fehlerergebnis): nur einmal melden und zählen
@@ -696,7 +702,13 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         // Nur Schritt-Text aktualisieren; beim ersten Versuch einmal sichtbar erklären, warum es dauert
         if (!retryNoted) {
           retryNoted = true
-          statusLine(t, `${HARNESS_LABELS[t.harness]} erreicht die API gerade nicht und versucht es erneut${e.maxRetries ? ` (bis zu ${e.maxRetries}×)` : ''}. Prüfe Netz, VPN oder Proxy – mit Stopp brichst du ab.`, { retry: true })
+          statusLine(
+            t,
+            offlineHere()
+              ? `Keine Internetverbindung – ${HARNESS_LABELS[t.harness]} versucht es erneut${e.maxRetries ? ` (bis zu ${e.maxRetries}×)` : ''}. Mit Stopp brichst du ab.`
+              : `${HARNESS_LABELS[t.harness]} erreicht die API gerade nicht und versucht es erneut${e.maxRetries ? ` (bis zu ${e.maxRetries}×)` : ''}. Prüfe Netz, VPN oder Proxy – mit Stopp brichst du ab.`,
+            { retry: true }
+          )
         }
         retrying = true
         patchThread(t.id, { stepText: `Keine Verbindung – Versuch ${e.attempt}${e.maxRetries ? ` von ${e.maxRetries}` : ''}` })

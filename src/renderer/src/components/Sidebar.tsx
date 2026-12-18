@@ -23,7 +23,8 @@ import {
   Shapes,
   SquareStack,
   BookOpen,
-  Puzzle
+  Puzzle,
+  WifiOff
 } from 'lucide-react'
 import { INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
@@ -34,6 +35,7 @@ import { ResizeHandle } from './ResizeHandle'
 import { keysOf, pinnedKey, pinnedOrder } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
+import { useOnline } from '../lib/online'
 import { InterruptedNotice } from './InterruptedNotice'
 import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from './Menu'
 import { projectMenuItems } from './projectMenu'
@@ -283,6 +285,21 @@ function AccountRow() {
   )
 }
 
+/** Hinweis ohne Netz: Harnesses erreichen ihre Anbieter nicht; Bibliothek, Docs und lokale Projekte gehen weiter. */
+function OfflineNotice() {
+  if (useOnline()) return null
+  return (
+    <div className="flex-none px-3 pt-2" role="status" data-testid="offline-notice">
+      <div className="flex items-start gap-2 rounded-[10px] border border-line bg-surface px-2.5 py-2 text-xs leading-snug text-muted">
+        <WifiOff size={14} className="mt-[1px] flex-none text-ink" />
+        <span>
+          <b className="font-medium text-ink">Offline</b> – Chats mit Harnesses brauchen Netz. Bibliothek, Docs und Dateien gehen weiter.
+        </span>
+      </div>
+    </div>
+  )
+}
+
 /** Karte „Abos heute“ wie im Entwurf: angemeldete Abos mit echtem Füllstand (nur was die CLI meldet). */
 function SubscriptionsToday() {
   const s = useStore()
@@ -440,6 +457,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
           </div>
         )}
       </div>
+      <OfflineNotice />
       <SubscriptionsToday />
       <AccountRow />
     </nav>
