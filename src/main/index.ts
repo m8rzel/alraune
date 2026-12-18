@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { UI_EVENT_CHANNEL } from '@shared/ipc'
+import { INTERNAL_NAME, PRODUCT_NAME } from '@shared/brand'
 import { handleArtifactProtocol, registerArtifactScheme } from './artifact-protocol'
 import { installAppMenu } from './app-menu'
 import { addUiSink } from './bus'
@@ -29,8 +30,20 @@ import { discardWarmRuns, hasPendingNewChat, runningCount, stopAllThreads, warmR
 import { closeAllPtys } from './threads/pty'
 import { closeAllBridgeSessions } from './hub/connector-bridge'
 
+// Sichtbar heißt die App „Konrad“ (Bundle-Name). Intern bleibt sie „leitstand“: gleicher Datenordner unter
+// Application Support und gleicher Schlüsselbund-Eintrag („leitstand Safe Storage“) wie vor der Umbenennung –
+// muss vor allem anderen passieren, sonst legt Electron Ordner und Schlüssel unter dem neuen Namen an.
+if (app.isPackaged) {
+  app.setName(INTERNAL_NAME)
+  app.setPath('userData', join(app.getPath('appData'), INTERNAL_NAME))
+}
 // Zweite Instanz für Tests/Gerätewechsel: LEITSTAND_DATA_DIR=/pfad npm run dev
 const dataDir = process.env.LEITSTAND_DATA_DIR || join(app.getPath('userData'), 'data')
+// Prüfhilfe für den Umbenennungs-Test: zeigt, welchen Namen und Datenordner die App nimmt, und endet sofort (öffnet nichts)
+if (process.env.LEITSTAND_PRINT_PATHS === '1') {
+  process.stdout.write(JSON.stringify({ name: app.getName(), userData: app.getPath('userData'), dataDir, packaged: app.isPackaged }) + '\n')
+  app.exit(0)
+}
 if (process.env.LEITSTAND_DATA_DIR) app.setPath('userData', join(process.env.LEITSTAND_DATA_DIR, 'electron'))
 
 registerArtifactScheme()
@@ -69,7 +82,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1000,
     minHeight: 640,
     show: false,
-    title: IS_TEST_INSTANCE ? 'Leitstand Test' : 'Leitstand',
+    title: IS_TEST_INSTANCE ? `${PRODUCT_NAME} Test` : PRODUCT_NAME,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 14, y: 14 },
     backgroundColor: '#FFFFFF',
@@ -105,6 +118,8 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(async () => {
+  // Ungepackt (Entwicklung, Test-Instanz) zeigt das Dock sonst das Electron-Symbol
+  if (!app.isPackaged && process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png'))
   // Test-Instanz: kein Dock-Symbol, holt die App nicht in den Vordergrund
   if (IS_TEST_INSTANCE && process.platform === 'darwin') app.setActivationPolicy('accessory')
   nativeTheme.themeSource = 'light'
@@ -130,7 +145,19 @@ app.whenReady().then(async () => {
   // Module mit Hintergrunddiensten hängen sich über startServices ein (siehe services/startup.ts)
   const { startServices } = await import('./services/startup')
   await startServices()
-  installAppMenu((w) => mainWindows.has(w))
+  installAppMenu((w) => mainWindows.has(w), () => {
+    // „Über Konrad“ auch ohne offenes Fenster: erst ein Hauptfenster zeigen (oder anlegen), dann den Dialog öffnen
+    const open = [...mainWindows].find((w) => !w.isDestroyed())
+    const win = open ?? createWindow()
+    if (open) open.show()
+    if (open && !win.webContents.isLoading()) return Promise.resolve()
+    // Warten, bis die Oberfläche lauscht; bei Ladefehler oder geschlossenem Fenster nicht ewig hängen bleiben
+    return new Promise<void>((resolve) => {
+      win.webContents.once('did-finish-load', () => setTimeout(resolve, 300))
+      win.webContents.once('did-fail-load', () => resolve())
+      win.once('closed', () => resolve())
+    })
+  })
   createWindow()
   installQuitHook()
   app.on('activate', () => {

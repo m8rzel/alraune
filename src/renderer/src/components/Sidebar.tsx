@@ -46,6 +46,8 @@ import { HarnessLogo } from './HarnessLogo'
 import { mixRecents, togglePinned, type LibraryRef } from '../lib/library'
 import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
 import { TypeIcon } from './library/types'
+import { BrandLockup } from './BrandMark'
+import { PRODUCT_NAME } from '@shared/brand'
 
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left text-[14px] text-ink transition-colors hover:bg-hover'
 const rowActive = 'bg-active hover:bg-active'
@@ -260,7 +262,7 @@ function AccountRow({ collapsed }: { collapsed?: boolean }) {
           icon: <FolderOpen size={15} />,
           onSelect: () => s.info && void invoke('ui.openFolder', s.info.dataDir).then((ok) => !ok && toast.error('Datenordner nicht gefunden'))
         },
-        { label: 'Über Leitstand', icon: <Info size={15} />, onSelect: () => s.setDialog({ kind: 'about' }) }
+        { label: `Über ${PRODUCT_NAME}`, icon: <Info size={15} />, onSelect: () => s.setDialog({ kind: 'about' }) }
       ]
     },
     { kind: 'separator' },
@@ -404,7 +406,7 @@ export function Sidebar() {
         onWidth={setWidth}
       />
       <div className="drag flex h-[48px] flex-none items-center gap-2 pr-2 pl-[84px]">
-        <span className="font-serif text-[21px] font-medium tracking-[-0.01em]">Leitstand</span>
+        <BrandLockup size={19} />
         <button aria-label="Seitenleiste ausblenden" title={withKeys('Seitenleiste ausblenden', 'toggleSidebar')} className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink" onClick={s.toggleSidebar}>
           <PanelLeft size={16} strokeWidth={1.8} />
         </button>

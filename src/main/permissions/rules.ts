@@ -946,7 +946,7 @@ export function analyzePart(part: string): PartInfo {
     if (INTERPRETER_RE.test(lname)) {
       info.interpreter = true
       info.opaque = true
-      hard(`${name} führt Code aus, den der Leitstand nicht prüfen kann`)
+      hard(`${name} führt Code aus, den Konrad nicht prüfen kann`)
       return info
     }
     if (PACKAGE_RUNNERS.has(lname)) {

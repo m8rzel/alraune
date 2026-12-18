@@ -267,7 +267,7 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
         {devices.missing && <div className="rounded-xl border border-dashed border-[#D6D3CC] p-4 text-center text-[13px] text-muted">Der Gerätewechsel ist noch nicht verfügbar.</div>}
         {devices.data && others.length === 0 && (
           <div className="rounded-xl border border-dashed border-[#D6D3CC] p-4 text-center text-[13px] leading-normal text-muted">
-            Keine anderen Geräte gefunden. Leitstand und Tailscale müssen auf dem Zielgerät laufen.
+            Keine anderen Geräte gefunden. Konrad und Tailscale müssen auf dem Zielgerät laufen.
           </div>
         )}
         <div className="flex flex-col gap-2">
@@ -290,7 +290,7 @@ export function HandoffDialog({ projectId, onClose }: { projectId: string; onClo
                 </span>
                 <span className="flex items-center gap-1.5 text-xs" style={{ color: ok ? 'var(--c-ok)' : 'var(--c-faint)' }}>
                   <span className="h-[7px] w-[7px] rounded-full" style={{ background: ok ? 'var(--c-ok)' : d.online ? 'var(--c-warn)' : 'var(--c-line3)' }} />
-                  {ok ? 'Leitstand läuft' : d.online ? 'Online, Leitstand aus' : 'Offline'}
+                  {ok ? 'Konrad läuft' : d.online ? 'Online, Konrad aus' : 'Offline'}
                 </span>
               </button>
             )

@@ -327,6 +327,7 @@ export type UiEvent =
   | { type: 'harness.updated' }
   /** ⌘W aus dem App-Menü: aktiven Inhalts-Tab schließen (sonst das Fenster). */
   | { type: 'app.closeTab' }
+  | { type: 'app.about' }
   | { type: 'devices.updated' }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }

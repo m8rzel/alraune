@@ -29,7 +29,7 @@ describe('resolveDevice', () => {
   it('eigenes Gerät, Unbekanntes und Mehrdeutiges: Fehler mit Geräteliste', () => {
     expect(resolveDevice(LIST, 'MacBook Pro von Test')).toEqual({ error: 'Das ist dieses Gerät.' })
     const none = resolveDevice(LIST, 'iMac')
-    expect('error' in none && none.error).toMatch(/nicht gefunden\. Bekannte Geräte: „Mac mini von Test“ \(Leitstand läuft\)/)
+    expect('error' in none && none.error).toMatch(/nicht gefunden\. Bekannte Geräte: „Mac mini von Test“ \(Konrad läuft\)/)
     const amb = resolveDevice(LIST, 'macbook')
     expect('error' in amb && amb.error).toMatch(/nicht eindeutig/)
   })

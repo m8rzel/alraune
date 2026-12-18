@@ -126,7 +126,7 @@ describe('App-Steuerung: Status', () => {
     expect(describeAppControl({ platform: 'linux', trusted: null })).toMatchObject({ supported: false, trusted: false, actionsBuilt: true })
     const no = describeAppControl({ platform: 'darwin', trusted: false })
     expect(no.trusted).toBe(false)
-    expect(no.missing[0]).toMatch(/Bedienungshilfen → Leitstand einschalten/)
+    expect(no.missing[0]).toMatch(/Bedienungshilfen → Konrad einschalten/)
     expect(describeAppControl({ platform: 'darwin', trusted: true })).toEqual({ supported: true, trusted: true, missing: [], actionsBuilt: true })
   })
 
@@ -286,9 +286,9 @@ describe('Harte Sperren', () => {
     const n = questions.length
     calls.length = 0
     await expect(axType(s, 'Terminal', 'rm -rf ~', { submit: true })).rejects.toThrow(BLOCKED_MESSAGE)
-    await expect(axTree(s, 'Electron')).rejects.toThrow(/Leitstand selbst/)
+    await expect(axTree(s, 'Electron')).rejects.toThrow(/Konrad selbst/)
     await expect(focusApp(s, String(SELF_PID))).rejects.toThrow(BLOCKED_MESSAGE)
-    await expect(axPress(s, 'Spielwiese', '0/0')).rejects.toThrow(/Leitstand selbst/) // Kindprozess
+    await expect(axPress(s, 'Spielwiese', '0/0')).rejects.toThrow(/Konrad selbst/) // Kindprozess
     await expect(ensureAppControlAllowed(s, 'Claude', 'lesen')).rejects.toThrow(BLOCKED_MESSAGE)
     expect(questions.length).toBe(n)
     expect(calls.map((c) => c.op)).toEqual(['list', 'list', 'list', 'list'])

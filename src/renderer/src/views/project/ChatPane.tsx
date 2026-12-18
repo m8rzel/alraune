@@ -4,6 +4,7 @@ import type { Message } from '@shared/types'
 import { Composer } from '../../components/Composer'
 import { CoordinatorFooter } from '../../components/composer/CoordinatorFooter'
 import { Spinner } from '../../components/ui'
+import { BrandMark } from '../../components/BrandMark'
 import { VirtualList, type VirtualListHandle } from '../../components/VirtualList'
 import { invoke, onUiEvent, run, useApi } from '../../lib/api'
 import { useStickToBottom } from '../../lib/stickToBottom'
@@ -130,6 +131,7 @@ export function ChatPane() {
           )}
           {(chat.data || chat.missing) && messages.length === 0 && (
             <div className="flex flex-col gap-3 animate-fade-in">
+              <BrandMark size={26} className="text-ink" />
               <div className="text-[15px] leading-[1.6]">Hi, ich freue mich darauf, mit {project.name} loszulegen. Hier sind ein paar Möglichkeiten für den Einstieg.</div>
               <div className="flex flex-wrap gap-2">
                 {chips.map((c) => (
@@ -178,7 +180,7 @@ export function ChatPane() {
           )}
           {busy && Object.keys(live).length === 0 && (
             <div className="flex items-center gap-2 text-[13px] text-muted animate-fade-in">
-              <Spinner /> Koordinator denkt nach …
+              <BrandMark size={18} className="animate-pulse text-ink" /> Koordinator denkt nach …
             </div>
           )}
         </div>

@@ -153,7 +153,7 @@ export function optionsOf(s: RegServer): CatalogOption[] {
     const unsupported = /[{}]/.test(r.url)
       ? 'Die Adresse enthält Platzhalter – bitte von Hand eintragen.'
       : kind === 'sse'
-        ? 'Leitstand verbindet sich nur per Streamable HTTP; SSE bitte über den anderen Weg.'
+        ? 'Konrad verbindet sich nur per Streamable HTTP; SSE bitte über den anderen Weg.'
         : !allowLocal && (u.protocol !== 'https:' || privateHost(host))
           ? 'Nur https-Adressen auf öffentlichen Hosts werden aus dem Katalog eingerichtet.'
           : headers.problem
@@ -195,7 +195,7 @@ export function optionsOf(s: RegServer): CatalogOption[] {
     } else if (p.registryType === 'oci') {
       command = 'docker'
       if (hint && hint !== 'docker') problem = `Startet über „${hint}“ statt docker – bitte von Hand einrichten.`
-      else if (odd(OCI_RUNTIME_OK).length) problem = `Docker-Optionen (${odd(OCI_RUNTIME_OK).join(' ')}) richtet Leitstand nicht ein – bitte von Hand prüfen.`
+      else if (odd(OCI_RUNTIME_OK).length) problem = `Docker-Optionen (${odd(OCI_RUNTIME_OK).join(' ')}) richtet Konrad nicht ein – bitte von Hand prüfen.`
       const image = ver && !p.identifier.includes(':') && !p.identifier.includes('@') ? `${p.identifier}:${ver}` : p.identifier
       // -e NAME setzt Leitstand beim Installieren nur für Variablen mit Wert (siehe dockerEnvFlags)
       args = ['run', '-i', '--rm', image, ...pkgArgs.words]
@@ -216,7 +216,7 @@ export function optionsOf(s: RegServer): CatalogOption[] {
       inputs: env.inputs,
       fromPublisher: false,
       unsupported: !command
-        ? `Pakete aus „${p.registryType}“ kann Leitstand noch nicht einrichten.`
+        ? `Pakete aus „${p.registryType}“ kann Konrad noch nicht einrichten.`
         : !stdio
           ? 'Dieses Paket startet einen eigenen HTTP-Server – bitte von Hand einrichten.'
           : missing.length

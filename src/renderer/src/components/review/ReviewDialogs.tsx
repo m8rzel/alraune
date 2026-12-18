@@ -327,7 +327,7 @@ export function PrDialog({ thread, onClose }: { thread: Thread; onClose: () => v
               </Button>
             </div>
           )}
-          {st.loginCommand && <span className="text-xs text-muted">Leitstand meldet sich nie selbst bei gh an. Führe den Befehl im Terminal aus und öffne den Dialog dann erneut.</span>}
+          {st.loginCommand && <span className="text-xs text-muted">Konrad meldet sich nie selbst bei gh an. Führe den Befehl im Terminal aus und öffne den Dialog dann erneut.</span>}
         </div>
       )}
       {st && url === null && st.available && (

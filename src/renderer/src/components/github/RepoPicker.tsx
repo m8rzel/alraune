@@ -17,7 +17,7 @@ export function GithubStatusHint() {
     <div className="flex flex-col gap-1 rounded-xl border border-line2 bg-raised px-3.5 py-3 text-[13px]">
       <b className="font-medium">{st.data.installed ? 'GitHub-CLI nicht angemeldet' : 'GitHub-CLI fehlt'}</b>
       <span className="text-text2">{st.data.hint}</span>
-      <span className="text-muted">Danach hier auf „Neu laden“ – Leitstand nutzt nur deine vorhandene Anmeldung.</span>
+      <span className="text-muted">Danach hier auf „Neu laden“ – Konrad nutzt nur deine vorhandene Anmeldung.</span>
     </div>
   )
 }

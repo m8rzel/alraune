@@ -1,4 +1,4 @@
-# Marken und Logos in Leitstand
+# Marken und Logos in Konrad
 
 ## Harness- und Anbieter-Logos
 
@@ -38,12 +38,72 @@ Neu erzeugen: beide Pakete per `npm pack` in einen Ordner holen, entpacken (als 
 
 CC0 (simple-icons) und MIT (lobe-icons) betreffen nur das Urheberrecht an den SVG-Daten; MIT verlangt bei einer Weitergabe den Lizenzhinweis von lobe-icons. **Markenrechte bleiben bei den Anbietern**
 (Anthropic, Google, OpenAI, xAI, OpenCode, Ollama, OpenRouter, GitHub, Docker, Tailscale); simple-icons weist in seinem `DISCLAIMER.md` ausdrücklich
-darauf hin; lobe-icons ebenso. Leitstand ist für den privaten Gebrauch gedacht; solange es dabei bleibt, ist das unkritisch. **Bevor die App
+darauf hin; lobe-icons ebenso. Konrad ist für den privaten Gebrauch gedacht; solange es dabei bleibt, ist das unkritisch. **Bevor die App
 weitergegeben, veröffentlicht oder verkauft wird, sind die Markenrichtlinien der jeweiligen Anbieter zu
 prüfen** – insbesondere, ob die Logos in einem fremden Produkt zur Kennzeichnung der Anbindung genutzt
 werden dürfen und welche Mindestabstände, Farben und Hinweise vorgeschrieben sind.
 
-## App-Identität
+## App-Identität: Konrad
 
-Name, Wortmarke und Symbol der App bleiben **„Leitstand“**. Layout und Bedienung orientieren sich an
-claude.ai; ein Claude- oder Anthropic-Logo wird nicht als App-Identität verwendet.
+Die App heißt **Konrad** (nach Konrad Zuse; Entscheidung vom 17.12.2026, vorher „Leitstand“). Zeichen ist
+**K1**, der Knoten aus drei Schlaufen in der Originalfassung (Design-Canvas „Namen und Logos“, Seite
+„Knoten & Blende“, Wahl vom 18.12.2026). Layout und Bedienung orientieren sich weiter an claude.ai; ein
+Claude- oder Anthropic-Logo wird nicht als App-Identität verwendet.
+
+### Zeichen K1
+
+- **Quelle:** `build/brand/konrad-k1.svg`, unverändert aus dem Canvas. Im Code: `src/shared/brand.ts`
+  (`MARK_PATHS`), gezeichnet von `BrandMark` (`src/renderer/src/components/BrandMark.tsx`).
+- **Bauplan:** viewBox 120 × 120. Ein geschlossener Faden (Strichbreite 11, runde Ecken) kreuzt sich
+  dreimal; an jeder Kreuzung liegt ein Strang oben. Der untere Strang bekommt dort eine Lücke (Breite 20,
+  stumpfe Enden), das obere Stück wird darüber neu gezeichnet – etwas länger als die Lücke
+  (`MARK_OVER_INK`), damit an den Enden keine Haarlinie bleibt.
+- **Farbe:** Nur Tinte `#111113` und Weiß, keine Akzentfarbe. In der Oberfläche läuft das Zeichen in
+  `currentColor` mit echt durchsichtigen Lücken (SVG-Maske), stimmt also in Hell und Dunkel von selbst und
+  ist zugleich die einfarbige Fassung.
+- **Schutzraum:** rundum mindestens ein Viertel der Zeichenhöhe frei (bei 20 px also 5 px). Nicht drehen,
+  nicht verzerren, keine Konturen, Schatten oder Verläufe ins Zeichen.
+- **Mindestgröße:** Zeichen ab 16 px, App-Icon ab 32 px.
+
+### Wortmarke
+
+„Konrad“ in **Inter Tight**, Schnitt 600, Laufweite −1 bei 40 px (−0,025 em), lokal eingebettet über
+`@fontsource-variable/inter-tight` (kein Laden aus dem Netz; CSS-Variable `--font-brand`). Lockup:
+Zeichen links, etwa 1,15 × Schriftgröße hoch, Abstand ein Drittel der Schriftgröße (`BrandLockup`).
+Seitenleiste, Einrichtung und Über-Dialog nutzen das Lockup; Startseite und Chat das Zeichen allein.
+
+### App-Icon
+
+`build/icon.icns` (16–1024 px, jeweils auch doppelt) aus `scripts/make-icon.cjs`
+(`npx electron scripts/make-icon.cjs`). Kachel nach macOS-Raster: 824 px Fläche auf 1024 px,
+Eckenradius 27/120, leichter Schatten.
+
+| Fassung | Fläche | Knoten | Skalierung |
+|---|---|---|---|
+| Dunkel (Standard, macOS) | `#111113` | Weiß | 0,6 um die Mitte |
+| Hell (Ablage, Doku) | Weiß | `#111113` | 0,66 |
+
+Bei 32 px wird der Knoten optisch auf 0,7, bei 16 px auf 0,82 gezogen, damit er lesbar bleibt.
+Ablagen: `build/brand/konrad-icon-dark.{svg,png}`, `konrad-icon-light.{svg,png}`, `build/icon.png`
+(1024 px, auch Dock-Symbol im Entwicklungsmodus).
+
+### Name an einer Stelle
+
+`PRODUCT_NAME` in `src/shared/brand.ts` trägt Fenstertitel, App-Menü, Über-Dialog, Seitenleiste,
+Mitteilungen und OAuth-Anmeldung; `productName` in `electron-builder.yml` den Bundle-Namen. Fließtexte
+nennen „Konrad“ ausgeschrieben (der Test `tests/brand.test.ts` hält fest, dass sichtbar nirgends mehr
+„Leitstand“ steht – eine weitere Umbenennung findet so jede Stelle).
+
+### Was intern weiter „leitstand“ heißt (bewusst)
+
+Damit kein Nutzerstand und keine erteilte Berechtigung verloren geht:
+
+- Datenordner `~/Library/Application Support/leitstand` (die gepackte App setzt Electron-Name und `userData` beim Start
+  auf `INTERNAL_NAME = 'leitstand'`, klein wie bisher `name` in package.json) und der Schlüsselbund-Eintrag
+  „leitstand Safe Storage“ – groß geschrieben entstünde ein neuer Schlüssel, gespeicherte Connector-Geheimnisse wären verloren
+- Bundle-Kennung `io.spacelane.leitstand` (Mikrofon, Spracherkennung, Bedienungshilfen hängen daran)
+- Umgebungsvariablen `LEITSTAND_*`, Projektordner `.leitstand/`, Protokolle `leitstand-artifact:` und
+  `leitstand-attachment:`, MCP-Servername `leitstand` (Werkzeuge `mcp__leitstand__*`)
+- Gerätewechsel-Protokoll (`/leitstand/…`, `x-leitstand`), Standardordner `~/Leitstand-Projekte` am Ziel
+- Diktat-Helfer `leitstand-dictation`, Paketname `leitstand`, Repo-Ordner `~/Projekte/leitstand`
+- Git-Identität der internen Prüf-Commits beim Übernehmen („Leitstand-Probe“, nie im Projekt sichtbar)

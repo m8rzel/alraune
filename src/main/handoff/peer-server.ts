@@ -120,7 +120,7 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
       if (gaps.length)
         refuse(new HttpError(
           409,
-          `Leitstand auf ${opts.deviceName} ist älter als auf ${data.sourceDevice} und kann nicht alles speichern (${gaps.slice(0, 6).join(', ')}${gaps.length > 6 ? ' …' : ''}). Bitte Leitstand hier zuerst aktualisieren.`,
+          `Konrad auf ${opts.deviceName} ist älter als auf ${data.sourceDevice} und kann nicht alles speichern (${gaps.slice(0, 6).join(', ')}${gaps.length > 6 ? ' …' : ''}). Bitte Konrad hier zuerst aktualisieren.`,
           { schemaGaps: gaps }
         ))
       // Gleiches Projekt schon angeboten (Abbruch/Wiederaufnahme): Zielpfade beibehalten.

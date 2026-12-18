@@ -41,7 +41,7 @@ function StatusCard({ meta }: { meta: AppControlActivityMeta }) {
       )}
       {!meta.trusted && meta.platform === 'darwin' && (
         <>
-          <span className="text-xs text-muted">Leitstand fragt die Berechtigung nie selbst an. Bis sie erteilt ist, lehnt die App jede Steuerung ab.</span>
+          <span className="text-xs text-muted">Konrad fragt die Berechtigung nie selbst an. Bis sie erteilt ist, lehnt die App jede Steuerung ab.</span>
           <button
             type="button"
             onClick={() => void act('appControl.openSettings')}

@@ -1,4 +1,6 @@
-# Leitstand – Architektur und Regeln für parallele Arbeit
+# Konrad – Architektur und Regeln für parallele Arbeit
+
+(Die App hieß bis Dezember 2026 „Leitstand“; Code, Repo und interne Kennungen heißen weiter so – siehe docs/MARKEN.md.)
 
 Native macOS-App (Electron 45 + electron-vite 6 + React 19 + Tailwind 4 + TypeScript 7).
 Daten in SQLite (better-sqlite3) im Hauptprozess. Plan: `docs/plan.txt`. Design: `docs/design/*.dc.html`
@@ -30,7 +32,7 @@ src/main/permissions/      Rechte je Projekt (rules.ts Abgleich, store.ts, harne
 src/main/quota/            Kontingente aus Stream-Events und CLI-Dateien (nur lesend), Ollama-Erkennung
 src/main/browser/          eingebautes Browser-Fenster, MCP-Werkzeuge browser_*, Website-Rechte, Aktivitätskarten
 src/main/accessibility/    App-Steuerung per Bedienungshilfen (MCP app_*, Rechte-Karte je App, Swift-Helfer mit JXA-Rückfall;
-                           fordert die Berechtigung nie selbst an; Leitstand selbst, Terminals und Sicherheits-Apps gesperrt)
+                           fordert die Berechtigung nie selbst an; Konrad selbst, Terminals und Sicherheits-Apps gesperrt)
 src/main/locations/        Arbeitsorte Docker und SSH (Erkennung, Ordner, Container, entfernter Start mit MCP-Tunnel)
 src/main/dictation/        Diktat über nativen Swift-Helfer (native/dictation, Spracherkennung nur auf dem Gerät),
                            ein Prozess zugleich, endet bei Stopp, Fenster zu/Neuladen, App-Ende oder nach 10 min
@@ -62,8 +64,8 @@ tests/                     vitest (läuft unter Electron-Node: `npm test`)
 - Hintergrunddienst starten: in eigener Datei `registerStarter('name', fn)` aus `services/startup.ts` aufrufen und in
   `services/starters.ts` eine `import './…'`-Zeile ergänzen (Edit, additiv).
 - **Claude-Freigaben (Entscheidung Marcel, 2026-12-16):** `permissions.allow` aus `~/.claude/settings.json` und aus
-  `.claude/settings.json`/`settings.local.json` des Projekts gelten in Leitstand-Threads bewusst weiter (dort erlaubte
-  Befehle laufen ohne Leitstand-Karte), damit Hooks, Plugins und Skills aktiv bleiben. Kein `--setting-sources` setzen;
+  `.claude/settings.json`/`settings.local.json` des Projekts gelten in Konrad-Threads bewusst weiter (dort erlaubte
+  Befehle laufen ohne Konrad-Karte), damit Hooks, Plugins und Skills aktiv bleiben. Kein `--setting-sources` setzen;
   die Rechte-Übersicht nennt die Lücke unter „nicht durchgesetzt“.
 - Live-Updates an die Oberfläche nur über `emitUi(...)` mit den `UiEvent`-Typen; die Oberfläche lädt dann per IPC nach.
 - Geheimnisse nie in Logs. Zugangsdaten von Connectors nur verschlüsselt (safeStorage) in der DB, an Harnesses nur über
@@ -75,9 +77,12 @@ tests/                     vitest (läuft unter Electron-Node: `npm test`)
 - Prüfen: `npm run typecheck` (zeigt ggf. auch Fehler anderer, die gerade arbeiten – nur eigene beheben), `npm test`,
   `npx electron-vite build`.
 - Zweite, getrennte App-Instanz: `LEITSTAND_DATA_DIR=/tmp/x LEITSTAND_DEVICE_NAME=Test npm run dev`.
-- Test-Instanz, die nicht stört: zusätzlich `LEITSTAND_TEST=1` → Fenstertitel „Leitstand Test“, Fenster ohne Aktivierung
+- Test-Instanz, die nicht stört: zusätzlich `LEITSTAND_TEST=1` → Fenstertitel „Konrad Test“, Fenster ohne Aktivierung
   (`showInactive`), unter macOS kein Dock-Symbol (`accessory`), keine System-Mitteilungen, Browser-Fenster nicht nach vorn.
   In Playwright die Fenstergröße per `setContentSize` setzen, nicht per `setViewportSize` (sonst bleibt unten ein unbemalter Streifen).
+- Prüfhilfe Umbenennung: `LEITSTAND_PRINT_PATHS=1 Konrad.app/Contents/MacOS/Konrad` gibt internen Namen, `userData` und
+  Datenordner aus und beendet sich sofort, ohne etwas zu öffnen (gepackt: `leitstand` unter Application Support, Electron-Name
+  `leitstand` – der Schlüsselbund-Eintrag „leitstand Safe Storage“ hängt daran).
 
 ## Interne Events
 
@@ -101,7 +106,7 @@ Senden: `internal.emit('thread.finished', { projectId, threadId, status, summary
   Neben-Worktree kennt, nur den eigenen `leitstand/*`-Branch löschen.
 - `gh.ts`: PR nur bei `gh auth status` ok und GitHub-Remote, nur auf Klick; pusht nur `refs/heads/<leitstand-branch>`
   (pre-push-Hooks des Repos laufen bewusst; Zeitlimit 5 Min.).
-  Leitstand meldet nie selbst bei gh an.
+  Konrad meldet nie selbst bei gh an.
 - `costs.ts`: nur gemeldete Token/Kosten aus `thread.run`-Ereignissen, sonst „unbekannt“.
 - Ereignisse in `events` (und als Statuszeile im Projekt-Chat): `thread.merged`, `thread.discarded`, `thread.pr`.
 - SSH-Projekte: dieselben Schritte laufen am Ziel über `remote-git.ts` (`GitHost`: lokal `execFile`, am Ziel
@@ -152,7 +157,7 @@ Kontingent), sonst gegen eine Fake-CLI geprüft (tests/harness-grok.test.ts).
 
 ## Artefakte unabhängig von Harness und Konto
 
-Artefakte gehören dem Projekt im Leitstand (`<dataDir>/artifacts/<projekt>/<artefakt>/v<n>/`, Tabellen `artifacts` +
+Artefakte gehören dem Projekt in Konrad (`<dataDir>/artifacts/<projekt>/<artefakt>/v<n>/`, Tabellen `artifacts` +
 `hub_artifact_*`), nicht einer Harness oder einem Anbieter-Konto. Versionen sind unveränderlich: neue Inhalte und
 Wiederherstellen legen immer eine neue Version an. Der Gerätewechsel nimmt Dateien und Tabellen mit (handoff/bundle.ts).
 

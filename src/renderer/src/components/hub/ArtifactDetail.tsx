@@ -29,7 +29,7 @@ export function continueArtifactPrompt(a: Pick<HubArtifact, 'id' | 'title' | 've
     wish.trim(),
     '',
     `Lies den aktuellen Stand mit artifact_read und speichere das Ergebnis mit artifact_update als neue Version desselben Artefakts – nicht neu anlegen.`,
-    `Hast du keine Leitstand-Werkzeuge, lege das vollständige Ergebnis als .leitstand/artifacts/${file} im Arbeitsordner ab.`
+    `Hast du keine Konrad-Werkzeuge, lege das vollständige Ergebnis als .leitstand/artifacts/${file} im Arbeitsordner ab.`
   ].join('\n')
 }
 
@@ -297,7 +297,7 @@ export function ArtifactDetail({ artifact: initial, threadTitle, onClose, onChan
               <Button size="sm" variant="primary" disabled={busy || !wish.trim() || artifact.kind === 'link'} onClick={() => void continueWith()}>
                 <Wand2 size={13} /> {harnessId ? `Mit ${HARNESS_LABELS[harnessId]} weiterbearbeiten` : 'Weiterbearbeiten'}
               </Button>
-              {artifact.kind === 'link' && <div className="text-xs text-muted">Links haben keinen Inhalt im Leitstand.</div>}
+              {artifact.kind === 'link' && <div className="text-xs text-muted">Links haben keinen Inhalt in Konrad.</div>}
             </div>
           )}
 

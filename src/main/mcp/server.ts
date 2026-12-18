@@ -384,7 +384,7 @@ export async function startAppMcpServer(): Promise<RunningMcpServer> {
   if (running) return running
   running = await startMcpServer()
   setMcpEndpointResolver(running.endpoint)
-  console.log(`[mcp] Leitstand-MCP-Server läuft auf 127.0.0.1:${running.port}`)
+  console.log(`[mcp] Konrad-MCP-Server läuft auf 127.0.0.1:${running.port}`)
   return running
 }
 

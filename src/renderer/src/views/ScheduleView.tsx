@@ -183,7 +183,7 @@ export function ScheduleList({ projectId = 'all', q = '', createSignal = 0 }: { 
       {list.loading && !list.data && <Spinner />}
       {list.data && all.length === 0 && (
         <Empty title="Noch nichts geplant" icon={<CalendarClock size={18} />}>
-          Wiederkehrende Aufträge, z. B. jeden Morgen einen Statusbericht oder freitags ein Abhängigkeits-Update. Verpasste Läufe holt Leitstand beim nächsten Start einmal nach.
+          Wiederkehrende Aufträge, z. B. jeden Morgen einen Statusbericht oder freitags ein Abhängigkeits-Update. Verpasste Läufe holt Konrad beim nächsten Start einmal nach.
         </Empty>
       )}
       {list.data && all.length > 0 && tasks.length === 0 && <Empty title="Keine geplanten Aufgaben gefunden">Suche oder Projektfilter ändern.</Empty>}

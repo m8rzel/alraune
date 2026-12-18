@@ -84,7 +84,7 @@ export function buildHandoverContext(input: HandoverInput, opts: HandoverOptions
 export function buildCatchUpNote(from: HarnessId, messages: HandoverInput['messages'], max = 8): string {
   const texts = messages.filter((m) => (m.kind === 'text' || m.kind === 'error') && m.content.trim()).slice(-max)
   if (!texts.length) return ''
-  return `[Leitstand: Inzwischen hat ${HARNESS_LABELS[from]} in diesem Thread gearbeitet. Kurzfassung:]\n${texts.map((m) => `${who(m)}: ${clip(m.content, 500)}`).join('\n')}\n[Ende der Kurzfassung]`
+  return `[Konrad: Inzwischen hat ${HARNESS_LABELS[from]} in diesem Thread gearbeitet. Kurzfassung:]\n${texts.map((m) => `${who(m)}: ${clip(m.content, 500)}`).join('\n')}\n[Ende der Kurzfassung]`
 }
 
 function git(cwd: string, args: string[]): Promise<string | null> {

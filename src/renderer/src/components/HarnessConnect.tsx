@@ -116,8 +116,8 @@ function HarnessLoginDialog({ id, info, onClose }: { id: HarnessId; info: Harnes
           hint.data && <HarnessLoginCard hint={{ ...hint.data, optional: false }} />
         )}
         <span className="text-xs leading-normal text-muted">
-          „Terminal öffnen“ startet Terminal.app und legt den Befehl in die Zwischenablage – einfügen, Enter, im Browser bestätigen. Leitstand führt den Login nicht selbst aus und speichert keine Zugangsdaten.
-          {opened && !loggedIn ? ' Sobald der Login fertig ist, erkennt Leitstand das von allein.' : ''}
+          „Terminal öffnen“ startet Terminal.app und legt den Befehl in die Zwischenablage – einfügen, Enter, im Browser bestätigen. Konrad führt den Login nicht selbst aus und speichert keine Zugangsdaten.
+          {opened && !loggedIn ? ' Sobald der Login fertig ist, erkennt Konrad das von allein.' : ''}
         </span>
       </div>
     </Modal>

@@ -114,12 +114,12 @@ function Install({ entry, onBack, onInstalled }: { entry: CatalogEntry; onBack: 
       <div className="flex flex-col gap-1.5 rounded-[10px] border border-line2 bg-raised p-3">
         <span className="flex items-center gap-1.5 text-xs font-medium text-text2">
           {opt.kind === 'remote' ? <Globe size={13} /> : <Package size={13} />}
-          {opt.kind === 'remote' ? 'Leitstand verbindet sich mit' : 'Leitstand startet beim Prüfen und in Threads'}
+          {opt.kind === 'remote' ? 'Konrad verbindet sich mit' : 'Konrad startet beim Prüfen und in Threads'}
         </span>
         <code className="block break-all font-mono text-[12px] text-ink">{commandLine(opt, values)}</code>
         <span className="text-[11px] leading-normal text-muted">
           {opt.kind === 'remote'
-            ? 'Zugangsdaten und Anmeldung bleiben in Leitstand; Threads erreichen den Server über Leitstand.'
+            ? 'Zugangsdaten und Anmeldung bleiben in Konrad; Threads erreichen den Server über Konrad.'
             : `Lädt Code aus ${opt.registryType === 'npm' ? 'npm' : opt.registryType === 'pypi' ? 'PyPI' : opt.registryType === 'oci' ? 'der Container-Registry' : 'der Paketquelle'}${opt.version ? ` in Version ${opt.version}` : ''} – erst beim Prüfen oder wenn ein Thread den Connector nutzt, nicht jetzt.`}
         </span>
       </div>

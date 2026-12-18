@@ -1,10 +1,11 @@
 // App-Menü wie das Electron-Standardmenü, aber ⌘W schließt zuerst den aktiven Inhalts-Tab (die Oberfläche entscheidet
 // und schließt das Fenster nur, wenn nichts zu schließen ist). Als Menü-Kürzel greift ⌘W auch, wenn ein iframe den Fokus hat.
-import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
+import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
+import { PRODUCT_NAME } from '@shared/brand'
 import { emitUi } from './bus'
 
 /** Hauptfenster: nur dort entscheidet die Oberfläche; andere Fenster (z. B. eingebauter Browser) schließen sich direkt. */
-export function installAppMenu(isMainWindow: (w: BrowserWindow) => boolean): void {
+export function installAppMenu(isMainWindow: (w: BrowserWindow) => boolean, showMainWindow: () => Promise<void>): void {
   const file: MenuItemConstructorOptions = {
     label: 'Ablage',
     submenu: [
@@ -19,7 +20,25 @@ export function installAppMenu(isMainWindow: (w: BrowserWindow) => boolean): voi
     ]
   }
   const template: MenuItemConstructorOptions[] = [
-    ...(process.platform === 'darwin' ? [{ label: app.name, role: 'appMenu' as const }] : []),
+    // Eigenes App-Menü statt role 'appMenu': das nähme app.name, und der bleibt intern „leitstand“.
+    ...(process.platform === 'darwin'
+      ? [
+          {
+            label: PRODUCT_NAME,
+            submenu: [
+              { label: `Über ${PRODUCT_NAME}`, click: () => void showMainWindow().then(() => emitUi({ type: 'app.about' })) },
+              { type: 'separator' as const },
+              { label: 'Dienste', role: 'services' as const },
+              { type: 'separator' as const },
+              { label: `${PRODUCT_NAME} ausblenden`, role: 'hide' as const },
+              { label: 'Andere ausblenden', role: 'hideOthers' as const },
+              { label: 'Alle einblenden', role: 'unhide' as const },
+              { type: 'separator' as const },
+              { label: `${PRODUCT_NAME} beenden`, role: 'quit' as const }
+            ]
+          }
+        ]
+      : []),
     file,
     { role: 'editMenu' },
     { role: 'viewMenu' },

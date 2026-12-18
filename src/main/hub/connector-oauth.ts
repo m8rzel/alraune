@@ -3,6 +3,7 @@
 // Die eigentliche Logik steckt in auth() aus @modelcontextprotocol/sdk; hier nur der Speicher (safeStorage über
 // connectors.ts), die Loopback-Rückleitung und das Auffrischen vor Ablauf. Die Anmeldung macht der Nutzer im Browser.
 // Token/Client-Daten nie loggen, nie an die Oberfläche geben.
+import { PRODUCT_NAME } from '@shared/brand'
 import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -91,7 +92,7 @@ class ConnectorOAuthProvider implements OAuthClientProvider {
 
   get clientMetadata(): OAuthClientMetadata {
     return {
-      client_name: 'Leitstand',
+      client_name: PRODUCT_NAME,
       redirect_uris: this.redirect ? [this.redirect] : [],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
@@ -195,7 +196,7 @@ async function startLoopback(
     if (u.searchParams.get('state') !== expectedState || (!err && !code)) {
       rejected++
       res.writeHead(400, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(page('Ungültige Rückleitung', 'Diese Antwort gehört nicht zur laufenden Anmeldung. Leitstand wartet weiter.'))
+      res.end(page('Ungültige Rückleitung', 'Diese Antwort gehört nicht zur laufenden Anmeldung. Konrad wartet weiter.'))
       return
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
@@ -205,7 +206,7 @@ async function startLoopback(
       reject(new Error(`Anmeldung abgelehnt: ${err.slice(0, 80)}`))
       return
     }
-    res.end(page('Anmeldung abgeschlossen', 'Leitstand ist jetzt angemeldet. Du kannst dieses Fenster schließen.'))
+    res.end(page('Anmeldung abgeschlossen', 'Konrad ist jetzt angemeldet. Du kannst dieses Fenster schließen.'))
     resolve({ code: code!, state: u.searchParams.get('state') })
   })
   await new Promise<void>((res, rej) => {

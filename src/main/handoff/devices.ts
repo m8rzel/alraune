@@ -12,7 +12,7 @@ const norm = (s: string) =>
     .trim()
 
 function describe(d: Device): string {
-  const state = !d.online ? 'offline' : d.leitstandRunning ? 'Leitstand läuft' : 'online, Leitstand aus'
+  const state = !d.online ? 'offline' : d.leitstandRunning ? 'Konrad läuft' : 'online, Konrad aus'
   return `„${d.name}“ (${state})`
 }
 

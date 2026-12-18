@@ -91,7 +91,7 @@ function ImportClaudeDialog({ onClose, onDone }: { onClose: () => void; onDone: 
       }
     >
       <div className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto">
-        <p className="m-0 mb-1 text-xs text-muted">Gelesen aus ~/.claude/plugins – Claude Code bleibt unverändert. Leitstand kopiert die Ordner in die eigene Bibliothek.</p>
+        <p className="m-0 mb-1 text-xs text-muted">Gelesen aus ~/.claude/plugins – Claude Code bleibt unverändert. Konrad kopiert die Ordner in die eigene Bibliothek.</p>
         {(markets.loading || plugins.loading) && !markets.data && <Spinner />}
         {m.length > 0 && <h3 className="m-0 mt-2 text-[13px] font-medium text-muted">Marktplätze</h3>}
         {m.map((c) =>
@@ -245,7 +245,7 @@ export function PluginsView() {
     void act('hub.plugins.setOffHarnesses', p.id, [...off]).then(list.reload)
   }
   const remove = async (p: Plugin) => {
-    if (!(await confirmDialog(`Plugin „${p.name}“ entfernen? Der Ordner wandert in „plugins-entfernt“ im Leitstand-Datenordner.`, { title: 'Plugin entfernen', confirmLabel: 'Entfernen', danger: true }))) return
+    if (!(await confirmDialog(`Plugin „${p.name}“ entfernen? Der Ordner wandert in „plugins-entfernt“ im Konrad-Datenordner.`, { title: 'Plugin entfernen', confirmLabel: 'Entfernen', danger: true }))) return
     await act('hub.plugins.uninstall', p.id)
     list.reload()
   }

@@ -244,7 +244,7 @@ function readCodex(ctx: ImportContext): RawServer[] {
       headers.Authorization = { ...v, raw: `Bearer $${def.bearer_token_env_var}`, value: v.value === null ? null : `Bearer ${v.value}` }
     }
     if (def.cwd) warnings.push('Eigener Arbeitsordner (cwd) wird nicht übernommen')
-    if (def.enabled_tools || def.disabled_tools || def.tools) warnings.push('Werkzeug-Auswahl/-Freigaben der Quelle werden nicht übernommen (Rechte je Projekt im Leitstand)')
+    if (def.enabled_tools || def.disabled_tools || def.tools) warnings.push('Werkzeug-Auswahl/-Freigaben der Quelle werden nicht übernommen (Rechte je Projekt in Konrad)')
     out.push({
       source: 'codex',
       origin,
@@ -279,7 +279,7 @@ function readGrok(ctx: ImportContext): RawServer[] {
       }
       if (def.bearer_token_file) warnings.push('bearer_token_file (Token aus Datei) wird nicht übernommen')
       if (def.cwd) warnings.push('Eigener Arbeitsordner (cwd) wird nicht übernommen')
-      if (def.tool_timeouts || def.tools) warnings.push('Werkzeug-Einstellungen der Quelle werden nicht übernommen (Rechte je Projekt im Leitstand)')
+      if (def.tool_timeouts || def.tools) warnings.push('Werkzeug-Einstellungen der Quelle werden nicht übernommen (Rechte je Projekt in Konrad)')
       out.push({
         source: 'grok',
         origin,

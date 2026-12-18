@@ -26,7 +26,7 @@ export function writeGrokMcpPlugin(input: Pick<HarnessRunInput, 'mcp' | 'locatio
   const root = mkdtempSync(join(base, 'leitstand-grok-'))
   const dir = join(root, MCP_SERVER_NAME)
   mkdirSync(join(dir, '.claude-plugin'), { recursive: true, mode: 0o700 })
-  writeFileSync(join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: MCP_SERVER_NAME, version: '1.0.0', description: 'Leitstand-Werkzeuge' }))
+  writeFileSync(join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: MCP_SERVER_NAME, version: '1.0.0', description: 'Konrad-Werkzeuge' }))
   const mcp = { mcpServers: { [MCP_SERVER_NAME]: { type: 'http', url: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` } } } }
   writeFileSync(join(dir, '.mcp.json'), JSON.stringify(mcp), { mode: 0o600 })
   return dir

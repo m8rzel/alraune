@@ -141,7 +141,7 @@ function ConnectorDialog({ initial, onClose, onSaved }: { initial: Connector | n
         </div>
         {web ? (
           <>
-            <Field label="URL" hint={transport === 'sse' ? 'Leitstand verbindet sich selbst und reicht den Server an jede Harness weiter.' : undefined}>
+            <Field label="URL" hint={transport === 'sse' ? 'Konrad verbindet sich selbst und reicht den Server an jede Harness weiter.' : undefined}>
               <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={transport === 'sse' ? 'https://mcp.example.com/sse' : 'https://mcp.example.com/mcp'} />
             </Field>
             {transport === 'http' && (

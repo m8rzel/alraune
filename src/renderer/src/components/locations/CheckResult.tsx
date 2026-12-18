@@ -43,7 +43,7 @@ export function CheckResult({ check }: { check: LocationCheck }) {
       <span className="selectable font-mono text-xs text-muted">{check.folderPath}</span>
       {check.detail && <span className="leading-normal text-[#A33A31]">{check.detail}</span>}
       {check.reachable && check.clis.length > 0 && !check.harnesses && (
-        <span className="text-xs leading-normal text-muted">Angemeldet sein müssen die CLIs am Ort selbst – der Leitstand kopiert keine Logins.</span>
+        <span className="text-xs leading-normal text-muted">Angemeldet sein müssen die CLIs am Ort selbst – Konrad kopiert keine Logins.</span>
       )}
     </div>
   )
@@ -66,7 +66,7 @@ export function RemoteHarnessList({ list }: { list: RemoteHarnessStatus[] }) {
           </div>
         )
       })}
-      <span className="text-xs leading-normal text-muted">Anmelden musst du dich am Ziel selbst – der Leitstand löst dort keinen Login aus.</span>
+      <span className="text-xs leading-normal text-muted">Anmelden musst du dich am Ziel selbst – Konrad löst dort keinen Login aus.</span>
     </div>
   )
 }

@@ -56,7 +56,7 @@ export async function performHandoff(deps: HandoffDeps, projectId: string, targe
   const remoteProtocol = Number(hello.protocol ?? hello.version ?? 0)
   if (!(remoteProtocol >= HANDOFF_PROTOCOL))
     throw new Error(
-      `Leitstand auf ${target.name} ist zu alt für diesen Gerätewechsel (Protokoll v${remoteProtocol || '?'}, hier v${HANDOFF_PROTOCOL}). Bitte Leitstand dort zuerst aktualisieren – hier bleibt alles unverändert.`
+      `Konrad auf ${target.name} ist zu alt für diesen Gerätewechsel (Protokoll v${remoteProtocol || '?'}, hier v${HANDOFF_PROTOCOL}). Bitte Konrad dort zuerst aktualisieren – hier bleibt alles unverändert.`
     )
 
   // Vorab: Hat das Ziel das Projekt aktiv und neuer? (Das Ziel prüft beim Angebot noch einmal.)
@@ -116,6 +116,6 @@ export function explainNetworkError(raw: unknown, targetName: string): Error {
   if (err.name === 'TimeoutError') return new Error(`${targetName} antwortet nicht mehr (Zeitüberschreitung). Hier läuft alles weiter; ein neuer Versuch setzt die Übertragung fort.`)
   if (!(err instanceof TypeError) || err.message !== 'fetch failed') return err
   const code = (err.cause as { code?: string } | undefined)?.code
-  const what = code === 'ECONNREFUSED' ? 'Leitstand dort ist nicht (mehr) erreichbar' : code ? `Verbindung abgebrochen (${code})` : 'Verbindung abgebrochen'
+  const what = code === 'ECONNREFUSED' ? 'Konrad dort ist nicht (mehr) erreichbar' : code ? `Verbindung abgebrochen (${code})` : 'Verbindung abgebrochen'
   return new Error(`Übertragung zu ${targetName} unterbrochen: ${what}. Hier läuft alles weiter; ein neuer Versuch setzt die Übertragung fort.`)
 }

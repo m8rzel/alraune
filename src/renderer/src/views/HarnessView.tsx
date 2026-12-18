@@ -44,7 +44,7 @@ function HarnessRow({ h, first }: { h: HarnessInfo; first: boolean }) {
         </span>
         {h.models.length > 0 && <span className="truncate text-xs text-faint">Modelle: {h.models.slice(0, 4).join(', ')}</span>}
         {h.id === 'grok' && (
-          <span className="text-xs text-[#B45309]">Noch nicht im echten Lauf geprüft – wird nur gewählt, wenn du Grok ausdrücklich nimmst. An SSH- und Docker-Orten ohne Leitstand-Werkzeuge.</span>
+          <span className="text-xs text-[#B45309]">Noch nicht im echten Lauf geprüft – wird nur gewählt, wenn du Grok ausdrücklich nimmst. An SSH- und Docker-Orten ohne Konrad-Werkzeuge.</span>
         )}
       </div>
       <span className="flex-none rounded-full px-[9px] py-[3px] text-xs font-medium" style={{ background: chip.bg, color: chip.fg }}>
@@ -256,8 +256,8 @@ export function HarnessView() {
                 Neu suchen
               </button>
             </div>
-            {devices.missing && <Empty title="Geräte sind noch nicht verfügbar">Leitstand findet andere Geräte über Tailscale, sobald der Dienst läuft.</Empty>}
-            {devices.data && devices.data.length === 0 && <Empty title="Keine Geräte gefunden">Ist Tailscale verbunden? Dann tauchen hier alle Geräte mit Leitstand auf.</Empty>}
+            {devices.missing && <Empty title="Geräte sind noch nicht verfügbar">Konrad findet andere Geräte über Tailscale, sobald der Dienst läuft.</Empty>}
+            {devices.data && devices.data.length === 0 && <Empty title="Keine Geräte gefunden">Ist Tailscale verbunden? Dann tauchen hier alle Geräte mit Konrad auf.</Empty>}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2.5">
               {devices.data?.map((d) => {
                 const color = d.isSelf || (d.online && d.leitstandRunning) ? '#2E7D57' : d.online ? '#D97706' : '#C9C7C1'
@@ -266,7 +266,7 @@ export function HarnessView() {
                     <span className="flex items-center gap-2 text-[14px] font-medium">
                       <span className="h-[7px] w-[7px] rounded-full" style={{ background: color }} />
                       {d.name}
-                      <span className="ml-auto text-xs font-normal text-muted">{d.isSelf ? 'dieses Gerät' : d.online ? (d.leitstandRunning ? 'Leitstand läuft' : 'online') : 'offline'}</span>
+                      <span className="ml-auto text-xs font-normal text-muted">{d.isSelf ? 'dieses Gerät' : d.online ? (d.leitstandRunning ? 'Konrad läuft' : 'online') : 'offline'}</span>
                     </span>
                     <span className="flex flex-wrap gap-1.5 text-xs">
                       {[d.hostname, d.tailscaleIp, d.os].filter(Boolean).map((x) => (

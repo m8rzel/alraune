@@ -13,6 +13,8 @@ import { ShortcutList } from './ShortcutList'
 import { Button, Field, inputCls, Modal, ProjectIcon, Spinner, textareaCls } from './ui'
 import { ProjectConnectors, ProjectGithub } from './project/ProjectIntegrations'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from './HarnessModelEffortFields'
+import { BrandLockup } from './BrandMark'
+import { PRODUCT_NAME } from '@shared/brand'
 
 function useProject(id: string): Project | undefined {
   return useStore().projects.find((p) => p.id === id)
@@ -92,7 +94,7 @@ export function DeleteProjectDialog({ projectId, onClose }: { projectId: string;
     >
       <div className="flex flex-col gap-2 pt-1 text-[14px] leading-normal text-text2">
         <span>
-          <b className="font-medium text-ink">„{p.name}“</b> wird mit Projekt-Chat, Threads, Entscheidungen, Memory und Routing-Regeln aus Leitstand entfernt. Das lässt sich nicht rückgängig machen.
+          <b className="font-medium text-ink">„{p.name}“</b> wird mit Projekt-Chat, Threads, Entscheidungen, Memory und Routing-Regeln aus Konrad entfernt. Das lässt sich nicht rückgängig machen.
         </span>
         <span className="text-[13px] text-muted">
           Der Arbeitsordner <span className="font-mono text-[12px]">{p.path.replace(/^\/Users\/[^/]+/, '~')}</span> bleibt auf der Platte unverändert. Lieber nur ausblenden? Dann „Archivieren“.
@@ -302,7 +304,7 @@ export function DevicesDialog({ onClose }: { onClose: () => void }) {
     <Modal title="Geräte" onClose={onClose} width={520}>
       <div className="flex flex-col gap-2 pt-1">
         <div className="flex items-center text-[13px] text-muted">
-          Geräte im Tailnet, auf denen Leitstand laufen kann.
+          Geräte im Tailnet, auf denen Konrad laufen kann.
           <button
             className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-xs hover:bg-hover hover:text-ink"
             disabled={refreshing}
@@ -337,7 +339,7 @@ export function DevicesDialog({ onClose }: { onClose: () => void }) {
             </span>
             <span className={cx('flex items-center gap-1.5 text-xs', d.online ? 'text-ok' : 'text-muted')}>
               <span className={cx('h-[7px] w-[7px] rounded-full', d.online ? 'bg-[#2E7D57]' : 'bg-faint')} />
-              {d.isSelf ? 'Verbunden' : d.online ? (d.leitstandRunning ? 'Leitstand läuft' : 'Online') : 'Offline'}
+              {d.isSelf ? 'Verbunden' : d.online ? (d.leitstandRunning ? 'Konrad läuft' : 'Online') : 'Offline'}
             </span>
           </div>
         ))}
@@ -360,9 +362,9 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const s = useStore()
   return (
-    <Modal title="Über Leitstand" onClose={onClose} width={420}>
+    <Modal title={`Über ${PRODUCT_NAME}`} onClose={onClose} width={420}>
       <div className="flex flex-col gap-2 pt-1 pb-1 text-[14px] text-text2">
-        <span className="font-serif text-[26px] text-ink">Leitstand</span>
+        <BrandLockup size={28} className="mb-1 text-ink" />
         <span>Orchestrator für Claude Code, Codex, Gemini CLI, OpenCode und Grok Build mit Projekt-Chat.</span>
         <span className="text-[13px] text-muted">
           Version {s.info?.version ?? '–'} · {s.info?.platform ?? ''} · Gerät {s.info?.deviceName ?? '–'}

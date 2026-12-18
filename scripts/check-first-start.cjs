@@ -7,13 +7,14 @@
 //   LEITSTAND_CHECK_SEND=1 …  zusätzlich ein Chat ohne Projekt mit Claude haiku (ein kurzer Lauf aufs Abo):
 //                             eigener Ordner, Antwort, Eintrag unter „Chats“, keine Projekt-Karte
 //
-// Playwright: PLAYWRIGHT_MODULE=/pfad/zu/node_modules/playwright (Leitstand bringt es nicht selbst mit).
+// Playwright: PLAYWRIGHT_MODULE=/pfad/zu/node_modules/playwright (Konrad bringt es nicht selbst mit).
 const { mkdtempSync, rmSync, existsSync } = require('node:fs')
 const { tmpdir, homedir } = require('node:os')
 const { join, resolve } = require('node:path')
 
 const { _electron } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
-const APP = resolve(__dirname, '../dist/mac-arm64/Leitstand.app/Contents/MacOS/Leitstand')
+// LEITSTAND_APP=/pfad/Konrad.app prüft einen Bau in einem anderen dist-Ordner
+const APP = process.env.LEITSTAND_APP ? join(resolve(process.env.LEITSTAND_APP), 'Contents/MacOS/Konrad') : resolve(__dirname, '../dist/mac-arm64/Konrad.app/Contents/MacOS/Konrad')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const problems = []
 const check = (ok, text) => {
@@ -24,7 +25,7 @@ const check = (ok, text) => {
 ;(async () => {
   if (!existsSync(APP)) throw new Error(`Gepackte App fehlt: ${APP} – erst npm run dist:dir`)
   const data = mkdtempSync(join(tmpdir(), 'leitstand-first-start-'))
-  const real = join(homedir(), 'Library', 'Application Support', 'Leitstand')
+  const real = join(homedir(), 'Library', 'Application Support', 'leitstand')
   const realBefore = existsSync(real)
   const app = await _electron.launch({
     executablePath: APP,

@@ -88,7 +88,7 @@ export async function prStatus(threadId: string): Promise<GhStatus> {
     throw err
   }
   const summary = lastThreadText(threadId, wd.project.id)
-  base.body = `${summary.slice(0, 4000)}${summary ? '\n\n' : ''}---\nErstellt mit Leitstand (Thread ${wd.thread.id}, Branch ${wd.branch}).`
+  base.body = `${summary.slice(0, 4000)}${summary ? '\n\n' : ''}---\nErstellt mit Konrad (Thread ${wd.thread.id}, Branch ${wd.branch}).`
   const bin = ghBinary()
   base.ghInstalled = !!bin
   const remote = await githubRemote(wd.repoTop)

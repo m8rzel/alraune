@@ -130,7 +130,7 @@ export async function commitWorktreeChanges(wd: ThreadWorkdir): Promise<boolean>
   if (!status.length) return false
   await gitOutAt(h, wd.root, ['add', '-A', '--', '.'])
   // Hilfs-Commit ohne Hooks: im Worktree fehlen oft node_modules (husky/lint-staged), Auto-Fix-Hooks würden den Stand nach der Vorschau ändern
-  const r = await h.run(wd.root, ['commit', '-q', '--no-verify', '-m', `Leitstand: offene Änderungen aus Thread „${wd.thread.title}“`])
+  const r = await h.run(wd.root, ['commit', '-q', '--no-verify', '-m', `Konrad: offene Änderungen aus Thread „${wd.thread.title}“`])
   if (!r.ok) throw new Error(`Offene Änderungen im Worktree ließen sich nicht committen: ${r.err.split('\n').slice(0, 3).join(' ')}`)
   return true
 }
@@ -148,7 +148,7 @@ export async function mergeThread(threadId: string, mode: MergeMode, message?: s
   if (!p.preview.ok || !p.tree || !p.projectHead || !p.source) return { ok: false, commit: null, conflicts: p.preview.conflicts, message: p.preview.blocker ?? 'Übernehmen nicht möglich' }
 
   const title = wd.thread.title
-  const msg = (message?.trim() || (mode === 'squash' ? title : `Thread „${title}“ übernehmen (${wd.branch})`)) + `\n\nLeitstand-Thread ${wd.thread.id}, Branch ${wd.branch}`
+  const msg = (message?.trim() || (mode === 'squash' ? title : `Thread „${title}“ übernehmen (${wd.branch})`)) + `\n\nKonrad-Thread ${wd.thread.id}, Branch ${wd.branch}`
   const parents = mode === 'merge' ? ['-p', p.projectHead, '-p', p.source] : ['-p', p.projectHead]
   const commit = await gitOutAt(wd.host, wd.repoTop, ['commit-tree', p.tree, ...parents, '-m', msg])
   // Nur vorspulen: scheitert ohne Änderung, falls der Projektordner sich inzwischen bewegt hat

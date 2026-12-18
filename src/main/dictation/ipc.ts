@@ -16,7 +16,7 @@ export function dictationHelperPath(): string {
 
 function availability(): DictationAvailability {
   if (process.platform !== 'darwin') return { available: false, reason: 'Diktat gibt es nur unter macOS.' }
-  if (!existsSync(dictationHelperPath())) return { available: false, reason: app.isPackaged ? 'Diktat-Helfer fehlt in dieser Installation – bitte Leitstand neu installieren.' : 'Diktat-Helfer fehlt (npm run build:native).' }
+  if (!existsSync(dictationHelperPath())) return { available: false, reason: app.isPackaged ? 'Diktat-Helfer fehlt in dieser Installation – bitte Konrad neu installieren.' : 'Diktat-Helfer fehlt (npm run build:native).' }
   return { available: true }
 }
 

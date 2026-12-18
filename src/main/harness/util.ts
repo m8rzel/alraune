@@ -152,7 +152,7 @@ export function summarizeToolUse(name: string, input: unknown): string {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, any>
   const file = (i.file_path ?? i.path ?? i.filePath ?? i.absolute_path ?? i.notebook_path) as string | undefined
   const n = name.toLowerCase()
-  if (name.startsWith('mcp__leitstand__')) return `Leitstand: ${name.slice('mcp__leitstand__'.length)}`
+  if (name.startsWith('mcp__leitstand__')) return `Konrad: ${name.slice('mcp__leitstand__'.length)}`
   if (name.startsWith('mcp__')) return `MCP: ${name.slice(5).replace('__', ' → ')}`
   if (n === 'bash' || n === 'shell' || n === 'run_shell_command' || n === 'command_execution') {
     const cmd = Array.isArray(i.command) ? i.command.join(' ') : String(i.command ?? i.cmd ?? '')

@@ -104,7 +104,7 @@ export function ImportDialog({
             <input className={inputCls} placeholder="https://chatgpt.com/canvas/…" value={url} onChange={(e) => setUrl(e.target.value)} />
           </Field>
         ) : (
-          <Field label={mode === 'html' ? 'HTML-Datei' : 'Datei'} hint="Höchstens 50 MB. Wird in den Leitstand kopiert.">
+          <Field label={mode === 'html' ? 'HTML-Datei' : 'Datei'} hint="Höchstens 50 MB. Wird in Konrad kopiert.">
             <div className="flex items-center gap-2">
               <Button size="sm" onClick={() => void pick()}>
                 <FileUp size={13} /> Wählen …

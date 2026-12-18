@@ -101,7 +101,7 @@ export function HarnessLoginCard({ hint, compact = false, className }: { hint: H
         {hint.optional ? ' Lokale Modelle über Ollama gehen auch ohne.' : ''}
       </span>
       <CommandLine command={hint.command} />
-      {!compact && <span className="text-xs text-muted">Leitstand meldet dich nie selbst an. Sobald der Login fertig ist, erkennt die App das von allein.</span>}
+      {!compact && <span className="text-xs text-muted">Konrad meldet dich nie selbst an. Sobald der Login fertig ist, erkennt die App das von allein.</span>}
     </div>
   )
 }

@@ -213,7 +213,7 @@ export async function requestPermission(
   }
   if (check.verdict === 'deny') {
     repo.addEvent('permission.auto', { toolName, verdict: 'deny', reason: check.reason, what: what.slice(0, 300) }, scope.projectId, scope.threadId)
-    return { behavior: 'deny', message: `${check.reason}. (Projekt-Rechte im Leitstand)` }
+    return { behavior: 'deny', message: `${check.reason}. (Projekt-Rechte in Konrad)` }
   }
   // Nur exakt gleiche Anfragen teilen sich eine Karte (gleicher Thread, gleiches Werkzeug, gleicher Input) – sonst gäbe
   // ein „Erlauben“ einen Befehl frei, den der Nutzer nie gesehen hat (z. B. „git push --force“ hinter „git push“).

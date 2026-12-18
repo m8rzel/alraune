@@ -7,6 +7,7 @@ import { onDecisionCreated } from '../services/decisions'
 import { registerStarter } from '../services/startup'
 import { onThreadAttention } from './events'
 import { fireDueReminders } from './reminders'
+import { PRODUCT_NAME } from '@shared/brand'
 
 function focusApp(): void {
   const w = BrowserWindow.getAllWindows()[0]
@@ -32,7 +33,7 @@ registerStarter('notify', () => {
     const repo = getRepo()
     const t = d.threadId ? repo.getThread(d.threadId) : null
     const p = repo.getProject(d.projectId)
-    const title = t ? `${t.title} braucht dich` : `${p?.name ?? 'Leitstand'}: Entscheidung offen`
+    const title = t ? `${t.title} braucht dich` : `${p?.name ?? PRODUCT_NAME}: Entscheidung offen`
     notify(title, d.question)
   })
   onThreadAttention((a) => {

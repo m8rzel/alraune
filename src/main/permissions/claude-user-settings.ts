@@ -44,13 +44,13 @@ const list = (xs: string[]) => (xs.length > 4 ? `${xs.slice(0, 4).join(', ')} �
 export function claudeUserSettingsHints(s: ClaudeUserPermissions | null, level: PermissionLevel): string[] {
   if (!s) return []
   const out: string[] = []
-  if (s.deny.length) out.push(`Deine ~/.claude/settings.json sperrt ${list(s.deny)} – Claude Code lehnt das ab, auch wenn der Leitstand es erlaubt`)
+  if (s.deny.length) out.push(`Deine ~/.claude/settings.json sperrt ${list(s.deny)} – Claude Code lehnt das ab, auch wenn Konrad es erlaubt`)
   if (s.ask.length && level !== 'ask')
     out.push(
       level === 'free'
         ? `Deine ~/.claude/settings.json fragt bei ${list(s.ask)} – in der Stufe „Frei“ entscheidet Claude Code selbst (bypassPermissions)`
-        : `Deine ~/.claude/settings.json fragt bei ${list(s.ask)} – diese Anfragen landen beim Leitstand und werden nach der Stufe entschieden`
+        : `Deine ~/.claude/settings.json fragt bei ${list(s.ask)} – diese Anfragen landen bei Konrad und werden nach der Stufe entschieden`
     )
-  if (level === 'free' && s.bypassDisabled) out.push('Deine ~/.claude/settings.json verbietet bypassPermissions – Claude Code läuft dann mit Rückfrage über den Leitstand')
+  if (level === 'free' && s.bypassDisabled) out.push('Deine ~/.claude/settings.json verbietet bypassPermissions – Claude Code läuft dann mit Rückfrage über Konrad')
   return out
 }

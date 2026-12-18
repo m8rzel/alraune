@@ -14,6 +14,7 @@ import { ProjectIcon } from '../components/ui'
 import { Select } from '../components/controls'
 import type { ConnectorPick } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { BrandMark } from '../components/BrandMark'
 
 function greeting(): string {
   const h = new Date().getHours()
@@ -111,12 +112,7 @@ export function HomeView() {
       <div className="drag h-[48px] flex-none" />
       <div className="flex flex-1 flex-col items-center justify-center gap-[22px] px-6 pt-4 pb-16">
         <h1 className="m-0 flex items-center gap-3.5 font-serif text-[40px] font-normal tracking-[-0.01em]">
-          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#C96A4A" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
-            <circle cx="12" cy="12" r="2.6" fill="#C96A4A" />
-            <ellipse cx="12" cy="12" rx="10" ry="4.2" />
-            <ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)" />
-            <ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(120 12 12)" />
-          </svg>
+          <BrandMark size={38} className="text-ink" />
           {greeting()}
           {firstName ? `, ${firstName}` : ''}
         </h1>

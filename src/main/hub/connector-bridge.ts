@@ -127,7 +127,7 @@ async function openSession(target: BridgeTarget): Promise<Session> {
       return
     }
     // Anfragen des Servers (Sampling, Rückfragen …) kann die Brücke nicht an die Harness weitergeben
-    if (isRequest(m)) void transport.send(rpcError(m.id, -32601, 'Über Leitstand nicht verfügbar') as JSONRPCMessage).catch(() => undefined)
+    if (isRequest(m)) void transport.send(rpcError(m.id, -32601, 'Über Konrad nicht verfügbar') as JSONRPCMessage).catch(() => undefined)
     // Benachrichtigungen des Servers (Fortschritt, geänderte Listen) gehen verloren – Antworten kommen trotzdem an
   }
   transport.onclose = () => {
@@ -241,7 +241,7 @@ export function closeThreadBridgeSessions(connectorId: string, threadId: string)
 
 /** Alle Sitzungen beenden (App-Ende). */
 export function closeAllBridgeSessions(): void {
-  for (const s of [...sessions.values()]) closeSession(s, 'Leitstand wird beendet')
+  for (const s of [...sessions.values()]) closeSession(s, 'Konrad wird beendet')
 }
 
 /** Laufende Sitzungen (für Tests und die Anzeige). */

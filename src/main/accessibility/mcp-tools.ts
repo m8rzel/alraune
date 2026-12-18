@@ -38,7 +38,7 @@ export function registerAppControlMcpTools(server: McpServer, scope: AppControlT
     MCP_TOOL_NAMES.appList,
     {
       description:
-        'Listet die laufenden Mac-Apps mit Fenstern (Name, Bundle-ID, PID). Braucht die Bedienungshilfen-Berechtigung von Leitstand; fehlt sie, kommt eine klare Ablehnung – dann nicht weiter versuchen.',
+        'Listet die laufenden Mac-Apps mit Fenstern (Name, Bundle-ID, PID). Braucht die Bedienungshilfen-Berechtigung von Konrad; fehlt sie, kommt eine klare Ablehnung – dann nicht weiter versuchen.',
       inputSchema: {}
     },
     async () => run(async () => text(formatApps(await listApps(s))))
@@ -47,7 +47,7 @@ export function registerAppControlMcpTools(server: McpServer, scope: AppControlT
   server.registerTool(
     MCP_TOOL_NAMES.appFocus,
     {
-      description: 'Holt eine laufende App nach vorn. Vor der ersten Nutzung einer App fragt Leitstand den Nutzer (der Aufruf wartet). Startet keine Apps.',
+      description: 'Holt eine laufende App nach vorn. Vor der ersten Nutzung einer App fragt Konrad den Nutzer (der Aufruf wartet). Startet keine Apps.',
       inputSchema: { app }
     },
     async ({ app: a }, extra) => run(async () => text(await focusApp(s, a, extra.signal)))

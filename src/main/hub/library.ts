@@ -529,7 +529,7 @@ export interface ArtifactText {
 export function readArtifactText(artifactId: string, version?: number): ArtifactText {
   const a = requireArtifact(artifactId)
   const v = getVersion(artifactId, version ?? a.version)
-  if (v.kind === 'link') throw new Error('Ein Link hat keinen Inhalt im Leitstand')
+  if (v.kind === 'link') throw new Error('Ein Link hat keinen Inhalt in Konrad')
   if (designDirOf(v.kind, v.path)) throw new Error(`„${a.title}“ ist ein Design mit mehreren Boards – mit design_read lesen`)
   const file = join(artifactsRoot(), v.path)
   if (!file.startsWith(artifactsRoot()) || !existsSync(file)) throw new Error('Die Dateien dieser Version fehlen')

@@ -1,8 +1,10 @@
 # Paketierung als macOS-App (lokaler Gebrauch).
 # Signierung, Notarisierung und Auto-Update sind vorbereitet, aber aus:
 # dafür braucht es Marcels Apple-Developer-Konto (siehe docs/PAKETIERUNG.md).
+# Sichtbarer Name „Konrad“; Bundle-Kennung bleibt, damit erteilte macOS-Rechte (Mikrofon, Spracherkennung,
+# Bedienungshilfen) weiter gelten. Datenordner und Schlüsselbund hält src/main/index.ts beim alten Namen.
 appId: io.spacelane.leitstand
-productName: Leitstand
+productName: Konrad
 directories:
   output: dist
   buildResources: build
@@ -12,7 +14,7 @@ files:
 asarUnpack:
   - "**/node_modules/better-sqlite3/**"
   - "**/node_modules/node-pty/**"
-# Diktat-Helfer (Swift, npm run build:native): liegt im Bundle, damit macOS die Mikrofon-/Spracherkennungs-Erlaubnis Leitstand zuordnet.
+# Diktat-Helfer (Swift, npm run build:native): liegt im Bundle, damit macOS die Mikrofon-/Spracherkennungs-Erlaubnis der App zuordnet.
 extraResources:
   - from: build/native/leitstand-dictation
     to: bin/leitstand-dictation
@@ -20,6 +22,8 @@ extraResources:
 npmRebuild: false
 mac:
   category: public.app-category.developer-tools
+  # Aus dem Zeichen K1 erzeugt: npx electron scripts/make-icon.cjs (build/brand/)
+  icon: build/icon.icns
   target:
     - target: dir
       arch: [arm64]
@@ -31,9 +35,9 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    NSAppleEventsUsageDescription: Leitstand steuert auf deinen Wunsch andere Apps (Bedienungshilfen).
-    NSMicrophoneUsageDescription: Leitstand nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.
-    NSSpeechRecognitionUsageDescription: Leitstand wandelt dein Diktat mit der Spracherkennung von macOS in Text um.
+    NSAppleEventsUsageDescription: Konrad steuert auf deinen Wunsch andere Apps (Bedienungshilfen).
+    NSMicrophoneUsageDescription: Konrad nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.
+    NSSpeechRecognitionUsageDescription: Konrad wandelt dein Diktat mit der Spracherkennung von macOS in Text um.
   notarize: false
 # Auto-Update: Ziel vorbereitet, solange kein Feed existiert, wird nichts veröffentlicht.
 publish: null

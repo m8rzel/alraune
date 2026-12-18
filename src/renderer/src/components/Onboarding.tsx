@@ -16,6 +16,7 @@ import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLogin
 import { GlobalPermissionsPanel } from './phase2/GlobalPermissions'
 import { HarnessLogo, HarnessStateDot, harnessName, harnessState, harnessStateLabel } from './HarnessLogo'
 import { Button, inputCls, Spinner } from './ui'
+import { BrandLockup } from './BrandMark'
 
 const STEPS = ['Willkommen', 'Harnesses', 'Rechte', 'Erstes Projekt', 'Fertig'] as const
 
@@ -96,9 +97,10 @@ function Welcome({ onNext }: { onNext: () => void }) {
   const first = (account.data?.fullName ?? '').split(' ')[0]
   return (
     <section className="flex flex-col gap-4">
+      <BrandLockup size={24} className="text-ink" />
       <h1 className="m-0 font-serif text-[36px] leading-tight font-normal tracking-[-0.01em]">Willkommen{first ? `, ${first}` : ''}</h1>
       <p className="m-0 text-[15px] leading-relaxed text-text2">
-        Leitstand führt deine Projekte mit einem Koordinator und verteilt die Arbeit auf deine KI-Abos: Claude Code, Codex, Gemini CLI, OpenCode und Grok Build – jeweils mit deinem eigenen Login.
+        Konrad führt deine Projekte mit einem Koordinator und verteilt die Arbeit auf deine KI-Abos: Claude Code, Codex, Gemini CLI, OpenCode und Grok Build – jeweils mit deinem eigenen Login.
       </p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[14px] text-text2">
         <li>1. Wir schauen, welche Harnesses installiert und angemeldet sind.</li>
@@ -135,7 +137,7 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
     <section className="flex flex-col gap-4">
       <h1 className="m-0 font-serif text-[30px] font-normal">Deine Harnesses</h1>
       <p className="m-0 text-[14px] leading-relaxed text-text2">
-        Leitstand nutzt die Kommandozeilen-Werkzeuge, die schon auf diesem Mac liegen. Angemeldet wird immer in deinem eigenen Terminal – Leitstand meldet dich nie selbst an.
+        Konrad nutzt die Kommandozeilen-Werkzeuge, die schon auf diesem Mac liegen. Angemeldet wird immer in deinem eigenen Terminal – Konrad meldet dich nie selbst an.
       </p>
       {list.loading && !list.data && (
         <div className="flex justify-center py-6">

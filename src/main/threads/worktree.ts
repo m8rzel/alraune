@@ -111,7 +111,7 @@ async function excludeLeitstandDir(wtRoot: string): Promise<void> {
     const cur = existsSync(file) ? readFileSync(file, 'utf8') : ''
     if (cur.split('\n').some((l) => l.trim() === '.leitstand/')) return
     mkdirSync(join(common.out, 'info'), { recursive: true })
-    appendFileSync(file, `${cur && !cur.endsWith('\n') ? '\n' : ''}# Leitstand: Ablage der Threads\n.leitstand/\n`)
+    appendFileSync(file, `${cur && !cur.endsWith('\n') ? '\n' : ''}# Konrad: Ablage der Threads\n.leitstand/\n`)
   } catch {
     // nicht schlimm: dann zeigt git status die Ablage als neue Dateien
   }

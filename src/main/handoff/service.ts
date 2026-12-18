@@ -48,7 +48,7 @@ export async function startHandoff(projectId: string, deviceId: string): Promise
   await fetchHello(baseUrl, { timeoutMs: 4000 }).catch(async () => {
     // Geräteliste sofort auffrischen, sonst zeigt die Auswahl bis zum nächsten Takt noch „Leitstand läuft“
     await refreshDeviceList().catch(() => undefined)
-    throw new Error(`Auf ${device.name} läuft Leitstand nicht (oder Port ${peerPort()} ist nicht erreichbar)`)
+    throw new Error(`Auf ${device.name} läuft Konrad nicht (oder Port ${peerPort()} ist nicht erreichbar)`)
   })
   active.add(projectId)
   try {
@@ -95,7 +95,7 @@ export async function reclaimProject(projectId: string): Promise<void> {
   const asked = statuses.get(projectId)
   setTimeout(() => {
     if (statuses.get(projectId) !== asked) return
-    setStatus({ projectId, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: `${device.name} hat die Rückholung nicht begonnen – dort Leitstand öffnen und den Wechsel von dort aus prüfen.` }, 'receive')
+    setStatus({ projectId, phase: 'failed', percent: 0, targetDevice: getCtx().deviceName, detail: `${device.name} hat die Rückholung nicht begonnen – dort Konrad öffnen und den Wechsel von dort aus prüfen.` }, 'receive')
   }, RETURN_START_TIMEOUT_MS).unref?.()
 }
 

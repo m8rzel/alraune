@@ -1054,7 +1054,7 @@ function DeleteDialog({ item, onClose, onDone }: { item: LibraryEntry; onClose: 
     >
       <p className="m-0 text-[13px] leading-normal text-text2">
         Entfernt den Eintrag aus der Bibliothek samt Versionen und Kommentaren
-        {item.docId || item.kind === 'link' ? '.' : ' und die Kopie im Leitstand-Datenordner.'} Dateien in deinem Projektordner bleiben unberührt. Das lässt sich nicht rückgängig machen.
+        {item.docId || item.kind === 'link' ? '.' : ' und die Kopie im Konrad-Datenordner.'} Dateien in deinem Projektordner bleiben unberührt. Das lässt sich nicht rückgängig machen.
       </p>
     </Modal>
   )
