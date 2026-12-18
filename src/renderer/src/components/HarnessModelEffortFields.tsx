@@ -52,7 +52,9 @@ export function HarnessModelEffortFields({
               options={[{ value: '', label: 'Standard der CLI' }, ...models.map((m) => ({ value: m, label: m, icon: modelBrand(m) ? <BrandSvg id={modelBrand(m)!} size={13} /> : undefined }))]}
             />
           </div>
-          <input aria-label="Anderes Modell" className={cx(inputCls, 'w-[170px] font-mono text-xs')} placeholder="oder Modell eintragen" value={models.includes(value.model) ? '' : value.model} onChange={(e) => onChange({ ...value, model: e.target.value })} />
+          <div className="w-[170px] flex-none">
+            <input aria-label="Anderes Modell" className={cx(inputCls, 'font-mono text-xs')} placeholder="eigenes Modell" value={models.includes(value.model) ? '' : value.model} onChange={(e) => onChange({ ...value, model: e.target.value })} />
+          </div>
         </div>
       )}
       {h &&

@@ -137,7 +137,9 @@ function AddMarketplaceDialog({ onClose, onDone }: { onClose: () => void; onDone
   )
 }
 
-function Discover({ markets, onInstalled }: { markets: MarketplaceView[]; onInstalled: () => void }) {
+const OFFICIAL_MARKETPLACE = 'anthropics/claude-plugins-official'
+
+function Discover({ markets, onInstalled, onMarketAdded }: { markets: MarketplaceView[]; onInstalled: () => void; onMarketAdded: () => void }) {
   const [market, setMarket] = useState(markets[0]?.name ?? '')
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
@@ -146,7 +148,28 @@ function Discover({ markets, onInstalled }: { markets: MarketplaceView[]; onInst
     const s = q.trim().toLowerCase()
     return (cat.data ?? []).filter((e) => !s || `${e.name} ${e.description} ${e.category ?? ''}`.toLowerCase().includes(s))
   }, [cat.data, q])
-  if (!markets.length) return <Empty title="Noch kein Marktplatz">Übernimm die Marktplätze aus Claude Code oder füge einen hinzu.</Empty>
+  if (!markets.length)
+    return (
+      <Empty title="Noch kein Marktplatz">
+        <span className="flex flex-col items-center gap-3">
+          Übernimm die Marktplätze aus Claude Code oder starte mit dem offiziellen von Anthropic.
+          <Button
+            size="sm"
+            disabled={busy !== null}
+            onClick={async () => {
+              setBusy(OFFICIAL_MARKETPLACE)
+              const r = await act('hub.marketplaces.add', OFFICIAL_MARKETPLACE)
+              // Bei Erfolg bleibt der Knopf gesperrt, bis die neu geladene Liste diese Ansicht ersetzt
+              if (!r) return setBusy(null)
+              toast.success(`„${r.name}“ hinzugefügt · ${r.plugins} Plugins`)
+              onMarketAdded()
+            }}
+          >
+            {busy ? <Spinner /> : <Store size={14} />} Offiziellen Marktplatz hinzufügen
+          </Button>
+        </span>
+      </Empty>
+    )
   const install = async (name: string) => {
     setBusy(name)
     const r = await act('hub.plugins.install', market, name)
@@ -339,7 +362,7 @@ export function PluginsView() {
             </>
           )}
 
-          {tab === 'discover' && <Discover key={markets.data?.map((m) => m.name).join()} markets={markets.data ?? []} onInstalled={list.reload} />}
+          {tab === 'discover' && <Discover key={markets.data?.map((m) => m.name).join()} markets={markets.data ?? []} onInstalled={list.reload} onMarketAdded={markets.reload} />}
 
           {tab === 'marketplaces' && (
             <div className="-mt-2 flex flex-col">

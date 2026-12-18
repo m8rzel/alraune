@@ -14,7 +14,7 @@ import { toast } from '../lib/toast'
 import { useBinaryPicker } from './HarnessConnect'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from './HarnessLoginCard'
 import { GlobalPermissionsPanel } from './phase2/GlobalPermissions'
-import { HARNESS_STATE_LABEL, HarnessLogo, HarnessStateDot, harnessName, harnessState } from './HarnessLogo'
+import { HarnessLogo, HarnessStateDot, harnessName, harnessState, harnessStateLabel } from './HarnessLogo'
 import { Button, inputCls, Spinner } from './ui'
 
 const STEPS = ['Willkommen', 'Harnesses', 'Rechte', 'Erstes Projekt', 'Fertig'] as const
@@ -65,7 +65,7 @@ function Onboarding({ onFinish }: { onFinish: () => void }) {
         <div className="mx-auto flex w-full max-w-[620px] flex-col gap-6 px-8 pt-[6vh] pb-12">
           <ol className="flex items-center gap-2 text-xs text-muted" aria-label="Schritte">
             {STEPS.map((label, i) => (
-              <li key={label} className="flex items-center gap-2">
+              <li key={label} className="flex items-center gap-2 whitespace-nowrap">
                 <span
                   className={cx(
                     'flex h-5 w-5 items-center justify-center rounded-full border text-[11px] font-medium',
@@ -157,7 +157,7 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
                 </span>
                 <span className="flex items-center gap-1.5 text-xs text-text2">
                   <HarnessStateDot state={state} />
-                  {HARNESS_STATE_LABEL[state]}
+                  {harnessStateLabel(h, state)}
                 </span>
               </div>
               {hint && h.status === 'not_logged_in' && <HarnessLoginCard hint={hint} compact />}
@@ -188,7 +188,7 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
         <Button onClick={() => void refresh()} disabled={busy}>
           <RefreshCw size={14} className={cx(busy && 'animate-spin')} /> Neu prüfen
         </Button>
-        <Button variant="primary" className="ml-auto" onClick={onNext}>
+        <Button variant="primary" className="ml-auto" onClick={onNext} data-autofocus>
           Weiter <ArrowRight size={14} />
         </Button>
       </div>

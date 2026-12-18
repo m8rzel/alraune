@@ -2,6 +2,7 @@
 // Symbole aus den Icon-Paketen (siehe lib/brand-icons.ts und docs/MARKEN.md); ohne Symbol: Initialen-Kachel.
 import type React from 'react'
 import { useId } from 'react'
+import { Sparkles } from 'lucide-react'
 import type { HarnessQuota } from '@shared/api/phase2'
 import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
@@ -112,6 +113,11 @@ export const HARNESS_STATE_LABEL: Record<HarnessState, string> = {
   unknown: 'Status unbekannt'
 }
 
+/** „Angemeldet“ nur, wenn die CLI einen Login meldet; ohne Login-Pflicht (z. B. OpenCode mit lokalen Modellen) heißt es „Bereit“. */
+export function harnessStateLabel(info: HarnessInfo | undefined, state: HarnessState): string {
+  return state === 'connected' && info?.loggedIn === null ? 'Bereit' : HARNESS_STATE_LABEL[state]
+}
+
 const STATE_DOT: Record<HarnessState, string> = {
   connected: 'bg-[#2E7D57]',
   limited: 'bg-[#D97706]',
@@ -152,7 +158,7 @@ export function HarnessIdentity({
         {(showState || sub) && (
           <span className="flex items-center gap-1.5 truncate text-xs text-muted">
             {showState && info && <HarnessStateDot state={state} />}
-            {showState && info ? HARNESS_STATE_LABEL[state] : null}
+            {showState && info ? harnessStateLabel(info, state) : null}
             {sub ? (showState && info ? ' · ' : '') + sub : null}
           </span>
         )}
@@ -208,7 +214,9 @@ export function HarnessChoice({
         chip(
           '',
           <>
-            <span className="flex h-5 w-5 items-center justify-center rounded-[5px] border border-line bg-raised text-[10px] font-semibold text-muted">A</span>
+            <span className="flex h-5 w-5 items-center justify-center rounded-[5px] border border-line bg-raised text-muted">
+              <Sparkles size={11} strokeWidth={2} />
+            </span>
             {autoLabel}
           </>,
           false
@@ -228,7 +236,7 @@ export function HarnessChoice({
             {info && st !== 'connected' && <HarnessStateDot state={st} />}
           </>,
           unavailable && !allowUnavailable,
-          info ? [HARNESS_STATE_LABEL[st], pick.hint ?? pick.warning].filter(Boolean).join(' – ') : undefined
+          info ? [harnessStateLabel(info, st), pick.hint ?? pick.warning].filter(Boolean).join(' – ') : undefined
         )
       })}
     </div>

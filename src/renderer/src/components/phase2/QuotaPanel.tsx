@@ -45,10 +45,12 @@ function QuotaRow({ q, first }: { q: HarnessQuota; first: boolean }) {
         {q.windows.length ? (
           q.windows.map((w) => (
             <span key={w.label} className="flex items-center gap-2">
-              <span className="w-[86px] flex-none text-muted">{w.label}</span>
+              <span className="w-[86px] flex-none truncate text-muted" title={w.label}>
+                {w.label}
+              </span>
               {w.usedPercent !== null ? <Bar pct={w.usedPercent} /> : null}
-              <span className="text-[#33322F]">{w.usedPercent !== null ? `${w.usedPercent} % genutzt` : 'Füllstand unbekannt'}</span>
-              {w.resetsAt && <span className="truncate text-faint">· zurück {fmtDate(w.resetsAt)}</span>}
+              <span className="flex-none whitespace-nowrap text-ink2">{w.usedPercent !== null ? `${w.usedPercent} % genutzt` : 'Füllstand unbekannt'}</span>
+              {w.resetsAt && <span className="min-w-0 truncate text-faint" title={`zurück ${fmtDate(w.resetsAt)}`}>· zurück {fmtDate(w.resetsAt)}</span>}
             </span>
           ))
         ) : (

@@ -10,7 +10,7 @@ import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { harnessPickability } from '@shared/harness-pick'
 import { cx } from '../../lib/format'
 import { HarnessLoginCard, useLoginHints, useLoginRecheck } from '../HarnessLoginCard'
-import { BrandSvg, HARNESS_STATE_LABEL, HarnessLogo, HarnessStateDot, harnessState, modelBrand } from '../HarnessLogo'
+import { BrandSvg, HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, modelBrand } from '../HarnessLogo'
 import { Popover } from '../Menu'
 
 export interface HarnessPickerProps {
@@ -168,7 +168,7 @@ function PickerBody(p: HarnessPickerProps & { close: () => void }) {
                 ) : (
                   <>
                     {hi && <HarnessStateDot state={st} />}
-                    {hi ? HARNESS_STATE_LABEL[st] : 'Status unbekannt'}
+                    {hi ? harnessStateLabel(hi, st) : 'Status unbekannt'}
                     {hi?.plan && st === 'connected' ? ` · ${hi.plan}` : ''}
                   </>
                 )}

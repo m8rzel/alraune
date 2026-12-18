@@ -7,7 +7,7 @@ import type { HarnessId, HarnessInfo } from '@shared/types'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
 import { harnessPickability } from '@shared/harness-pick'
 import { cx } from '../../lib/format'
-import { BrandSvg, HARNESS_STATE_LABEL, HarnessLogo, HarnessStateDot, harnessState, modelBrand } from '../HarnessLogo'
+import { BrandSvg, HarnessLogo, HarnessStateDot, harnessState, harnessStateLabel, modelBrand } from '../HarnessLogo'
 import { Popover } from '../Menu'
 
 export type HomeTarget = 'coordinator' | 'auto' | HarnessId
@@ -77,7 +77,7 @@ export function HomeTargetPicker(p: {
         <ChevronDown size={13} className="flex-none text-muted" />
       </button>
       {open && btn.current && (
-        <Popover anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={() => setOpen(false)} placement="top-end" ignoreRefs={[btn]} label="Ziel der Nachricht" className="w-[330px] p-1.5">
+        <Popover anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={() => setOpen(false)} placement="top-end" ignoreRefs={[btn]} label="Ziel der Nachricht" className="w-[360px] p-1.5">
           <div className="flex flex-col">
             {p.withCoordinator &&
               row(
@@ -85,7 +85,7 @@ export function HomeTargetPicker(p: {
                 p.target === 'coordinator',
                 <Sparkles size={20} className="mx-px flex-none text-accent" />,
                 'Koordinator des Projekts',
-                p.coordinatorHarness ? `Plant und verteilt Aufgaben · läuft mit ${HARNESS_LABELS[p.coordinatorHarness]}` : 'Plant und verteilt Aufgaben an Threads',
+                p.coordinatorHarness ? `Verteilt Aufgaben · läuft mit ${HARNESS_LABELS[p.coordinatorHarness]}` : 'Plant und verteilt Aufgaben an Threads',
                 () => {
                   p.onTarget('coordinator')
                   setOpen(false)
@@ -114,7 +114,7 @@ export function HomeTargetPicker(p: {
                 HARNESS_LABELS[id],
                 <>
                   {hi && <HarnessStateDot state={st} />}
-                  {hi ? HARNESS_STATE_LABEL[st] : 'Status unbekannt'}
+                  {hi ? harnessStateLabel(hi, st) : 'Status unbekannt'}
                   {hi?.plan && st === 'connected' ? ` · ${hi.plan}` : ''}
                 </>,
                 () => {

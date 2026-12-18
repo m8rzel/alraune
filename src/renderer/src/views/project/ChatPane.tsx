@@ -109,7 +109,8 @@ export function ChatPane() {
 
   const locked = !!project.lockedByDevice
   const chips: { label: string; onClick: () => void }[] = [
-    { label: 'Letzte Arbeit wieder aufnehmen', onClick: () => void send('Wo stehen wir? Fass den letzten Stand zusammen und schlag die nächsten Schritte vor.') },
+    // Vorschläge erscheinen nur im leeren Projekt-Chat: dort gibt es noch keine „letzte Arbeit“, aber einen Ordner zum Kennenlernen
+    { label: 'Projekt kennenlernen', onClick: () => void send('Schau dir den Arbeitsordner an: Worum geht es, wie ist er aufgebaut, was steht offen? Schlag danach die nächsten Schritte vor.') },
     { label: 'Plan erstellen', onClick: () => void send('Erstell einen Plan für dieses Projekt: Ziel, Meilensteine und erste Threads.') },
     { label: 'Abos und Harnesses verbinden', onClick: () => s.go('harness') }
   ]

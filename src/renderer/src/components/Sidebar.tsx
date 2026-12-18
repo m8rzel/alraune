@@ -419,7 +419,7 @@ export function Sidebar() {
           active={s.view === 'library'}
           onClick={() => s.go('library')}
           extra={
-            <span className="ml-auto hidden group-hover:flex" onClick={(e) => e.stopPropagation()}>
+            <span className="-my-1 ml-auto hidden group-hover:flex" onClick={(e) => e.stopPropagation()}>
               <MenuButton label="Neu aus einer Vorlage" items={libItems} width={280} className="flex h-6 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
                 <FilePlus2 size={14} />
               </MenuButton>

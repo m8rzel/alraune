@@ -35,10 +35,12 @@ function EntryEditor({ label, keyPlaceholder, entries, onChange }: { label: stri
   const update = (i: number, patch: Partial<EntryDraft>) => onChange(entries.map((e, j) => (j === i ? { ...e, ...patch } : e)))
   return (
     <div className="flex flex-col gap-1.5 text-[13px]">
-      <span className="font-medium text-[#33322F]">{label}</span>
+      <span className="font-medium text-ink2">{label}</span>
       {entries.map((e, i) => (
         <div key={i} className="flex gap-2">
-          <input aria-label="Name" className={cx(inputCls, 'w-[40%]')} placeholder={keyPlaceholder} value={e.key} onChange={(ev) => update(i, { key: ev.target.value })} />
+          <div className="w-[40%] flex-none">
+            <input aria-label="Name" className={inputCls} placeholder={keyPlaceholder} value={e.key} onChange={(ev) => update(i, { key: ev.target.value })} />
+          </div>
           <input
             aria-label="Wert"
             type="password"

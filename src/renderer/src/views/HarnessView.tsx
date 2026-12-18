@@ -5,7 +5,7 @@ import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { HarnessConnectMenu } from '../components/HarnessConnect'
 import { HarnessLoginCards } from '../components/HarnessLoginCard'
-import { HarnessLogo } from '../components/HarnessLogo'
+import { HarnessLogo, harnessStateLabel } from '../components/HarnessLogo'
 import { RuleDialog } from '../components/RuleDialog'
 import { QuotaPanel } from '../components/phase2/QuotaPanel'
 import { Button, Empty, HarnessTile, IconButton, Pill, Spinner, Switch } from '../components/ui'
@@ -48,7 +48,7 @@ function HarnessRow({ h, first }: { h: HarnessInfo; first: boolean }) {
         )}
       </div>
       <span className="flex-none rounded-full px-[9px] py-[3px] text-xs font-medium" style={{ background: chip.bg, color: chip.fg }}>
-        {chip.label}
+        {h.status === 'connected' ? harnessStateLabel(h, 'connected') : chip.label}
       </span>
     </div>
   )
