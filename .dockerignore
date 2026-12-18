@@ -1,0 +1,16 @@
+# Build-Kontext für server/Dockerfile (Repo-Wurzel): nur server/ und packages/protocol werden gebraucht
+**/node_modules
+**/dist
+**/out
+.wt
+.git
+.claude
+build
+docs
+src
+tests
+*.db
+*.db-*
+.env
+.env.*
+server/data

@@ -1,0 +1,131 @@
+// Konfiguration ausschließlich aus Umgebungsvariablen.
+import { randomBytes } from 'node:crypto'
+import { isIP } from 'node:net'
+
+export type MailMode = 'log' | 'smtp' | 'off'
+
+export interface Config {
+  host: string
+  port: number
+  name: string
+  hosted: boolean
+  /** postgres://… – sonst SQLite */
+  databaseUrl: string | null
+  sqlitePath: string
+  /** Server-Pepper für Anmeldecode-Hashes */
+  pepper: string
+  pepperIsRandom: boolean
+  mailMode: MailMode
+  /** MAIL_MODE war nicht ausdrücklich gesetzt (Standard je nach NODE_ENV gewählt) */
+  mailModeDefaulted: boolean
+  smtpUrl: string | null
+  mailFrom: string
+  /** erlaubte Anmelde-Adressen: `name@domain` oder `@domain`; leer = alle */
+  allowedEmails: string[]
+  /** Speicher-Obergrenze je Konto in Byte (Summe der Log-Größen in eigenen Bereichen); 0 = unbegrenzt */
+  quotaBytes: number
+  /** Obergrenze je undurchsichtigem Feld (body, meta, wrappedKey, sealedKey, sealed) in Byte */
+  maxEntryBytes: number
+  /** Obergrenze je Anfrage in Byte */
+  bodyLimit: number
+  /** Rate-Limits ein/aus (Tests schalten sie gezielt) */
+  rateLimits: boolean
+  /** hinter einem Reverse-Proxy: Zahl der vertrauten Proxy-Stufen oder Liste vertrauter Adressen (IP/CIDR); false = keiner */
+  trustProxy: false | number | string[]
+  /** höchstens so viele noch nicht angemeldete WebSockets je IP gleichzeitig */
+  liveMaxPendingPerIp: number
+  /** so lange darf ein WebSocket bis zum Anmelde-Frame brauchen */
+  liveAuthTimeoutMs: number
+  blobDir: string
+}
+
+export const DEFAULT_QUOTA_BYTES = 1024 * 1024 * 1024
+
+const bool = (v: string | undefined, d: boolean): boolean => (v === undefined || v === '' ? d : /^(1|true|yes|ja)$/i.test(v))
+const int = (v: string | undefined, d: number): number => {
+  const n = v ? Number.parseInt(v, 10) : NaN
+  return Number.isFinite(n) && n > 0 ? n : d
+}
+
+/** TRUST_PROXY: leer/false/0 = aus; Zahl = so viele Proxy-Stufen; sonst kommagetrennte IP/CIDR-Liste. `true` ist zu weit. */
+export function parseTrustProxy(raw: string | undefined): false | number | string[] {
+  const v = (raw ?? '').trim()
+  if (v === '' || /^(false|no|nein|off|0)$/i.test(v)) return false
+  if (/^(true|yes|ja|on)$/i.test(v))
+    throw new Error(
+      'TRUST_PROXY=true wird nicht mehr akzeptiert: damit könnte jeder Client seine Adresse per X-Forwarded-For fälschen. ' +
+        'Setze die Zahl der Proxy-Stufen (hinter einem nginx: TRUST_PROXY=1) oder die Adressen des Proxys (z. B. TRUST_PROXY=127.0.0.1,10.0.0.0/8).',
+    )
+  if (/^\d+$/.test(v)) {
+    const n = Number(v)
+    if (!Number.isSafeInteger(n) || n < 1 || n > 32) throw new Error(`TRUST_PROXY: ungültige Zahl der Proxy-Stufen „${v}“`)
+    return n
+  }
+  const list = v.split(',').map((s) => s.trim()).filter(Boolean)
+  for (const entry of list) {
+    const [addr, prefix, ...rest] = entry.split('/')
+    const fam = isIP(addr)
+    const max = fam === 4 ? 32 : 128
+    const okPrefix = prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= max)
+    if (fam === 0 || rest.length > 0 || !okPrefix) throw new Error(`TRUST_PROXY: „${entry}“ ist weder eine Zahl noch eine IP-Adresse oder ein CIDR-Bereich`)
+  }
+  if (list.length === 0) return false
+  return list
+}
+
+/** ALLOWED_EMAILS: kommagetrennt, Einträge `name@domain` oder `@domain` */
+export function parseAllowedEmails(raw: string | undefined): string[] {
+  const list = (raw ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+  for (const e of list) {
+    if (!/^[^\s@,]*@[^\s@,]+\.[^\s@,]+$/.test(e)) throw new Error(`ALLOWED_EMAILS: „${e}“ ist weder name@domain noch @domain`)
+  }
+  return list
+}
+
+export function isEmailAllowed(allowed: string[], email: string): boolean {
+  if (allowed.length === 0) return true
+  const e = email.toLowerCase()
+  return allowed.some((a) => (a.startsWith('@') ? e.endsWith(a) : e === a))
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const smtpUrl = env.SMTP_URL || null
+  const production = env.NODE_ENV === 'production'
+  const hosted = bool(env.HOSTED, false)
+  const mailModeDefaulted = !env.MAIL_MODE
+  // ohne ausdrückliche Wahl: mit SMTP_URL smtp, in Produktion oder gehostet aus (Codes nie ins Log), sonst log
+  const modeRaw = (env.MAIL_MODE || (smtpUrl ? 'smtp' : production || hosted ? 'off' : 'log')).toLowerCase()
+  if (modeRaw !== 'log' && modeRaw !== 'smtp' && modeRaw !== 'off') throw new Error(`MAIL_MODE muss log, smtp oder off sein, nicht „${modeRaw}“`)
+  if (modeRaw === 'smtp' && !smtpUrl) throw new Error('MAIL_MODE=smtp braucht SMTP_URL')
+  if (hosted && modeRaw === 'log') throw new Error('HOSTED=true verträgt sich nicht mit MAIL_MODE=log: Anmeldecodes gehören nicht ins Log eines gehosteten Dienstes')
+  const maxEntryBytes = int(env.MAX_ENTRY_BYTES, 4 * 1024 * 1024)
+  const quotaRaw = env.QUOTA_BYTES?.trim()
+  let quotaBytes = DEFAULT_QUOTA_BYTES
+  if (quotaRaw) {
+    if (!/^\d+$/.test(quotaRaw) || !Number.isSafeInteger(Number(quotaRaw))) throw new Error(`QUOTA_BYTES muss eine ganze Zahl ≥ 0 sein, nicht „${quotaRaw}“`)
+    quotaBytes = Number(quotaRaw)
+  }
+  return {
+    host: env.HOST || '0.0.0.0',
+    port: int(env.PORT, 8787),
+    name: env.SERVER_NAME || 'Alraune Sync',
+    hosted,
+    databaseUrl: env.DATABASE_URL || null,
+    sqlitePath: env.SQLITE_PATH || './data/alraune.db',
+    pepper: env.AUTH_PEPPER || randomBytes(32).toString('hex'),
+    pepperIsRandom: !env.AUTH_PEPPER,
+    mailMode: modeRaw,
+    mailModeDefaulted,
+    smtpUrl,
+    mailFrom: env.MAIL_FROM || 'Alraune <alraune@localhost>',
+    allowedEmails: parseAllowedEmails(env.ALLOWED_EMAILS),
+    quotaBytes,
+    maxEntryBytes,
+    bodyLimit: int(env.BODY_LIMIT, Math.max(16 * 1024 * 1024, maxEntryBytes * 2)),
+    rateLimits: bool(env.RATE_LIMITS, true),
+    trustProxy: parseTrustProxy(env.TRUST_PROXY),
+    liveMaxPendingPerIp: int(env.LIVE_MAX_PENDING_PER_IP, 50),
+    liveAuthTimeoutMs: int(env.LIVE_AUTH_TIMEOUT_MS, 10_000),
+    blobDir: env.BLOB_DIR || './data/blobs',
+  }
+}

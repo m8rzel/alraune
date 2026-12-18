@@ -1,0 +1,12 @@
+{
+  "name": "@alraune/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@scure/bip39": "2.5.0",
+    "libsodium-wrappers-sumo": "0.8.4"
+  }
+}

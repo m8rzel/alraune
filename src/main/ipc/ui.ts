@@ -138,6 +138,8 @@ export function registerUiIpc(): void {
       repo.db.prepare('DELETE FROM location_checks WHERE project_id = ?').run(projectId)
       repo.db.prepare('DELETE FROM location_containers WHERE project_id = ?').run(projectId)
       repo.db.prepare('DELETE FROM projects WHERE id = ?').run(projectId)
+      // Abgleich für dieses Projekt aus, sonst legt die nächste Änderung eines anderen Geräts es neu an
+      repo.db.prepare("UPDATE sync_objects SET active = 0 WHERE local_kind = 'project' AND local_id = ?").run(projectId)
     })()
     emitUi({ type: 'projects.changed' })
   })

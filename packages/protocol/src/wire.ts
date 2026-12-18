@@ -1,0 +1,87 @@
+// Schnittstelle zwischen App und Server (REST unter /v1, Live-Meldungen per WebSocket /v1/live).
+// Der Server sieht nur: Konten (E-Mail), öffentliche Schlüssel, Mitgliedschaften, Zeitpunkte, Größen.
+// Alle Inhalte, Titel eingeschlossen, kommen als Hülle (envelope.ts) an.
+
+export const PROTOCOL_VERSION = 1
+
+export interface ServerInfo {
+  name: string
+  protocol: number
+  /** Gehosteter Dienst (Stufen und Grenzen); selbst gehostet immer false */
+  hosted: boolean
+  auth: ('email' | 'oidc' | 'passkey')[]
+}
+
+// ---------- Anmeldung ----------
+/** POST /v1/auth/email → AuthPending. Der Server verschickt einen Code (in der Entwicklung: Server-Log). */
+export interface AuthEmailRequest { email: string }
+export interface AuthPending { pending: string; expiresAt: string }
+/** POST /v1/auth/verify → AuthSession */
+export interface AuthVerifyRequest { pending: string; code: string }
+export interface Account { id: string; email: string; identity: PublicIdentityWire | null }
+export interface AuthSession { token: string; account: Account }
+/** POST /v1/auth/session (angemeldet) → AuthSession: zweite Anmeldung für ein Gerät, das gerade gekoppelt wird.
+ *  Sitzungen ohne Gerät gelten 15 Minuten (bis zur Geräte-Registrierung); gebundene Sitzungen laufen nach 180 Tagen ab.
+ *  Wird ein Gerät entfernt, enden seine Sitzungen und die von ihm ausgestellten, die noch an kein Gerät gebunden sind
+ *  (eine gebundene steht als eigenes Gerät in der Liste und wird dort einzeln entfernt).
+ *  DELETE /v1/auth/session (angemeldet) → 204: beendet die eigene Sitzung (Abmelden, Wechsel des Speicherorts). */
+
+export interface PublicIdentityWire { id: string; boxPublic: string; signPublic: string }
+/** PUT /v1/me/identity – nur einmal setzbar; gleicher Wert erneut ist erlaubt */
+
+// ---------- Geräte ----------
+/**
+ * POST /v1/devices { certificate, proof } → DeviceWire (201 neu, 200 schon bekannt); GET /v1/devices → DeviceWire[]; DELETE /v1/devices/:id
+ * proof = deviceBindProof(Geräte-Schlüssel, Token der Anfrage): bindet die Anmeldung an das Gerät (180 Tage). Nur so –
+ * ein X-Device-Kopf allein bindet nie. Ein bekanntes Gerät meldet sich nach neuer Anmeldung mit demselben Zertifikat
+ * und frischem proof wieder an. Ohne gültigen proof: 403.
+ */
+export interface DeviceWire { id: string; name: string; certificate: string; createdAt: string; lastSeenAt: string | null }
+
+// ---------- Bereiche (Spaces) ----------
+export type SpaceKind = 'private' | 'shared' | 'team' | 'org'
+export type SpaceRole = 'owner' | 'admin' | 'editor' | 'commenter' | 'viewer'
+/** POST /v1/spaces { id, kind, sealedKey } legt an (Ersteller = owner); GET /v1/spaces → SpaceWire[] (eigene Mitgliedschaften) */
+export interface SpaceWire { id: string; kind: SpaceKind; role: SpaceRole; sealedKey: string; keyVersion: number; createdAt: string }
+
+// ---------- Objekte und Änderungs-Log ----------
+export type ObjectKind = 'project' | 'thread' | 'chat' | 'artifact'
+/** POST /v1/spaces/:space/objects { id, kind, wrappedKey, meta } */
+export interface ObjectWire {
+  id: string
+  space: string
+  kind: ObjectKind
+  /** Inhalts-Schlüssel, mit dem Raum-Schlüssel verschlossen (AAD: objekt-id) */
+  wrappedKey: string
+  /** Verschlüsselte Metadaten (Titel …) */
+  meta: string
+  createdAt: string
+  deleted: boolean
+}
+
+/** POST /v1/objects/:id/log { entries } → { seqs } */
+export interface LogAppend { entries: { id: string; body: string }[] }
+export interface LogEntryWire { seq: number; object: string; id: string; body: string; device: string | null; size: number; at: string }
+
+/** GET /v1/feed?after=<seq>&limit=<n> – alle neuen Einträge aus allen erreichbaren Objekten, aufsteigend nach seq */
+export interface FeedPage { entries: LogEntryWire[]; objects: ObjectWire[]; last: number; more: boolean }
+
+/** WebSocket /v1/live (Token im ersten Frame {type:'auth', token}): Server meldet {type:'feed', last} */
+export type LiveMessage = { type: 'feed'; last: number } | { type: 'hello'; account: string }
+
+// ---------- Kopplung ----------
+/**
+ * Alle Kopplungs-Aufrufe sind angemeldet und nur für dasselbe Konto erlaubt, das die Kopplung angelegt hat (sonst 404).
+ * Ablauf (Vergleichscode erst nach beidseitiger Festlegung – Commit, dann Aufdecken):
+ *  1. neues Gerät:  POST /v1/pairing { pairingId } (10 Minuten gültig); das Angebot (QR/Text) trägt pub und commit = H(nonceN)
+ *  2. altes Gerät:  PUT  /v1/pairing/:id/challenge { nonce: nonceO }   (einmal setzbar, sonst 409)
+ *  3. neues Gerät:  GET  /v1/pairing/:id/challenge → PairingNonce | 404; dann PUT /v1/pairing/:id/reveal { nonce: nonceN } (einmal)
+ *  4. altes Gerät:  GET  /v1/pairing/:id/reveal → PairingNonce | 404; prüft commit, beide zeigen denselben Code
+ *  5. altes Gerät:  PUT  /v1/pairing/:id/answer { sealed } (einmal);  neues Gerät: GET …/answer → PairingAnswer | 404 (einmal abholbar, danach gelöscht)
+ * nonce: 32 Byte base64url (43 Zeichen).
+ */
+export interface PairingNonce { nonce: string }
+export interface PairingAnswer { sealed: string }
+
+// ---------- Fehler ----------
+export interface ErrorWire { error: string; code?: 'limit' | 'auth' | 'forbidden' | 'not_found' | 'conflict' | 'invalid' }

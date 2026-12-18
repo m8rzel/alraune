@@ -1,12 +1,13 @@
 // Einstellungen wie claude.ai: links Bereiche, rechts Inhalt. Darstellung (System/Hell/Dunkel), Rechte, Konto,
 // Nutzung (Kontingente), Tastaturkürzel, Daten (Datenordner, archivierte Projekte).
 import { useState, type ReactNode } from 'react'
-import { ArchiveRestore, FolderOpen, Gauge, Keyboard, Database, Monitor, Moon, Settings2, ShieldCheck, Sun, User } from 'lucide-react'
+import { ArchiveRestore, FolderOpen, Gauge, Keyboard, KeyRound, Database, Monitor, Moon, Settings2, ShieldCheck, Sun, User } from 'lucide-react'
 import type { ThemeSource } from '@shared/api/ui'
 import { ShortcutList } from '../components/ShortcutList'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from '../components/HarnessModelEffortFields'
 import { GlobalPermissionsPanel } from '../components/phase2/GlobalPermissions'
 import { QuotaPanel } from '../components/phase2/QuotaPanel'
+import { SyncSettings } from '../components/sync/SyncSettings'
 import { Button, ProjectIcon } from '../components/ui'
 import { act, invoke, useApi } from '../lib/api'
 import { cx } from '../lib/format'
@@ -18,6 +19,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
   { id: 'general', label: 'Allgemein', icon: <Settings2 size={16} /> },
   { id: 'permissions', label: 'Rechte', icon: <ShieldCheck size={16} /> },
   { id: 'account', label: 'Konto', icon: <User size={16} /> },
+  { id: 'sync', label: 'Speicherort & Schlüssel', icon: <KeyRound size={16} /> },
   { id: 'usage', label: 'Nutzung', icon: <Gauge size={16} /> },
   { id: 'shortcuts', label: 'Tastaturkürzel', icon: <Keyboard size={16} /> },
   { id: 'data', label: 'Daten', icon: <Database size={16} /> }
@@ -221,6 +223,7 @@ export function SettingsView() {
                 </Row>
               )}
               {sec === 'account' && <Account />}
+              {sec === 'sync' && <SyncSettings />}
               {sec === 'usage' && <QuotaPanel />}
               {sec === 'shortcuts' && <ShortcutList />}
               {sec === 'data' && <Data />}

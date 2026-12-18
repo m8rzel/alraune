@@ -1,0 +1,28 @@
+# Sync-Server für Alraune. Build-Kontext ist das Repo-Wurzelverzeichnis (braucht packages/protocol):
+#   docker build -f server/Dockerfile .
+FROM node:24-alpine AS build
+WORKDIR /repo/server
+COPY server/package.json server/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY packages/protocol /repo/packages/protocol
+COPY server/ ./
+RUN npm run build
+
+FROM node:24-alpine
+ENV NODE_ENV=production \
+    PORT=8787 \
+    HOST=0.0.0.0 \
+    SQLITE_PATH=/data/alraune.db \
+    BLOB_DIR=/data/blobs \
+    NODE_OPTIONS=--disable-warning=ExperimentalWarning
+WORKDIR /app
+# Bündel enthält alle Abhängigkeiten; nur Lizenzen und Quellkarte kommen mit
+COPY --from=build /repo/server/dist/ ./dist/
+COPY server/LICENSE server/README.md ./
+RUN mkdir -p /data && chown node:node /data
+USER node
+VOLUME ["/data"]
+EXPOSE 8787
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1:8787/v1/info || exit 1
+CMD ["node", "--enable-source-maps", "dist/server.js"]

@@ -129,7 +129,9 @@ export const HANDOFF_EXCLUDED_TABLES: Record<string, string> = {
   hub_marketplaces: 'Marktplätze sind Einrichtung des Geräts (Kopien im Datenordner), nicht Teil des Projekts',
   hub_connector_scopes: 'Zuordnung hängt an den Connectors des Geräts; am Ziel gilt dessen eigene Zuordnung',
   hub_connector_secrets: 'per safeStorage verschlüsselt und an den Schlüsselbund des Geräts gebunden',
-  app_control_grants: 'App-Steuerung gilt für die Apps und die Bedienungshilfen-Berechtigung dieses Macs'
+  app_control_grants: 'App-Steuerung gilt für die Apps und die Bedienungshilfen-Berechtigung dieses Macs',
+  sync_objects: 'Sync-Zuordnung des Geräts; das Zielgerät gleicht über sein eigenes Konto ab',
+  sync_pushed: 'Sync-Stand des Geräts (Prüfsummen); das Zielgerät führt seinen eigenen'
 }
 
 export type Row = Record<string, unknown>

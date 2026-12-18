@@ -30,7 +30,7 @@ function pdfjsAssets(): Plugin {
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
-    resolve: { alias: { '@shared': resolve('src/shared') } },
+    resolve: { alias: { '@shared': resolve('src/shared'), '@protocol': resolve('packages/protocol/src') } },
     build: { rollupOptions: { input: { index: resolve('src/main/index.ts') } } }
   },
   preload: {

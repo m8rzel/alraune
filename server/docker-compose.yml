@@ -1,0 +1,57 @@
+# Selbsthosten: `docker compose up -d` im Ordner server/ (SQLite).
+# Mit Postgres: `docker compose --profile postgres up -d` mit DATABASE_URL und POSTGRES_PASSWORD (siehe README).
+services:
+  sync:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: alraune-sync:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      SERVER_NAME: ${SERVER_NAME:-Alraune Sync}
+      # smtp = Versand über SMTP_URL; log = Anmeldecodes im Server-Log (nur Entwicklung/Einzelbetrieb).
+      # Ungesetzt und ohne SMTP_URL ist der Versand im Container (NODE_ENV=production) AUS.
+      MAIL_MODE: ${MAIL_MODE:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-Alraune <alraune@localhost>}
+      # fester Pepper, damit offene Anmeldecodes einen Neustart überleben (z. B. openssl rand -hex 32)
+      AUTH_PEPPER: ${AUTH_PEPPER:-}
+      # nur diese Adressen dürfen sich anmelden (name@domain oder @domain, kommagetrennt); leer = alle
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
+      # Speicher je Konto in Byte (Standard 1 GiB, 0 = unbegrenzt)
+      QUOTA_BYTES: ${QUOTA_BYTES:-}
+      # leer = SQLite im Volume; für Postgres: postgres://alraune:<POSTGRES_PASSWORD>@postgres:5432/alraune
+      DATABASE_URL: ${DATABASE_URL:-}
+      # hinter nginx/Caddy: 1 (Zahl der Proxy-Stufen) oder die Adressen des Proxys; leer = kein Proxy
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      HOSTED: "false"
+    volumes:
+      - sync-data:/data
+
+  postgres:
+    profiles: ["postgres"]
+    # per Digest gepinnt (postgres:17-alpine); beim Aktualisieren den Digest bewusst neu setzen
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: alraune
+      # kein fester Standard: ohne POSTGRES_PASSWORD verweigert das Postgres-Image die Einrichtung.
+      # (Nicht als ${…:?} erzwungen, weil Compose das auch ohne Profil prüft und sonst der SQLite-Start scheitert.)
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: alraune
+    ports:
+      # nur für lokale Tests erreichbar; im Betrieb weglassen
+      - "127.0.0.1:${POSTGRES_PORT:-55439}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alraune -d alraune"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  sync-data:
+  pg-data:
