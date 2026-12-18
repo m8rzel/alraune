@@ -7,7 +7,7 @@ import { HandoffDialog, HandoffNotices, NewProjectDialog, NewThreadDialog } from
 import { ConfirmHost, TooltipLayer } from './components/controls'
 import { OnboardingGate } from './components/Onboarding'
 import { Sidebar } from './components/Sidebar'
-import { PeekEdge, TitleBar, usePeek } from './components/TitleBar'
+import { PeekEdge, PlaceBar, TitleBar, usePeek } from './components/TitleBar'
 import { PREF, SIDEBAR_WIDTH, usePref } from './lib/prefs'
 import { Toasts } from './components/Toasts'
 import { inTerminal, matchShortcut, pinnedOrder, SHORTCUTS } from './lib/shortcuts'
@@ -160,7 +160,7 @@ function Shell() {
   const s = useStore()
   const peek = usePeek()
   const [sidebarWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
-  // Linke Kante des Inhalts: Kopfzeilen halten bis zum Ende der Titelleiste frei (HeaderLead)
+  // Linke Kante des Inhalts: daran beginnt der Ortstitel; Kopfzeilen halten bis zum Ende von Pfeilen bzw. Ortstitel frei (HeaderLead)
   useEffect(() => {
     document.documentElement.style.setProperty('--main-left', `${s.sidebarCollapsed ? 0 : sidebarWidth}px`)
   }, [s.sidebarCollapsed, sidebarWidth])
@@ -209,8 +209,13 @@ function Shell() {
       {/* Fest positionierte Leisten NACH den Ansichten: Chromium sammelt die Ziehbereiche (app-region) in DOM-Reihenfolge,
           spätere gewinnen. Stünden sie davor, verschluckte der Ziehbereich der Kopfzeile darunter Hover und Klick am
           Umschalter (nur mit echter Maus – synthetische Testereignisse gehen am Fenstersystem vorbei). Bewusst in Kauf
-          genommen: Tab erreicht die Titelleiste erst nach der Ansicht; vom Umschalter führt Tab weiter in die Seitenleiste. */}
-      <ErrorBoundary label="Die Seitenleiste">
+          genommen: Tab erreicht Ortstitel und Titelleiste erst nach der Ansicht, den Ortstitel vor dem Umschalter (gegen die
+          Leserichtung); vom Umschalter führt Tab weiter in die Seitenleiste. */}
+      {/* Ortstitel unter der aufgleitenden Seitenleiste (Stapel und Ziehbereiche), Umschalter und Pfeile ganz oben */}
+      <ErrorBoundary label="Der Ortstitel">
+        <PlaceBar />
+      </ErrorBoundary>
+      <ErrorBoundary label="Die aufgleitende Seitenleiste">
         {s.sidebarCollapsed && <PeekEdge onPeek={(o) => peek.request(o)} />}
         {s.sidebarCollapsed && mounted && (
           <div

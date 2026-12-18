@@ -35,5 +35,9 @@ describe('Seitenleiste', () => {
     const lastView = shell.lastIndexOf("s.view === 'settings'")
     expect(lastView).toBeGreaterThan(0)
     for (const el of ['<TitleBar', '<PeekEdge', '<Sidebar overlay']) expect(shell.indexOf(el)).toBeGreaterThan(lastView)
+    // Ortstitel unter der Überlagerung, Umschalter und Pfeile darüber
+    expect(shell.indexOf('<PlaceBar')).toBeGreaterThan(lastView)
+    expect(shell.indexOf('<PlaceBar')).toBeLessThan(shell.indexOf('<Sidebar overlay'))
+    expect(shell.indexOf('<Sidebar overlay')).toBeLessThan(shell.indexOf('<TitleBar'))
   })
 })

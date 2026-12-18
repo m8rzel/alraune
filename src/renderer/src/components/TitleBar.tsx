@@ -13,6 +13,7 @@ import { cx } from '../lib/format'
 import { keysOf, withKeys } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { peekBusy } from '../lib/sidebarState'
+import { PLACE_LEFT } from './HeaderLead'
 
 /** Abstand der Leiste vom linken Fensterrand: rechts neben der Ampel, im Vollbild (ohne Ampel) weiter links. */
 export const TITLEBAR_LEFT = { traffic: 84, fullscreen: 12 } as const
@@ -46,11 +47,11 @@ export function TitleBar({ onPeek }: { onPeek: (open: boolean, immediate?: boole
   const fullscreen = useFullscreen()
   const ref = useRef<HTMLDivElement>(null)
 
-  // Rechte Kante der Leiste: Kopfzeilen der Ansichten halten so viel Platz frei (HeaderLead)
+  // Rechte Kante der Umschalter und Pfeile: daran richtet sich der Ortstitel aus (PlaceBar), die Kopfzeilen halten Platz frei (HeaderLead)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const set = () => document.documentElement.style.setProperty('--tb-end', `${Math.ceil(el.getBoundingClientRect().right)}px`)
+    const set = () => document.documentElement.style.setProperty('--tb-nav-end', `${Math.ceil(el.getBoundingClientRect().right)}px`)
     set()
     const ro = new ResizeObserver(set)
     ro.observe(el)
@@ -97,6 +98,35 @@ export function TitleBar({ onPeek }: { onPeek: (open: boolean, immediate?: boole
       <button type="button" aria-label={withKeys('Vor', 'navForward')} title={withKeys('Vor', 'navForward')} className={btn} disabled={!s.canGoForward} onClick={s.goForward}>
         <ArrowRight size={17} strokeWidth={1.8} />
       </button>
+    </div>
+  )
+}
+
+/**
+ * Ort (Projekt-Symbol, Name, ···) in der Titelzeile: beginnt an der linken Kante des Inhalts, bei eingeklappter
+ * Seitenleiste rechts neben den Pfeilen. Liegt UNTER der aufgleitenden Seitenleiste (z-25 < z-30), Umschalter und Pfeile
+ * darüber (TitleBar, z-35). Im DOM vor der Überlagerung: so gewinnt deren Ziehbereich, wo sie den Titel verdeckt.
+ */
+export function PlaceBar() {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const root = document.documentElement.style
+    const set = () => root.setProperty('--tb-place-w', `${el.childElementCount ? Math.ceil(el.getBoundingClientRect().width) : 0}px`)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(el)
+    const mo = new MutationObserver(set)
+    mo.observe(el, { childList: true })
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+      root.setProperty('--tb-place-w', '0px')
+    }
+  }, [])
+  return (
+    <div ref={ref} className="drag fixed top-0 z-[25] flex h-12 items-center" style={{ left: PLACE_LEFT }}>
       <PlaceTitle />
     </div>
   )
@@ -106,7 +136,8 @@ export function TitleBar({ onPeek }: { onPeek: (open: boolean, immediate?: boole
 function PlaceTitle() {
   const s = useStore()
   const pid = s.view === 'project' || s.view === 'docs' ? s.projectId : null
-  if (pid === INBOX_PROJECT_ID) return <span className="ml-2 truncate text-[13.5px] font-medium text-ink">Chat ohne Projekt</span>
+  // Chat ohne Projekt: kein Ortstitel – der Chat zeigt seinen Titel in der eigenen Kopfzeile (eine ruhige Zeile wie bei Claude)
+  if (pid === INBOX_PROJECT_ID) return null
   const project = pid ? s.projects.find((p) => p.id === pid) : undefined
   if (!project) return null
   return <ProjectTitle key={project.id} projectId={project.id} />
@@ -130,7 +161,7 @@ function ProjectTitle({ projectId }: { projectId: string }) {
     ...projectMenuItems(project, { setDialog: s.setDialog, reloadProjects: s.reloadProjects, threadsUnread: (threads.data ?? []).some((t) => t.unread) })
   ]
   return (
-    <span className="ml-2 flex min-w-0 items-center gap-0.5">
+    <span className="flex min-w-0 items-center gap-0.5">
       <button ref={iconBtn} type="button" aria-label="Projektsymbol und -farbe anpassen" title="Projektsymbol und -farbe anpassen" className={cx(btn, 'h-8 w-8')} onClick={() => setIconOpen((v) => !v)}>
         <ProjectIcon id={project.id} name={project.name} color={project.color} size={20} />
       </button>
