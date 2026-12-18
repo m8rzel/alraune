@@ -7,9 +7,11 @@ import {
   seal, startPairing, verifyReveal, wipe, normalizeWords, sodium, deviceBindProof, unb64,
   type Account, type AuthPending, type AuthSession, type DeviceWire, type FeedPage, type Identity, type LiveMessage, type ObjectWire,
   type PairingAnswer, type PairingNonce, type PairingOffer, type PairingSecret, type SpaceWire,
-  type LiveShareMessage, type MemberWire, type ObjectKeyWire, type SpaceShareInfo,
+  type LiveShareMessage, type MemberWire, type ObjectKeyWire, type SignerWire, type SpaceShareInfo,
   type OidcBegin, type OidcPollResult, type ServerInfo, COMPACT_MAX_REMOVE,
-  ARTIFACT_ALL, ROLE_RANK, artifactEntryId, artifactTag, artifactTagOf, COMPACTABLE_PREFIX, type ArtifactRightWire, type ArtifactRole
+  ARTIFACT_ALL, ROLE_RANK, artifactEntryId, artifactTag, artifactTagOf, COMPACTABLE_PREFIX, type ArtifactRightWire, type ArtifactRole,
+  LIVE_CLOSE_DELETION_PENDING,
+  commentEntryId, commentTagOf
 } from '@protocol'
 import { PRODUCT_NAME } from '@shared/brand'
 import { sharedContent } from '@shared/attachments'
@@ -20,7 +22,8 @@ import { authorSigner, verifyAuthorSig, type AuthorSigner } from './author-sig'
 import { acceptGrant, canWrite, unwrapContentKey } from './keyring'
 import { FileSync } from './files'
 import { DesignAssetSync } from './design-assets'
-import { applyRecord, collectProject, localHash, recordHash, recordId, recordKey, stampAuthors, type SyncRecord, checkOwnAuthor, markUnknownAuthor } from './records'
+import { applyRecord, collectProject, localHash, recordHash, recordId, recordKey, stampAuthors, type AnyRecord, type SyncRecord, checkOwnAuthor, markUnknownAuthor } from './records'
+import { applyComment, canonical, collectComments, commentSigner, isCommentType, stampComments, verifyCommentSig, wellFormed, type CommentSyncRecord } from './comments'
 import { vaultGet, vaultSet } from './vault'
 import { CollabSync, isCrdtRecord, MAX_UPDATE_BYTES, type Activity, type CrdtRecord, type PendingUpdate } from './collab'
 import { listLocal, type DocKey } from './collab-local'
@@ -30,6 +33,8 @@ const STORAGE_KEY = 'sync.storage'
 export const ACCOUNT_KEY = 'sync.account'
 const CURSOR_KEY = 'sync.cursor'
 const PUSH_CHUNK = 200
+/** Konto zum Löschen vorgemerkt: der Hintergrund-Abgleich fragt höchstens so oft nach (Zurücknehmen geht nur im Browser) */
+export const DELETION_PENDING_RETRY_MS = 15 * 60_000
 /** Rohbytes je Anfrage beim Hochladen von Yjs-Änderungen (Server: 16 MiB je Anfrage, base64 und Hülle eingerechnet) */
 const CRDT_REQUEST_BYTES = 8 * 1024 * 1024
 
@@ -71,6 +76,14 @@ function normalizeAt(at: unknown): string {
 const GRANT_PINS_KEY = 'sync.grantPins'
 /** Projekte, aus deren geteiltem Bereich dieses Konto entfernt wurde: Projekt-ID → Zeitpunkt der Erkennung */
 const LOST_KEY = 'sync.lostProjects'
+/** Kommentar-Einträge, deren Doc/Design hier noch fehlt (werden nach dem nächsten Holen erneut angewendet) */
+const PENDING_COMMENTS_KEY = 'sync.pendingComments'
+const PENDING_COMMENTS_MAX = 2000
+/** Einträge unbekannter Signierer getrennt und knapper: erfundene Kennungen dürfen echte Wartende nicht verdrängen */
+const PENDING_UNKNOWN_KEY = 'sync.pendingCommentsUnknown'
+const PENDING_UNKNOWN_MAX = 300
+/** Auf dem Gerät bekannte Identitäten (share.ts, KNOWN_KEYS; hier ohne Import, sonst Kreis engine ↔ share) */
+const KNOWN_KEYS = 'sync.knownIdentities'
 type Touched = Map<string, { threads: Set<string>; created: boolean; chat?: boolean }>
 
 /** Fehler beim Abholen der Firmenkonto-Anmeldung, nach denen weiter gewartet wird: Netz weg (0) oder Server/Proxy 5xx */
@@ -102,9 +115,13 @@ export class SyncEngine {
   private tags = new Map<string, string>()
   /** Docs/Designs, an denen dieses Konto nur lesen/kommentieren darf: Projekt → Doc → Rolle (für Oberfläche und Speichern, synchron) */
   private readOnly = new Map<string, Map<DocKey, ArtifactRole>>()
+  /** Mitglieder je Bereich (Signaturschlüssel, Rolle) für die Prüfung eingetroffener Kommentare; je Abgleich neu */
+  private members = new Map<string, Map<string, { key: Uint8Array | null; role: string }>>()
   private liveListeners: ((m: LiveShareMessage) => void)[] = []
   private syncListeners: (() => Promise<void>)[] = []
   private error: string | null = null
+  /** Konto zum Löschen vorgemerkt (Server 403 deletion_pending / Live 4403): seit wann – kein Live-Kanal, seltener Abgleich */
+  private deletionPendingAt: number | null = null
   private online = false
   private socket: WebSocket | null = null
   private timer: NodeJS.Timeout | null = null
@@ -142,8 +159,9 @@ export class SyncEngine {
       storeIdentity: async (id) => this.storeIdentity(id, await identityId(id.signPublic)),
       privateSpaceId: () => this.privateSpaceId(),
       currentContentKey: (row) => this.currentContentKey(row),
+      collectRecords: (projectId) => this.collectRecords(projectId, false),
       sealRecord: async (o, r, key) => {
-        const id = await this.entryId(r, key)
+        const id = await this.entryId(r, key, o.object_id)
         return { id, body: await sealJson(key, r, `${o.object_id}/${id}`) }
       },
       sealCrdt: (o, rec, update, key) => this.sealCrdt(o, rec, update, key),
@@ -229,6 +247,7 @@ export class SyncEngine {
       online: phase === 'ready' && this.online,
       lastSyncAt: store ? this.store.lastSyncAt() : (a?.lastSyncAt ?? null),
       error: this.error,
+      deletionPending: phase === 'ready' && !store && this.deletionPendingAt !== null,
       projects: phase === 'ready' ? projects : [],
       store: store ? this.store.status() : null,
       migration: migrationView(readMigration(this.deps.repo), this.store.hasOld())
@@ -298,7 +317,7 @@ export class SyncEngine {
     const ids = (this.deps.repo.db.prepare("SELECT local_id FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as { local_id: string }[]).map((r) => r.local_id)
     const prev = readMigration(this.deps.repo)
     const projects = [...new Set([...(prev && !prev.enabled ? prev.projects : []), ...ids])]
-    const old = from === 'storage' ? this.store.rememberOld() : (prev?.old ?? null)
+    const old = (from === 'storage' ? this.store.rememberOld() : null) ?? prev?.old ?? null
     if (!projects.length && !old) return writeMigration(this.deps.repo, null)
     // Auch über „Nur lokal“ hinweg: die Liste wartet, bis ein neuer Ort bereit ist
     writeMigration(this.deps.repo, { from: prev && !prev.enabled ? prev.from : from, projects, old, enabled: false, at: new Date().toISOString() })
@@ -348,7 +367,7 @@ export class SyncEngine {
     this.store.setInterval(sec)
     if (this.timer && this.storeMode()) {
       clearInterval(this.timer)
-      this.timer = setInterval(() => void this.syncNow(), this.store.intervalMs())
+      this.timer = setInterval(() => void this.backgroundSync(), this.store.intervalMs())
     }
     this.changed()
     return this.status()
@@ -775,6 +794,10 @@ export class SyncEngine {
     this.store.forget()
     this.pending = null
     this.oidc = null
+    // Sperre eines vorgemerkten Cloud-Kontos gilt nicht für den nächsten Speicherort (etwa „Nur Speicher“)
+    this.deletionPendingAt = null
+    this.deps.repo.deleteSetting(PENDING_COMMENTS_KEY)
+    this.deps.repo.deleteSetting(PENDING_UNKNOWN_KEY)
     this.cancelKey()
     this.pairCancel()
     this.forgetKeys()
@@ -1136,6 +1159,7 @@ export class SyncEngine {
         }
         // Bereiche (Rollen, Schlüssel-Versionen) frisch; wessen Bereich nicht mehr erreichbar ist, wird nicht mehr abgeglichen
         await this.refreshSpaces()
+        this.members.clear()
         const priv = await this.privateSpace()
         this.deactivateLost(priv.id)
         await this.refreshRights(priv.id)
@@ -1148,8 +1172,14 @@ export class SyncEngine {
         this.online = true
         const a = this.account()
         if (a) this.setAccount({ ...a, lastSyncAt: new Date().toISOString() })
+        // Löschen wurde zurückgenommen: Live-Kanal wieder öffnen
+        if (this.deletionPendingAt !== null) {
+          this.deletionPendingAt = null
+          if (!this.stopped) this.connectLive()
+        }
       } catch (e) {
         this.online = false
+        if (e instanceof SyncHttpError && e.code === 'deletion_pending') this.markDeletionPending()
         // Nur Meldungen des Servers zeigen; Rohtexte aus Krypto oder Datenbank gehen ins Log
         if (e instanceof SyncHttpError) this.error = e.status === 401 ? 'Anmeldung abgelaufen – bitte neu anmelden' : e.message
         else if (this.storeMode()) {
@@ -1206,9 +1236,21 @@ export class SyncEngine {
   }
 
   /** Eintrags-Kennung mit dem Inhalts-Schlüssel verschlüsselt gehasht: der Server kann keine Vermutung über Inhalte bestätigen */
-  private async entryId(r: SyncRecord, key: Uint8Array): Promise<string> {
+  private async entryId(r: AnyRecord, key: Uint8Array, objectId?: string): Promise<string> {
     const s = await sodium()
-    return b64(s.crypto_generichash(16, recordKey(r), key))
+    const hash = b64(s.crypto_generichash(16, recordKey(r), key))
+    // Kommentare: eigene Kennung mit der Marke ihres Docs/Designs (der Server setzt „Nur kommentieren“/„Nur lesen“ daran durch)
+    if (isCommentType(r.t)) {
+      if (!objectId) throw new Error('Kommentar ohne Objekt')
+      return commentEntryId(await this.tagFor(objectId, (r as CommentSyncRecord).v.doc), hash)
+    }
+    return hash
+  }
+
+  /** Datensätze eines Projekts samt Kommentaren an abgeglichenen Docs/Designs (Senden, auch „Nur Speicher“) */
+  collectRecords(projectId: string, shared: boolean): AnyRecord[] {
+    const docs = new Set(listLocal(this.deps.repo, this.deps.dataDir, projectId).map((l) => l.key))
+    return [...collectProject(this.deps.repo, projectId, shared), ...collectComments(this.deps.repo, projectId, docs)]
   }
 
   private async push(): Promise<void> {
@@ -1218,14 +1260,23 @@ export class SyncEngine {
     const priv = (await this.privateSpace()).id
     // Autorenangaben signieren (Identitäts-Schlüssel); nur nötig, wenn es geteilte Projekte gibt
     let signer: AuthorSigner | undefined
+    let cSigner: ReturnType<typeof commentSigner> | undefined
     if (a && rows.some((o) => o.space_id !== priv)) {
       const id = await this.loadIdentity()
       signer = authorSigner(await sodium(), a.id, id.signSecret, id.signPublic)
+      cSigner = commentSigner(await sodium(), a.id, a.email, id.signSecret)
     }
     for (const o of rows) {
       const sp = this.spaceStates.get(o.space_id)
-      // viewer/commenter lesen nur: keine Sendeversuche
-      if (o.space_id !== priv && !canWrite(sp?.role)) continue
+      // viewer liest nur: keine Sendeversuche; commenter/guest senden nur Kommentare (der Server nimmt nichts anderes an)
+      const full = o.space_id === priv || canWrite(sp?.role)
+      if (!full && sp?.role !== 'commenter' && sp?.role !== 'guest') continue
+      // Kommentare in geteilten Bereichen: Autor stempeln und signieren (Status/Löschen: wer es gesetzt hat)
+      if (o.space_id !== priv && cSigner) stampComments(this.deps.repo, o.local_id, cSigner)
+      if (!full) {
+        await this.pushComments(o)
+        continue
+      }
       // Geteilte Bereiche: jede Nachricht trägt ihren Autor (andere Personen sehen sie nicht als eigene)
       if (o.space_id !== priv && a) {
         // Nur eigene, noch nie abgeglichene Nachrichten: was von anderen kam, steht schon in sync_pushed
@@ -1241,7 +1292,11 @@ export class SyncEngine {
         (db.prepare('SELECT record_id, hash FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash])
       )
       // Nur, was der Server in dieser Fassung noch nicht hat (neu, geändert, fertig gestreamt, umbenannt)
-      const records = collectProject(this.deps.repo, o.local_id, o.space_id !== priv).filter((r) => known.get(recordId(r)) !== recordHash(r))
+      const locked = this.lockedDocs(o.local_id)
+      const records = this.collectRecords(o.local_id, o.space_id !== priv)
+        .filter((r) => known.get(recordId(r)) !== recordHash(r))
+        // „Nur lesen“ an einem Artefakt: Kommentare dazu nähme der Server nicht an (der ganze Stapel bekäme 403)
+        .filter((r) => !isCommentType(r.t) || locked.get((r as CommentSyncRecord).v.doc) !== 'viewer')
       // Zeitpunkt dieser Fassung: bei konkurrierenden Änderungen gewinnt überall die zuletzt hochgeladene
       const at = new Date().toISOString()
       for (const r of records) r.at = at
@@ -1269,6 +1324,27 @@ export class SyncEngine {
         if (o.space_id !== priv && (await this.lostDuringSync(o, e))) continue
         throw e
       }
+    }
+  }
+
+  /** Nur Kommentare senden (Rolle commenter/guest im Bereich) */
+  private async pushComments(o: ObjectRow): Promise<void> {
+    const db = this.deps.repo.db
+    const known = new Map((db.prepare("SELECT record_id, hash FROM sync_pushed WHERE object_id = ? AND record_id LIKE 'comment%'").all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash]))
+    const locked = this.lockedDocs(o.local_id)
+    const docs = new Set(listLocal(this.deps.repo, this.deps.dataDir, o.local_id).map((l) => l.key))
+    const records = collectComments(this.deps.repo, o.local_id, docs).filter((r) => known.get(recordId(r)) !== recordHash(r) && locked.get(r.v.doc) !== 'viewer')
+    const at = new Date().toISOString()
+    for (const r of records) r.at = at
+    try {
+      for (let i = 0; i < records.length; i += PUSH_CHUNK) {
+        const part = records.slice(i, i + PUSH_CHUNK)
+        await this.appendLog(o, part)
+        for (const r of part) this.markKnown(o.object_id, r)
+      }
+    } catch (e) {
+      if (await this.lostDuringSync(o, e)) return
+      throw e
     }
   }
 
@@ -1352,11 +1428,11 @@ export class SyncEngine {
   }
 
   /** Einträge mit dem aktuellen Inhalts-Schlüssel anhängen; 409 (Schlüssel gewechselt) → neu holen und einmal wiederholen */
-  private async appendLog(o: ObjectRow, part: SyncRecord[]): Promise<void> {
+  private async appendLog(o: ObjectRow, part: AnyRecord[]): Promise<void> {
     await this.appendSealed(o, (key) =>
       Promise.all(
         part.map(async (r) => {
-          const id = await this.entryId(r, key)
+          const id = await this.entryId(r, key, o.object_id)
           return { id, body: await sealJson(key, r, `${o.object_id}/${id}`) }
         })
       )
@@ -1380,13 +1456,13 @@ export class SyncEngine {
     }
   }
 
-  private markKnown(objectId: string, r: SyncRecord): void {
+  private markKnown(objectId: string, r: AnyRecord): void {
     this.deps.repo.db
       .prepare('INSERT INTO sync_pushed (object_id, record_id, hash, at) VALUES (?, ?, ?, ?) ON CONFLICT(object_id, record_id) DO UPDATE SET hash = excluded.hash, at = excluded.at')
       .run(objectId, recordId(r), recordHash(r), normalizeAt(r.at))
   }
 
-  private hasUnsentChange(objectId: string, r: SyncRecord, shared: boolean): boolean {
+  private hasUnsentChange(objectId: string, r: AnyRecord, shared: boolean): boolean {
     const mine = localHash(this.deps.repo, r, shared)
     if (mine === null || mine === recordHash(r)) return false
     const kn = this.deps.repo.db.prepare('SELECT hash FROM sync_pushed WHERE object_id = ? AND record_id = ?').get(objectId, recordId(r)) as { hash: string } | undefined
@@ -1394,7 +1470,7 @@ export class SyncEngine {
   }
 
   /** Ist die geholte Fassung jünger als die, die dieses Gerät zuletzt hochgeladen oder geholt hat? (gleich alt: feste Reihenfolge über die Prüfsumme) */
-  private isNewer(objectId: string, r: SyncRecord): boolean {
+  private isNewer(objectId: string, r: AnyRecord): boolean {
     const kn = this.deps.repo.db.prepare('SELECT hash, at FROM sync_pushed WHERE object_id = ? AND record_id = ?').get(objectId, recordId(r)) as { hash: string; at: string } | undefined
     if (!kn) return true
     const at = normalizeAt(r.at)
@@ -1415,7 +1491,7 @@ export class SyncEngine {
       for (const ob of page.objects) if (await this.adoptObject(ob)) backfill.add(ob.id)
       const touched: Touched = new Map()
       for (const e of page.entries) await this.applyEntry(e, own, touched)
-      this.materializeCrdt(touched)
+      await this.materializeCrdt(touched)
       this.deps.repo.setSetting(CURSOR_KEY, page.last)
       this.emitTouched(touched)
       if (!page.more) break
@@ -1424,12 +1500,13 @@ export class SyncEngine {
   }
 
   /** Eingetroffene Yjs-Stände lokal als neue Version schreiben (auch nachgeholt, wenn das Projekt erst jetzt da ist) */
-  private materializeCrdt(touched: Touched): void {
+  private async materializeCrdt(touched: Touched): Promise<void> {
     const rows = this.deps.repo.db.prepare("SELECT * FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as ObjectRow[]
     for (const o of rows) {
       if (!this.collab.materialize(o.object_id, o.local_id)) continue
       if (!touched.has(o.local_id)) touched.set(o.local_id, { threads: new Set<string>(), created: false })
     }
+    await this.retryComments(touched)
   }
 
   /** Ganze Geschichte eines Objekts nachladen (bekannte Fassungen überspringt applyEntry) */
@@ -1441,7 +1518,7 @@ export class SyncEngine {
       )
       const touched: Touched = new Map()
       for (const e of page.entries) await this.applyEntry(e, own, touched)
-      this.materializeCrdt(touched)
+      await this.materializeCrdt(touched)
       this.emitTouched(touched)
       after = page.last
       if (!page.more) break
@@ -1452,12 +1529,23 @@ export class SyncEngine {
     for (const [pid, t] of touched) this.deps.emitApplied(pid, [...t.threads], t.created, !!t.chat)
   }
 
-  private async applyEntry(e: FeedPage['entries'][number], own: string | null, touched: Touched): Promise<void> {
+  private async applyEntry(e: FeedPage['entries'][number], own: string | null, touched: Touched): Promise<'orphan' | void> {
     if (own && e.device === own) return
     const row = this.deps.repo.db.prepare('SELECT * FROM sync_objects WHERE object_id = ?').get(e.object) as ObjectRow | undefined
     if (!row || !row.active) return
     const rec = await this.openEntry(row, e)
     if (!rec) return // verändert, fremd oder ohne Schlüssel: überspringen statt anwenden
+    // Kommentar-Kennung (Marke, die der Server für „Nur kommentieren“ prüft) ⇔ Kommentar-Datensatz: unter dieser Kennung
+    // gilt nichts anderes (sonst schriebe ein Kommentierender Nachrichten oder Yjs), Kommentare gelten nur unter ihr
+    const ctag = commentTagOf(e.id)
+    const isComment = isCommentType((rec as { t?: unknown }).t)
+    if (ctag !== null || isComment) {
+      if (ctag === null || !isComment || !wellFormed(rec)) return
+      const c = canonical(rec as unknown as CommentSyncRecord)
+      if (ctag !== (await this.tagFor(row.object_id, c.v.doc))) return
+      await this.applyCommentEntry(row, c, e, touched)
+      return
+    }
     // Docs und Designs: Yjs-Änderung zusammenführen (geschrieben wird nach der Seite, siehe materializeCrdt)
     if (isCrdtRecord(rec)) {
       // Die Marke muss zum Artefakt im Inhalt passen: sonst schriebe ein eingeschränktes Mitglied unter der Marke eines
@@ -1476,8 +1564,9 @@ export class SyncEngine {
     // Hier gibt es eine eigene, noch nicht hochgeladene Änderung: sie bleibt und geht beim nächsten Senden mit neuerem Zeitpunkt hinaus
     if (this.hasUnsentChange(row.object_id, rec, row.space_id !== (await this.privateSpace()).id)) return
     const res = applyRecord(this.deps.repo, this.deps.dataDir, rec)
-    // Projekt/Thread fehlt noch (kommt beim Nachladen): nicht als bekannt merken, sonst gilt die Fassung als überholt
-    if (res.orphan) return
+    // Projekt/Thread fehlt noch (kommt beim Nachladen bzw. aus dem Log eines anderen Geräts): nicht als bekannt merken,
+    // sonst gilt die Fassung als überholt
+    if (res.orphan) return 'orphan'
     // Geholte Fassung gilt als bekannt: wird nicht als Echo zurückgeschickt
     this.markKnown(row.object_id, rec)
     if (!res.changed) return
@@ -1498,6 +1587,133 @@ export class SyncEngine {
     else if (rec.t === 'message') t.chat = true
     if (rec.t === 'project') t.created = true
     touched.set(res.projectId, t)
+  }
+
+  // ---------- Kommentare ----------
+
+  /** Eingetroffenen Kommentar-Datensatz übernehmen (Marke ist geprüft); fehlt Doc/Design noch, später erneut versuchen */
+  private async applyCommentEntry(row: ObjectRow, c: CommentSyncRecord, e: FeedPage['entries'][number], touched: Touched): Promise<void> {
+    if (c.v.project_id !== row.local_id) return
+    if (!this.isNewer(row.object_id, c)) return
+    const priv = (await this.privateSpace()).id
+    if (this.hasUnsentChange(row.object_id, c, row.space_id !== priv)) return
+    const shared = row.space_id !== priv
+    const dir = shared ? await this.memberDir(row.space_id) : new Map<string, { key: Uint8Array | null; role: string }>()
+    const s = await sodium()
+    const res = applyComment(this.deps.repo, row.local_id, c, {
+      shared,
+      keyOf: (account) => dir.get(account)?.key ?? null,
+      isModerator: (account) => {
+        const r = dir.get(account)?.role
+        return r === 'owner' || r === 'admin'
+      },
+      verify: (key, r) => verifyCommentSig(s, key, r)
+    })
+    if (res.orphan) {
+      this.keepPendingComment(e, res.unknownSigner === true)
+      return
+    }
+    if (res.rejected) {
+      console.warn(`[sync] Kommentar verworfen (${res.rejected})`)
+      return
+    }
+    this.markKnown(row.object_id, c)
+    if (!res.changed) return
+    const t = touched.get(row.local_id) ?? { threads: new Set<string>(), created: false }
+    touched.set(row.local_id, t)
+  }
+
+  /** Kommentare, deren Doc/Design (oder Kommentar) noch fehlt: als Eintrag aufheben (begrenzt, übersteht Neustart) */
+  private keepPendingComment(e: FeedPage['entries'][number], unknownSigner = false): void {
+    const key = unknownSigner ? PENDING_UNKNOWN_KEY : PENDING_COMMENTS_KEY
+    const list = this.deps.repo.getSetting<FeedPage['entries']>(key, [])
+    if (list.some((x) => x.object === e.object && x.id === e.id)) return
+    this.deps.repo.setSetting(key, [...list, e].slice(-(unknownSigner ? PENDING_UNKNOWN_MAX : PENDING_COMMENTS_MAX)))
+  }
+
+  private async retryComments(touched: Touched): Promise<void> {
+    // Herkunft merken: bricht es ab, geht der Rest in seine eigene Liste zurück (Trennung bleibt)
+    const list = [
+      ...this.deps.repo.getSetting<FeedPage['entries']>(PENDING_COMMENTS_KEY, []).map((e) => ({ e, unknown: false })),
+      ...this.deps.repo.getSetting<FeedPage['entries']>(PENDING_UNKNOWN_KEY, []).map((e) => ({ e, unknown: true }))
+    ]
+    if (!list.length) return
+    this.deps.repo.setSetting(PENDING_COMMENTS_KEY, [])
+    this.deps.repo.setSetting(PENDING_UNKNOWN_KEY, [])
+    // applyEntry legt, was weiter fehlt, wieder ab (Gerät: null – eigene Einträge waren schon beim ersten Mal ausgeschlossen).
+    // Bricht es ab (etwa 401), kommt der noch nicht versuchte Rest zurück in die Liste.
+    let i = 0
+    try {
+      for (; i < list.length; i++) await this.applyEntry(list[i].e, null, touched)
+    } catch (e) {
+      for (const rest of list.slice(i)) this.keepPendingComment(rest.e, rest.unknown)
+      throw e
+    }
+  }
+
+  /** Mitglieder eines Bereichs: Signaturschlüssel (bestätigt → auf dem Gerät bekannt → Mitgliederliste) und Rolle */
+  private async memberDir(spaceId: string): Promise<Map<string, { key: Uint8Array | null; role: string }>> {
+    const hit = this.members.get(spaceId)
+    if (hit) return hit
+    const dir = new Map<string, { key: Uint8Array | null; role: string }>()
+    const me = this.account()
+    const verified = this.verified()
+    const known = this.deps.repo.getSetting<Record<string, { signPublic: string }>>(KNOWN_KEYS, {})
+    const parse = (k: string | undefined): Uint8Array | null => {
+      if (!k) return null
+      try {
+        return unb64(k)
+      } catch {
+        return null
+      }
+    }
+    let list: MemberWire[] = []
+    let complete = true
+    try {
+      list = await this.api().req<MemberWire[]>('GET', `/v1/spaces/${encodeURIComponent(spaceId)}/members`)
+    } catch (e) {
+      if (e instanceof SyncHttpError && e.status === 401) throw e
+      // Nicht erreichbar: diesmal ohne Liste (unbekannte Signierer werden geparkt); gemerkt nur bis zum nächsten Abgleich
+      complete = false
+    }
+    // Gäste sehen in der Mitgliederliste nur Besitzer und sich selbst: Schlüssel der übrigen aus der Liste ohne E-Mail-Adressen
+    if (complete && this.spaceStates.get(spaceId)?.role === 'guest') {
+      try {
+        const signers = await this.api().req<SignerWire[]>('GET', `/v1/spaces/${encodeURIComponent(spaceId)}/signers`)
+        const seen = new Set(list.map((m) => m.account))
+        for (const g of signers) {
+          if (seen.has(g.account)) continue
+          // boxPublic wird hier nicht gebraucht (nur Signaturen prüfen)
+          const identity = g.identity ? { ...g.identity, boxPublic: '' } : null
+          list.push({ account: g.account, email: '', role: g.role, keyVersion: 0, identity, grant: null, rotationDue: false })
+        }
+      } catch (e) {
+        if (e instanceof SyncHttpError && e.status === 401) throw e
+        complete = false
+      }
+    }
+    for (const m of list) {
+      let key = parse(verified[m.account]?.signPublic ?? known[m.account]?.signPublic)
+      // Aus der Liste nur Identitäten, deren Kennung zum Schlüssel passt
+      if (!key && m.identity && (await identityId(unb64(m.identity.signPublic)).catch(() => '')) === m.identity.id) key = parse(m.identity.signPublic)
+      dir.set(m.account, { key, role: m.role })
+    }
+    if (me) dir.set(me.id, { key: (await this.loadIdentity()).signPublic, role: this.spaceStates.get(spaceId)?.role ?? dir.get(me.id)?.role ?? '' })
+    // Auch unvollständig merken – sonst fragte jeder geparkte Eintrag neu; members.clear() zu Beginn jedes Abgleichs fragt wieder
+    if (!complete) console.warn('[sync] Mitgliederliste unvollständig – Kommentare unbekannter Signierer warten')
+    this.members.set(spaceId, dir)
+    return dir
+  }
+
+  /** Für die Oberfläche/den Hauptprozess: eigenes Konto in diesem Projekt (nur geteilt) und ob es moderieren darf */
+  commentAuthority(projectId: string): { me: string | null; moderator: boolean } {
+    const row = this.objectRow(projectId)
+    const a = this.account()
+    if (!row || !row.active || !a) return { me: null, moderator: true }
+    const role = this.spaceStates.get(row.space_id)?.role
+    // Privater Bereich: eigene Geräte, alles eigene
+    if (!role || row.space_id === this.spaceCache?.id) return { me: a.id, moderator: true }
+    return { me: a.id, moderator: ROLE_RANK[role] >= ROLE_RANK.admin }
   }
 
   /** Eintrag mit dem Inhalts-Schlüssel seiner Version öffnen (ohne Versionsangabe bzw. unbekannt: alle bekannten probieren) */
@@ -1631,12 +1847,15 @@ export class SyncEngine {
         if (e instanceof SyncHttpError && e.status === 401) throw e
         // nicht erreichbar: bisherigen Stand behalten
       })
-      // Leserollen im ganzen Bereich senden ohnehin nichts (push) – hier geht es nur um Einschränkungen einzelner Artefakte
-      if (!canWrite(role)) continue
+      // Rolle im ganzen Bereich: viewer liest nur, commenter/guest kommentieren nur – gilt dann für jedes Doc/Design
+      // (Einschränkungen einzelner Artefakte können es nur weiter senken: „Nur lesen“ sperrt auch Kommentare)
+      const spaceLock: ArtifactRole | null = !role || canWrite(role) ? null : role === 'viewer' ? 'viewer' : 'commenter'
+      if (!role) continue
       const locked = new Map<DocKey, ArtifactRole>()
       for (const l of listLocal(this.deps.repo, this.deps.dataDir, o.local_id)) {
         const r = this.restrictionFor(o.object_id, role, await this.tagFor(o.object_id, l.key))
-        if (r) locked.set(l.key, r)
+        const eff = r === 'viewer' || spaceLock === 'viewer' ? 'viewer' : (r ?? spaceLock)
+        if (eff) locked.set(l.key, eff)
       }
       if (locked.size) next.set(o.local_id, locked)
     }
@@ -1656,7 +1875,7 @@ export class SyncEngine {
     const on = this.deps.repo.db.prepare("SELECT 1 FROM sync_objects WHERE local_kind = 'project' AND local_id = ? AND active = 1").get(projectId)
     if (!on) return
     if (this.pushTimer) clearTimeout(this.pushTimer)
-    this.pushTimer = setTimeout(() => void this.syncNow(), 1500)
+    this.pushTimer = setTimeout(() => void this.backgroundSync(), 1500)
   }
 
   /** Abgleich im Hintergrund starten (nur wenn eingerichtet); bei „Nur lokal“ passiert nichts */
@@ -1664,9 +1883,15 @@ export class SyncEngine {
     this.stopped = false
     if (this.phase() !== 'ready') return
     // Nur Speicher: kein Live-Kanal – regelmäßig lesen (Abstand einstellbar), dazu bei App-Fokus und nach eigenen Änderungen
-    if (!this.timer) this.timer = setInterval(() => void this.syncNow(), this.storeMode() ? this.store.intervalMs() : 60_000)
+    if (!this.timer) this.timer = setInterval(() => void this.backgroundSync(), this.storeMode() ? this.store.intervalMs() : 60_000)
     if (!this.storeMode()) this.connectLive()
     void this.syncNow()
+  }
+
+  /** Abgleich aus dem Takt: bei vorgemerktem Konto nur alle DELETION_PENDING_RETRY_MS (kein Dauerfeuer auf 403) */
+  private backgroundSync(): Promise<SyncStatus> | void {
+    if (this.deletionPendingAt !== null && Date.now() - this.deletionPendingAt < DELETION_PENDING_RETRY_MS) return
+    return this.syncNow()
   }
 
   stop(): void {
@@ -1679,8 +1904,16 @@ export class SyncEngine {
     this.online = false
   }
 
+  /** Server meldet: Konto zum Löschen vorgemerkt – Live-Kanal zu, Hintergrund-Abgleich drosseln (bis ein Abgleich wieder klappt) */
+  private markDeletionPending(): void {
+    this.deletionPendingAt = Date.now()
+    const ws = this.socket
+    this.socket = null
+    ws?.close()
+  }
+
   private connectLive(): void {
-    if (this.socket || typeof WebSocket === 'undefined') return
+    if (this.socket || typeof WebSocket === 'undefined' || this.deletionPendingAt !== null) return
     const url = this.serverUrl()
     const token = vaultGet(this.deps.repo, 'token')
     if (!url || !token) return
@@ -1702,8 +1935,16 @@ export class SyncEngine {
         for (const fn of this.liveListeners) fn(sm)
       }
     }
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (this.socket === ws) this.socket = null
+      // Konto zum Löschen vorgemerkt: nicht neu verbinden; ein Abgleich holt die Meldung mit Datum vom Server
+      if (ev?.code === LIVE_CLOSE_DELETION_PENDING) {
+        if (this.deletionPendingAt === null) {
+          this.deletionPendingAt = Date.now()
+          void this.syncNow()
+        }
+        return
+      }
       // Neu verbinden, solange eingerichtet (der Minuten-Abgleich läuft unabhängig weiter)
       if (!this.stopped && this.phase() === 'ready') setTimeout(() => this.connectLive(), 10_000).unref?.()
     }

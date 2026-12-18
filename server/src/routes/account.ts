@@ -1,6 +1,11 @@
 // Konto-Seiten im Web (/konto): Anmelden per E-Mail-Link oder Passkey, Abo und Rechnungen (Billing-Routen),
 // Organisation und Sitze (Org-Routen), Passkeys, Daten exportieren, Konto löschen.
 //
+// Konto löschen mit Karenzzeit (ACCOUNT_DELETE_GRACE_DAYS, Standard 14): DELETE /v1/web/account merkt nur vor. Bis
+// zum Ablauf ist das Konto für die App gesperrt (403 deletion_pending, Live-Kanal 4403), die Konto-Seiten zeigen
+// Datum und „Löschen zurücknehmen“. Nach Ablauf löscht der Aufräum-Lauf endgültig (derselbe Weg wie sofort).
+// 0 Tage = sofort wie früher.
+//
 // Die Browser-Sitzung steckt in einem Cookie (__Host-, HttpOnly, Secure, SameSite=Strict) und gilt 12 Stunden. Sie ist
 // bewusst schwächer gestellt als eine App-Sitzung: Mit ihr erreicht man nur die Web-Routen hier und eine feste Liste
 // vorhandener Routen (Abo, Organisationen, Einladungen, /v1/me) – nie Bereiche, Log, Geräte oder Kopplung. Gegen CSRF
@@ -9,15 +14,16 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { LIVE_CLOSE_DELETION_PENDING } from '@alraune/protocol'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { BlobStore } from '../blob'
 import { partKey } from '../blob-routes'
 import { isEmailAllowed, type Config } from '../config'
 import { EMAIL, HttpError, bodyOf, forbidden, id, invalid, iso, isoReq, notFound, sha256, str, token32, unauth, type Ctx } from '../http'
 import type { LiveHub } from '../live'
-import type { Mailer } from '../mailer'
+import { formatDeleteAt, type Mailer } from '../mailer'
 import type { Store } from '../store/types'
-import type { WebAuthMethod, WebSessionRow } from '../store/web-store'
+import type { DeletionBlocker, WebAuthMethod, WebSessionRow } from '../store/web-store'
 import { ALGS, WebAuthnError, b64u, rpFromPublicUrl, verifyAssertion, verifyRegistration, type RpInfo } from '../webauthn'
 import { zipStream, type ZipEntry } from '../zip'
 
@@ -37,6 +43,16 @@ const CRED_ID = /^[A-Za-z0-9_-]{16,1400}$/
 export const ACCOUNT_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
   "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+/** Konto zum Löschen vorgemerkt: klare Meldung für App und Konto-Seiten (403, Code deletion_pending) */
+export function deletionPendingError(deleteAfter: number, publicUrl: string | null): HttpError {
+  return new HttpError(
+    403,
+    'deletion_pending',
+    `Konto zum Löschen vorgemerkt bis ${formatDeleteAt(deleteAfter)}. Zurücknehmen: auf den Konto-Seiten${publicUrl ? ` (${publicUrl}/konto)` : ''} anmelden und „Löschen zurücknehmen“ wählen.`,
+  )
+}
+const pendingUntil = (v: number | string | null | undefined): number | null => (v === null || v === undefined ? null : Number(v))
 
 /** Vorhandene Routen, die eine Browser-Sitzung erreichen darf (Muster aus routeOptions.url) */
 const COOKIE_ROUTES = [/^\/v1\/billing(\/|$)/, /^\/v1\/orgs(\/|$)/, /^\/v1\/invites(\/|$)/, /^\/v1\/me$/]
@@ -103,6 +119,9 @@ export function createWebAuth(deps: { config: Config; store: Store; now: () => n
     },
     async resolve(req) {
       const s = await session(req)
+      // vorgemerkt: Abo, Organisationen, Einladungen gesperrt wie in der App – nur die Konto-Seiten selbst bleiben
+      const due = pendingUntil(s.delete_after)
+      if (due !== null) throw deletionPendingError(due, config.billing.publicUrl)
       return { accountId: s.account_id, deviceId: null, tokenHash: `web:${s.token_hash}` }
     },
   }
@@ -110,8 +129,14 @@ export function createWebAuth(deps: { config: Config; store: Store; now: () => n
 
 const accountView = (s: { account_id: string; email: string }) => ({ id: s.account_id, email: s.email })
 
-export async function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDeps, web: ReturnType<typeof createWebAuth>): Promise<void> {
+export interface AccountRoutes {
+  /** Konten mit abgelaufener Karenzzeit endgültig löschen (Aufräum-Lauf); Ergebnis: Zahl der gelöschten Konten */
+  sweep(): Promise<number>
+}
+
+export async function registerAccountRoutes(app: FastifyInstance, deps: AccountRouteDeps, web: ReturnType<typeof createWebAuth>): Promise<AccountRoutes> {
   const { config, store, mailer, hub, blobs, now, rate, ip } = deps
+  const graceMs = config.accountDeleteGraceDays * 24 * 60 * 60_000
   const publicUrl = config.billing.publicUrl
   const rp: RpInfo | null = publicUrl ? rpFromPublicUrl(publicUrl) : null
   const needPublicUrl = (): string => {
@@ -252,6 +277,7 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
       createdAt: isoReq(s.created_at),
       expiresAt: isoReq(s.expires_at),
       freshUntil: isoReq(Number(s.created_at) + FRESH_AUTH_MS),
+      deletion: pendingUntil(s.delete_after) !== null ? { deleteAt: isoReq(pendingUntil(s.delete_after)!) } : null,
       hosted: config.hosted,
       passkeys: rp !== null,
       server: config.name,
@@ -369,9 +395,44 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
   })
 
   // ---------- Konto löschen ----------
+  /** Mails nur als Hinweis: ein Fehler beim Versand hält Löschen oder Zurücknehmen nicht auf (nur ins Log) */
+  async function mail(what: string, send: () => Promise<void>): Promise<void> {
+    try {
+      await send()
+    } catch (e) {
+      app.log.error({ err: { message: (e as Error).message } }, `Mail „${what}“ konnte nicht verschickt werden`)
+    }
+  }
+
+  /** endgültig löschen – sofort (0 Tage) oder aus dem Aufräum-Lauf; null = nichts gelöscht (kein Konto, nicht fällig) */
+  async function finalize(accountId: string, opts: { dueBy?: number } = {}): Promise<{ blobParts: number } | { blockers: DeletionBlocker[] } | null> {
+    const r = await store.web.deleteAccount(accountId, opts)
+    if (!r || 'blockers' in r) return r
+    // Live-Verbindungen der App schließen, dann die Dateien im Blob-Speicher (nach dem Commit; Fehler nur ins Log –
+    // die Verwaltung ist schon weg, übrig gebliebene Teile sind unerreichbares Chiffrat)
+    hub.closeSessions(r.sessionHashes, 'Konto gelöscht')
+    for (const p of r.blobParts) {
+      try {
+        await blobs.delete(partKey(p.blob_id, Number(p.idx)))
+      } catch (e) {
+        app.log.error({ err: { message: (e as Error).message } }, 'Blob-Teil beim Löschen des Kontos nicht entfernt')
+      }
+    }
+    app.log.info('Konto gelöscht')
+    await mail('Konto gelöscht', () => mailer.sendAccountDeleted(r.email))
+    return { blobParts: r.blobParts.length }
+  }
+
   app.get('/v1/web/account/deletion', { preHandler: webPre }, async (req) => {
     const s = sess(req)
-    return { email: s.email, freshUntil: isoReq(Number(s.created_at) + FRESH_AUTH_MS), ...(await store.web.deletionPlan(s.account_id)) }
+    const due = pendingUntil(s.delete_after)
+    return {
+      email: s.email,
+      freshUntil: isoReq(Number(s.created_at) + FRESH_AUTH_MS),
+      graceDays: config.accountDeleteGraceDays,
+      deleteAt: due !== null ? isoReq(due) : null,
+      ...(await store.web.deletionPlan(s.account_id)),
+    }
   })
 
   app.delete('/v1/web/account', { preHandler: webPre }, async (req, reply) => {
@@ -380,22 +441,37 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
     if (confirm !== s.email.toLowerCase()) throw invalid('Zur Bestätigung bitte die E-Mail-Adresse des Kontos eintragen')
     if (now() - Number(s.created_at) > FRESH_AUTH_MS) throw forbidden('Zur Sicherheit bitte neu anmelden – die Anmeldung muss jünger als 30 Minuten sein')
     rate(`web-delete:${s.account_id}`, 5, 60 * 60_000)
-    const r = await store.web.deleteAccount(s.account_id)
-    if (!r) throw unauth()
-    if ('blockers' in r) return reply.status(409).send({ error: 'Vor dem Löschen ist noch etwas zu übergeben oder zu kündigen', code: 'conflict', blockers: r.blockers })
-    // Live-Verbindungen der App schließen, dann die Dateien im Blob-Speicher (nach dem Commit; Fehler nur ins Log –
-    // die Verwaltung ist schon weg, übrig gebliebene Teile sind unerreichbares Chiffrat)
-    hub.closeSessions(r.sessionHashes, 'Konto gelöscht')
-    for (const p of r.blobParts) {
-      try {
-        await blobs.delete(partKey(p.blob_id, Number(p.idx)))
-      } catch (e) {
-        req.log.error({ err: { message: (e as Error).message } }, 'Blob-Teil beim Löschen des Kontos nicht entfernt')
-      }
+    const blocked = (blockers: DeletionBlocker[]) =>
+      reply.status(409).send({ error: 'Vor dem Löschen ist noch etwas zu übergeben oder zu kündigen', code: 'conflict', blockers })
+    if (graceMs === 0) {
+      const r = await finalize(s.account_id)
+      if (!r) throw unauth()
+      if ('blockers' in r) return blocked(r.blockers)
+      clearCookie(reply)
+      return { deleted: true, blobParts: r.blobParts }
     }
-    req.log.info('Konto gelöscht')
-    clearCookie(reply)
-    return { deleted: true, blobParts: r.blobParts.length }
+    const t = now()
+    const r = await store.web.scheduleDeletion(s.account_id, t, t + graceMs)
+    if (!r) throw unauth()
+    if (r === 'already') throw new HttpError(409, 'conflict', 'Das Konto ist schon zum Löschen vorgemerkt')
+    if ('blockers' in r) return blocked(r.blockers)
+    // App sperren: offene Live-Verbindungen schließen (neue Anfragen bekommen 403 deletion_pending)
+    hub.closeAccount(s.account_id, LIVE_CLOSE_DELETION_PENDING, 'Konto zum Löschen vorgemerkt')
+    req.log.info('Konto zum Löschen vorgemerkt')
+    await mail('Löschen vorgemerkt', () => mailer.sendDeletionScheduled(r.email, formatDeleteAt(r.deleteAfter), publicUrl ? `${publicUrl}/konto` : null))
+    return { scheduled: true, deleteAt: isoReq(r.deleteAfter) }
+  })
+
+  // Zurücknehmen: nur mit Browser-Sitzung – während der Karenzzeit entsteht die nur über E-Mail-Link oder Passkey
+  // (die Übergabe aus der App ist gesperrt)
+  app.post('/v1/web/account/restore', { preHandler: webPre }, async (req) => {
+    const s = sess(req)
+    rate(`web-restore:${s.account_id}`, 10, 60 * 60_000)
+    const r = await store.web.cancelDeletion(s.account_id)
+    if (!r) throw new HttpError(409, 'conflict', 'Das Konto ist nicht zum Löschen vorgemerkt')
+    req.log.info('Löschen zurückgenommen')
+    await mail('Löschen zurückgenommen', () => mailer.sendDeletionCanceled(r.email))
+    return { restored: true }
   })
 
   // ---------- Daten exportieren ----------
@@ -455,6 +531,21 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
       .header('Content-Disposition', `attachment; filename="alraune-export-${at.toISOString().slice(0, 10)}.zip"`)
       .send(stream)
   })
+
+  return {
+    async sweep() {
+      let deleted = 0
+      for (const a of await store.web.dueDeletions(now())) {
+        const r = await finalize(a.id, { dueBy: now() })
+        if (r && 'blockers' in r) {
+          // selten (z. B. jemand hat dem Konto während der Karenzzeit einen Bereich übergeben): bleibt gesperrt und
+          // vorgemerkt, der nächste Lauf versucht es wieder – Betrieb sieht die Warnung
+          app.log.warn({ blockers: r.blockers.map((b) => b.kind) }, 'Konto-Löschung nach Ablauf blockiert – Konto bleibt vorgemerkt')
+        } else if (r) deleted++
+      }
+      return deleted
+    },
+  }
 }
 
 function readme(server: string, at: Date): string {

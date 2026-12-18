@@ -53,7 +53,7 @@ import {
 import { installSourceConnector, installSourceSkill, listSourceConnectors, listSourceSkills } from './sources'
 import { deleteSkill, getSkill, importSkills, listSkills, saveSkill, scanSkillSources, setSkillEnabled, setSkillInPick, setSkillOffHarnesses, skillsForPick } from './skills'
 import { artifactRestriction } from '../sync/artifact-guard'
-import { addDocComment, createDoc, deleteDoc, moveDoc, listDocComments, listDocs, listDocVersions, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
+import { addDocComment, createDoc, deleteDoc, deleteDocComment, editDocComment, moveDoc, listDocComments, listDocs, listDocVersions, replyDocComment, resolveDocComment, restoreDoc, saveDoc, sendDocComment } from './docs'
 import {
   addComment,
   importFile,
@@ -61,6 +61,8 @@ import {
   listComments,
   listHubArtifacts,
   resolveComment,
+  editComment,
+  deleteComment,
   replyComment,
   addPageComment,
   discardDraft,
@@ -142,6 +144,8 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.sendDrafts', (id) => sendDesignDrafts(id))
   handle('hub.artifacts.discardDraft', (id) => discardDraft(id))
   handle('hub.artifacts.resolveComment', (id, resolved) => resolveComment(id, resolved))
+  handle('hub.artifacts.editComment', (id, body) => editComment(id, body))
+  handle('hub.artifacts.deleteComment', (id) => deleteComment(id))
   handle('hub.artifacts.resendComment', (id) => resendDesignComment(id))
   handle('hub.design.get', (id, version, asDraft) => {
     const v = getDesignOrNull(id, version, !!asDraft)
@@ -235,6 +239,9 @@ export function registerHubIpc(): void {
   handle('hub.docs.comment', (input) => addDocComment(input))
   handle('hub.docs.resolveComment', (id, resolved) => resolveDocComment(id, resolved))
   handle('hub.docs.sendComment', (id, threadId) => sendDocComment(id, threadId))
+  handle('hub.docs.replyComment', (id, body) => replyDocComment(id, body))
+  handle('hub.docs.editComment', (id, body) => editDocComment(id, body))
+  handle('hub.docs.deleteComment', (id) => deleteDocComment(id))
   handle('hub.docs.delete', (docId) => deleteDoc(docId))
   handle('hub.docs.move', (docId, projectId) => moveDoc(docId, projectId))
 

@@ -4,7 +4,17 @@ import type { ArtifactRole, ObjectKind, OrgRole, SpaceKind, SpaceRole } from '@a
 import type { BillingStore } from './billing-store'
 import type { WebStore } from './web-store'
 
-export interface AccountRow { id: string; email: string; identity_id: string | null; box_public: string | null; sign_public: string | null; created_at: number }
+export interface AccountRow {
+  id: string
+  email: string
+  identity_id: string | null
+  box_public: string | null
+  sign_public: string | null
+  created_at: number
+  /** Löschen vorgemerkt am / endgültig gelöscht ab (Migration 13); null = nicht vorgemerkt */
+  delete_requested_at?: number | null
+  delete_after?: number | null
+}
 export interface PendingRow { id: string; email: string; code_hash: string; expires_at: number; attempts: number }
 export interface SessionRow {
   token_hash: string
@@ -17,7 +27,12 @@ export interface SessionRow {
   expires_at: number
 }
 /** Sitzung samt Zustand des gebundenen Geräts (null, wenn ungebunden oder das Gerät fehlt) */
-export interface SessionLookup extends SessionRow { device_account_id: string | null; device_revoked_at: number | null }
+export interface SessionLookup extends SessionRow {
+  device_account_id: string | null
+  device_revoked_at: number | null
+  /** Konto zum Löschen vorgemerkt bis (gesperrt für die App); null = nicht vorgemerkt */
+  account_delete_after: number | null
+}
 export interface DeviceRow { id: string; account_id: string; name: string; certificate: string; created_at: number; last_seen_at: number | null; revoked_at: number | null }
 export interface MembershipRow {
   id: string

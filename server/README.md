@@ -376,6 +376,7 @@ Abruf des Rumpfs bremsen; der Schutz ist die Stärke des Passworts plus der Frag
 | `MIN_APP_VERSION` | – (jede) | älteste angenommene App-Version `x.y.z`; ältere Apps bekommen 426 `upgrade` |
 | `RATE_LIMITS` | `true` | Rate-Limits ein/aus (aus nur für Tests) |
 | `PUBLIC_URL` | – | öffentliche Adresse; Pflicht für die Konto-Seiten (Anmeldelinks, Passkeys) und für Checkout-Links |
+| `ACCOUNT_DELETE_GRACE_DAYS` | `14` | Karenzzeit beim Konto löschen in ganzen Tagen (0–365); `0` = sofort löschen |
 | `BLOB_S3_ALLOW_HTTP` | `false` | S3 per http auch außerhalb von localhost – nur im selben privaten Docker-Netz (Cloud-Profil mit MinIO) |
 
 ## Große Dateien: Ordner oder S3
@@ -579,17 +580,41 @@ Anmelde-Routen mit 503 – Links in Mails werden nie aus dem Host-Kopf gebaut.
   Sitzungen ohne Tokens, Passkeys ohne Schlüssel, Bereiche mit Rolle, Organisationen, Links, Abo),
   `bereiche/<id>/objekte.json`, `bereiche/<id>/log/<objekt>.jsonl`, `bereiche/<id>/dateien/<blob>.bin`, `LIESMICH.txt`.
   Inhalte sind Chiffrat; Klartext exportiert die App. Höchstens 5 Exporte je Stunde; ohne ZIP64 (bis 4 GiB).
-- **Konto löschen**: `GET /v1/web/account/deletion` zeigt, was verschwindet und was im Weg steht;
-  `DELETE /v1/web/account { confirm: <E-Mail> }` nur mit einer Anmeldung, die jünger als 30 Minuten ist. Im Weg stehen:
-  ein laufendes Abo (erst kündigen), Organisationen und geteilte Bereiche, deren einziger Besitzer das Konto ist und
-  in denen noch andere sind (erst in der App übergeben). Gelöscht wird **sofort** in einer Transaktion: eigene Bereiche
-  (nur dieses Konto ist Mitglied) samt Objekten, Log, Schlüsseln, Links und Blobs (danach auch im Blob-Speicher),
-  Organisationen ohne weitere Mitglieder, Mitgliedschaften (übrige Bereiche bekommen „Schlüsselwechsel fällig“),
-  Geräte, App- und Browser-Sitzungen (offene Live-Verbindungen werden geschlossen), Passkeys, offene Anmeldungen und
-  Einladungen. Was das Konto in fremde Bereiche geschrieben hat, bleibt dort (es gehört zum gemeinsamen Inhalt). Abrechnungs-
-  Ereignisse bleiben ohne Konto-Bezug stehen. **Löschfrist**: Datenbank und Blob-Speicher sofort; in Sicherungen bis
-  zum Ende ihrer Aufbewahrung – die legt der Betrieb fest (noch nicht festgelegt); die Konto-Seite nennt deshalb keine
-  Frist.
+- **Konto löschen**: `GET /v1/web/account/deletion` zeigt, was verschwindet, was im Weg steht, die Karenzzeit
+  (`graceDays`) und ein vorgemerktes Datum (`deleteAt`); `DELETE /v1/web/account { confirm: <E-Mail> }` nur mit einer
+  Anmeldung, die jünger als 30 Minuten ist. Im Weg stehen: ein laufendes Abo (erst kündigen – ein zum Periodenende
+  gekündigtes stört nicht), Organisationen und geteilte Bereiche, deren einziger Besitzer das Konto ist und in denen
+  noch andere sind (erst in der App übergeben).
+  - **Karenzzeit** (`ACCOUNT_DELETE_GRACE_DAYS`, Standard 14 Tage): `DELETE` merkt nur vor (Migration 13:
+    `accounts.delete_requested_at`, `delete_after`) und antwortet `{ scheduled: true, deleteAt }`. Bis dahin ist das
+    Konto **gesperrt**: jede App-Anfrage bekommt **403** `code: "deletion_pending"` mit Datum und Weg zum Zurücknehmen
+    (lesen wie schreiben, auch `/v1/web/auth/handoff`), offene Live-Verbindungen werden mit **4403** geschlossen, neue
+    ebenso (ohne als Fehlversuch zu zählen); die Browser-Sitzung erreicht Abo, Organisationen, Einladungen und
+    `/v1/me` nicht mehr. Die Konto-Seiten zeigen Datum, „Löschen zurücknehmen“ (`POST /v1/web/account/restore`) und
+    den Export. Zurücknehmen braucht eine Browser-Sitzung – während der Sperre entsteht die nur per E-Mail-Link oder
+    Passkey. App-Sitzungen bleiben bestehen: nach dem Zurücknehmen gleicht die App ohne neue Anmeldung wieder ab.
+  - **Während der Karenzzeit**: Abo und Abrechnung – nichts Neues: Checkout und Portal sind gesperrt, ein laufendes Abo
+    kann es nicht geben (Hindernis), ein gekündigtes läuft wie gebucht aus; Webhooks des Anbieters wirken weiter.
+    Geteilte Bereiche und Organisationen bleiben für die anderen Mitglieder unverändert sichtbar und nutzbar.
+    Einladungen in Organisationen, die mit dem Konto verschwinden (nur noch dieses Konto ist Mitglied), werden beim
+    Vormerken gelöscht – sonst könnte jemand beitreten und die endgültige Löschung blockieren; andere Einladungen
+    (an das Konto oder von ihm in Organisationen mit weiteren Mitgliedern) bleiben bis zum endgültigen Löschen.
+  - **Endgültig** löscht der Aufräum-Lauf (jede Minute, `sweepAccounts`) Konten, deren Frist abgelaufen ist – derselbe
+    Weg wie sofort, nur wenn die Vormerkung noch steht (gleichzeitiges Zurücknehmen gewinnt). Steht beim Ablauf ein
+    Hindernis im Weg (selten, z. B. wurde dem Konto inzwischen ein Bereich mit anderen Mitgliedern übergeben), bleibt
+    das Konto gesperrt und vorgemerkt; der Lauf versucht es weiter und schreibt eine Warnung ins Log.
+  - **Mails** (über den Mailer, Link nur aus `PUBLIC_URL`): beim Vormerken (Datum, so nimmst du es zurück), beim
+    Zurücknehmen und nach dem endgültigen Löschen. Ein Fehler beim Versand hält nichts auf (nur Log).
+  - `ACCOUNT_DELETE_GRACE_DAYS=0`: sofort wie früher (Antwort `{ deleted: true }`, Mail „gelöscht“).
+
+  Gelöscht wird in einer Transaktion: eigene Bereiche (nur dieses Konto ist Mitglied) samt Objekten, Log, Schlüsseln,
+  Links und Blobs (danach auch im Blob-Speicher), Organisationen ohne weitere Mitglieder, Mitgliedschaften (übrige
+  Bereiche bekommen „Schlüsselwechsel fällig“), Rechte je Artefakt, die auf das Konto lauten, Geräte, App- und
+  Browser-Sitzungen (offene Live-Verbindungen werden geschlossen), Passkeys, offene Anmeldungen und Einladungen. Was das
+  Konto in fremde Bereiche geschrieben hat, bleibt dort (es gehört zum gemeinsamen Inhalt). Abrechnungs-Ereignisse
+  bleiben ohne Konto-Bezug stehen. **Löschfrist**: Datenbank und Blob-Speicher nach Ablauf der Karenzzeit (höchstens
+  etwa eine Minute später); in Sicherungen bis zum Ende ihrer Aufbewahrung – die legt der Betrieb fest (noch nicht
+  festgelegt); die Konto-Seite nennt deshalb dafür keine Frist.
 
 ## Stufen und Bezahlen
 

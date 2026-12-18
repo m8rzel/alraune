@@ -111,6 +111,12 @@ function CreateOrg({ onCreated }: { onCreated: (id: string) => void }) {
   const call = useShareAct()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
+  // Ohne Abo-Stufe mit Organisationen (Free) erst gar kein Formular, das dann am Server scheitert;
+  // ohne Abrechnung (eigener Server) bleibt es wie bisher
+  const billing = useApi('billing.get', [], onShareEvent)
+  if (billing.data?.limits.orgs === false) {
+    return <p className="text-[12.5px] text-muted">Organisationen gibt es ab der Stufe Team – buchbar unter Einstellungen → Abo.</p>
+  }
   return (
     <form
       className="flex gap-2"

@@ -15,7 +15,7 @@ import { SyncHttpError } from '../client'
 import type { CrdtRecord } from '../collab'
 import { MAX_UPDATE_BYTES, type CollabSync } from '../collab'
 import type { BlobApi } from '../files'
-import { collectProject, recordHash, recordId, type SyncRecord } from '../records'
+import { recordHash, recordId, type AnyRecord } from '../records'
 import { vaultGet, vaultSet } from '../vault'
 import { folderBackend, type StoreBackend } from './backend'
 import { STORE_DIR, deviceIdOf, storeCheckOf, storeKeyOf, type ChainPos } from './format'
@@ -28,6 +28,9 @@ import { isAbsolute, normalize } from 'node:path'
 import { statSync } from 'node:fs'
 
 const STATE_KEY = 'sync.store'
+/** Einträge, deren Projekt/Thread noch fehlt (anderes Gerät noch nicht gelesen): später erneut anwenden */
+const PARKED_KEY = 'sync.store.parked'
+const PARKED_MAX = 2000
 export const MIGRATE_KEY = 'sync.migrate'
 export const DEFAULT_INTERVAL_SEC = 60
 /** Höchstens so viel verschlossener Text je Segment (Zeichen) bzw. so viele Einträge */
@@ -42,6 +45,7 @@ type ObjectRow = { object_id: string; space_id: string; local_kind: string; loca
 export interface StoreEntryWire { object: string; id: string; body: string; keyVersion: number }
 /** Inhalt eines Segments bzw. einer Momentaufnahme (verschlüsselt mit dem Speicher-Schlüssel) */
 export interface StorePayload { objects: ObjectWire[]; entries: StoreEntryWire[] }
+type ParkedEntry = StoreEntryWire & { dev: string }
 
 interface StoreState {
   target: StoreTarget | null
@@ -78,19 +82,27 @@ export interface StoreHost {
   storeIdentity(id: Identity): Promise<void>
   privateSpaceId(): Promise<string>
   currentContentKey(row: ObjectRow): Promise<{ key: Uint8Array; version: number }>
-  sealRecord(row: ObjectRow, r: SyncRecord, key: Uint8Array): Promise<{ id: string; body: string }>
+  sealRecord(row: ObjectRow, r: AnyRecord, key: Uint8Array): Promise<{ id: string; body: string }>
   sealCrdt(row: ObjectRow, rec: CrdtRecord, update: Uint8Array, key: Uint8Array): Promise<{ id: string; body: string }>
   adoptObject(ob: ObjectWire): Promise<boolean>
-  applyEntry(e: FeedPage['entries'][number], own: string, touched: Touched): Promise<void>
-  materializeCrdt(touched: Touched): void
+  /** 'orphan': Projekt/Thread fehlt hier noch – Eintrag später erneut anwenden */
+  applyEntry(e: FeedPage['entries'][number], own: string, touched: Touched): Promise<'orphan' | void>
+  materializeCrdt(touched: Touched): Promise<void>
+  /** Datensätze samt Kommentaren an abgeglichenen Docs/Designs */
+  collectRecords(projectId: string): AnyRecord[]
   emitTouched(touched: Touched): void
-  markKnown(objectId: string, r: SyncRecord): void
+  markKnown(objectId: string, r: AnyRecord): void
   uploadFiles(objectId: string, projectId: string): Promise<void>
 }
 
 const fresh = (target: StoreTarget | null = null, intervalSec = DEFAULT_INTERVAL_SEC): StoreState => ({
   target, storeId: null, deviceId: null, head: START, snap: null, sinceSnap: 0, read: {}, announced: [], intervalSec, lastSyncAt: null, warnings: [], pendingSince: {}, otherDevices: 0
 })
+
+/** Gerätename; tragen mehrere Geräte denselben (gleicher Rechnername), mit dem Ende der Kennung unterscheidbar */
+export function peerLabel(p: Peer, peers: Peer[]): string {
+  return peers.some((o) => o.dev !== p.dev && o.name === p.name) ? `${p.name} (…${p.dev.slice(-4)})` : p.name
+}
 
 export function describeTarget(t: StoreTarget | null): string | null {
   if (!t) return null
@@ -184,6 +196,7 @@ export class StoreSync {
     if (sec.device) wipe(unb64(sec.device.signSecret))
     this.setSecrets(sec.old ? { old: sec.old } : {})
     this.host.repo.deleteSetting(STATE_KEY)
+    this.host.repo.deleteSetting(PARKED_KEY)
     this.pairCancel()
     this.inspecting = null
     this.peers = []
@@ -341,7 +354,7 @@ export class StoreSync {
   async devices(): Promise<SyncDevice[]> {
     const c = await this.ctx()
     this.peers = await c.store.peers()
-    return this.peers.map((p) => ({ id: p.dev, name: p.name, createdAt: p.createdAt, lastSeenAt: p.manifest?.at ?? null, current: p.dev === c.me.id }))
+    return this.peers.map((p) => ({ id: p.dev, name: peerLabel(p, this.peers), createdAt: p.createdAt, lastSeenAt: p.manifest?.at ?? null, current: p.dev === c.me.id }))
   }
 
   /** Gerät aus dem Speicher entfernen (sein Ordner wird gelöscht; ein noch laufendes Gerät kann ohne Server nicht ausgesperrt werden) */
@@ -403,8 +416,16 @@ export class StoreSync {
     return (this.host.repo.db.prepare("SELECT * FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as ObjectRow[]).filter((o) => o.space_id === priv)
   }
 
+  /**
+   * Andere Geräte lesen. Die Logs sind je Gerät geordnet, untereinander aber nicht: liest ein neues Gerät B vor A,
+   * fehlt für Bs Nachrichten noch das Projekt aus As Log. Solche Einträge werden geparkt und nach dem Lesen aller
+   * Geräte (und in späteren Durchgängen) erneut angewendet – sonst wären sie verloren, der Lesestand ist ja weiter.
+   */
   private async pull(c: { store: DeviceStore; me: LocalDevice }, peers: Peer[]): Promise<void> {
     const warnings: string[] = []
+    const parked = this.parked()
+    const apply = async (dev: string, e: StoreEntryWire, touched: Touched): Promise<boolean> =>
+      (await this.host.applyEntry({ seq: 0, object: e.object, id: e.id, body: e.body, device: dev, size: 0, at: '', keyVersion: typeof e.keyVersion === 'number' ? e.keyVersion : 1 }, c.me.id, touched)) !== 'orphan'
     for (const p of peers) {
       if (p.dev === c.me.id) continue
       const touched: Touched = new Map()
@@ -417,7 +438,7 @@ export class StoreSync {
           for (const ob of payload.objects) await this.host.adoptObject(ob).catch(() => false)
           for (const e of payload.entries) {
             if (!e || typeof e.object !== 'string' || typeof e.id !== 'string' || typeof e.body !== 'string') continue
-            await this.host.applyEntry({ seq: 0, object: e.object, id: e.id, body: e.body, device: p.dev, size: 0, at: '', keyVersion: typeof e.keyVersion === 'number' ? e.keyVersion : 1 }, c.me.id, touched)
+            if (!(await apply(p.dev, e, touched))) parked.push({ dev: p.dev, object: e.object, id: e.id, body: e.body, keyVersion: e.keyVersion })
           }
         },
         (np) => {
@@ -426,15 +447,38 @@ export class StoreSync {
           this.save(s)
         }
       )
-      this.host.materializeCrdt(touched)
+      await this.host.materializeCrdt(touched)
       this.host.emitTouched(touched)
-      const w = this.warning(p, res.status)
+      const w = this.warning(p, res.status, peers)
       if (w) warnings.push(w)
     }
+    // Geparkte erneut versuchen, solange es vorangeht (ein Projekt kann einen Thread freischalten, der weitere Nachrichten)
+    let rest = parked
+    for (let round = 0; round < 5 && rest.length; round++) {
+      const touched: Touched = new Map()
+      const still: ParkedEntry[] = []
+      for (const x of rest) if (!(await apply(x.dev, x, touched))) still.push(x)
+      await this.host.materializeCrdt(touched)
+      this.host.emitTouched(touched)
+      const progressed = still.length < rest.length
+      rest = still
+      if (!progressed) break
+    }
+    this.setParked(rest)
     this.patch({ warnings })
   }
 
-  private warning(p: Peer, status: PeerStatus): string | null {
+  private parked(): ParkedEntry[] {
+    const v = this.host.repo.getSetting<ParkedEntry[]>(PARKED_KEY, [])
+    return Array.isArray(v) ? v : []
+  }
+
+  private setParked(list: ParkedEntry[]): void {
+    if (!list.length) this.host.repo.deleteSetting(PARKED_KEY)
+    else this.host.repo.setSetting(PARKED_KEY, list.slice(-PARKED_MAX))
+  }
+
+  private warning(p: Peer, status: PeerStatus, peers: Peer[]): string | null {
     const st = this.state()
     const since = st.pendingSince[p.dev]
     if (status !== 'pending') {
@@ -446,7 +490,7 @@ export class StoreSync {
       st.pendingSince[p.dev] = new Date().toISOString()
       this.save(st)
     }
-    const name = `„${p.name}“`
+    const name = `„${peerLabel(p, peers)}“`
     switch (status) {
       case 'ok':
         return null
@@ -505,7 +549,7 @@ export class StoreSync {
       await this.host.uploadFiles(o.object_id, o.local_id).catch((e) => console.warn('[sync] Anhänge nicht abgelegt:', e instanceof Error ? e.message : e))
       if (!this.state().announced.includes(o.object_id)) objects.push(await this.announce(o))
       const known = new Map((db.prepare('SELECT record_id, hash FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash]))
-      const records = collectProject(this.host.repo, o.local_id, false).filter((r) => known.get(recordId(r)) !== recordHash(r))
+      const records = this.host.collectRecords(o.local_id).filter((r) => known.get(recordId(r)) !== recordHash(r))
       const at = new Date().toISOString()
       const { key, version } = await this.host.currentContentKey(o)
       for (const r of records) {
@@ -538,7 +582,7 @@ export class StoreSync {
       objects.push(await this.announce(o))
       const { key, version } = await this.host.currentContentKey(o)
       const known = new Map((db.prepare('SELECT record_id, hash, at FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string; at: string }[]).map((r) => [r.record_id, r]))
-      for (const r of collectProject(this.host.repo, o.local_id, false)) {
+      for (const r of this.host.collectRecords(o.local_id)) {
         const k = known.get(recordId(r))
         // Nur Fassungen, die schon im Log stehen (mit ihrem Zeitpunkt); Ungesendetes geht mit dem nächsten Segment
         if (!k || k.hash !== recordHash(r)) continue
@@ -626,6 +670,9 @@ export class StoreSync {
     const st = this.state()
     if (!st.target) return null
     const sec = this.secrets()
+    // Nur einen Speicher, in dem dieses Gerät eingetragen war: wer nur den Ordner gewählt (und sich nie gekoppelt) hat,
+    // darf die Daten der anderen Geräte dort nicht über „Alten Speicher leeren“ löschen können
+    if (!st.storeId || !st.deviceId || sec.device?.id !== st.deviceId) return null
     this.setSecrets({ ...sec, old: { target: st.target, ...(sec.secret ? { secret: sec.secret } : {}) } })
     return st.target
   }

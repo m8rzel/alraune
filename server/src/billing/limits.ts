@@ -64,6 +64,11 @@ export function limitMessage(planName: string, kind: LimitKind, limit: number | 
   }
 }
 
+/** Stufe je Platz, Grenze kommt von den gebuchten Plätzen (nicht von der Stufe): mehr Plätze statt Upgrade */
+export function bookedSeatsMessage(booked: number): string {
+  return `Dein Abo umfasst ${booked === 1 ? '1 Platz' : `${booked} Plätze`} und alle sind belegt – weitere Plätze buchst du unter Abo`
+}
+
 /** Konto liegt über der Speichergrenze: Lesen und Export gehen, Neues wird abgelehnt */
 export function readOnlyMessage(planName: string, used: number, limit: number): string {
   return `Nur lesen: ${formatBytes(used)} belegt, ${planName} erlaubt ${formatBytes(limit)} – Lesen und Export gehen weiter. Platz freigeben oder Upgrade unter Abo`
@@ -156,7 +161,13 @@ export class LimitChecker implements Limits {
     if (limit === null) return
     const count = this.counters.get(kind)
     if (!count) throw new Error(`Kein Zähler für die Grenze „${kind}“ hinterlegt (LimitChecker.setCounter)`)
-    if ((await count(accountId, scopeId)) >= limit) throw new LimitError(limitMessage(plan.name, kind, limit))
+    if ((await count(accountId, scopeId)) < limit) return
+    // Plätze je Person: liegt die Grenze unter der der Stufe, fehlen gebuchte Plätze – kein Upgrade nötig
+    if (kind === 'seats' && plan.perSeat) {
+      const tierCap = planFor(this.opts.plans, plan.tier)?.limits.seats ?? null
+      if (tierCap === null || limit < tierCap) throw new LimitError(bookedSeatsMessage(limit))
+    }
+    throw new LimitError(limitMessage(plan.name, kind, limit))
   }
 
   /** Speichergrenze für Anhänge in einen Bereich (für store.appendLog): kleinste Grenze unter den Besitzern.

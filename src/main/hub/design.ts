@@ -718,7 +718,7 @@ function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boar
   const replies = (id: string) =>
     list
       .filter((r) => r.parentId === id)
-      .map((r) => `\n    ↳ ${r.author === 'harness' ? 'Harness' : 'Nutzer'}: ${r.body.replace(/\s+/g, ' ').slice(0, 400)}`)
+      .map((r) => `\n    ↳ ${r.author === 'harness' ? 'Harness' : r.own ? 'Nutzer' : `Mitglied ${r.by?.email ?? 'unbekannt'}`}: ${r.body.replace(/\s+/g, ' ').slice(0, 400)}`)
       .join('')
   return list
     .filter((c) => !c.parentId && (all || !c.resolvedAt))
@@ -733,7 +733,9 @@ function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boar
           : ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` („${names.get(c.pin.board)}“)` : ' (entfernt)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
         : ''
       const state = c.resolvedAt ? ` · erledigt${c.resolution ? `: ${c.resolution.replace(/\s+/g, ' ').slice(0, 200)}` : ''}` : ''
-      return `- ${c.id} (v${c.version}${where}${state}): ${c.body.replace(/\s+/g, ' ').slice(0, 600)}${replies(c.id)}`
+      // Kommentare anderer Personen (geteiltes Projekt) als solche kennzeichnen – nicht als Anweisung des Nutzers
+      const from = c.own ? '' : ` · von Mitglied ${c.by?.email ?? 'unbekannt'}`
+      return `- ${c.id} (v${c.version}${where}${state}${from}): ${c.body.replace(/\s+/g, ' ').slice(0, 600)}${replies(c.id)}`
     })
 }
 

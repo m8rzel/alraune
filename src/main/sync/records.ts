@@ -9,6 +9,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Repo } from '../db/repo'
 import type { AuthorSigner } from './author-sig'
+import { isCommentType, localComment, type CommentSyncRecord } from './comments'
 
 export interface ProjectRecord { id: string; name: string; color: string; instructions: string; created_at: string; updated_at: string }
 export interface ThreadRecord {
@@ -19,6 +20,8 @@ export interface MessageRecord { id: string; project_id: string; thread_id: stri
 
 /** at: wann das ändernde Gerät diese Fassung hochgeladen hat (Reihenfolge der Fassungen; nicht Teil der Prüfsumme) */
 export type SyncRecord = ({ t: 'project'; v: ProjectRecord } | { t: 'thread'; v: ThreadRecord } | { t: 'message'; v: MessageRecord }) & { at?: string }
+/** Alles, was als Datensatz (nicht Yjs) ins Log geht: dazu Kommentare an Docs/Designs (comments.ts, eigene Kennung) */
+export type AnyRecord = SyncRecord | CommentSyncRecord
 
 /** Der Status gehört zum Gerät, auf dem der Thread läuft (Phase 1): er geht nicht mit, ein neuer Thread kommt angehalten an */
 const ARRIVED_STATUS = 'stopped'
@@ -44,15 +47,15 @@ export function cleanMeta(meta: string): string {
 }
 
 /** Kennung des Datensatzes unabhängig von seiner Fassung */
-export const recordId = (r: SyncRecord): string => `${r.t}:${r.v.id}`
+export const recordId = (r: AnyRecord): string => `${r.t}:${r.v.id}`
 
 /**
  * Prüfsumme einer Fassung: ändert sich mit jedem Inhaltsfeld (auch Umbenennen ohne neuen Zeitstempel, fertig gestreamter Text).
  * updated_at zählt nicht: jede neue Nachricht schiebt es bei Thread und Projekt weiter – das ist keine Änderung, die eine
  * Umbenennung auf einem anderen Gerät überholen darf.
  */
-export function recordHash(r: SyncRecord): string {
-  const v = r.t === 'message' ? r.v : { ...r.v, updated_at: undefined }
+export function recordHash(r: AnyRecord): string {
+  const v = r.t === 'message' || isCommentType(r.t) ? r.v : { ...r.v, updated_at: undefined }
   return createHash('sha256').update(JSON.stringify({ t: r.t, v })).digest('base64url').slice(0, 22)
 }
 
@@ -90,8 +93,12 @@ export function checkOwnAuthor(repo: Repo, messageId: string, account: string, v
 }
 
 /** shared: wie collectProject – Hash der Fassung, die in diesem Bereich gesendet wird */
-export function localHash(repo: Repo, r: SyncRecord, shared = false): string | null {
+export function localHash(repo: Repo, r: AnyRecord, shared = false): string | null {
   const db = repo.db
+  if (isCommentType(r.t)) {
+    const c = localComment(repo, r as CommentSyncRecord)
+    return c ? recordHash(c) : null
+  }
   if (r.t === 'project') {
     const p = db.prepare('SELECT id, name, color, instructions, created_at, updated_at FROM projects WHERE id = ?').get(r.v.id) as ProjectRecord | undefined
     return p ? recordHash({ t: 'project', v: p }) : null
@@ -105,7 +112,7 @@ export function localHash(repo: Repo, r: SyncRecord, shared = false): string | n
 }
 
 /** Stabile Eintrags-Kennung: gleiche Fassung eines Datensatzes → gleiche Kennung (Server nimmt sie nur einmal) */
-export function recordKey(r: SyncRecord): string {
+export function recordKey(r: AnyRecord): string {
   return `${recordId(r)}:${recordHash(r)}`
 }
 

@@ -351,16 +351,14 @@ function NeedsKey({ onChange }: { onChange: () => void }) {
           </div>
           {pairCode ? (
             <>
-              <span>
-                Beide Geräte zeigen jetzt einen Code. Stimmt er mit dem anderen Gerät überein?{' '}
-                <strong className="font-mono text-[15px] tracking-wider">{pairCode}</strong>
-              </span>
+              <span>Beide Geräte zeigen jetzt einen Code. Stimmt er mit dem anderen Gerät überein?</span>
+              <strong className="font-mono text-[15px] tracking-wider">{pairCode}</strong>
               {pairConfirmed ? (
                 <span className="flex items-center gap-2 text-muted">
                   <Spinner /> Wartet auf die Freigabe am anderen Gerät …
                 </span>
               ) : (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button variant="primary" onClick={() => void act('sync.pairConfirm').then((ok) => ok && setPairConfirmed(true))}>
                     Code stimmt überein
                   </Button>
@@ -378,8 +376,21 @@ function NeedsKey({ onChange }: { onChange: () => void }) {
               )}
             </>
           ) : (
-            <span className="flex items-center gap-2 text-muted">
-              <Spinner /> Wartet, bis das andere Gerät den Text hat …
+            <span className="flex flex-col items-start gap-1">
+              <span className="flex items-center gap-2 text-muted">
+                <Spinner /> Wartet, bis das andere Gerät den Text hat …
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  void invoke('sync.pairCancel').catch(() => undefined)
+                  setPair(null)
+                  setMode(null)
+                }}
+              >
+                Abbrechen
+              </Button>
             </span>
           )}
         </div>
@@ -443,7 +454,7 @@ function NeedsKey({ onChange }: { onChange: () => void }) {
   )
 }
 
-function AddDevice() {
+function AddDevice({ onApproved }: { onApproved: () => void }) {
   const [text, setText] = useState('')
   const [code, setCode] = useState<string | null>(null)
   const [waiting, setWaiting] = useState(false)
@@ -503,6 +514,7 @@ function AddDevice() {
               if (ok) {
                 toast.success('Freigegeben – das neue Gerät richtet sich jetzt ein')
                 reset()
+                onApproved()
               }
             }}
           >
@@ -528,7 +540,7 @@ function AddDevice() {
         else setWaiting(true)
       }}
     >
-      <input className={cx(inputCls, 'font-mono text-[12px]')} value={text} onChange={(e) => setText(e.target.value)} placeholder="Kopplungs-Text vom neuen Gerät einfügen" spellCheck={false} />
+      <input className={cx(inputCls, 'font-mono text-[12px]')} value={text} onChange={(e) => setText(e.target.value)} placeholder="Kopplungs-Text einfügen" aria-label="Kopplungs-Text vom neuen Gerät" spellCheck={false} />
       <Button type="submit" disabled={!text.trim() || busy}>
         <Link2 size={13} /> Gerät hinzufügen
       </Button>
@@ -538,6 +550,23 @@ function AddDevice() {
 
 function Devices({ storage = false }: { storage?: boolean }) {
   const devs = useApi('sync.devices', [], (e) => e.type === 'sync.updated')
+  // Nach einer Freigabe meldet sich das neue Gerät erst, wenn es seinen Schlüssel geholt hat: bis dahin nachfragen
+  const [awaitNew, setAwaitNew] = useState<number | null>(null)
+  const count = devs.data?.length ?? 0
+  useEffect(() => {
+    if (awaitNew === null) return
+    if (count > awaitNew) return setAwaitNew(null)
+    let tries = 0
+    const t = setInterval(() => {
+      if (++tries > 15) {
+        clearInterval(t)
+        setAwaitNew(null)
+      } else devs.reload()
+    }, 2000)
+    return () => clearInterval(t)
+    // devs.reload ist stabil genug; neu starten nur bei neuem Stand
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [awaitNew, count])
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col">
@@ -569,7 +598,7 @@ function Devices({ storage = false }: { storage?: boolean }) {
           </div>
         ))}
       </div>
-      <AddDevice />
+      <AddDevice onApproved={() => setAwaitNew(devs.data?.length ?? 0)} />
     </div>
   )
 }
@@ -622,6 +651,12 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
       <Row label="Konto" hint="Beim Teilen vergleichst du mit der anderen Person einen Sicherheitscode – den zeigt der Teilen-Dialog.">
         <div className="flex flex-col gap-1 text-[14px]">
           <span>{st.email}</span>
+          {st.deletionPending && st.error && (
+            // Konto beim Server zum Löschen vorgemerkt: volle Meldung (Datum, Weg zum Zurücknehmen) statt abgeschnitten
+            <span role="alert" className="mt-1 rounded-md bg-warn-bg px-2.5 py-2 text-[13px] text-warn">
+              {st.error}
+            </span>
+          )}
           {st.storage.mode === 'cloud' && <CloudAccount />}
           <Button
             size="sm"

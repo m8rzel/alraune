@@ -12,6 +12,8 @@ import type { StoreTargetInput } from '@shared/api/sync'
 import { readLocal, writeLocal, type DocKey } from '../src/main/sync/collab-local'
 import { SyncEngine } from '../src/main/sync/engine'
 import { STORE_DIR } from '../src/main/sync/storage/format'
+import { peerLabel } from '../src/main/sync/storage/sync'
+import type { Peer } from '../src/main/sync/storage/store'
 import { signV4 } from '../src/main/sync/storage/s3'
 import { setVaultCipher, testVaultCipher } from '../src/main/sync/vault'
 import { makeDevice, tempRoot, type Device } from './handoff-fixture'
@@ -147,11 +149,23 @@ function scenario(label: string, makeTarget: (root: string) => Promise<StoreTarg
       b.d.repo.addMessage({ projectId: p.id, threadId: t.id, role: 'user', content: 'B gleichzeitig' })
       expect(writeLocal(a.d.repo, a.d.dataDir, DOC, p.id, { kind: 'doc', title: 'Spec Storch', text: 'Zeile 1 von A\nZeile 2\n' }, { author: 'Du' })).toBe(true)
       expect(writeLocal(b.d.repo, b.d.dataDir, DOC, p.id, { kind: 'doc', title: 'Spec Storch', text: 'Zeile 1\nZeile 2 von B\n' }, { author: 'Du' })).toBe(true)
+      // Kommentar am Doc (eigene Geräte, ohne Autor): kommt an, Erledigt von B kommt zurück
+      a.d.repo.db
+        .prepare('INSERT INTO hub_doc_comments (id, doc_id, version, quote, body, resolved, thread_id, sent_at, created_at) VALUES (?, ?, 1, ?, ?, 0, NULL, NULL, ?)')
+        .run('dcm_speicher1', 'doc_spec1', 'Zeile 2', 'Kommentar über den Speicher', new Date().toISOString())
       await sync(a, b, c)
       for (const x of [a, b, c]) {
+        expect(x.d.repo.db.prepare('SELECT body, quote, resolved FROM hub_doc_comments WHERE id = ?').get('dcm_speicher1')).toEqual({ body: 'Kommentar über den Speicher', quote: 'Zeile 2', resolved: 0 })
         expect(msgs(x, p.id)).toEqual(expect.arrayContaining(['A gleichzeitig', 'B gleichzeitig', 'Hallo von A']))
         expect(readLocal(x.d.repo, x.d.dataDir, DOC, p.id)).toEqual({ kind: 'doc', title: 'Spec Storch', text: 'Zeile 1 von A\nZeile 2 von B\n' })
       }
+    })
+
+    it('Kommentar erledigt auf einem Gerät: alle sehen es', async () => {
+      const [a, b, c] = devs
+      b.d.repo.db.prepare('UPDATE hub_doc_comments SET resolved = 1, state_at = ? WHERE id = ?').run(new Date().toISOString(), 'dcm_speicher1')
+      await sync(b, a, c)
+      for (const x of [a, c]) expect(x.d.repo.db.prepare('SELECT resolved FROM hub_doc_comments WHERE id = ?').get('dcm_speicher1')).toEqual({ resolved: 1 })
     })
 
     it('Gerät lange offline, Verdichten dazwischen: es bekommt alles; Segmente bleiben, bis es gelesen hat', async () => {
@@ -281,6 +295,87 @@ scenario('Nur Speicher über einen gemeinsamen Ordner', (root) => {
   mkdirSync(dir, { recursive: true })
   return { kind: 'folder', path: dir }
 }, { folder: true })
+
+// In App-Testinstanzen gefunden: ein neues Gerät C las Bs Log vor As Log. Bs Nachrichten gehören zu As Projekt, das C
+// erst aus As Log bekommt – sie wurden verworfen, der Lesestand ging trotzdem weiter. Jetzt: geparkt und nachgeholt.
+describe('Nur Speicher: Reihenfolge der Geräte-Logs', () => {
+  it('Einträge, deren Projekt aus einem noch nicht gelesenen Log kommt, gehen nicht verloren', async () => {
+    setVaultCipher(testVaultCipher)
+    const root = tempRoot()
+    const dir = join(root, 'gemeinsam')
+    mkdirSync(dir, { recursive: true })
+    const [a, b, c] = [dev(root, 'a'), dev(root, 'b'), dev(root, 'c')]
+    try {
+      await a.e.storeConnect({ kind: 'folder', path: dir })
+      const words = (await a.e.createKey()).words
+      await a.e.confirmKey({ 1: words[1], 7: words[7], 20: words[20] })
+      a.e.stop()
+      const p = a.d.repo.createProject({ name: 'Projekt Kiebitz', path: join(root, 'kiebitz') })
+      a.d.repo.addMessage({ projectId: p.id, role: 'user', content: 'Von A' })
+      await a.e.setProject(p.id, true)
+      await b.e.storeConnect({ kind: 'folder', path: dir })
+      await pair(a, b)
+      b.e.stop()
+      await sync(a, b)
+      b.d.repo.addMessage({ projectId: p.id, role: 'user', content: 'Von B' })
+      await sync(b)
+      // C kommt dazu, sieht As Ordner aber noch nicht (Cloud-Dienst hat ihn noch nicht gebracht)
+      const devices = join(dir, STORE_DIR, 'devices')
+      const aDir = a.e.store.state().deviceId!
+      await c.e.storeConnect({ kind: 'folder', path: dir })
+      await c.e.restore(words.join(' '))
+      c.e.stop()
+      renameSync(join(devices, aDir), join(devices, `.${aDir}`))
+      await sync(c)
+      expect(msgs(c, p.id)).toEqual([])
+      renameSync(join(devices, `.${aDir}`), join(devices, aDir))
+      await sync(c)
+      expect(msgs(c, p.id)).toEqual(['Von A', 'Von B'])
+      // geparkt ist danach nichts mehr
+      expect(c.d.repo.getSetting('sync.store.parked', null)).toBeNull()
+    } finally {
+      for (const x of [a, b, c]) x.e.stop()
+    }
+  })
+})
+
+// In App-Testinstanzen gefunden: ein Gerät, das einen fremden Speicher-Ordner nur gewählt hatte (nie gekoppelt) und dann
+// auf „Nur lokal“ ging, bekam „Alten Speicher leeren“ angeboten – und hätte die Daten der anderen Geräte gelöscht.
+describe('Nur Speicher: alten Speicher leeren nur, wenn dieses Gerät dort eingetragen war', () => {
+  it('nur gewählter Ordner (Schlüssel fehlt noch) → kein Umzug mit Leeren, Speicher bleibt', async () => {
+    setVaultCipher(testVaultCipher)
+    const root = tempRoot()
+    const dir = join(root, 'gemeinsam')
+    mkdirSync(dir, { recursive: true })
+    const [a, x] = [dev(root, 'a'), dev(root, 'x')]
+    try {
+      await a.e.storeConnect({ kind: 'folder', path: dir })
+      const words = (await a.e.createKey()).words
+      await a.e.confirmKey({ 1: words[1], 7: words[7], 20: words[20] })
+      a.e.stop()
+      await x.e.storeConnect({ kind: 'folder', path: dir })
+      expect(x.e.status().phase).toBe('needs_key')
+      await x.e.setStorage({ mode: 'local', url: null })
+      expect(x.e.status().migration?.canClearOld ?? false).toBe(false)
+      await expect(x.e.migrationClearOld()).rejects.toThrow(/keinen alten Speicher/)
+      expect(readdirSync(join(dir, STORE_DIR))).toContain('store.json')
+      // ein eingetragenes Gerät bekommt das Angebot weiterhin
+      await a.e.setStorage({ mode: 'local', url: null })
+      expect(a.e.status().migration).toMatchObject({ canClearOld: true })
+    } finally {
+      a.e.stop()
+      x.e.stop()
+    }
+  })
+})
+
+describe('Nur Speicher: gleiche Gerätenamen', () => {
+  it('werden mit dem Ende der Kennung unterscheidbar, eindeutige bleiben unverändert', () => {
+    const peer = (dev: string, name: string) => ({ dev, name }) as Peer
+    const peers = [peer('dAAAAAAAAAAAAAAAA', 'Laptop'), peer('dBBBBBBBBBBBBBBBB', 'Laptop'), peer('dCCCCCCCCCCCCCCCC', 'Büro')]
+    expect(peers.map((p) => peerLabel(p, peers))).toEqual(['Laptop (…AAAA)', 'Laptop (…BBBB)', 'Büro'])
+  })
+})
 
 // Lokaler MinIO: ALRAUNE_TEST_S3=http://127.0.0.1:<port>|<bucket>|<access>|<secret>
 const S3 = process.env.ALRAUNE_TEST_S3

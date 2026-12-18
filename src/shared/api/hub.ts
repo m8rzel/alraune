@@ -346,7 +346,16 @@ export interface ArtifactComment {
   author: 'user' | 'harness'
   /** Gesammelt, noch nicht gesendet (geht mit „Alle senden“ gebündelt raus) */
   draft: boolean
+  /** Geteilte Projekte: Konto und E-Mail des Autors (null = hier entstanden, noch nicht abgeglichen) */
+  by: CommentAuthor | null
+  /** Eigener Kommentar (darf bearbeitet und gelöscht werden) */
+  own: boolean
+  /** Löschen erlaubt: eigener Kommentar oder Besitzer/Admin im geteilten Projekt */
+  canDelete: boolean
+  editedAt: string | null
 }
+
+export interface CommentAuthor { account: string; email: string | null }
 
 export interface CommentPin {
   board: string
@@ -394,6 +403,12 @@ export interface HubDocComment {
   threadId: string | null
   sentAt: string | null
   createdAt: string
+  /** Antwort auf diesen Kommentar; null = Kommentar selbst */
+  parentId: string | null
+  by: CommentAuthor | null
+  own: boolean
+  canDelete: boolean
+  editedAt: string | null
 }
 
 // ---------- Geplante Aufgaben ----------
@@ -912,6 +927,10 @@ export interface HubApi {
   'hub.artifacts.discardDraft': (commentId: string) => void
   /** Erledigt setzen oder wieder öffnen (sendet nichts an die Harness) */
   'hub.artifacts.resolveComment': (commentId: string, resolved: boolean) => ArtifactComment
+  /** Eigenen Kommentar ändern (nur der Autor) */
+  'hub.artifacts.editComment': (commentId: string, body: string) => ArtifactComment
+  /** Kommentar samt Antworten löschen (Autor; in geteilten Projekten auch Besitzer/Admin) */
+  'hub.artifacts.deleteComment': (commentId: string) => void
   /** Nicht zugestellten Kommentar erneut an Thread bzw. Projekt-Chat schicken */
   'hub.artifacts.resendComment': (commentId: string) => ArtifactComment
   /** null, wenn das Artefakt kein Design ist */
@@ -967,6 +986,9 @@ export interface HubApi {
   'hub.docs.comment': (input: { docId: string; quote: string; body: string; threadId?: string | null }) => HubDocComment
   'hub.docs.resolveComment': (commentId: string, resolved: boolean) => HubDocComment
   'hub.docs.sendComment': (commentId: string, threadId: string) => HubDocComment
+  'hub.docs.replyComment': (commentId: string, body: string) => HubDocComment
+  'hub.docs.editComment': (commentId: string, body: string) => HubDocComment
+  'hub.docs.deleteComment': (commentId: string) => void
   /** Doc samt Versionen und Kommentaren löschen. */
   'hub.docs.delete': (docId: string) => void
   'hub.docs.move': (docId: string, projectId: string) => HubDoc

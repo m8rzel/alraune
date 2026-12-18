@@ -10,7 +10,7 @@ import { confirmDialog } from '../controls'
 import { Button, Spinner } from '../ui'
 import { Meter, NeedsSetup, SettingsRow } from './parts'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
-import { BILLING_STATUS_LABELS, TIER_ORDER, dateText, formatBytes, formatPrice, limitLines, storageSplit, usageTone } from './shareModel'
+import { BILLING_STATUS_LABELS, TIER_ORDER, dateText, formatBytes, formatPrice, limitLines, seatsPriceText, storageSplit, usageTone } from './shareModel'
 
 export function BillingSettings() {
   const sync = useSyncReady()
@@ -178,7 +178,8 @@ function Current({ b, onChanged }: { b: BillingInfo; onChanged: () => void }) {
 function Seats({ b, onChanged }: { b: BillingInfo; onChanged: () => void }) {
   const call = useShareAct()
   const current = b.seats ?? 1
-  const max = b.plans.find((p) => p.tier === b.tier)?.limits.seats ?? null
+  const plan = b.plans.find((p) => p.tier === b.tier)
+  const max = plan?.limits.seats ?? null
   const [seats, setSeats] = useState(current)
   const [busy, setBusy] = useState(false)
   const changed = seats !== current
@@ -213,6 +214,11 @@ function Seats({ b, onChanged }: { b: BillingInfo; onChanged: () => void }) {
           >
             {busy ? <Spinner /> : null} Übernehmen
           </Button>
+        )}
+        {changed && plan && (
+          <span className="text-[12.5px] text-muted tabular-nums">
+            {seatsPriceText(b.interval === 'year' ? plan.priceYearly : plan.priceMonthly, plan.currency, seats, b.interval)}
+          </span>
         )}
       </span>
     </SettingsRow>

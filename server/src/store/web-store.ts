@@ -1,5 +1,5 @@
 // Konto-Seiten im Web (Migration 12): Browser-Sitzungen, einmalige Anmeldelinks, WebAuthn und Passkeys, dazu
-// Konto löschen und die Metadaten für den Export. Portables SQL wie in sql-store.ts, für SQLite und Postgres.
+// Konto löschen (mit Karenzzeit, Migration 13) und die Metadaten für den Export. Portables SQL wie in sql-store.ts, für SQLite und Postgres.
 import { one, type Sql } from './sql'
 
 export type WebAuthMethod = 'magic' | 'handoff' | 'passkey'
@@ -14,6 +14,8 @@ export interface WebSessionRow {
   last_seen_at: number
   expires_at: number
   email: string
+  /** Konto zum Löschen vorgemerkt bis; null = nicht vorgemerkt */
+  delete_after: number | null
 }
 export interface WebTokenRow { token_hash: string; kind: WebTokenKind; email: string | null; account_id: string | null; created_at: number; expires_at: number }
 export interface ChallengeRow { id: string; challenge: string; kind: ChallengeKind; account_id: string | null; created_at: number; expires_at: number }
@@ -50,11 +52,16 @@ export interface DeletionPlan {
   passkeys: number
 }
 export interface DeletionResult {
+  /** Adresse des gelöschten Kontos (für die Bestätigungs-Mail) */
+  email: string
   /** Teile der Blobs (blob_id, idx), die danach im Blob-Speicher gelöscht werden */
   blobParts: { blob_id: string; idx: number }[]
   /** Sitzungen der App (für das Schließen offener Live-Verbindungen) */
   sessionHashes: string[]
 }
+
+/** Ergebnis von scheduleDeletion: vorgemerkt, Hindernisse, schon vorgemerkt oder kein Konto */
+export type ScheduleResult = { email: string; deleteAfter: number } | { blockers: DeletionBlocker[] } | 'already' | null
 
 const ACTIVE_SUB = "status IN ('active', 'trialing', 'past_due') AND tier <> 'free'"
 const n = (v: unknown): number => Number(v ?? 0)
@@ -64,7 +71,7 @@ export class WebStore {
   constructor(private readonly sql: Sql) {}
 
   // ---------- Sitzungen ----------
-  async createSession(s: Omit<WebSessionRow, 'email'>): Promise<void> {
+  async createSession(s: Omit<WebSessionRow, 'email' | 'delete_after'>): Promise<void> {
     await this.sql.run('INSERT INTO web_sessions (token_hash, account_id, method, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)', [
       s.token_hash,
       s.account_id,
@@ -77,7 +84,7 @@ export class WebStore {
   getSession(tokenHash: string, now: number): Promise<WebSessionRow | null> {
     return one<WebSessionRow>(
       this.sql,
-      `SELECT w.token_hash, w.account_id, w.method, w.created_at, w.last_seen_at, w.expires_at, a.email
+      `SELECT w.token_hash, w.account_id, w.method, w.created_at, w.last_seen_at, w.expires_at, a.email, a.delete_after
          FROM web_sessions w JOIN accounts a ON a.id = w.account_id WHERE w.token_hash = ? AND w.expires_at > ?`,
       [tokenHash, now],
     )
@@ -235,14 +242,58 @@ export class WebStore {
   }
 
   /**
+   * Löschen vormerken (Karenzzeit): gleiche Hindernisse wie beim sofortigen Löschen. Einladungen in Organisationen,
+   * die mit dem Konto verschwinden, werden gelöscht – sonst könnte während der Karenzzeit jemand beitreten und die
+   * endgültige Löschung blockieren. Sitzungen bleiben (die App ist über delete_after gesperrt, nach dem Zurücknehmen
+   * geht es ohne neue Anmeldung weiter).
+   */
+  scheduleDeletion(accountId: string, now: number, deleteAfter: number): Promise<ScheduleResult> {
+    return this.sql.tx(async (t) => {
+      const a = await one<{ email: string; delete_after: number | null }>(
+        t,
+        `SELECT email, delete_after FROM accounts WHERE id = ?${t.dialect === 'postgres' ? ' FOR UPDATE' : ''}`,
+        [accountId],
+      )
+      if (!a) return null
+      if (a.delete_after !== null && a.delete_after !== undefined) return 'already'
+      const blockers = await this.blockers(t, accountId)
+      if (blockers.length) return { blockers }
+      const orgs = await this.soleOrgs(t, accountId)
+      if (orgs.length) await t.run(`DELETE FROM invites WHERE org_id IN (${marks(orgs.length)})`, orgs)
+      if ((await t.run('UPDATE accounts SET delete_requested_at = ?, delete_after = ? WHERE id = ? AND delete_after IS NULL', [now, deleteAfter, accountId])) !== 1)
+        return 'already'
+      return { email: a.email, deleteAfter }
+    })
+  }
+
+  /** Vormerkung zurücknehmen; null, wenn nichts vorgemerkt war */
+  async cancelDeletion(accountId: string): Promise<{ email: string } | null> {
+    const a = await one<{ email: string }>(this.sql, 'SELECT email FROM accounts WHERE id = ? AND delete_after IS NOT NULL', [accountId])
+    if (!a) return null
+    const n = await this.sql.run('UPDATE accounts SET delete_requested_at = NULL, delete_after = NULL WHERE id = ? AND delete_after IS NOT NULL', [accountId])
+    return n === 1 ? a : null
+  }
+
+  /** Konten, deren Karenzzeit abgelaufen ist (für den Aufräum-Lauf) */
+  dueDeletions(now: number, limit = 50): Promise<{ id: string }[]> {
+    return this.sql.all<{ id: string }>('SELECT id FROM accounts WHERE delete_after IS NOT NULL AND delete_after <= ? ORDER BY delete_after, id LIMIT ?', [now, limit])
+  }
+
+  /**
    * Konto samt Server-Daten löschen, in einer Transaktion: eigene Bereiche (Objekte, Log, Schlüssel, Blobs, Links),
    * Organisationen ohne weitere Mitglieder, Mitgliedschaften (übrige Bereiche bekommen rotation_due), Geräte, Sitzungen,
    * Passkeys, offene Anmeldungen und Einladungen. Abrechnungs-Ereignisse bleiben ohne Konto-Bezug stehen.
+   * Mit dueBy löscht nur, wenn die Karenzzeit bis dahin abgelaufen ist (Aufräum-Lauf; gleichzeitiges Zurücknehmen gewinnt).
    */
-  deleteAccount(accountId: string): Promise<DeletionResult | { blockers: DeletionBlocker[] } | null> {
+  deleteAccount(accountId: string, opts: { dueBy?: number } = {}): Promise<DeletionResult | { blockers: DeletionBlocker[] } | null> {
     return this.sql.tx(async (t) => {
-      const account = await one<{ email: string }>(t, `SELECT email FROM accounts WHERE id = ?${t.dialect === 'postgres' ? ' FOR UPDATE' : ''}`, [accountId])
+      const account = await one<{ email: string; delete_after: number | null }>(
+        t,
+        `SELECT email, delete_after FROM accounts WHERE id = ?${t.dialect === 'postgres' ? ' FOR UPDATE' : ''}`,
+        [accountId],
+      )
       if (!account) return null
+      if (opts.dueBy !== undefined && (account.delete_after === null || account.delete_after === undefined || n(account.delete_after) > opts.dueBy)) return null
       const blockers = await this.blockers(t, accountId)
       if (blockers.length) return { blockers }
       const orgs = await this.soleOrgs(t, accountId)
@@ -277,7 +328,7 @@ export class WebStore {
       // der Rest hängt per ON DELETE CASCADE am Konto: Sitzungen, Geräte, Mitgliedschaften, Links, Org-Mitgliedschaften,
       // Abo, Passkeys, Browser-Sitzungen
       await t.run('DELETE FROM accounts WHERE id = ?', [accountId])
-      return { blobParts, sessionHashes }
+      return { email: account.email, blobParts, sessionHashes }
     })
   }
 

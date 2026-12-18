@@ -7,6 +7,7 @@ import {
   COMPACTABLE_PREFIX,
   ROLE_RANK,
   artifactTagOf,
+  commentTagOf,
   isArtifactTag,
   type ArtifactRightWire,
   type ArtifactRole,
@@ -25,18 +26,38 @@ const wire = (r: ObjectRightRow): ArtifactRightWire => ({ tag: r.tag, account: r
 /** owner und admin verwalten die Rechte und sind selbst nicht einschränkbar */
 const exempt = (role: SpaceRole): boolean => ROLE_RANK[role] >= ROLE_RANK.admin
 
+/** Rollen im Bereich, die nur Kommentar-Einträge schreiben dürfen (wire-share.ts, COMMENT_ENTRY_PREFIX) */
+const COMMENT_ONLY_ROLES: SpaceRole[] = ['commenter', 'guest']
+
 /**
- * Darf dieses Konto diese Einträge anhängen bzw. diese Kennungen verdichten? Wirft 403, wenn eine Kennung die Marke eines
- * Artefakts trägt, an dem das Konto (oder '*') nur lesen/kommentieren darf – oder eine Yjs-Kennung ohne Marke ist,
+ * Darf diese Rolle im Bereich überhaupt anhängen? owner/admin/editor alles; commenter/guest nur Kommentar-Einträge (mit
+ * Marke); viewer nichts. Wirft 403.
+ */
+export function checkSpaceWrite(role: SpaceRole, entryIds: string[]): void {
+  if (ROLE_RANK[role] >= ROLE_RANK.editor) return
+  if (!COMMENT_ONLY_ROLES.includes(role)) throw forbidden('Nur Lesezugriff in diesem Bereich')
+  if (entryIds.some((e) => commentTagOf(e) === null)) throw forbidden('In diesem Bereich darfst du nur kommentieren')
+}
+
+/**
+ * Darf dieses Konto diese Einträge anhängen bzw. diese Kennungen verdichten? Wirft 403, wenn eine Yjs-Kennung die Marke
+ * eines Artefakts trägt, an dem das Konto (oder '*') nur lesen/kommentieren darf – oder eine Yjs-Kennung ohne Marke ist,
  * während das Konto an irgendeinem Artefakt des Objekts eingeschränkt ist (sonst ließe sich die Sperre mit einer
- * markenlosen Kennung umgehen). Gewöhnliche Datensätze (Projekt, Thread, Nachricht) betrifft das nicht.
+ * markenlosen Kennung umgehen). Kommentar-Kennungen: abgelehnt nur an Marken mit 'viewer' („Nur lesen“).
+ * Gewöhnliche Datensätze (Projekt, Thread, Nachricht) betrifft das nicht.
  */
 export async function checkArtifactWrite(store: Store, objectId: string, accountId: string, role: SpaceRole, entryIds: string[]): Promise<void> {
   if (exempt(role)) return
   const rows = (await store.listObjectRights(objectId)).filter((r) => r.account_id === accountId || r.account_id === ARTIFACT_ALL)
   if (rows.length === 0) return
   const restricted = new Set(rows.map((r) => r.tag))
+  const readOnly = new Set(rows.filter((r) => r.role === 'viewer').map((r) => r.tag))
   for (const e of entryIds) {
+    const ctag = commentTagOf(e)
+    if (ctag !== null) {
+      if (readOnly.has(ctag)) throw forbidden('An diesem Artefakt hast du nur Leserecht – Kommentieren ist nicht erlaubt')
+      continue
+    }
     if (!e.startsWith(COMPACTABLE_PREFIX)) continue
     const tag = artifactTagOf(e)
     if (tag === null) throw forbidden('Änderungen an Docs und Designs brauchen eine aktuelle App-Version (Artefakt-Rechte in diesem Projekt)')

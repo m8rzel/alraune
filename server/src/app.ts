@@ -11,6 +11,7 @@ import {
   CLIENT_VERSION_HEADER,
   PAIRING_TTL_MS,
   PROTOCOL_MIN,
+  LIVE_CLOSE_DELETION_PENDING,
   PROTOCOL_VERSION,
   appOutdatedMessage,
   compareVersions,
@@ -75,11 +76,11 @@ import type { Mailer } from './mailer'
 import { registerOidcRoutes } from './oidc'
 import { registerOrgRoutes } from './org-routes'
 import { RateLimiter } from './ratelimit'
-import { createWebAuth, registerAccountRoutes } from './routes/account'
+import { createWebAuth, deletionPendingError, registerAccountRoutes } from './routes/account'
 import { registerBillingRoutes } from './routes/billing'
 import type { FetchLike } from './billing/stripe-api'
 import { guestBlocksObject, parseGrant, registerShareRoutes } from './share-routes'
-import { checkArtifactWrite, registerRightsRoutes } from './rights'
+import { checkArtifactWrite, checkSpaceWrite, registerRightsRoutes } from './rights'
 import type { AccountRow, DeviceRow, LogRow, MembershipRow, ObjectRow, PairingField, Store } from './store/types'
 
 export { HttpError, limitReached, type LimitKind, type LimitsHook } from './http'
@@ -133,6 +134,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /** nie abgeschlossene Uploads entfernen (läuft im Aufräum-Takt; Tests rufen es direkt) */
     sweepBlobs(): Promise<void>
+    /** Konten mit abgelaufener Karenzzeit endgültig löschen (Aufräum-Takt; Tests rufen es direkt) */
+    sweepAccounts(): Promise<number>
   }
 }
 
@@ -285,6 +288,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // X-Device prüft nur gegen eine schon gebundene Sitzung – binden kann allein POST /v1/devices mit Gerätenachweis.
     // Bei ungebundener Sitzung wird der Kopf ignoriert: Geräte-IDs sind für jede Sitzung des Kontos sichtbar.
     if (deviceHeader && deviceId && deviceHeader !== deviceId) throw forbidden('Diese Anmeldung gehört zu einem anderen Gerät')
+    // Konto zum Löschen vorgemerkt: gesperrt bis zum Ablauf oder Zurücknehmen auf den Konto-Seiten (kein Lesen, kein Schreiben)
+    if (s.account_delete_after !== null && s.account_delete_after !== undefined) throw deletionPendingError(Number(s.account_delete_after), config.billing.publicUrl)
     // last_seen nur alle 60 s schreiben
     if (t - Number(s.last_seen_at) > 60_000) {
       await store.touchSession(tokenHash, t)
@@ -600,7 +605,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<{ Params: { id: string } }>('/v1/objects/:id/log', { preHandler: requireAuth }, async (req) => {
     const c = ctx(req)
     const { o, m } = await objectFor(id(req.params.id, 'Objekt-ID'), c.accountId)
-    if (!WRITE_ROLES.includes(m.role)) throw forbidden('Nur Lesezugriff in diesem Bereich')
+    // commenter/guest: nur Kommentar-Einträge (geprüft, sobald die Kennungen gelesen sind); viewer gar nichts
+    if (!WRITE_ROLES.includes(m.role)) checkSpaceWrite(m.role, [])
     const b = bodyOf(req)
     if (!Array.isArray(b.entries) || b.entries.length === 0) throw invalid('„entries“ muss eine nicht-leere Liste sein')
     if (b.entries.length > APPEND_MAX_ENTRIES) throw new HttpError(413, 'limit', `Höchstens ${APPEND_MAX_ENTRIES} Einträge je Anfrage`)
@@ -616,6 +622,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (!Number.isSafeInteger(b.keyVersion) || (b.keyVersion as number) < 1) throw invalid('Ungültige Schlüssel-Version')
       keyVersion = b.keyVersion as number
     }
+    checkSpaceWrite(m.role, entries.map((e) => e.id))
     await checkArtifactWrite(store, o.id, c.accountId, m.role, entries.map((e) => e.id))
     const quota = await limits.storageQuota(o.space_id, config.quotaBytes)
     const seqs = await store.appendLog(o.id, c.deviceId, entries, now(), quota.bytes, keyVersion)
@@ -707,7 +714,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // derselbe Blob-Speicher wie oben (einmal erzeugt)
   const blobs = blobStore
   // ---------- Konto-Seiten im Web (/konto) ----------
-  await registerAccountRoutes(app, { config, store, mailer, hub, blobs, now, webDir: rc.webDir, requireAuth, rate, ip }, webAuth)
+  const accountRoutes = await registerAccountRoutes(app, { config, store, mailer, hub, blobs, now, webDir: rc.webDir, requireAuth, rate, ip }, webAuth)
+  app.decorate('sweepAccounts', accountRoutes.sweep)
   const blobRoutes = registerBlobRoutes(app, rc, {
     blobs: blobStore,
     storageQuota: (spaceId) => limits.storageQuota(spaceId, config.quotaBytes),
@@ -823,9 +831,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         if (socket.readyState !== 1) return
         detach = hub.add(socket, c.accountId, c.deviceId, c.tokenHash)
         socket.send(JSON.stringify({ type: 'hello', account: c.accountId } satisfies LiveMessage))
-      } catch {
+      } catch (e) {
         clearTimeout(timer)
         release()
+        // vorgemerktes Konto: gültige Anmeldung, aber gesperrt – eigener Code, kein Fehlversuch
+        if (e instanceof HttpError && e.code === 'deletion_pending') {
+          socket.close(LIVE_CLOSE_DELETION_PENDING, 'Konto zum Löschen vorgemerkt')
+          return
+        }
         limiter.hit(`live-fail:${addr}`, LIVE_FAIL_MAX, LIVE_FAIL_WINDOW_MS)
         socket.close(4401, 'Anmeldung ungültig')
       }
@@ -843,6 +856,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     store.cleanup(now()).catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen fehlgeschlagen'))
     store.web.cleanup(now()).catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen der Web-Sitzungen fehlgeschlagen'))
     blobRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen der Uploads fehlgeschlagen'))
+    accountRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Endgültiges Löschen vorgemerkter Konten fehlgeschlagen'))
   }, 60_000)
   sweep.unref()
   app.addHook('preClose', async () => hub.closeAll())

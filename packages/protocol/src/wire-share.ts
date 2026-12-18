@@ -55,6 +55,11 @@ export interface SpaceShareInfo {
   /** Organisation, zu der der Bereich gehört (Team- und Org-Bereiche) */
   org: string | null
 }
+/**
+ * Signaturschlüssel aller Mitglieder eines Bereichs, ohne E-Mail-Adressen (GET /v1/spaces/:space/signers) – damit auch ein
+ * Gast signierte Einträge (Kommentare) anderer Mitglieder prüfen kann, ohne die Mitgliederliste zu sehen.
+ */
+export interface SignerWire { account: string; role: SpaceRole; identity: Pick<PublicIdentityWire, 'id' | 'signPublic'> | null }
 export interface MemberWire {
   account: string
   email: string
@@ -79,7 +84,8 @@ export interface SpaceRotation {
 export interface ObjectKeyWire { object: string; keyVersion: number; wrappedKey: string }
 
 /**
- * Rechte, vom Server durchgesetzt: viewer/guest/commenter lesen nur; editor schreibt Log; admin verwaltet Mitglieder; owner alles.
+ * Rechte, vom Server durchgesetzt: viewer liest nur; guest/commenter lesen und schreiben nur Kommentar-Einträge
+ * (COMMENT_ENTRY_PREFIX); editor schreibt Log; admin verwaltet Mitglieder; owner alles.
  * guest (Gast) hat die Rechte von commenter, aber: nur in Bereichen 'shared' (ein Projekt je Bereich; solange ein Gast
  * Mitglied ist, nimmt der Bereich kein weiteres Projekt auf → 409), und GET …/members liefert ihm nur die Besitzer und
  * ihn selbst. Er muss kein Mitglied der Organisation sein.
@@ -374,3 +380,30 @@ export function artifactTagOf(entryId: string): string | null {
   return TAG_RE.test(tag) ? tag : null
 }
 export const isArtifactTag = (v: unknown): v is string => typeof v === 'string' && TAG_RE.test(v)
+
+// =====================================================================
+// Kommentare an Docs, Designs und Whiteboards
+// =====================================================================
+
+/**
+ * Kommentare (samt Antworten, Erledigt-Status und Löschvermerk) liegen als gewöhnliche Datensätze im Log ihres Projekts,
+ * aber mit eigener Kennung, damit der Server „Nur kommentieren“ durchsetzen kann, ohne Inhalte zu sehen:
+ *   COMMENT_ENTRY_PREFIX + tag (22 Zeichen, dieselbe Artefakt-Marke wie bei Yjs) + hash (22 Zeichen)
+ * Der Server nimmt solche Einträge an von owner/admin/editor sowie von commenter/guest des Bereichs – außer das Konto
+ * (oder '*') ist an dieser Marke auf 'viewer' eingeschränkt. 'commenter' an der Marke sperrt nur Yjs-Einträge.
+ * Projekt-Leser (viewer) schreiben gar nichts; commenter/guest nur Kommentar-Einträge.
+ * Empfänger prüfen: Kommentar-Datensätze gelten nur unter dieser Kennung mit der Marke ihres Docs/Designs, und unter
+ * dieser Kennung gilt nur ein Kommentar-Datensatz (sonst schriebe ein Kommentierender z. B. Nachrichten oder Yjs).
+ * Kommentare tragen nicht verdichtbare Kennungen: POST …/compact löscht sie nie.
+ */
+export const COMMENT_ENTRY_PREFIX = 'cmt-a'
+/** Kommentar-Kennung mit Marke */
+export function commentEntryId(tag: string, hash: string): string {
+  return COMMENT_ENTRY_PREFIX + tag + hash
+}
+/** Marke aus einer Kommentar-Kennung; null bei allen anderen Kennungen */
+export function commentTagOf(entryId: string): string | null {
+  if (!entryId.startsWith(COMMENT_ENTRY_PREFIX) || entryId.length !== COMMENT_ENTRY_PREFIX.length + 2 * ARTIFACT_TAG_LEN) return null
+  const tag = entryId.slice(COMMENT_ENTRY_PREFIX.length, COMMENT_ENTRY_PREFIX.length + ARTIFACT_TAG_LEN)
+  return TAG_RE.test(tag) ? tag : null
+}

@@ -63,6 +63,8 @@ export interface SyncStatus {
   lastSyncAt: string | null
   /** Letzter Fehler in Klartext für Menschen (kein Rohtext) */
   error: string | null
+  /** Konto beim Server zum Löschen vorgemerkt (Karenzzeit): kein Abgleich; `error` nennt Datum und Weg zum Zurücknehmen */
+  deletionPending?: boolean
   /** Projekte, die auf den eigenen Geräten synchronisiert werden */
   projects: { id: string; name: string; since: string }[]
   /** Nur bei „Nur Speicher“ */

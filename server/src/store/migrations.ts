@@ -171,6 +171,13 @@ const webAccount = (int: string): string => `CREATE TABLE web_sessions (token_ha
    CREATE INDEX passkeys_account ON passkeys(account_id);`
 sqlite[11] = webAccount('INTEGER')
 postgres[11] = webAccount('BIGINT')
+// 13: Konto löschen mit Karenzzeit – vorgemerkt am (delete_requested_at), endgültig gelöscht ab (delete_after).
+// Solange delete_after gesetzt ist, ist das Konto für die App gesperrt; der Aufräum-Lauf löscht nach Ablauf.
+const accountDeletion = (int: string): string => `ALTER TABLE accounts ADD COLUMN delete_requested_at ${int};
+   ALTER TABLE accounts ADD COLUMN delete_after ${int};
+   CREATE INDEX accounts_delete_after ON accounts(delete_after);`
+sqlite[12] = accountDeletion('INTEGER')
+postgres[12] = accountDeletion('BIGINT')
 
 /** Ausstehende Migrationen einspielen; jede in eigener Transaktion. upTo begrenzt die Version (nur für Tests alter Stände) */
 export async function migrate(sql: Sql, upTo = Infinity): Promise<number> {

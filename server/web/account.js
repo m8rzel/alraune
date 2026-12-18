@@ -18,6 +18,9 @@ function h(tag, attrs, ...children) {
 }
 const status = (text, error = false) => h('p', { class: error ? 'status error' : 'status', role: error ? 'alert' : 'status' }, text)
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–')
+/** „1. Januar 2027 um 11:00“ (Ortszeit des Browsers) */
+const fmtDateTime = (iso) =>
+  new Date(iso).toLocaleString('de-DE', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 const fmtBytes = (n) => {
   if (n === null || n === undefined) return 'unbegrenzt'
   // wie in der App (shareModel.formatBytes): Zehnerpotenzen
@@ -167,18 +170,57 @@ const SECTIONS = [
   ['loeschen', 'Konto löschen'],
 ]
 let session = null
+/** einmalige Meldung über dem nächsten Bereich (z. B. nach „Löschen zurücknehmen“) */
+let flash = null
 
-function shell(current, ...content) {
-  const nav = h('ul', { class: 'tabs', role: 'list' }, ...SECTIONS.map(([id, label]) => h('li', {}, h('a', { href: `#${id}`, 'aria-current': id === current ? 'page' : null }, label))))
+function pageHead() {
   const logout = action('Abmelden', async () => {
     await api('POST', '/v1/web/auth/logout', {})
     session = null
     loginView()
   }, { class: 'secondary' })
+  return h('div', { class: 'page-head' }, h('p', { class: 'kicker' }, session.server), h('div', { class: 'row' }, h('h1', { class: 'grow' }, session.account.email), logout.btn))
+}
+
+function shell(current, ...content) {
+  const nav = h('ul', { class: 'tabs', role: 'list' }, ...SECTIONS.map(([id, label]) => h('li', {}, h('a', { href: `#${id}`, 'aria-current': id === current ? 'page' : null }, label))))
+  const note = flash ? h('p', { class: 'hint ok-text', role: 'status' }, flash) : null
+  flash = null
+  app.replaceChildren(...[pageHead(), nav, note, ...content].filter(Boolean))
+}
+
+// Konto zum Löschen vorgemerkt: nur Datum, „Löschen zurücknehmen“ und Export – Abo und Organisation sind gesperrt
+function pendingView() {
+  const at = fmtDateTime(session.deletion.deleteAt)
+  const restore = action('Löschen zurücknehmen', async () => {
+    await api('POST', '/v1/web/account/restore', {})
+    session = await api('GET', '/v1/web/session')
+    flash = 'Löschen zurückgenommen – dein Konto ist wieder freigegeben. Die App gleicht beim nächsten Start oder Abgleich wieder ab.'
+    history.replaceState(null, '', '/konto')
+    render()
+  })
   app.replaceChildren(
-    h('div', { class: 'page-head' }, h('p', { class: 'kicker' }, session.server), h('div', { class: 'row' }, h('h1', { class: 'grow' }, session.account.email), logout.btn)),
-    nav,
-    ...content,
+    pageHead(),
+    h(
+      'section',
+      { class: 'card danger', id: 'vorgemerkt' },
+      h('p', { class: 'pill warn' }, 'Zum Löschen vorgemerkt'),
+      h('h2', {}, `Wird am ${at} gelöscht`),
+      h('p', {}, 'Dann löscht der Server dein Konto und alles, was er dazu speichert – endgültig.'),
+      h(
+        'p',
+        { class: 'meta' },
+        'Bis dahin ist das Konto gesperrt: Die App gleicht nichts ab, Abo und Organisation lassen sich nicht ändern. Geteilte Projekte sehen die anderen Mitglieder weiter. Die Daten auf deinen Geräten bleiben unberührt.',
+      ),
+      h('div', { class: 'row' }, restore.btn, restore.out),
+    ),
+    h(
+      'section',
+      { class: 'card', id: 'export' },
+      h('h2', {}, 'Vorher sichern'),
+      h('p', {}, 'Alles, was der Server zu deinem Konto speichert, als ZIP (verschlüsselt wie auf dem Server).'),
+      h('a', { class: 'button secondary', href: '/v1/web/account/export', download: '' }, 'ZIP herunterladen'),
+    ),
   )
 }
 
@@ -457,16 +499,24 @@ async function sectionDelete() {
     card.replaceChildren(h('h2', {}, 'Konto löschen'), status(e.message, true))
     return
   }
+  const grace = p.graceDays > 0
   const children = [
     h('h2', {}, 'Konto löschen'),
     h(
       'p',
       {},
-      'Löscht dein Konto und alle Server-Daten sofort: ',
+      grace ? `Löscht dein Konto und alle Server-Daten nach ${count(p.graceDays, 'Tag', 'Tagen')} Karenzzeit: ` : 'Löscht dein Konto und alle Server-Daten sofort: ',
       `${[count(p.deleteSpaces, 'eigener Bereich samt Einträgen und Dateien', 'eigene Bereiche samt Einträgen und Dateien'), count(p.devices, 'Gerät', 'Geräte'), p.passkeys ? count(p.passkeys, 'Passkey', 'Passkeys') : null, 'alle Sitzungen und Links'].filter(Boolean).join(', ')}. `,
       p.leaveSpaces ? `Aus ${count(p.leaveSpaces, 'geteiltem Bereich', 'geteilten Bereichen')} trittst du aus – die anderen behalten ihn. ` : '',
       p.deleteOrgs ? `${count(p.deleteOrgs, 'Organisation', 'Organisationen')} ohne weitere Mitglieder ${p.deleteOrgs === 1 ? 'verschwindet' : 'verschwinden'} mit. ` : '',
     ),
+    grace
+      ? h(
+          'p',
+          { class: 'hint' },
+          `Bis dahin ist das Konto gesperrt – die App gleicht nichts mehr ab. Du bekommst eine Mail mit dem Datum. Zurücknehmen kannst du es bis zum Ablauf hier auf den Konto-Seiten (anmelden per E-Mail-Link oder Passkey).`,
+        )
+      : null,
     h('p', { class: 'meta' }, 'Projekt- und Organisationsnamen sind verschlüsselt – hier steht deshalb nur eine Kennung. Die Daten auf deinen Geräten bleiben unberührt. Sicherungen des Servers rotieren; dort ist das Konto nach Ablauf ihrer Aufbewahrung verschwunden.'),
   ]
   if (p.blockers.length) {
@@ -496,13 +546,18 @@ async function sectionDelete() {
     children.push(h('p', { class: 'hint' }, 'Zur Sicherheit muss deine Anmeldung jünger als 30 Minuten sein.'), again.btn)
   } else {
     const confirm = h('input', { type: 'email', id: 'confirm', autocomplete: 'off', required: true })
-    const del = h('button', { type: 'submit', class: 'danger' }, 'Konto endgültig löschen')
+    const del = h('button', { type: 'submit', class: 'danger' }, grace ? `Konto zum Löschen vormerken` : 'Konto endgültig löschen')
     const out = h('p', { class: 'status' })
     const form = h('form', { class: 'form' }, h('label', { for: 'confirm' }, `Zur Bestätigung „${p.email}“ eintippen`), confirm, del, out)
     form.addEventListener('submit', (e) => {
       e.preventDefault()
       void run(del, out, async () => {
-        await api('DELETE', '/v1/web/account', { confirm: confirm.value.trim() })
+        const r = await api('DELETE', '/v1/web/account', { confirm: confirm.value.trim() })
+        if (r && r.scheduled) {
+          session = await api('GET', '/v1/web/session')
+          history.replaceState(null, '', '/konto')
+          return render()
+        }
         session = null
         who.textContent = 'Konto'
         app.replaceChildren(h('section', { class: 'notice' }, h('h1', {}, 'Konto gelöscht'), h('p', {}, 'Dein Konto und die Server-Daten sind gelöscht. Du kannst das Fenster schließen.')))
@@ -516,6 +571,7 @@ async function sectionDelete() {
 const RENDER = { abo: sectionAbo, rechnungen: sectionInvoices, organisation: sectionOrgs, passkeys: sectionPasskeys, export: sectionExport, loeschen: sectionDelete }
 function render() {
   if (!session) return
+  if (session.deletion) return pendingView()
   const id = location.hash.slice(1)
   void (RENDER[id] ?? sectionAbo)()
 }

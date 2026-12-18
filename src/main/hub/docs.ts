@@ -2,7 +2,8 @@
 import type { HubDoc, HubDocComment, HubDocVersion } from '@shared/api/hub'
 import { emitUi, internal } from '../bus'
 import { mergeText } from '../sync/collab-model'
-import { assertArtifactWritable } from '../sync/artifact-guard'
+import { assertArtifactWritable, assertCanComment, commentAuthority, ownComment } from '../sync/artifact-guard'
+import { deleteCommentLocal } from '../sync/comments'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
 import { getDispatcher } from './dispatch'
@@ -11,6 +12,8 @@ import { forgetLibraryKeys } from './library-prefs'
 type Row = Record<string, any>
 const db = () => getRepo().db
 const QUOTE_MAX = 600
+/** Wie beim Abgleich (sync/comments.ts): längere Kommentare nähme ein anderes Gerät nicht an */
+const BODY_MAX = 4000
 
 const mapDoc = (r: Row): HubDoc => ({
   id: r.id,
@@ -31,19 +34,27 @@ const mapVersion = (r: Row): HubDocVersion => ({
   author: r.author,
   createdAt: r.created_at
 })
-const mapComment = (r: Row): HubDocComment => ({
-  id: r.id,
-  docId: r.doc_id,
-  version: r.version,
-  quote: r.quote,
-  body: r.body,
-  resolved: r.resolved === 1,
-  threadId: r.thread_id ?? null,
-  sentAt: r.sent_at ?? null,
-  createdAt: r.created_at
-})
+const mapComment = (r: Row, who: { me: string | null; moderator: boolean } = { me: null, moderator: true }): HubDocComment => {
+  const own = ownComment(r.author_account, who.me)
+  return {
+    id: r.id,
+    docId: r.doc_id,
+    version: r.version,
+    quote: r.quote,
+    body: r.body,
+    resolved: r.resolved === 1,
+    threadId: r.thread_id ?? null,
+    sentAt: r.sent_at ?? null,
+    createdAt: r.created_at,
+    parentId: r.parent_id ?? null,
+    by: r.author_account ? { account: r.author_account, email: r.author_email ?? null } : null,
+    own,
+    canDelete: own || who.moderator,
+    editedAt: r.edited_at ?? null
+  }
+}
 
-const DOC_SELECT = `SELECT d.*, (SELECT COUNT(*) FROM hub_doc_comments c WHERE c.doc_id = d.id AND c.resolved = 0) AS open_comments FROM hub_docs d`
+const DOC_SELECT = `SELECT d.*, (SELECT COUNT(*) FROM hub_doc_comments c WHERE c.doc_id = d.id AND c.resolved = 0 AND c.parent_id IS NULL) AS open_comments FROM hub_docs d`
 
 export function getDoc(docId: string): HubDoc {
   const r = db().prepare(`${DOC_SELECT} WHERE d.id = ?`).get(docId) as Row | undefined
@@ -146,13 +157,19 @@ export function restoreDoc(docId: string, version: number): HubDoc {
 // ---------- Kommentare ----------
 
 export function listDocComments(docId: string): HubDocComment[] {
-  return (db().prepare('SELECT * FROM hub_doc_comments WHERE doc_id = ? ORDER BY created_at ASC').all(docId) as Row[]).map(mapComment)
+  const who = commentAuthority(getDoc(docId).projectId)
+  return (db().prepare('SELECT * FROM hub_doc_comments WHERE doc_id = ? ORDER BY created_at ASC').all(docId) as Row[]).map((r) => mapComment(r, who))
 }
 
 function getComment(id: string): HubDocComment {
   const r = db().prepare('SELECT * FROM hub_doc_comments WHERE id = ?').get(id) as Row | undefined
   if (!r) throw new Error('Kommentar nicht gefunden')
-  return mapComment(r)
+  return mapComment(r, commentAuthority(getDoc(r.doc_id).projectId))
+}
+
+/** Lokale Änderung an Kommentaren: bald abgleichen (geteilte Projekte) */
+const touch = (docId: string): void => {
+  internal.emit('sync.touch', getDoc(docId).projectId)
 }
 
 /** Steht die zitierte Stelle noch im Doc? (Leerraum wird großzügig verglichen.) */
@@ -170,21 +187,71 @@ export function docCommentText(doc: Pick<HubDoc, 'title' | 'version'>, c: Pick<H
 
 export async function addDocComment(input: { docId: string; quote: string; body: string; threadId?: string | null }): Promise<HubDocComment> {
   const doc = getDoc(input.docId)
+  assertCanComment(doc.projectId, `doc:${doc.id}`)
   const body = input.body.trim()
   if (!body) throw new Error('Kommentar ist leer')
+  if (body.length > BODY_MAX) throw new Error(`Kommentar ist zu lang (höchstens ${BODY_MAX} Zeichen)`)
   const quote = (input.quote ?? '').trim().slice(0, QUOTE_MAX)
   const id = newId('dcm')
   db()
     .prepare('INSERT INTO hub_doc_comments (id, doc_id, version, quote, body, resolved, thread_id, sent_at, created_at) VALUES (?, ?, ?, ?, ?, 0, NULL, NULL, ?)')
     .run(id, doc.id, doc.version, quote, body, nowIso())
+  touch(doc.id)
   if (input.threadId) return sendDocComment(id, input.threadId)
   return getComment(id)
 }
 
+/** Antwort auf einen Kommentar (bleibt am Doc; öffnet einen erledigten wieder) */
+export function replyDocComment(commentId: string, body: string): HubDocComment {
+  const root = getComment(commentId)
+  if (root.parentId) throw new Error('Antworten bitte auf den Kommentar selbst, nicht auf eine Antwort')
+  const doc = getDoc(root.docId)
+  assertCanComment(doc.projectId, `doc:${doc.id}`)
+  const text = body.trim()
+  if (!text) throw new Error('Antwort ist leer')
+  if (text.length > BODY_MAX) throw new Error(`Antwort ist zu lang (höchstens ${BODY_MAX} Zeichen)`)
+  const id = newId('dcm')
+  db()
+    .prepare('INSERT INTO hub_doc_comments (id, doc_id, version, quote, body, resolved, thread_id, sent_at, created_at, parent_id) VALUES (?, ?, ?, \'\', ?, 0, NULL, NULL, ?, ?)')
+    .run(id, doc.id, doc.version, text, nowIso(), root.id)
+  if (root.resolved) setResolved(root.id, false)
+  touch(doc.id)
+  return getComment(id)
+}
+
+/** Erledigt-Status lokal setzen; wer ihn gesetzt hat, stempelt der Abgleich (sync/comments.ts) */
+function setResolved(commentId: string, resolved: boolean): void {
+  db().prepare('UPDATE hub_doc_comments SET resolved = ?, state_at = ?, state_by = NULL, state_sig = NULL WHERE id = ?').run(resolved ? 1 : 0, nowIso(), commentId)
+}
+
 export function resolveDocComment(commentId: string, resolved: boolean): HubDocComment {
-  getComment(commentId)
-  db().prepare('UPDATE hub_doc_comments SET resolved = ? WHERE id = ?').run(resolved ? 1 : 0, commentId)
+  const c = getComment(commentId)
+  assertCanComment(getDoc(c.docId).projectId, `doc:${c.docId}`)
+  setResolved(commentId, resolved)
+  touch(c.docId)
   return getComment(commentId)
+}
+
+/** Eigenen Kommentar ändern; die Signatur erneuert der Abgleich */
+export function editDocComment(commentId: string, body: string): HubDocComment {
+  const c = getComment(commentId)
+  assertCanComment(getDoc(c.docId).projectId, `doc:${c.docId}`)
+  if (!c.own) throw new Error('Nur der Autor kann einen Kommentar ändern')
+  const text = body.trim()
+  if (!text) throw new Error('Kommentar ist leer')
+  if (text.length > BODY_MAX) throw new Error(`Kommentar ist zu lang (höchstens ${BODY_MAX} Zeichen)`)
+  db().prepare('UPDATE hub_doc_comments SET body = ?, edited_at = ?, author_sig = NULL WHERE id = ?').run(text, nowIso(), commentId)
+  touch(c.docId)
+  return getComment(commentId)
+}
+
+/** Kommentar samt Antworten löschen: Autor, in geteilten Projekten auch Besitzer/Admin */
+export function deleteDocComment(commentId: string): void {
+  const c = getComment(commentId)
+  assertCanComment(getDoc(c.docId).projectId, `doc:${c.docId}`)
+  if (!c.canDelete) throw new Error('Fremde Kommentare löschen nur Besitzer und Admins des Projekts')
+  deleteCommentLocal(getRepo(), commentId)
+  touch(c.docId)
 }
 
 /** Kommentar an einen Thread desselben Projekts schicken. */

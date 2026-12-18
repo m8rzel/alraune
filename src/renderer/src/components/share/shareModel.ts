@@ -207,6 +207,13 @@ export function formatPrice(amount: number | null, currency: string): string {
   return amount.toLocaleString('de-DE', { style: 'currency', currency: currency.toUpperCase() || 'EUR', minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 })
 }
 
+/** Vorschau beim Ändern der Plätze: „3 Plätze × 10 € = 30 € / Monat“; null ohne festen Preis */
+export function seatsPriceText(pricePerSeat: number | null, currency: string, seats: number, interval: 'month' | 'year' | null): string | null {
+  if (pricePerSeat === null || pricePerSeat === 0 || seats < 1) return null
+  const per = interval === 'year' ? ' / Jahr' : ' / Monat'
+  return `${seats} ${seats === 1 ? 'Platz' : 'Plätze'} × ${formatPrice(pricePerSeat, currency)} = ${formatPrice(pricePerSeat * seats, currency)}${per}`
+}
+
 export const TIER_ORDER: Tier[] = ['free', 'pro', 'team', 'enterprise']
 
 /** Grenzen einer Stufe als kurze Zeilen für den Stufen-Vergleich */
@@ -233,7 +240,8 @@ export const BILLING_STATUS_LABELS: Record<'active' | 'trialing' | 'past_due' | 
 
 /** Fehlertexte, die auf eine höhere Stufe verweisen („… Upgrade …“) */
 export function isUpgradeError(message: string): boolean {
-  return /upgrade/i.test(message)
+  // „weitere Plätze buchst du unter Abo“ führt ebenso zur Abo-Seite
+  return /upgrade|unter Abo\b/i.test(message)
 }
 
 // ---- Projekt in eine Organisation verschieben ----
@@ -263,6 +271,15 @@ export function moveAvailability(myRole: ShareRole, scope: 'local' | 'private' |
   if (scope === 'org') return 'ok'
   if (orgs.length === 0) return 'noOrgs'
   return adminOrgs(orgs).length > 0 ? 'ok' : 'notOrgAdmin'
+}
+
+/** Hinweis bei 'notOrgAdmin': nennt die Organisationen und wer die Rolle ändern kann */
+export function notOrgAdminText(orgs: { name: string; locked?: boolean }[]): string {
+  const names = orgs.filter((o) => !o.locked && o.name).map((o) => `„${o.name}“`)
+  const base = 'Projekte in eine Organisation legen dürfen dort nur Eigentümer und Verwaltende.'
+  if (names.length === 0) return base
+  const where = names.length === 1 ? `In ${names[0]}` : `In ${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}`
+  return `${base} ${where} bist du Mitglied – bitte die Eigentümer oder Verwaltenden dort, deine Rolle unter Einstellungen → Organisation auf „${ORG_ROLE_LABELS.admin}“ zu setzen.`
 }
 
 export function sameTarget(a: MoveTarget, b: MoveTarget): boolean {

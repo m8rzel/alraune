@@ -10,7 +10,8 @@ import { HARNESS_LABELS, type Artifact } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
-import { assertArtifactWritable } from '../sync/artifact-guard'
+import { assertArtifactWritable, assertCanComment, commentAuthority, ownComment } from '../sync/artifact-guard'
+import { deleteCommentLocal } from '../sync/comments'
 import { getDispatcher } from './dispatch'
 import { PRODUCT_NAME } from '@shared/brand'
 
@@ -395,7 +396,7 @@ export function setSource(artifactId: string, source: ArtifactSource): HubArtifa
 
 // ---------- Kommentare ----------
 
-const mapComment = (r: Row): ArtifactComment => ({
+const mapComment = (r: Row, who: { me: string | null; moderator: boolean } = { me: null, moderator: true }): ArtifactComment => ({
   id: r.id,
   artifactId: r.artifact_id,
   version: r.version,
@@ -409,16 +410,22 @@ const mapComment = (r: Row): ArtifactComment => ({
   resolution: r.resolution ?? null,
   parentId: r.parent_id ?? null,
   author: r.author === 'harness' ? 'harness' : 'user',
-  draft: !!r.draft
+  draft: !!r.draft,
+  by: r.author_account ? { account: r.author_account, email: r.author_email ?? null } : null,
+  own: ownComment(r.author_account, who.me),
+  canDelete: ownComment(r.author_account, who.me) || who.moderator,
+  editedAt: r.edited_at ?? null
 })
+const projectOfArtifact = (artifactId: string): string | null => (db().prepare('SELECT project_id FROM artifacts WHERE id = ?').get(artifactId) as Row | undefined)?.project_id ?? null
 const getComment = (id: string): ArtifactComment => {
   const r = db().prepare('SELECT * FROM hub_artifact_comments WHERE id = ?').get(id) as Row | undefined
   if (!r) throw new Error('Diesen Kommentar gibt es nicht mehr')
-  return mapComment(r)
+  return mapComment(r, commentAuthority(projectOfArtifact(r.artifact_id)))
 }
 
 export function listComments(artifactId: string): ArtifactComment[] {
-  return (db().prepare('SELECT * FROM hub_artifact_comments WHERE artifact_id = ? ORDER BY created_at ASC').all(artifactId) as Row[]).map(mapComment)
+  const who = commentAuthority(projectOfArtifact(artifactId))
+  return (db().prepare('SELECT * FROM hub_artifact_comments WHERE artifact_id = ? ORDER BY created_at ASC').all(artifactId) as Row[]).map((r) => mapComment(r, who))
 }
 
 /** Text, der an Thread bzw. Koordinator geht. */
@@ -466,6 +473,7 @@ export function artifactCommentText(
  */
 export async function addComment(artifactId: string, body: string, pinned?: { pin: CommentPin; boardName: string }, opts?: { draft?: boolean }): Promise<ArtifactComment> {
   const a = requireArtifact(artifactId)
+  assertCanComment(a.projectId, `design:${a.id}`)
   const text = body.trim()
   if (!text) throw new Error('Kommentar ist leer')
   if (text.length > 4000) throw new Error('Kommentar ist zu lang (höchstens 4000 Zeichen)')
@@ -551,6 +559,7 @@ export async function replyComment(commentId: string, body: string, author: 'use
   if (root.parentId) throw new Error('Antworten bitte auf den Kommentar selbst, nicht auf eine Antwort')
   if (root.draft) throw new Error('Der Kommentar ist noch nicht gesendet')
   const a = requireArtifact(root.artifactId)
+  assertCanComment(a.projectId, `design:${a.id}`)
   const text = body.trim()
   if (!text) throw new Error('Antwort ist leer')
   if (text.length > 4000) throw new Error('Antwort ist zu lang (höchstens 4000 Zeichen)')
@@ -559,7 +568,7 @@ export async function replyComment(commentId: string, body: string, author: 'use
     .prepare('INSERT INTO hub_artifact_comments (id, artifact_id, version, body, delivered_to, thread_id, error, created_at, parent_id, author) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(id, a.id, a.version, text, null, null, null, nowIso(), root.id, author)
   // Wer im Faden antwortet, öffnet den Kommentar wieder
-  if (author === 'user' && root.resolvedAt) db().prepare('UPDATE hub_artifact_comments SET resolved_at = NULL, resolution = NULL WHERE id = ?').run(root.id)
+  if (author === 'user' && root.resolvedAt) db().prepare('UPDATE hub_artifact_comments SET resolved_at = NULL, resolution = NULL, state_at = ?, state_by = NULL, state_sig = NULL WHERE id = ?').run(nowIso(), root.id)
   if (author === 'harness') {
     notifyArtifact(a)
     return getComment(id)
@@ -609,12 +618,39 @@ export async function resendComment(commentId: string, boardName?: string): Prom
 /** Erledigt setzen oder wieder öffnen. resolution: Notiz der Harness, was sie umgesetzt hat. */
 export function resolveComment(commentId: string, resolved: boolean, resolution?: string | null): ArtifactComment {
   const c = getComment(commentId)
+  const a = requireArtifact(c.artifactId)
+  assertCanComment(a.projectId, `design:${a.id}`)
   const note = resolution?.trim().slice(0, 2000) || null
+  // state_*: wer es gesetzt hat, stempelt der Abgleich (sync/comments.ts)
   db()
-    .prepare('UPDATE hub_artifact_comments SET resolved_at = ?, resolution = ? WHERE id = ?')
-    .run(resolved ? nowIso() : null, resolved ? (note ?? c.resolution) : null, commentId)
-  notifyArtifact(requireArtifact(c.artifactId))
+    .prepare('UPDATE hub_artifact_comments SET resolved_at = ?, resolution = ?, state_at = ?, state_by = NULL, state_sig = NULL WHERE id = ?')
+    .run(resolved ? nowIso() : null, resolved ? (note ?? c.resolution) : null, nowIso(), commentId)
+  notifyArtifact(a)
   return getComment(commentId)
+}
+
+/** Eigenen Kommentar (oder eigene Antwort) ändern; geht nicht erneut an die Harness. Die Signatur erneuert der Abgleich. */
+export function editComment(commentId: string, body: string): ArtifactComment {
+  const c = getComment(commentId)
+  const a = requireArtifact(c.artifactId)
+  assertCanComment(a.projectId, `design:${a.id}`)
+  if (!c.own || c.author === 'harness') throw new Error('Nur der Autor kann einen Kommentar ändern')
+  const text = body.trim()
+  if (!text) throw new Error('Kommentar ist leer')
+  if (text.length > 4000) throw new Error('Kommentar ist zu lang (höchstens 4000 Zeichen)')
+  db().prepare('UPDATE hub_artifact_comments SET body = ?, edited_at = ?, author_sig = NULL WHERE id = ?').run(text, nowIso(), commentId)
+  notifyArtifact(a)
+  return getComment(commentId)
+}
+
+/** Kommentar samt Antworten löschen: Autor, in geteilten Projekten auch Besitzer/Admin (Löschvermerk geht in den Abgleich) */
+export function deleteComment(commentId: string): void {
+  const c = getComment(commentId)
+  const a = requireArtifact(c.artifactId)
+  assertCanComment(a.projectId, `design:${a.id}`)
+  if (!c.canDelete) throw new Error('Fremde Kommentare löschen nur Besitzer und Admins des Projekts')
+  deleteCommentLocal(getRepo(), commentId)
+  notifyArtifact(a)
 }
 
 // ---------- Harness-neutral: Inhalt lesen, fortschreiben, aus dem Arbeitsordner übernehmen ----------

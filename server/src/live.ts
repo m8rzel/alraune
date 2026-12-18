@@ -51,6 +51,11 @@ export class LiveHub {
     for (const conns of this.byAccount.values()) for (const c of conns) if (set.has(c.tokenHash)) c.socket.close(4401, reason)
   }
 
+  /** alle Verbindungen eines Kontos schließen (Konto zum Löschen vorgemerkt) */
+  closeAccount(accountId: string, code: number, reason: string): void {
+    for (const c of this.byAccount.get(accountId) ?? []) c.socket.close(code, reason)
+  }
+
   closeAll(): void {
     for (const set of this.byAccount.values()) for (const c of set) c.socket.close(1001, 'Server fährt herunter')
   }

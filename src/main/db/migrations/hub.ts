@@ -227,5 +227,36 @@ export const migrations: FeatureMigration[] = [
     sql: `
   ALTER TABLE hub_connectors ADD COLUMN origin TEXT NOT NULL DEFAULT '{}';
   `
+  },
+  {
+    // Kommentare abgleichen (sync/comments.ts): Autor (Konto, E-Mail, Signatur), Bearbeiten, wer zuletzt erledigt/geöffnet
+    // hat (state_*; state_at = Status wurde je gesetzt), Antworten an Doc-Kommentaren, Löschvermerke. Alte: ohne Autor = eigene.
+    name: 'hub-11-comment-sync',
+    sql: `
+  ALTER TABLE hub_artifact_comments ADD COLUMN author_account TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN author_email TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN author_sig TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN edited_at TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN state_by TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN state_sig TEXT;
+  ALTER TABLE hub_artifact_comments ADD COLUMN state_at TEXT;
+  ALTER TABLE hub_doc_comments ADD COLUMN parent_id TEXT;
+  ALTER TABLE hub_doc_comments ADD COLUMN author_account TEXT;
+  ALTER TABLE hub_doc_comments ADD COLUMN author_email TEXT;
+  ALTER TABLE hub_doc_comments ADD COLUMN author_sig TEXT;
+  ALTER TABLE hub_doc_comments ADD COLUMN edited_at TEXT;
+  ALTER TABLE hub_doc_comments ADD COLUMN state_by TEXT;
+  ALTER TABLE hub_doc_comments ADD COLUMN state_sig TEXT;
+  ALTER TABLE hub_doc_comments ADD COLUMN state_at TEXT;
+  CREATE TABLE hub_comment_tombstones (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    doc_key TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    by_account TEXT,
+    sig TEXT
+  );
+  CREATE INDEX hub_comment_tombstones_project ON hub_comment_tombstones(project_id);
+  `
   }
 ]

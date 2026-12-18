@@ -15,8 +15,8 @@ type Choice = 'inherit' | ArtifactRole
 
 const CHOICES: { value: Choice; label: string; description: string }[] = [
   { value: 'inherit', label: 'Wie im Projekt', description: 'Bearbeiten, wenn die Rolle im Projekt es erlaubt.' },
-  { value: 'commenter', label: 'Nur kommentieren', description: 'Sieht das Artefakt, ändert es nicht.' },
-  { value: 'viewer', label: 'Nur lesen', description: 'Sieht das Artefakt, ändert es nicht.' }
+  { value: 'commenter', label: 'Nur kommentieren', description: 'Sieht und kommentiert das Artefakt, ändert es nicht.' },
+  { value: 'viewer', label: 'Nur lesen', description: 'Sieht das Artefakt, ändert und kommentiert es nicht.' }
 ]
 
 export const RESTRICTION_LABEL: Record<ArtifactRole, string> = { viewer: 'Nur lesen', commenter: 'Nur kommentieren' }
@@ -33,7 +33,11 @@ export function ArtifactLockChip({ role, kind }: { role: ArtifactRole; kind: 'do
   return (
     <span
       className="inline-flex h-7 flex-none items-center gap-1 rounded-md bg-warn-bg px-2 text-[12px] text-text2"
-      title={`In diesem geteilten Projekt darfst du ${what} nur ${role === 'viewer' ? 'lesen' : 'kommentieren'}. Festgelegt von einem Besitzer oder Admin.`}
+      title={
+        role === 'viewer'
+          ? `In diesem geteilten Projekt darfst du ${what} nur lesen – auch nicht kommentieren.`
+          : `In diesem geteilten Projekt darfst du ${what} kommentieren, aber nicht ändern.`
+      }
     >
       <Lock size={12} /> {RESTRICTION_LABEL[role]}
     </span>

@@ -12,6 +12,7 @@ import {
   type MemberGrant,
   type MemberWire,
   type ObjectKeyWire,
+  type SignerWire,
   type SpaceRole,
 } from '@alraune/protocol'
 import {
@@ -183,6 +184,17 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
     // Gäste sehen keine Mitgliederliste mit E-Mail-Adressen – nur die Besitzer (Ansprechpartner) und sich selbst
     const visible = m.role === 'guest' ? rows.filter((r) => r.role === 'owner' || r.account_id === accountId) : rows
     return visible.map((r) => memberWire(r, due))
+  })
+
+  // Signaturschlüssel und Rollen ohne E-Mail-Adressen – auch für Gäste (Prüfen signierter Kommentare anderer Mitglieder)
+  app.get<{ Params: { space: string } }>('/v1/spaces/:space/signers', auth, async (req) => {
+    const m = await rc.membership(id(req.params.space, 'Bereichs-ID'), rc.ctx(req).accountId)
+    const rows = await store.listMembers(m.id)
+    // Nur, was zum Prüfen von Signaturen nötig ist: kein Schlüssel zum Verschlüsseln, keine Adresse
+    return rows.map((r): SignerWire => {
+      const i = identityOf(r)
+      return { account: r.account_id, role: r.role, identity: i ? { id: i.id, signPublic: i.signPublic } : null }
+    })
   })
 
   app.post<{ Params: { space: string } }>('/v1/spaces/:space/members', auth, async (req, reply) => {

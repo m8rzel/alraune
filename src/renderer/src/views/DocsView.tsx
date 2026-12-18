@@ -1,11 +1,11 @@
 // Markdown-Docs je Projekt: Editor + Vorschau, Versionen, Kommentare an Textstellen (Anker = Zitat), optional an einen Thread.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, FileText, MessageSquareText, Plus, RotateCcw, Send } from 'lucide-react'
+import { Check, FileText, MessageSquareText, Pencil, Plus, RotateCcw, Send, Trash2 } from 'lucide-react'
 import type { HubDoc, HubDocComment } from '@shared/api/hub'
 import { HeaderLead } from '../components/HeaderLead'
 import { ProjectSelect, selectCls } from '../components/hub/ImportDialog'
 import { Markdown } from '../components/Markdown'
-import { Button, Empty, inputCls, Spinner, textareaCls } from '../components/ui'
+import { Button, Empty, IconButton, inputCls, Spinner, textareaCls } from '../components/ui'
 import { act, friendlyError, invoke, useApi } from '../lib/api'
 import { agoShort, cx } from '../lib/format'
 import { useStore } from '../lib/store'
@@ -49,10 +49,92 @@ function NewComment({ quote, threads, onCancel, onSave }: { quote: string; threa
   )
 }
 
-function CommentItem({ c, content, threads, onSelect, onChanged }: { c: HubDocComment; content: string; threads: { id: string; title: string }[]; onSelect: () => void; onChanged: () => void }) {
+/** Wer schrieb: du oder (geteiltes Projekt) ein anderes Mitglied */
+const authorOf = (c: HubDocComment): string => (c.own ? 'Du' : (c.by?.email ?? 'Mitglied'))
+
+/** Ändern (nur eigene) und Löschen (eigene; Besitzer/Admin auch fremde) an einem Kommentar oder einer Antwort */
+function CommentActions({ c, readOnly, onEdit, onChanged }: { c: HubDocComment; readOnly: boolean; onEdit: () => void; onChanged: () => void }) {
+  if (readOnly) return null
+  return (
+    <>
+      {c.own && (
+        <IconButton label="Ändern" className="h-5 w-5 text-muted" onClick={onEdit}>
+          <Pencil size={11} />
+        </IconButton>
+      )}
+      {c.canDelete && (
+        <IconButton
+          label="Löschen"
+          className="h-5 w-5 text-muted"
+          onClick={async () => {
+            const ok = await confirmDialog(c.parentId ? 'Die Antwort wird für alle im Projekt gelöscht.' : 'Der Kommentar und seine Antworten werden für alle im Projekt gelöscht.', {
+              title: c.parentId ? 'Antwort löschen?' : 'Kommentar löschen?',
+              confirmLabel: 'Löschen',
+              danger: true
+            })
+            if (!ok) return
+            try {
+              await invoke('hub.docs.deleteComment', c.id)
+              onChanged()
+            } catch (e) {
+              toast.error(friendlyError(e))
+            }
+          }}
+        >
+          <Trash2 size={11} />
+        </IconButton>
+      )}
+    </>
+  )
+}
+
+function EditBox({ initial, onCancel, onSave }: { initial: string; onCancel: () => void; onSave: (text: string) => void }) {
+  const [text, setText] = useState(initial)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <textarea aria-label="Kommentar ändern" autoFocus rows={2} className={textareaCls} value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="flex justify-end gap-1.5">
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Abbrechen
+        </Button>
+        <Button size="sm" variant="primary" disabled={!text.trim()} onClick={() => onSave(text)}>
+          Speichern
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function CommentItem({
+  c,
+  replies,
+  content,
+  threads,
+  readOnly,
+  onSelect,
+  onChanged
+}: {
+  c: HubDocComment
+  replies: HubDocComment[]
+  content: string
+  threads: { id: string; title: string }[]
+  /** „Nur lesen“ im geteilten Projekt: nicht antworten, ändern, erledigen */
+  readOnly: boolean
+  onSelect: () => void
+  onChanged: () => void
+}) {
   const [target, setTarget] = useState('')
+  const [reply, setReply] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
   const lost = !anchorFound(content, c.quote)
   const sentTo = c.threadId ? threads.find((t) => t.id === c.threadId)?.title : null
+  const saveEdit = (id: string, text: string) =>
+    void act('hub.docs.editComment', id, text).then((r) => {
+      if (r) {
+        setEditing(null)
+        onChanged()
+      }
+    })
   return (
     <div className={cx('flex flex-col gap-1.5 border-b border-[#F0EEEA] py-2.5 text-[13px]', c.resolved && 'opacity-60')}>
       {c.quote && (
@@ -61,17 +143,59 @@ function CommentItem({ c, content, threads, onSelect, onChanged }: { c: HubDocCo
         </button>
       )}
       {lost && <span className="text-[11px] text-[#B5611E]">Stelle steht nicht mehr im Text</span>}
-      <span className="whitespace-pre-wrap">{c.body}</span>
+      {editing === c.id ? <EditBox initial={c.body} onCancel={() => setEditing(null)} onSave={(t) => saveEdit(c.id, t)} /> : <span className="whitespace-pre-wrap">{c.body}</span>}
       <span className="flex items-center gap-1.5 text-xs text-muted">
-        v{c.version} · {agoShort(c.createdAt)}
+        <span className="font-medium text-text2">{authorOf(c)}</span> · v{c.version} · {agoShort(c.createdAt)}
+        {c.editedAt && ' · geändert'}
         {c.sentAt && <> · an „{sentTo ?? 'Thread'}“ geschickt</>}
-        <button
-          className="ml-auto flex items-center gap-1 rounded px-1 hover:bg-hover hover:text-ink"
-          onClick={() => void act('hub.docs.resolveComment', c.id, !c.resolved).then(onChanged)}
-        >
-          <Check size={12} /> {c.resolved ? 'Wieder öffnen' : 'Erledigt'}
-        </button>
+        <CommentActions c={c} readOnly={readOnly} onEdit={() => setEditing(c.id)} onChanged={onChanged} />
+        {!readOnly && (
+          <button
+            className="ml-auto flex items-center gap-1 rounded px-1 hover:bg-hover hover:text-ink"
+            onClick={() => void act('hub.docs.resolveComment', c.id, !c.resolved).then(onChanged)}
+          >
+            <Check size={12} /> {c.resolved ? 'Wieder öffnen' : 'Erledigt'}
+          </button>
+        )}
       </span>
+      {replies.length > 0 && (
+        <div className="flex flex-col gap-1.5 border-l-2 border-line2 pl-2.5">
+          {replies.map((r) => (
+            <div key={r.id} className="text-[12.5px]">
+              <span className="flex items-center gap-1">
+                <span className="font-medium text-ink">{authorOf(r)}</span>
+                <span className="text-muted">
+                  · {agoShort(r.createdAt)}
+                  {r.editedAt ? ' · geändert' : ''}
+                </span>
+                <CommentActions c={r} readOnly={readOnly} onEdit={() => setEditing(r.id)} onChanged={onChanged} />
+              </span>
+              {editing === r.id ? <EditBox initial={r.body} onCancel={() => setEditing(null)} onSave={(t) => saveEdit(r.id, t)} /> : <div className="whitespace-pre-wrap text-text2">{r.body}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+      {!readOnly && (
+        <textarea
+          aria-label="Antworten"
+          rows={1}
+          className={cx(textareaCls, 'min-h-8 text-[12.5px]')}
+          placeholder={c.resolved ? 'Antworten öffnet den Kommentar wieder …' : 'Antworten …'}
+          value={reply}
+          onChange={(e) => setReply(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && reply.trim()) {
+              e.preventDefault()
+              void act('hub.docs.replyComment', c.id, reply).then((r) => {
+                if (r) {
+                  setReply('')
+                  onChanged()
+                }
+              })
+            }
+          }}
+        />
+      )}
       {!c.sentAt && threads.length > 0 && (
         <div className="flex gap-1.5">
           <Select
@@ -117,7 +241,9 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   const [viewVersion, setViewVersion] = useState<number | null>(null)
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
-  const comments = useApi('hub.docs.comments', [doc.id])
+  // Neu laden, wenn der Abgleich etwas am Projekt übernommen hat (Kommentare anderer Personen und Geräte)
+  const comments = useApi('hub.docs.comments', [doc.id], (e) => e.type === 'project.updated' && e.projectId === doc.projectId)
+  const roots = (comments.data ?? []).filter((c) => !c.parentId)
   const versions = useApi('hub.docs.versions', [doc.id])
   const threadsApi = useApi('threads.list', [doc.projectId], (e) => e.type === 'thread.updated' && e.projectId === doc.projectId)
   const threads = useMemo(() => (threadsApi.data ?? []).map((t) => ({ id: t.id, title: t.title })), [threadsApi.data])
@@ -231,7 +357,13 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
               </button>
             ))}
           </div>
-          <Button size="sm" onMouseDown={(e) => e.preventDefault()} onClick={startComment} title="Markierte Stelle kommentieren">
+          <Button
+            size="sm"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={startComment}
+            disabled={locked === 'viewer'}
+            title={locked === 'viewer' ? 'Nur lesen – Kommentieren ist hier nicht erlaubt' : 'Markierte Stelle kommentieren'}
+          >
             <MessageSquareText size={13} /> Kommentieren
           </Button>
           {locked ? (
@@ -288,18 +420,27 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
         <div className="flex gap-[18px] border-b border-[#F0EEEA]">
           {(['comments', 'versions'] as Side[]).map((t) => (
             <button key={t} onClick={() => setSide(t)} className={cx('-mb-px pb-2 text-[13px]', side === t ? 'border-b-2 border-ink font-medium' : 'text-muted hover:text-ink')}>
-              {t === 'comments' ? `Kommentare${comments.data?.length ? ` (${comments.data.filter((c) => !c.resolved).length})` : ''}` : 'Versionen'}
+              {t === 'comments' ? `Kommentare${roots.length ? ` (${roots.filter((c) => !c.resolved).length})` : ''}` : 'Versionen'}
             </button>
           ))}
         </div>
         {side === 'comments' && (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             {pendingQuote !== null && <NewComment quote={pendingQuote} threads={threads} onCancel={() => setPendingQuote(null)} onSave={(b, t) => void saveComment(b, t)} />}
-            {pendingQuote === null && (comments.data ?? []).length === 0 && (
+            {pendingQuote === null && roots.length === 0 && (
               <div className="py-2 text-[13px] leading-normal text-muted">Text im Editor oder in der Vorschau markieren und auf „Kommentieren“ klicken.</div>
             )}
-            {(comments.data ?? []).map((c) => (
-              <CommentItem key={c.id} c={c} content={doc.content} threads={threads} onSelect={() => selectQuote(c.quote)} onChanged={comments.reload} />
+            {roots.map((c) => (
+              <CommentItem
+                key={c.id}
+                c={c}
+                replies={(comments.data ?? []).filter((r) => r.parentId === c.id)}
+                content={doc.content}
+                threads={threads}
+                readOnly={locked === 'viewer'}
+                onSelect={() => selectQuote(c.quote)}
+                onChanged={comments.reload}
+              />
             ))}
           </div>
         )}

@@ -21,7 +21,7 @@ export function StoreLimits() {
       </span>
       <span>
         <strong className="font-medium text-ink2">Kann nicht:</strong> mit anderen Personen teilen, Rechte vergeben, Organisationen, Links oder gleichzeitiges Bearbeiten
-        live. Änderungen kommen an, sobald der Ordner sie auf das andere Gerät gebracht hat.
+        live. Änderungen kommen an, sobald sie im Speicher liegen und das andere Gerät nachschaut – bei einem Cloud-Ordner erst, wenn der Dienst sie übertragen hat.
       </span>
     </div>
   )
@@ -186,6 +186,10 @@ export function StoreAccount({ st, onChange }: { st: SyncStatus; onChange: () =>
           ))}
         </div>
       )}
+      <span className="text-xs text-muted">
+        Anderer Ort (Ordner ↔ S3, eigener Server)? Erst „Nur lokal“ wählen, dann den neuen Ort – abgeglichene Projekte ziehen mit, der alte Speicher bleibt, bis du ihn
+        leerst.
+      </span>
       <Button
         size="sm"
         variant="ghost"

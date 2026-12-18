@@ -9,7 +9,7 @@ import { toast } from '../../lib/toast'
 import { Select } from '../controls'
 import { Button, Spinner } from '../ui'
 import { onShareEvent } from './shareApi'
-import { LEAVE_ORG_BLOCKED, PRIVATE_TARGET, adminOrgs, leavingOrgBlocked, locationText, moveAvailability, moveConsequences, moveErrorText, sameTarget, type MoveTarget } from './shareModel'
+import { LEAVE_ORG_BLOCKED, PRIVATE_TARGET, adminOrgs, leavingOrgBlocked, locationText, moveAvailability, moveConsequences, moveErrorText, notOrgAdminText, sameTarget, type MoveTarget } from './shareModel'
 
 const WHOLE_ORG = ''
 
@@ -41,7 +41,7 @@ export function MoveProject({ share, onMoved }: { share: ProjectShare; onMoved: 
         <span className="text-[12.5px] leading-relaxed text-muted">
           {availability === 'noOrgs'
             ? 'In einer Organisation sehen alle Mitglieder ein Projekt, ohne dass du es mit jeder Person einzeln teilst. Organisationen legst du in den Einstellungen an.'
-            : 'Projekte in eine Organisation legen dürfen dort nur Eigentümer und Verwaltende.'}
+            : notOrgAdminText(orgs.data)}
         </span>
         {availability === 'noOrgs' && (
           <Button size="sm" variant="ghost" className="self-start" onClick={() => s.openSettings('org')}>

@@ -107,7 +107,8 @@ function SharedRow({ it, orgName, onChanged }: { it: SharedItem; orgName: string
           </span>
         </span>
       </button>
-      <span className="flex flex-none flex-col items-start gap-1.5 pl-[32px] @[520px]:pt-1 @[520px]:pl-0">
+      {/* Breite begrenzt: aufgeklappter Sicherheitscode bricht um, statt den Projektnamen wegzudrücken */}
+      <span className="flex min-w-0 flex-none flex-col items-start gap-1.5 pl-[32px] @[520px]:max-w-[340px] @[520px]:pt-1 @[520px]:pl-0">
         {it.waiting && <WaitingLine text={waitingText(it.waiting)} />}
         {it.from?.email ? (
           <SafetyStatus code={it.from.safetyCode} verified={it.from.verified} onVerify={() => verifySender(it).then(onChanged)} />

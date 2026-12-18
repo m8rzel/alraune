@@ -1,11 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Inbox, RotateCcw, Send, Trash2, X } from 'lucide-react'
+import { Check, Inbox, Pencil, RotateCcw, Send, Trash2, X } from 'lucide-react'
 import { DRAFT_BOARD_ID, PAGE_PIN_BOARD, type ArtifactComment, type CommentPin } from '@shared/api/hub'
-import { act, useApi } from '../../lib/api'
+import { act, friendlyError, invoke, useApi } from '../../lib/api'
 import { agoShort } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Button, IconButton, textareaCls } from '../ui'
 import { Popover } from '../Menu'
+import { confirmDialog } from '../controls'
+
+/** Wer schrieb: du, die Harness oder (geteiltes Projekt) ein anderes Mitglied mit E-Mail */
+export function commentAuthorLabel(c: Pick<ArtifactComment, 'author' | 'own' | 'by'>): string {
+  if (c.author === 'harness') return c.own ? 'Harness' : `Harness von ${c.by?.email ?? 'Mitglied'}`
+  return c.own ? 'Du' : (c.by?.email ?? 'Mitglied')
+}
+
+/** Kommentar samt Antworten löschen (mit Rückfrage) */
+async function deleteComment(c: ArtifactComment): Promise<boolean> {
+  const ok = await confirmDialog(c.parentId ? 'Die Antwort wird für alle im Projekt gelöscht.' : 'Der Kommentar und seine Antworten werden für alle im Projekt gelöscht.', {
+    title: c.parentId ? 'Antwort löschen?' : 'Kommentar löschen?',
+    confirmLabel: 'Löschen',
+    danger: true
+  })
+  if (!ok) return false
+  try {
+    await invoke('hub.artifacts.deleteComment', c.id)
+    return true
+  } catch (e) {
+    toast.error(friendlyError(e))
+    return false
+  }
+}
 
 /** Kommentare eines Designs; lädt nach, wenn sich im Projekt etwas ändert (z. B. eine Harness erledigt einen). */
 export function useDesignComments(artifactId: string) {
@@ -117,6 +141,7 @@ export function CommentCard({
   comment,
   thread = [],
   boardName,
+  readOnly = false,
   onClose,
   onChanged
 }: {
@@ -127,12 +152,71 @@ export function CommentCard({
   /** Antworten im Faden, älteste zuerst */
   thread?: ArtifactComment[]
   boardName?: string
+  /** „Nur lesen“ im geteilten Projekt: nicht antworten, nicht erledigen */
+  readOnly?: boolean
   onClose: () => void
   onChanged: () => void
 }) {
   const resolved = !!comment.resolvedAt
   const [busy, setBusy] = useState(false)
   const [reply, setReply] = useState('')
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
+  const saveEdit = () =>
+    editing &&
+    editing.text.trim() &&
+    void run(async () => {
+      if (await act('hub.artifacts.editComment', editing.id, editing.text)) setEditing(null)
+    })
+  const editBox = (
+    <div className="mt-1 flex flex-col gap-1.5">
+      <textarea
+        aria-label="Kommentar ändern"
+        rows={2}
+        autoFocus
+        className={`${textareaCls} text-[12.5px]`}
+        value={editing?.text ?? ''}
+        onChange={(e) => setEditing((x) => (x ? { ...x, text: e.target.value } : x))}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            saveEdit()
+          }
+        }}
+      />
+      <div className="flex justify-end gap-1.5">
+        <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+          Abbrechen
+        </Button>
+        <Button size="sm" variant="primary" disabled={busy || !editing?.text.trim()} onClick={saveEdit}>
+          Speichern
+        </Button>
+      </div>
+    </div>
+  )
+  /** Ändern/Löschen an einem Eintrag: nur eigene ändern, löschen auch Besitzer/Admin */
+  const ownActions = (c: ArtifactComment) =>
+    readOnly || c.draft ? null : (
+      <span className="ml-1 inline-flex gap-0.5 align-middle">
+        {c.own && c.author !== 'harness' && (
+          <IconButton label="Ändern" className="h-5 w-5 text-muted" onClick={() => setEditing({ id: c.id, text: c.body })}>
+            <Pencil size={11} />
+          </IconButton>
+        )}
+        {c.canDelete && (
+          <IconButton
+            label="Löschen"
+            className="h-5 w-5 text-muted"
+            onClick={() =>
+              void run(async () => {
+                if ((await deleteComment(c)) && c.id === comment.id) onClose()
+              })
+            }
+          >
+            <Trash2 size={11} />
+          </IconButton>
+        )}
+      </span>
+    )
   const run = async (fn: () => Promise<unknown>) => {
     if (busy) return
     setBusy(true)
@@ -145,20 +229,25 @@ export function CommentCard({
       <div className="flex items-start gap-2">
         <span className={`mt-0.5 flex h-5 min-w-5 flex-none items-center justify-center rounded-full px-1 text-[11px] font-semibold ${resolved ? 'bg-raised2 text-muted' : 'bg-accent text-accent-fg'}`}>{n}</span>
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] whitespace-pre-wrap text-ink">{comment.body}</div>
+          {editing?.id === comment.id ? editBox : <div className="text-[13px] whitespace-pre-wrap text-ink">{comment.body}</div>}
           <div className="mt-1 text-[11.5px] text-muted">
+            <span className="font-medium text-text2">{commentAuthorLabel(comment)}</span>
+            {' · '}
             {boardName ? `${boardName} · ` : ''}v{comment.version} · {agoShort(comment.createdAt)}
+            {comment.editedAt ? ' · geändert' : ''}
             {comment.pin?.target ? ` · ${comment.pin.target}` : ''}
             {comment.error ? <span className="text-danger"> · nicht zugestellt</span> : null}
+            {ownActions(comment)}
           </div>
           {comment.draft && <div className="mt-1.5 text-[12px] text-accent">Gesammelt – noch nicht gesendet</div>}
           {thread.length > 0 && (
             <div className="mt-2 flex flex-col gap-1.5 border-l-2 border-line2 pl-2.5">
               {thread.map((r) => (
                 <div key={r.id} className="text-[12.5px]">
-                  <span className="font-medium text-ink">{r.author === 'harness' ? 'Harness' : 'Du'}</span>
-                  <span className="text-muted"> · {agoShort(r.createdAt)}{r.error ? ' · nicht zugestellt' : ''}</span>
-                  <div className="whitespace-pre-wrap text-text2">{r.body}</div>
+                  <span className="font-medium text-ink">{commentAuthorLabel(r)}</span>
+                  <span className="text-muted"> · {agoShort(r.createdAt)}{r.editedAt ? ' · geändert' : ''}{r.error ? ' · nicht zugestellt' : ''}</span>
+                  {ownActions(r)}
+                  {editing?.id === r.id ? editBox : <div className="whitespace-pre-wrap text-text2">{r.body}</div>}
                 </div>
               ))}
             </div>
@@ -174,7 +263,7 @@ export function CommentCard({
           <X size={13} />
         </IconButton>
       </div>
-      {!comment.draft && (
+      {!comment.draft && !readOnly && (
         <textarea
           aria-label="Antworten"
           rows={1}
@@ -204,7 +293,7 @@ export function CommentCard({
             <Send size={12} /> Erneut senden
           </Button>
         )}
-        {!comment.draft && (
+        {!comment.draft && !readOnly && (
           <Button size="sm" disabled={busy} onClick={() => void run(() => act('hub.artifacts.resolveComment', comment.id, !resolved))}>
             {resolved ? <RotateCcw size={12} /> : <Check size={12} />} {resolved ? 'Wieder öffnen' : 'Erledigt'}
           </Button>

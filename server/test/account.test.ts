@@ -83,7 +83,8 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'alraune-account-'))
     blobs = dirBlobStore(dir)
-    h = await harness(kind, { PUBLIC_URL: PUBLIC, BLOB_PART_MAX_BYTES: '1024' }, { blobs })
+    // 0 Tage: sofort löschen wie ohne Karenzzeit (Karenzzeit: account-grace.test.ts)
+    h = await harness(kind, { PUBLIC_URL: PUBLIC, BLOB_PART_MAX_BYTES: '1024', ACCOUNT_DELETE_GRACE_DAYS: '0' }, { blobs })
   })
   afterEach(async () => {
     await h.close()

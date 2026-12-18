@@ -785,6 +785,7 @@ export function DesignViewer({
           artifactId={artifactId}
           version={view.version}
           current={view.current}
+          commentable={view.current || view.locked === 'commenter'}
           boards={pageBoards}
           positions={layout}
           notes={pageNotes}

@@ -127,8 +127,8 @@ export class SqlStore implements Store {
     return one<SessionLookup>(
       this.sql,
       `SELECT s.token_hash, s.account_id, s.device_id, s.issued_by_device, s.created_at, s.last_seen_at, s.expires_at,
-              d.account_id AS device_account_id, d.revoked_at AS device_revoked_at
-       FROM sessions s LEFT JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ?`,
+              d.account_id AS device_account_id, d.revoked_at AS device_revoked_at, a.delete_after AS account_delete_after
+       FROM sessions s JOIN accounts a ON a.id = s.account_id LEFT JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ?`,
       [tokenHash],
     )
   }

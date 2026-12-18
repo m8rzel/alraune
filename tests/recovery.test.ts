@@ -28,11 +28,22 @@ describe('Wörter → Identität', () => {
     expect(await pub(recoveryToEntropy(splitWords(messy).join(' ')))).toBe(before)
   })
 
-  it('Tippfehler fallen auf (Prüfsumme), vertauschte Wörter auch', async () => {
-    const r = await createRecovery()
-    const w = r.words.split(' ')
-    expect(() => recoveryToEntropy([w[1], w[0], ...w.slice(2)].join(' '))).toThrow(/Tippfehler/)
-    expect(() => recoveryToEntropy(w.slice(1).join(' '))).toThrow()
+  it('Tippfehler fallen auf (Prüfsumme), vertauschte Wörter fast immer', async () => {
+    // Die Prüfsumme hat 8 Bit: ein Vertauschen bleibt in etwa 1 von 256 Fällen unentdeckt (ebenso, wenn beide Wörter
+    // gleich sind). Deshalb über viele Wörterlisten gezählt statt an einer einzelnen zufälligen geprüft.
+    let caught = 0
+    const N = 40
+    for (let i = 0; i < N; i++) {
+      const w = (await createRecovery()).words.split(' ')
+      try {
+        recoveryToEntropy([w[1], w[0], ...w.slice(2)].join(' '))
+      } catch (e) {
+        expect(String(e)).toMatch(/Tippfehler/)
+        caught++
+      }
+      expect(() => recoveryToEntropy(w.slice(1).join(' '))).toThrow()
+    }
+    expect(caught).toBeGreaterThanOrEqual(N - 3)
   })
 })
 

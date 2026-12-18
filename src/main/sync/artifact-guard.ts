@@ -22,3 +22,26 @@ export function assertArtifactWritable(projectId: string | null | undefined, doc
   if (r === 'viewer') throw new Error('Dieses Artefakt darfst du in diesem geteilten Projekt nur lesen')
   if (r === 'commenter') throw new Error('Dieses Artefakt darfst du in diesem geteilten Projekt nur kommentieren, nicht bearbeiten')
 }
+
+/** Kommentieren: „Nur lesen“ (am Artefakt oder Leserolle im Projekt) sperrt es, „Nur kommentieren“ nicht */
+export function assertCanComment(projectId: string | null | undefined, doc: DocKey): void {
+  if (artifactRestriction(projectId, doc) === 'viewer') throw new Error('Dieses Artefakt darfst du in diesem geteilten Projekt nur lesen – Kommentieren ist nicht erlaubt')
+}
+
+// Wer bin ich in einem Projekt (Konto, nur bei abgeglichenen Projekten) und darf ich fremde Kommentare löschen
+// (Besitzer/Admin im Bereich; lokal und privat: ja). Gesetzt in registerShareIpc; Tests setzen es selbst.
+type Authority = (projectId: string) => { me: string | null; moderator: boolean }
+let authority: Authority = () => ({ me: null, moderator: true })
+
+export function setCommentAuthority(a: Authority | null): void {
+  authority = a ?? (() => ({ me: null, moderator: true }))
+}
+
+export function commentAuthority(projectId: string | null | undefined): { me: string | null; moderator: boolean } {
+  return projectId ? authority(projectId) : { me: null, moderator: true }
+}
+
+/** Eigener Kommentar? Ohne Konto am Kommentar: hier entstanden (oder von eigenen Geräten) */
+export function ownComment(author: string | null | undefined, me: string | null): boolean {
+  return !author || author === me
+}

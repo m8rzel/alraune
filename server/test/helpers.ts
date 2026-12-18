@@ -23,6 +23,17 @@ export class TestMailer implements Mailer {
   async sendMagicLink(email: string, url: string): Promise<void> {
     this.magicLinks.set(email, url)
   }
+  /** Mails rund ums Löschen, in Reihenfolge */
+  readonly deletion: { email: string; kind: 'scheduled' | 'canceled' | 'deleted'; deleteAt?: string; url?: string | null }[] = []
+  async sendDeletionScheduled(email: string, deleteAt: string, url: string | null): Promise<void> {
+    this.deletion.push({ email, kind: 'scheduled', deleteAt, url })
+  }
+  async sendDeletionCanceled(email: string): Promise<void> {
+    this.deletion.push({ email, kind: 'canceled' })
+  }
+  async sendAccountDeleted(email: string): Promise<void> {
+    this.deletion.push({ email, kind: 'deleted' })
+  }
 }
 
 export interface Harness {

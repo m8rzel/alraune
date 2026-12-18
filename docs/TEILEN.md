@@ -36,8 +36,13 @@ verschlüsselt. Kann nicht: mit anderen Personen teilen, Rechte, Organisationen,
 
 **Umzug**: Beim Wechsel des Speicherorts bleiben die eingeschalteten Projekte gemerkt und werden am neuen Ort wieder
 eingeschaltet, auch über einen Zwischenstopp bei „Nur lokal“. Der alte Speicher bleibt unangetastet; ein Hinweis bietet
-**Alten Speicher leeren** (mit Rückfrage) oder **Behalten** an. Leeren gibt es nur für einen alten Ordner/Bucket, nicht
-für einen alten Server.
+**Alten Speicher leeren** (mit Rückfrage) oder **Behalten** an. Leeren gibt es nur für einen alten Ordner/Bucket, in
+dem dieses Gerät eingetragen war, nicht für einen alten Server. Einen direkten Wechsel Ordner ↔ S3 gibt es nicht: erst
+**Nur lokal**, dann den neuen Ort (steht so auch unter „Speicher“). Am neuen Ort gibt es einen neuen Schlüssel (neue 24
+Wörter); die anderen Geräte koppeln sich dort neu.
+
+WebDAV gibt es (noch) nicht als eigenes Ziel. Ein per Finder/Nextcloud-Client eingebundenes WebDAV-Laufwerk geht als
+Ordner. Begründung im Prüfbericht (GEPRUEFT.md).
 
 ## Ablauf für eine Person (Phase 1)
 
@@ -86,7 +91,8 @@ Konfiguration des Dienstes (Werte: `server/README.md`, Abschnitt „Stufen und B
 | Enterprise | auf Anfrage | ohne Grenzen |
 
 - **Plätze** (Team): beim Buchen so viele wie die eigene Organisation belegt; Änderung in Einstellungen → Abo,
-  anteilig für den Rest der Periode berechnet (weniger Plätze als Guthaben). Nicht unter die belegten Plätze.
+  anteilig für den Rest der Periode berechnet (weniger Plätze als Guthaben), mit Preis-Vorschau. Nicht unter die belegten
+  Plätze. Sind alle gebuchten Plätze belegt, nennt die Einladung genau das („weitere Plätze unter Abo“) statt eines Upgrades.
 - **Kündigung** wirkt zum Periodenende; bis dahin gilt die Stufe, die Kündigung lässt sich zurücknehmen.
 - **Fehlgeschlagene Zahlung:** Stufe gilt in einer Schonfrist weiter (Standard 7 Tage, Hinweis mit Datum in der App),
   danach Free, bis die Zahlung beglichen ist.
@@ -148,8 +154,11 @@ gegen die Grenze der Stufe, aufgeteilt in Projekte/Nachrichten und angehängte D
 Alraune Cloud lokal betriebsfertig (`server/deploy/compose.cloud.yml`, Start `server/deploy/cloud-up.sh`): Sync-Server
 gehostet, Postgres, MinIO (S3), Mailpit, Caddy mit TLS. Konto-Seiten im Web unter `/konto`: Anmelden per E-Mail-Link
 oder Passkey, Abo ansehen/wechseln (Billing-Routen, Attrappe), Rechnungen,
-Organisation und Sitze, Passkeys verwalten, Server-Daten als ZIP exportieren (Chiffrat), Konto löschen (sofort; Übergabe
-nötig bei Organisationen/Bereichen mit anderen Mitgliedern; ein laufendes Abo erst zum Periodenende kündigen). Die App öffnet die Seiten per
+Organisation und Sitze, Passkeys verwalten, Server-Daten als ZIP exportieren (Chiffrat), Konto löschen (mit Karenzzeit, Standard 14 Tage,
+`ACCOUNT_DELETE_GRACE_DAYS`, 0 = sofort: vormerken sperrt das Konto für die App – klare Meldung mit Datum, kein
+Dauer-Abgleich –, „Löschen zurücknehmen“ auf den Konto-Seiten, endgültig löscht der Aufräum-Lauf; Mails beim
+Vormerken, Zurücknehmen und Löschen; Übergabe nötig bei Organisationen/Bereichen mit anderen Mitgliedern; ein
+laufendes Abo erst zum Periodenende kündigen). Die App öffnet die Seiten per
 Einmal-Link (`POST /v1/web/auth/handoff`); Test-Instanzen (`LEITSTAND_TEST=1`) öffnen nie einen Browser, sondern
 schreiben die Adresse ins Log bzw. nach `LEITSTAND_OPEN_LOG` (`src/main/external.ts`). Betrieb in `server/README.md`.
 
@@ -169,9 +178,9 @@ im Verlauf „Aus Link übernommen – fremder Inhalt“) und Designs (Quelle �
 Rechte je Artefakt: eigener Abschnitt unten.
 
 Offen (Cloud): Domain und Betrieb (DNS, echter SMTP, S3 mit TLS, Sicherungen, Stripe-Konto), Rechtstexte,
-Konto löschen mit Karenzzeit statt sofort (falls gewünscht), Export über 4 GiB (ZIP64).
+Export über 4 GiB (ZIP64), Aufbewahrungsfrist der Sicherungen (bestimmt, wann ein gelöschtes Konto auch dort weg ist).
 
-Offen (Teilen): Lesen einzelner Artefakte innerhalb eines Projekts einschränken (geht kryptografisch nicht, siehe unten); Kommentare an Docs/Designs abgleichen („Nur kommentieren“ heißt bis dahin: nicht bearbeiten); Entferntes Mitglied: der Hinweis zeigt nicht, wer entfernt hat; im Abgleich gelöschte Design-Dateien bleiben als Blob beim Server; ein offenes Board lädt ein eingetroffenes Bild erst beim nächsten Öffnen neu. Links: Anhänge gehen
+Offen (Teilen): Lesen einzelner Artefakte innerhalb eines Projekts einschränken (geht kryptografisch nicht, siehe unten); Entferntes Mitglied: der Hinweis zeigt nicht, wer entfernt hat; im Abgleich gelöschte Design-Dateien bleiben als Blob beim Server; ein offenes Board lädt ein eingetroffenes Bild erst beim nächsten Öffnen neu. Links: Anhänge gehen
 nicht mit; Bilder in Designs nur bis zu den Grenzen (darüber Platzhalter), Bilder in Docs gar nicht; Boards laufen in
 der Web-Ansicht ohne Skripte (interaktive Prototypen sind dort nur ein Standbild); einzelne HTML-Seiten (keine Designs)
 gehen nicht mit; „In Alraune öffnen“ wirkt erst mit installierter, gepackter App (ohne sie
@@ -188,8 +197,18 @@ Speichern (auch durch einen Agenten) wird abgelehnt.
 Ehrlich: Eingeschränkt wird nur das **Bearbeiten** – der Server nimmt Änderungen an diesem Artefakt nicht an. **Lesen**
 kann jedes Mitglied des Projekts weiterhin, denn alle haben denselben Schlüssel. Wer nur ein bestimmtes Artefakt sehen
 soll (z. B. ein Gast), bekommt einen Lese-Link oder ein eigenes Projekt, in dem nur dieses Artefakt liegt. Der Dialog
-sagt das so. „Nur kommentieren“ wirkt beim Abgleich wie „Nur lesen“, weil Kommentare bisher auf dem Gerät bleiben.
-Technik und Grenzen: [KRYPTO.md](KRYPTO.md) „Rechte je Artefakt“.
+sagt das so. „Nur kommentieren“ erlaubt Kommentare, Antworten und Erledigen (Pins im Design, Kommentare im Doc),
+„Nur lesen“ auch das nicht. Technik und Grenzen: [KRYPTO.md](KRYPTO.md) „Rechte je Artefakt“.
+
+## Kommentare
+
+Kommentare an Docs (Zitat) und Designs (Pins auf Boards) samt Antworten und Erledigt-Status gehen in abgeglichenen
+Projekten mit – zu den eigenen Geräten (auch „Nur Speicher“) und in geteilten Projekten zu allen Mitgliedern. Kommentare
+anderer zeigen deren E-Mail, eigene „Du“. Ändern kann nur der Autor; löschen der Autor und Besitzer/Admins (mit
+Rückfrage, für alle). Was andere kommentieren, geht nicht an die eigene Harness – nur eigene Kommentare werden wie
+bisher an Thread bzw. Projekt-Chat geschickt; `design_comments` kennzeichnet fremde mit „von Mitglied …“.
+Mitglieder mit der Rolle „Kommentieren“ (oder Gast) im Projekt kommentieren jedes Doc/Design, bearbeiten aber keins;
+Leser kommentieren nicht. Technik: [KRYPTO.md](KRYPTO.md) „Kommentare an Docs und Designs“.
 
 ## Bilder aus Werkzeug-Ergebnissen
 

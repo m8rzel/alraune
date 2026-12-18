@@ -51,6 +51,8 @@ export interface Config {
   billing: BillingConfig
   /** älteste App-Version (x.y.z), die angenommen wird (MIN_APP_VERSION); null = jede */
   minAppVersion: string | null
+  /** Karenzzeit beim Konto löschen in Tagen (ACCOUNT_DELETE_GRACE_DAYS, Standard 14); 0 = sofort löschen */
+  accountDeleteGraceDays: number
 }
 
 export interface OidcConfig {
@@ -74,6 +76,16 @@ const bool = (v: string | undefined, d: boolean): boolean => (v === undefined ||
 const int = (v: string | undefined, d: number): number => {
   const n = v ? Number.parseInt(v, 10) : NaN
   return Number.isFinite(n) && n > 0 ? n : d
+}
+
+export const DEFAULT_ACCOUNT_DELETE_GRACE_DAYS = 14
+
+/** ACCOUNT_DELETE_GRACE_DAYS: ganze Tage 0–365; leer = 14, 0 = sofort löschen wie ohne Karenzzeit */
+export function parseGraceDays(raw: string | undefined): number {
+  const v = raw?.trim()
+  if (!v) return DEFAULT_ACCOUNT_DELETE_GRACE_DAYS
+  if (!/^\d{1,3}$/.test(v) || Number(v) > 365) throw new Error(`ACCOUNT_DELETE_GRACE_DAYS muss eine ganze Zahl von 0 bis 365 sein, nicht „${v}“`)
+  return Number(v)
 }
 
 /** TRUST_PROXY: leer/false/0 = aus; Zahl = so viele Proxy-Stufen; sonst kommagetrennte IP/CIDR-Liste. `true` ist zu weit. */
@@ -214,5 +226,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     oidc: parseOidcConfig(env, billing.publicUrl),
     billing,
     minAppVersion: parseMinAppVersion(env.MIN_APP_VERSION),
+    accountDeleteGraceDays: parseGraceDays(env.ACCOUNT_DELETE_GRACE_DAYS),
   }
 }

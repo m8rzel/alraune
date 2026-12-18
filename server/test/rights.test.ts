@@ -1,6 +1,6 @@
 // Rechte je Artefakt (Doc/Design/Whiteboard) im Log eines geteilten Projekts – gegen SQLite und mit ALRAUNE_TEST_PG gegen Postgres.
 // Mutationsprobe: ohne checkArtifactWrite in POST …/log bzw. …/compact schlagen „sperrt Schreiben …“ und „Verdichten …“ fehl.
-import { ARTIFACT_ENTRY_PREFIX, artifactEntryId, artifactTag, artifactTagOf, type MemberGrant } from '@alraune/protocol'
+import { ARTIFACT_ENTRY_PREFIX, artifactEntryId, artifactTag, artifactTagOf, commentEntryId, commentTagOf, type MemberGrant } from '@alraune/protocol'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { harness, PG_URL, type Harness } from './helpers'
 import { grantFor, person, requester, rid, sharedSpace, target, type Person } from './share-helpers'
@@ -75,6 +75,36 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'PUT', `/v1/objects/${object}/rights`, { tag: docA, account: '*', role: null })).statusCode).toBe(200)
     expect((await req(anna.s, 'PUT', `/v1/objects/${object}/rights`, { tag: docA, account: ben.s.accountId, role: null })).statusCode).toBe(200)
     expect((await append(ben, object, [artifactEntryId(docA, hash()), 'yjs-' + hash()])).statusCode).toBe(200)
+  })
+
+  it('Kommentare: „Nur kommentieren“ erlaubt sie, „Nur lesen“ nicht; commenter im Bereich nur Kommentare, viewer nichts', async () => {
+    const { anna, ben, cleo, object, space, key, docA, docB } = await team()
+    const c = commentEntryId(docA, hash())
+    expect(commentTagOf(c)).toBe(docA)
+    expect(commentTagOf(artifactEntryId(docA, hash()))).toBeNull()
+    expect(artifactTagOf(c)).toBeNull()
+    // ben darf docA nur kommentieren: Kommentar ja, Yjs nein
+    expect((await req(anna.s, 'PUT', `/v1/objects/${object}/rights`, { tag: docA, account: ben.s.accountId, role: 'commenter' })).statusCode).toBe(200)
+    expect((await append(ben, object, [commentEntryId(docA, hash())])).statusCode).toBe(200)
+    expect((await append(ben, object, [artifactEntryId(docA, hash())])).statusCode).toBe(403)
+    // „Nur lesen“: auch keine Kommentare (ganzer Stapel abgelehnt), am anderen Artefakt weiter
+    expect((await req(anna.s, 'PUT', `/v1/objects/${object}/rights`, { tag: docA, account: '*', role: 'viewer' })).statusCode).toBe(200)
+    expect((await append(ben, object, [commentEntryId(docB, hash()), commentEntryId(docA, hash())])).statusCode).toBe(403)
+    expect((await append(cleo, object, [commentEntryId(docA, hash())])).statusCode).toBe(403)
+    expect((await append(cleo, object, [commentEntryId(docB, hash())])).statusCode).toBe(200)
+    expect((await append(anna, object, [commentEntryId(docA, hash())])).statusCode).toBe(200)
+    // Rolle im Bereich: commenter schreibt nur Kommentar-Einträge, viewer gar nichts
+    const dora = await person(h, 'dora@example.org')
+    const emil = await person(h, 'emil@example.org')
+    expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, await grantFor(anna.id, space, target(dora), 'commenter', 1, key))).statusCode).toBe(201)
+    expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, await grantFor(anna.id, space, target(emil), 'viewer', 1, key))).statusCode).toBe(201)
+    expect((await append(dora, object, [commentEntryId(docB, hash())])).statusCode).toBe(200)
+    expect((await append(dora, object, ['msg-eintrag'])).statusCode).toBe(403)
+    expect((await append(dora, object, [commentEntryId(docB, hash()), artifactEntryId(docB, hash())])).statusCode).toBe(403)
+    expect((await append(dora, object, [commentEntryId(docA, hash())])).statusCode).toBe(403) // '*' viewer an docA gilt auch hier
+    expect((await append(emil, object, [commentEntryId(docB, hash())])).statusCode).toBe(403)
+    // Verdichten löscht keine Kommentare
+    expect((await req(anna.s, 'POST', `/v1/objects/${object}/compact`, { entry: { id: artifactEntryId(docB, hash()), body: 'a1.x' }, remove: [c], keyVersion: 1 })).statusCode).toBe(400)
   })
 
   it('Verdichten: weder Momentaufnahme noch Löschen an einem eingeschränkten Artefakt', async () => {

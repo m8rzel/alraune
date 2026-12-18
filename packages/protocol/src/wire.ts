@@ -118,6 +118,8 @@ export interface FeedPage { entries: LogEntryWire[]; objects: ObjectWire[]; last
 
 /** WebSocket /v1/live (Token im ersten Frame {type:'auth', token}): Server meldet {type:'feed', last} */
 export type LiveMessage = { type: 'feed'; last: number } | { type: 'hello'; account: string }
+/** Schließcode des Live-Kanals: Konto zum Löschen vorgemerkt – nicht neu verbinden, bis ein Abgleich wieder klappt */
+export const LIVE_CLOSE_DELETION_PENDING = 4403
 
 // ---------- Kopplung ----------
 /**
@@ -134,7 +136,11 @@ export interface PairingNonce { nonce: string }
 export interface PairingAnswer { sealed: string }
 
 // ---------- Fehler ----------
-export interface ErrorWire { error: string; code?: 'limit' | 'auth' | 'forbidden' | 'not_found' | 'conflict' | 'invalid' | 'expired' | 'upgrade' }
+/** deletion_pending: Konto zum Löschen vorgemerkt (Karenzzeit) – die App zeigt die Meldung und versucht es nicht dauernd neu */
+export interface ErrorWire {
+  error: string
+  code?: 'limit' | 'auth' | 'forbidden' | 'not_found' | 'conflict' | 'invalid' | 'expired' | 'upgrade' | 'deletion_pending'
+}
 
 // ---------- Große Dateien (verschlüsselte Anhänge in Teilen) ----------
 // POST   /v1/objects/:id/blobs          {id, size, parts} → BlobWire (201 neu, 200 gleiche Ankündigung: Wiederaufnahme)

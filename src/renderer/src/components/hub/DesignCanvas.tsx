@@ -54,7 +54,8 @@ export function DesignCanvas({
   stageSlot,
   onStopEdit,
   whiteboard = false,
-  findRequest = 0
+  findRequest = 0,
+  commentable
 }: {
   artifactId: string
   version: number
@@ -98,6 +99,8 @@ export function DesignCanvas({
   onStopEdit?: () => void
   /** Whiteboard: keine Boards, nur Elemente; Farbleiste, Leerzustand mit Tastenkürzeln */
   whiteboard?: boolean
+  /** Kommentieren erlaubt, auch wenn nicht bearbeitet werden darf („Nur kommentieren“); Standard: wie current */
+  commentable?: boolean
   /** ⌘F im Design (zählt hoch): Suchfeld auf der Leinwand öffnen */
   findRequest?: number
 }) {
@@ -126,6 +129,7 @@ export function DesignCanvas({
   const findInput = useRef<HTMLInputElement>(null)
   const markerId = `ah${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const readOnly = !current
+  const canComment = commentable ?? current
   useEffect(() => {
     if (tool !== 'connect') setConnectFrom(null)
   }, [tool])
@@ -223,7 +227,7 @@ export function DesignCanvas({
       id: 'comment',
       label: 'Kommentieren',
       icon: <MessageSquarePlus size={14} />,
-      disabled: readOnly,
+      disabled: !canComment,
       onSelect: () => {
         setTool('comment')
         requestAnimationFrame(() => host.current?.focus()) // Esc soll das Werkzeug beenden, nicht die Seite
@@ -538,7 +542,7 @@ export function DesignCanvas({
       e.preventDefault()
       const b = kind === 'board' ? boards.find((x) => x.id === id) : null
       const p = b && positions.get(b.id)
-      if (!b || !p || readOnly) return
+      if (!b || !p || !canComment) return
       const w = toWorld(e.clientX, e.clientY)
       setCard(null)
       setComposer({ board: b.id, x: Math.round(Math.min(b.width, Math.max(0, w.x - p.x))), y: Math.round(Math.max(0, w.y - p.y)), sx: e.clientX, sy: e.clientY })
@@ -744,7 +748,7 @@ export function DesignCanvas({
     else if (k === 'h') setTool('hand')
     else if (k === 'n' && !readOnly) setTool('note')
     else if (k === 't' && !readOnly) setTool('heading')
-    else if (k === 'c' && !readOnly && !whiteboard) setTool('comment')
+    else if (k === 'c' && canComment && !whiteboard) setTool('comment')
     else if (k === 'f' && !readOnly && whiteboard) setTool('frame')
     else if (k === 'x' && !readOnly && whiteboard) setTool('connect')
     else if (k === 'p' && !readOnly) setTool('pen')
@@ -780,7 +784,7 @@ export function DesignCanvas({
       aria-label={label}
       aria-pressed={tool === t}
       data-tip={`${label} (${key})`}
-      disabled={(readOnly && t !== 'select' && t !== 'hand') || (t === 'board' && !onAddBoard)}
+      disabled={(readOnly && t !== 'select' && t !== 'hand' && !(t === 'comment' && canComment)) || (t === 'board' && !onAddBoard)}
       onClick={() => setTool(t)}
       className={`flex h-7 w-7 items-center justify-center rounded-md disabled:opacity-40 ${tool === t ? 'bg-hover text-ink' : 'text-muted hover:bg-hover hover:text-ink'}`}
     >
@@ -1260,6 +1264,7 @@ export function DesignCanvas({
           <CommentCard x={card.sx} y={card.sy} n={numbers.get(card.id) ?? 0} comment={comments.find((c) => c.id === card.id)!}
             thread={comments.filter((c) => c.parentId === card.id)}
             boardName={boards.find((b) => b.id === comments.find((c) => c.id === card.id)?.pin?.board)?.name}
+            readOnly={!canComment}
             onChanged={onCommentsChanged}
             onClose={() => { setCard(null); host.current?.focus() }}
           />

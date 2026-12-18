@@ -5,7 +5,7 @@ import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { BillingService } from './billing'
-import { setArtifactGuard } from './artifact-guard'
+import { setArtifactGuard, setCommentAuthority } from './artifact-guard'
 import { blockedHarnesses } from './harness-policy'
 import type { SyncEngine } from './engine'
 import { takeIncomingLink } from '../app-link'
@@ -54,6 +54,8 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('share.artifactAccess', async (projectId, artifact) => share.artifactAccess(projectId, artifact))
   // Speichern gesperrter Artefakte lokal verhindern (Stand des letzten Abgleichs; der Server setzt es ohnehin durch)
   setArtifactGuard((projectId, doc) => e.lockedDocs(projectId).get(doc) ?? null)
+  // Kommentare: eigenes Konto und ob fremde gelöscht werden dürfen (Besitzer/Admin)
+  setCommentAuthority((projectId) => e.commentAuthority(projectId))
   handle('share.linkRefresh', async (linkId) => links.refresh(linkId))
   handle('share.linkDelete', async (linkId) => links.remove(linkId))
   handle('share.linkSetExpiry', async (linkId, days) => links.setExpiry(linkId, days))

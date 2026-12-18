@@ -3,6 +3,7 @@
 import type { BillingWire, InvoiceWire } from '@protocol'
 import type { BillingInfo, BillingInvoice, Tier } from '@shared/api/share'
 import { CLOUD_ACCOUNT_PATH } from '@shared/cloud'
+import { SyncHttpError } from './client'
 import type { SyncEngine } from './engine'
 
 const PAYMENT_HOSTS = new Set(['checkout.stripe.com', 'billing.stripe.com', 'invoice.stripe.com', 'pay.stripe.com'])
@@ -108,7 +109,17 @@ export class BillingService {
     const server = this.engine.serverUrl()
     if (!server) throw new Error('Kein Server eingestellt')
     const s = section && /^[a-z]{1,20}$/.test(section) ? section : null
-    const r = await this.engine.http().req<{ url: string }>('POST', '/v1/web/auth/handoff', s ? { section: s } : {})
+    let r: { url: string } | null
+    try {
+      r = await this.engine.http().req<{ url: string }>('POST', '/v1/web/auth/handoff', s ? { section: s } : {})
+    } catch (e) {
+      // Konto zum Löschen vorgemerkt: keine Übergabe aus der App – die Konto-Seiten öffnen, dort per E-Mail-Link
+      // oder Passkey anmelden und das Löschen zurücknehmen
+      if (!(e instanceof SyncHttpError && e.code === 'deletion_pending')) throw e
+      const url = new URL(CLOUD_ACCOUNT_PATH, server).toString()
+      await this.openExternal(url)
+      return { url }
+    }
     const url = typeof r?.url === 'string' ? accountUrl(r.url, server) : null
     if (!url) throw new Error('Die Konto-Seite des Servers passt nicht zur eingestellten Adresse (PUBLIC_URL prüfen)')
     await this.openExternal(url)

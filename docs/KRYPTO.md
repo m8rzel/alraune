@@ -192,8 +192,8 @@ Was sich ehrlich durchsetzen lässt – und was nicht:
 Grenzen:
 
 - Nur das Bearbeiten wird eingeschränkt. Wer das Projekt hat, kann jedes Doc darin lesen.
-- „Nur kommentieren“ unterscheidet sich beim Abgleich nicht von „nur lesen“: Kommentare an Docs und Designs gehen bisher
-  gar nicht mit (sie bleiben auf dem Gerät).
+- „Nur kommentieren“ lässt Kommentare durch (eigene Kennung, Abschnitt „Kommentare an Docs und Designs“), „Nur lesen“
+  sperrt auch sie.
 - Der Server erfährt, welche Einträge zum selben Artefakt gehören (Anzahl und Zeitpunkte der Änderungen je Artefakt).
 - Durchsetzung beim Server: Ein Betreiber, der mit einem eingeschränkten Mitglied zusammenarbeitet, kann die Sperre
   übergehen (Einträge ohne Marke werden von Empfängern angenommen). Gegen ein Mitglied allein hilft die Sperre.
@@ -202,6 +202,69 @@ Grenzen:
 - Wirksam auf einem Gerät nach dessen nächstem Abgleich; bis dahin gemachte lokale Änderungen bleiben im Ausgang (gehen
   hinaus, sobald die Einschränkung aufgehoben ist) bzw. werden vom nächsten eintreffenden Stand als neue Version
   überdeckt (Verlauf bleibt).
+
+## Kommentare an Docs und Designs
+
+Code: `src/main/sync/comments.ts` (Datensätze, Signatur, Prüfen/Übernehmen), `src/main/sync/engine.ts` (Abschnitt
+„Kommentare“, `applyEntry`), Server `server/src/rights.ts` (`checkSpaceWrite`, `checkArtifactWrite`), Vertrag
+`packages/protocol/src/wire-share.ts` (`COMMENT_ENTRY_PREFIX`).
+
+Kommentare (Doc-Kommentare am Zitat, Design-Pins am Board, Antworten) gehen als **gewöhnliche Datensätze** ins Log – nicht
+über Yjs: Yjs-Einträge sind für den Server undurchsichtig, er könnte „nur kommentieren“ dort nicht von „bearbeiten“
+unterscheiden, und Autor, Signatur und „zuletzt gewinnt“ gibt es für Datensätze schon (wie bei Nachrichten).
+
+- **Drei Arten** je Kommentar, jede mit eigener Kennung (`<art>:<kommentar-id>`, zuletzt hochgeladene Fassung gewinnt):
+  `comment` (Text, Version, Zitat bzw. Pin, Antwort-auf, Art `user`/`harness`, Autor-Konto und -E-Mail),
+  `comment-state` (erledigt/offen, Notiz, wer es gesetzt hat), `comment-del` (Löschvermerk, wer gelöscht hat).
+  Gesammelte, noch nicht gesendete Kommentare (Entwürfe) gehen nicht mit; Zustellung an Threads/Chat bleibt je Gerät.
+- **Eintrags-Kennung** = `cmt-a` + Artefakt-Marke (22) + base64url(BLAKE2b-128(Datensatz-Schlüssel, Inhalts-Schlüssel)).
+  Der Server sieht daran nur: Kommentar an Artefakt X (Marke), nicht Text, Autor oder Stelle.
+- **Server**: owner/admin/editor dürfen anhängen; **commenter/guest des Bereichs nur `cmt-`-Einträge** (sonst 403);
+  viewer nichts. Eine Einschränkung `viewer` an der Marke (für das Konto oder `*`) sperrt auch Kommentare (403),
+  `commenter` sperrt nur Yjs. Verdichten löscht nie Kommentare (kein `yjs-`-Präfix).
+- **Signatur** (geteilte Bereiche): Ed25519 mit dem Identitäts-Schlüssel über
+  `alraune-comment-v1
+<art>
+<signierer>
+` + BLAKE2b-256(kanonisches JSON ohne `sig`); Signierer = Autor (`comment`)
+  bzw. wer Status/Löschvermerk gesetzt hat. Gestempelt wird vor dem Senden: Kommentare ohne Autor sind hier entstanden
+  (oder kamen im privaten Bereich von eigenen Geräten) und bekommen das eigene Konto; lokal geänderte eigene werden neu
+  signiert, fremde nie.
+- **Empfänger** (`applyEntry` → `applyComment`), jeder Punkt verwirft den Eintrag:
+  - `cmt-`-Kennung ⇔ Kommentar-Datensatz: unter der Kennung gilt nichts anderes (sonst schriebe ein Kommentierender
+    Nachrichten oder Yjs), Kommentar-Datensätze gelten nur unter ihr;
+  - Marke ≠ Marke des Docs/Designs im Inhalt (sonst Kommentar an einem „Nur lesen“-Artefakt unter fremder Marke);
+  - Form (Längen, IDs, Doc-Schlüssel), Projekt;
+  - Signierer unbekannt (Schlüssel: per Code bestätigt → auf dem Gerät bekannt → Mitgliederliste mit passender
+    Identitäts-Kennung) oder Signatur falsch;
+  - `comment` an einer bekannten ID mit anderem Autor (niemand übernimmt oder ändert fremde Kommentare), an einem anderen
+    Doc, oder Antwort auf einen Kommentar eines anderen Docs;
+  - `comment-del` von jemandem, der weder Autor noch owner/admin des Bereichs ist (Rolle laut Mitgliederliste).
+  Fehlt das Doc/Design noch (es kommt per Yjs später im selben Abgleich), wartet der Eintrag (`sync.pendingComments`,
+  höchstens 2000) und wird nach dem nächsten Übernehmen erneut angewendet.
+- **Eigenes Gerät**: Kommentieren, Antworten, Erledigen sperrt der Hauptprozess bei „Nur lesen“ (`assertCanComment`);
+  Ändern nur eigene, Löschen eigene oder als owner/admin (`commentAuthority`). Kommentare an „Nur lesen“-Artefakten gehen
+  nicht hinaus (sonst bekäme der ganze Stapel 403). commenter/guest/viewer im Bereich gelten für jedes Doc/Design als
+  „Nur kommentieren“ bzw. „Nur lesen“ (Hinweis im Editor, Speichern gesperrt).
+- **Nur Speicher**: dieselben Datensätze und Kennungen; ohne Autor und Signatur (nur eigene Geräte).
+
+Grenzen:
+
+- Der Server sieht, an welchem Artefakt (Marke) wie oft und wann kommentiert wird, nicht Text, Stelle oder Autor.
+- Das Löschrecht von owner/admin stützt sich auf die Rollen der Mitgliederliste vom Server – ein Betreiber kann einem
+  Mitglied so Löschen fremder Kommentare ermöglichen (nicht Schreiben unter fremdem Namen).
+- Erledigen/Wieder öffnen darf jedes Mitglied, das kommentieren darf; der Status zeigt, wer es zuletzt gesetzt hat.
+- Kommentare eines Mitglieds, dessen Schlüssel das Gerät (noch) nicht kennt – Mitgliederliste nicht erreichbar, Mitglied
+  inzwischen entfernt –, werden nicht verworfen, sondern getrennt geparkt (höchstens 300, damit erfundene Kennungen keine
+  echten Wartenden verdrängen) und bei jedem Abgleich erneut geprüft; bleibt der Schlüssel unbekannt, bleiben sie
+  unsichtbar. Eine falsche Signatur dagegen wird verworfen.
+- Gäste bekommen vom Server in der Mitgliederliste nur die Besitzer; die Signaturschlüssel und Rollen aller Mitglieder holt
+  die App getrennt über `GET /v1/spaces/:space/signers` – ohne E-Mail-Adressen und ohne Schlüssel zum Verschlüsseln
+  (nur Kennung und Signaturschlüssel), nur für Mitglieder. Der Gast erfährt damit, dass es weitere
+  Mitglieder gibt und welche Rolle sie haben, nicht wer sie sind (Adressen nur, wenn ein Kommentar sie mitbringt).
+- Versionsnummern am Kommentar sind die des schreibenden Geräts (Versionen zählt jedes Gerät selbst).
+- Einzelne HTML-Seiten, Markdown- und PDF-Artefakte (keine Designs) gehen nicht mit – ihre Pins auch nicht.
+  Whiteboards haben kein Kommentar-Werkzeug; Kommentare daran (z. B. über Agenten) gehen wie bei Designs mit.
 
 ## Neues Gerät
 
@@ -311,6 +374,8 @@ Hochladen, Holen, Wiederaufnahme und Kontingent genau wie bei angehängten Datei
 - Angehängte Dateien: Größe des Chiffrats, Teilzahl, Projekt und hochladendes Konto (nicht Name oder Inhalt)
 - Wer wann wie viel geschrieben hat
 - Welche Yjs-Einträge zum selben Doc/Design gehören (Artefakt-Marke, nicht welches) und Einschränkungen je Marke und Konto
+- Dass ein Eintrag ein Kommentar ist und zu welcher Marke er gehört (`cmt-`-Kennung) – nicht Text, Stelle, Autor, ob
+  Antwort, Erledigt oder Löschvermerk
 
 Nicht sichtbar für ihn: Namen und Titel, Inhalte, Nachrichten, Dateinamen und Schlüssel.
 
@@ -320,6 +385,13 @@ Konto-Seiten im Web (`/konto`, gehosteter Dienst): Passkeys speichert der Server
 dort enthält deshalb nur Chiffrat (Log-Einträge, verschlossene Namen, verpackte Schlüssel, Blobs); lesbar macht ihn
 nur die App mit den Schlüsseln. Konto löschen entfernt die Server-Daten; Kopien auf den Geräten und bei Personen, mit
 denen geteilt wurde, bleiben – das liegt außerhalb dessen, was ein Server löschen kann.
+
+Löschfrist: Konto löschen merkt zuerst vor (Karenzzeit `ACCOUNT_DELETE_GRACE_DAYS`, Standard 14 Tage; 0 = sofort).
+Während der Karenzzeit liegen alle Server-Daten unverändert da (Chiffrat wie zuvor), das Konto ist aber für die App
+gesperrt; nach Ablauf löscht der Aufräum-Lauf Datenbank-Zeilen und Blobs endgültig (etwa eine Minute später), in
+Sicherungen bleiben sie bis zum Ende von deren Aufbewahrung. Wer an die Browser-Sitzung (E-Mail-Postfach oder Passkey)
+kommt, kann eine Löschung vormerken oder zurücknehmen, aber nichts entschlüsseln; jede Vormerkung und jedes
+Zurücknehmen geht per Mail an die Adresse des Kontos.
 
 ## Bedrohungsmodell (Phase 1)
 
@@ -586,6 +658,7 @@ Schreiben. Je Gerät:
 | Manifest-Kopf kleiner als der eigene Lesestand | Rücksetzung erkannt, nichts angewendet, Warnung |
 | Gleicher Kopf, anderer Kettenwert | Gabelung erkannt, Warnung |
 | Konfliktkopien (`… (1).seg`, `conflicted copy`) | ignoriert; im eigenen Ordner gelöscht |
+| Eintrag gehört zu einem Projekt/Thread, das erst ein anderes Gerät mitbringt (neues Gerät liest B vor A) | geparkt (lokal, weiter versiegelt, höchstens 2000), nach dem Lesen aller Geräte und in späteren Durchgängen erneut angewendet |
 
 Zusammengeführt wird mit derselben Maschinerie wie beim Server: Datensätze nach `at` + Hash (Zukunft wird auf
 „jetzt“ gekappt), Docs/Designs/Whiteboards über Yjs.
@@ -610,6 +683,10 @@ das monatelang offline war, liest danach den Snapshot und den Rest.
   sha256 im versiegelten Verweis, nicht aus dem Speicher.
 - **Reihenfolge** über `at` hängt an den Uhren der Geräte (wie beim Server, aber ohne Server-Zeit als Gegenprobe).
 - **Sichtbar** bleiben: Anzahl der Geräte, Anzahl und Größe der Segmente und Dateien, Zeitpunkte der Dateien.
+- **Alten Speicher leeren** nach einem Umzug bietet die App nur für einen Speicher an, in dem dieses Gerät eingetragen
+  war. Wer einen Ordner nur gewählt hat (Schlüssel fehlt noch), kann ihn darüber nicht löschen. Schreibrechte auf den
+  Ordner selbst erlauben das natürlich trotzdem – das ist eine Bediengrenze, kein Schutz.
+- **Umzug heißt neuer Schlüssel**: Am neuen Ort entstehen neue 24 Wörter; die alten öffnen nur den alten Speicher.
 
 ### Kopplung ohne Server
 
@@ -656,6 +733,11 @@ Das S3-Geheimnis und der Geräteschlüssel liegen im Tresor (`safeStorage`, Schl
   Umgehung ohne Marke, Verdichten (Momentaufnahme und Löschen), Verwaltung nur owner/admin, Entfernen räumt ab
 - `tests/artifact-rights-e2e.test.ts`: zwei Personen gegen einen echten Server – „Nur lesen“ an einem Doc: nichts gesendet,
   Server 403 (mit und ohne Marke), Fälschung unter fremder Marke verworfen, Design daneben frei, Aufheben, `*`
+- `tests/comments-e2e.test.ts`: zwei Personen gegen einen echten Server – Kommentar und Pin mit Autor, Antwort und
+  Erledigt von Bob mit „Nur kommentieren“ (Bearbeiten kommt nicht an), Yjs unter Kommentar-Kennung, fremder Autor,
+  fremde Marke, fremdes Bearbeiten und Löschen verworfen, Bearbeiten/Löschen durch Autor und Besitzerin, „Nur lesen“ → 403
+- `tests/comment-guard.test.ts`: Hauptprozess – Kommentieren bei „Nur kommentieren“, nicht bei „Nur lesen“; fremde
+  Kommentare nicht ändern, löschen nur owner/admin, Löschvermerk
 - `tests/share-e2e.test.ts`: zwei Personen gegen einen echten Server – Code-Bindung, Teilen, Nachladen der Geschichte,
   Autoren, Link, Leserolle, Entfernen mit Wechsel, Organisation mit Code-Pflicht
 - `tests/link-content.test.ts`: Momentaufnahme mit Doc/Design/Projekt, Bildgrenzen, Pfad-Ausbruch und Verknüpfungen,

@@ -32,6 +32,8 @@ services:
       MAIL_MODE: smtp
       SMTP_URL: smtp://mailpit:1025
       MAIL_FROM: ${MAIL_FROM:-Alraune Cloud <cloud@example.invalid>}
+      # Konto löschen: so viele Tage vorgemerkt und gesperrt, bevor endgültig gelöscht wird (0 = sofort)
+      ACCOUNT_DELETE_GRACE_DAYS: ${ACCOUNT_DELETE_GRACE_DAYS:-14}
       # große Dateien im S3-Speicher (MinIO im selben privaten Netz, daher http)
       BLOB_STORE: s3
       BLOB_S3_ENDPOINT: http://minio:9000

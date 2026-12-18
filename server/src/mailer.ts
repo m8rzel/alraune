@@ -9,7 +9,35 @@ export interface Mailer {
   sendInvite(email: string, invitedBy: string): Promise<void>
   /** Anmeldelink für die Konto-Seiten im Web (einmalig, kurz gültig); url enthält das Geheimnis hinter „#“ */
   sendMagicLink(email: string, url: string): Promise<void>
+  /** Konto zum Löschen vorgemerkt: Datum (deutsch formatiert) und Adresse der Konto-Seiten zum Zurücknehmen (null ohne PUBLIC_URL) */
+  sendDeletionScheduled(email: string, deleteAt: string, url: string | null): Promise<void>
+  /** Vormerkung zurückgenommen */
+  sendDeletionCanceled(email: string): Promise<void>
+  /** Konto endgültig gelöscht */
+  sendAccountDeleted(email: string): Promise<void>
 }
+
+/** Zeitpunkt für Mails und Meldungen: „1. Januar 2027, 11:00 Uhr“ (deutsche Zeit) */
+export function formatDeleteAt(t: number): string {
+  const d = new Date(t)
+  const date = d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Berlin' })
+  const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' })
+  return `${date}, ${time} Uhr`
+}
+
+export const deletionScheduledText = (server: string, deleteAt: string, url: string | null): string =>
+  `Dein Konto bei ${server} ist zum Löschen vorgemerkt. Am ${deleteAt} wird es endgültig gelöscht – ` +
+  `samt allen Daten, die der Server zu deinem Konto speichert.\n\n` +
+  `Bis dahin ist das Konto gesperrt: Die App gleicht nichts mehr ab, die Daten auf deinen Geräten bleiben unberührt.\n\n` +
+  `So nimmst du es zurück: Melde dich auf den Konto-Seiten an${url ? ` (${url})` : ''} und klicke auf „Löschen zurücknehmen“.\n\n` +
+  `Wenn du das nicht warst, nimm das Löschen zurück und melde dich bei uns.\n`
+export const deletionCanceledText = (server: string): string =>
+  `Das Löschen deines Kontos bei ${server} ist zurückgenommen. Dein Konto ist wieder freigegeben, die App gleicht wieder ab.\n\n` +
+  `Wenn du das nicht warst, melde dich auf den Konto-Seiten an und prüfe deine Passkeys und Geräte.\n`
+export const accountDeletedText = (server: string): string =>
+  `Dein Konto bei ${server} ist gelöscht, ebenso alle Daten, die der Server zu deinem Konto gespeichert hat. ` +
+  `Die Daten auf deinen Geräten bleiben unberührt. Sicherungen des Servers rotieren; dort verschwindet das Konto nach Ablauf ihrer Aufbewahrung.\n\n` +
+  `Mit derselben Adresse kannst du jederzeit ein neues, leeres Konto anlegen.\n`
 
 const magicText = (server: string, url: string): string =>
   `Mit diesem Link meldest du dich auf den Konto-Seiten von ${server} an:\n\n${url}\n\n` +
@@ -36,6 +64,15 @@ export function createMailer(config: Config, log: LogSink): Mailer {
       async sendMagicLink(email, url) {
         log.info(`Anmeldelink für ${email}: ${url}`)
       },
+      async sendDeletionScheduled(email, deleteAt, url) {
+        log.info(`Mail an ${email}: Konto zum Löschen vorgemerkt bis ${deleteAt}${url ? ` (zurücknehmen: ${url})` : ''}`)
+      },
+      async sendDeletionCanceled(email) {
+        log.info(`Mail an ${email}: Löschen zurückgenommen`)
+      },
+      async sendAccountDeleted(email) {
+        log.info(`Mail an ${email}: Konto gelöscht`)
+      },
     }
   }
   if (config.mailMode === 'smtp' && config.smtpUrl) {
@@ -55,6 +92,15 @@ export function createMailer(config: Config, log: LogSink): Mailer {
       async sendMagicLink(email, url) {
         await transport.sendMail({ from: config.mailFrom, to: email, subject: `Anmelden bei ${config.name}`, text: magicText(config.name, url) })
       },
+      async sendDeletionScheduled(email, deleteAt, url) {
+        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Dein Konto wird am ${deleteAt} gelöscht`, text: deletionScheduledText(config.name, deleteAt, url) })
+      },
+      async sendDeletionCanceled(email) {
+        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Löschen zurückgenommen – ${config.name}`, text: deletionCanceledText(config.name) })
+      },
+      async sendAccountDeleted(email) {
+        await transport.sendMail({ from: config.mailFrom, to: email, subject: `Dein Konto bei ${config.name} ist gelöscht`, text: accountDeletedText(config.name) })
+      },
     }
   }
   return {
@@ -65,6 +111,15 @@ export function createMailer(config: Config, log: LogSink): Mailer {
       throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
     },
     async sendMagicLink() {
+      throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
+    },
+    async sendDeletionScheduled() {
+      throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
+    },
+    async sendDeletionCanceled() {
+      throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
+    },
+    async sendAccountDeleted() {
       throw new Error('Mailversand ist abgeschaltet (MAIL_MODE=off)')
     },
   }

@@ -18,6 +18,8 @@ import {
   locationText,
   moveAvailability,
   moveConsequences,
+  notOrgAdminText,
+  seatsPriceText,
   moveErrorText,
   sameTarget,
   adminOrgs,
@@ -207,5 +209,25 @@ describe('Teilen: Dateien und Thread-Kopie', () => {
     expect(linkScopeText({ threadId: null })).toBe('Ganzes Projekt')
     expect(linkScopeText({ threadId: 't1', threadTitle: 'Angebot' })).toBe('Nur Thread „Angebot“')
     expect(linkScopeText({ threadId: 't1', threadTitle: null })).toBe('Nur ein Thread (inzwischen gelöscht)')
+  })
+})
+
+describe('Klick-Durchlauf: Plätze und Verschieben', () => {
+  it('Platzgrenze mit zu wenig gebuchten Plätzen führt ebenfalls zur Abo-Seite', () => {
+    expect(isUpgradeError('Dein Abo umfasst 1 Platz und alle sind belegt – weitere Plätze buchst du unter Abo')).toBe(true)
+  })
+  it('Plätze-Vorschau rechnet Preis × Plätze je Rhythmus', () => {
+    expect(seatsPriceText(10, 'EUR', 3, 'month')).toBe('3 Plätze × 10\u00a0€ = 30\u00a0€ / Monat')
+    expect(seatsPriceText(100, 'EUR', 1, 'year')).toBe('1 Platz × 100\u00a0€ = 100\u00a0€ / Jahr')
+    expect(seatsPriceText(null, 'EUR', 3, 'month')).toBeNull()
+    expect(seatsPriceText(0, 'EUR', 3, 'month')).toBeNull()
+  })
+  it('ohne Verwaltungsrecht: nennt die Organisation und den Weg zur Rolle', () => {
+    expect(notOrgAdminText([{ name: 'Werkstatt', locked: false }])).toBe(
+      'Projekte in eine Organisation legen dürfen dort nur Eigentümer und Verwaltende. In „Werkstatt“ bist du Mitglied – bitte die Eigentümer oder Verwaltenden dort, deine Rolle unter Einstellungen → Organisation auf „Verwalten“ zu setzen.'
+    )
+    expect(notOrgAdminText([{ name: 'A' }, { name: 'B' }, { name: 'C' }])).toMatch(/^Projekte .* In „A“, „B“ und „C“ bist du Mitglied/)
+    // verschlossene Organisation (Name noch unbekannt) wird nicht genannt
+    expect(notOrgAdminText([{ name: '', locked: true }])).toBe('Projekte in eine Organisation legen dürfen dort nur Eigentümer und Verwaltende.')
   })
 })

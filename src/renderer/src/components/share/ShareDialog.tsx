@@ -145,6 +145,7 @@ function AddPerson({ projectId, onShared }: { projectId: string; onShared: (s: P
       <div className="flex flex-col gap-2">
         <span className="text-[13px] leading-relaxed text-text2">
           Vergleicht diesen Sicherheitscode außerhalb der App, z. B. am Telefon oder persönlich. Nur wenn er bei euch beiden gleich ist, teilst du wirklich mit dieser Person.
+          Die andere Person sieht ihn nach dem Teilen unter „Mit mir geteilt“ (oder vorher im eigenen Teilen-Dialog, wenn sie deine Adresse eingibt).
         </span>
         <SafetyCode code={found.safetyCode} className="rounded-lg bg-raised px-3 py-2" />
         {!matched ? (
