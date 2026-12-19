@@ -2,7 +2,7 @@
 import { splitAttachments } from '@shared/attachments'
 import { withSyncedFiles } from '@shared/synced-files'
 import { splitTags, type MessageTag } from '@shared/tags'
-import { calmNotice, displayTitle } from '@shared/notice-text'
+import { calmNotice, displayTitle, hideInternalIds } from '@shared/notice-text'
 import { routedLabel, routedThreadsOf } from '@shared/thread-routing'
 import { MessageFiles } from '../../components/sync/Transfers'
 import { MessageTags } from '../../components/composer/Tags'
@@ -144,7 +144,7 @@ export function ChatMessage({
       break
     default:
       // Fertig-/Fehler-Hinweise älterer Läufe hatten den Titel fett mitten im Satz – ruhig anzeigen
-      body = <Markdown text={notice ? calmNotice(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} />
+      body = <Markdown text={notice ? calmNotice(m.content) : m.role === 'coordinator' ? hideInternalIds(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} />
   }
   // Fertig-Meldung eines Threads (Review bereit) als Zusammenfassungskarte
   if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && m.meta.status === 'review') body = <ThreadSummaryCard m={m} />

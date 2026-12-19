@@ -3,6 +3,7 @@
 // Darunter der Zustellstand (meta.delivery), wenn die Nachricht während eines Laufs kam.
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { hideInternalIds } from '@shared/notice-text'
 import { userWordsOf } from '@shared/thread-routing'
 import type { Message } from '@shared/types'
 import { BrandMark } from './BrandMark'
@@ -18,7 +19,7 @@ export function FromCoordinator({ m, content }: { m: Message; content: string })
         <BrandMark size={11} className="text-faint" /> vom Koordinator
       </span>
       <div className="selectable rounded-[18px] border border-line bg-raised px-4 py-[11px] text-[15px] leading-[1.55] break-words">
-        <Markdown text={content} linkTitles />
+        <Markdown text={hideInternalIds(content)} linkTitles />
       </div>
       {/* Während eines Laufs geschickt: Zustellstand wie bei Nachrichten des Nutzers */}
       <DeliveryNote meta={m.meta} />

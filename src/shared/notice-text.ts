@@ -54,3 +54,18 @@ export function calmNotice(content: string): string {
   const head = m[2] === 'fertig.' ? finishedHead(m[1]) : failedHead(m[1])
   return head + content.slice(m[0].length)
 }
+
+/**
+ * Interne Kennungen (thr_…, prj_…, immer 12 Zeichen a–z0–9) aus Koordinator-Text entfernen: Modelle nennen sie trotz
+ * Anweisung gelegentlich in Klammern, z. B. „„Titel“ (thr_abc123def456)“. Nur Klammern, die ausschließlich aus Kennungen
+ * bestehen – Code (``` und `…`), Links und nackte Kennungen bleiben unberührt. Nur Darstellung, der Text bleibt gespeichert.
+ */
+export function hideInternalIds(text: string): string {
+  const ID = '(?:thr|prj)_[0-9a-z]{12}'
+  const re = new RegExp(`[ \\t]*\\(\\s*${ID}(?:\\s*,\\s*${ID})*\\s*\\)`, 'g')
+  // Code-Stellen auslassen: am Fence bzw. an Inline-Code trennen, nur Text dazwischen bearbeiten
+  return text
+    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
+    .map((part, i) => (i % 2 === 1 ? part : part.replace(re, '')))
+    .join('')
+}

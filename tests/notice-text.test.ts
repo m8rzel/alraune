@@ -56,3 +56,17 @@ describe('alte Thread-Titel in der Anzeige', () => {
     expect(src).toMatch(/thread: shown\(thread\)/)
   })
 })
+
+describe('Koordinator-Text ohne interne Kennungen', () => {
+  it('entfernt Kennungen in Klammern, lässt Code, Links und nackte Kennungen stehen', async () => {
+    const { hideInternalIds } = await import('../src/shared/notice-text')
+    expect(hideInternalIds('Ich habe dem Thread „Notizen“ (thr_nxlipyraki0l) den Auftrag gegeben.')).toBe('Ich habe dem Thread „Notizen“ den Auftrag gegeben.')
+    expect(hideInternalIds('Zwei Threads (thr_aaaaaaaaaaaa, thr_bbbbbbbbbbbb) laufen.')).toBe('Zwei Threads laufen.')
+    expect(hideInternalIds('[Notizen](leitstand://thread/thr_nxlipyraki0l) ist fertig.')).toBe('[Notizen](leitstand://thread/thr_nxlipyraki0l) ist fertig.')
+    expect(hideInternalIds('Befehl: `open (thr_abc123def456)` ausführen')).toBe('Befehl: `open (thr_abc123def456)` ausführen')
+    const block = 'Beispiel:\n```\nthread (thr_abc123def456)\n```\nfertig (thr_abc123def456).'
+    expect(hideInternalIds(block)).toBe('Beispiel:\n```\nthread (thr_abc123def456)\n```\nfertig.')
+    expect(hideInternalIds('Thread-ID: thr_abc123def456')).toBe('Thread-ID: thr_abc123def456')
+    expect(hideInternalIds('Kurz (thr_abc) und (Notiz)')).toBe('Kurz (thr_abc) und (Notiz)')
+  })
+})
