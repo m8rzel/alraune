@@ -1,10 +1,8 @@
 // Einfache HTML-Seite mit Kommentar-Pins (wie auf Design-Boards): Werkzeug „Kommentar“ oben rechts, Klick auf eine Stelle
 // öffnet die Eingabe; Pins, Faden, Sammeln und „Alle senden“ wie bei Designs. Die Seite bleibt sonst bedienbar.
 import { useEffect, useRef, useState } from 'react'
-import { LayoutTemplate, MessageSquarePlus } from 'lucide-react'
-import { friendlyError, invoke } from '../../lib/api'
-import { toast } from '../../lib/toast'
-import { PAGE_PIN_BOARD, type HubArtifact } from '@shared/api/hub'
+import { LayoutGrid, MessageSquarePlus } from 'lucide-react'
+import { DRAFT_BOARD_ID, PAGE_PIN_BOARD, type HubArtifact } from '@shared/api/hub'
 import { CommentCard, CommentComposer, DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
 
 type PageMsg =
@@ -25,17 +23,36 @@ function cleanPageMsg(raw: unknown): PageMsg | null {
   return null
 }
 
-export function PageWithPins({ artifact, url, onConverted }: { artifact: Pick<HubArtifact, 'id' | 'version' | 'title' | 'threadId'>; url: string; onConverted?: (a: HubArtifact) => void }) {
+/**
+ * Seite in voller Breite, im Rahmen scrollbar – wie ein Artefakt bei Claude. pins=false (Seite eines Designs): ohne
+ * Kommentar-Werkzeug, Kommentare gibt es dort auf der Leinwand. onCanvas: Knopf „Leinwand“ zum Bearbeiten.
+ */
+export function PageWithPins({
+  artifact,
+  url,
+  hasThread,
+  pins: pinsOn = true,
+  onCanvas,
+  canvasComments = 0
+}: {
+  artifact: Pick<HubArtifact, 'id' | 'version' | 'title'>
+  url: string
+  hasThread: boolean
+  pins?: boolean
+  onCanvas?: () => void
+  /** Offene Kommentare, die nur auf der Leinwand stehen (Design mit einer Seite) */
+  canvasComments?: number
+}) {
   const frame = useRef<HTMLIFrameElement>(null)
   const comments = useDesignComments(artifact.id)
   const [on, setOn] = useState(false)
-  const [converting, setConverting] = useState(false)
   const [composer, setComposer] = useState<{ x: number; y: number; sx: number; sy: number; target: string | null } | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
-  const sendTo = artifact.threadId ? 'an den Thread' : 'in den Projekt-Chat'
+  const sendTo = hasThread ? 'an den Thread' : 'in den Projekt-Chat'
   const send = (m: Record<string, unknown>) => frame.current?.contentWindow?.postMessage({ ...m, __ls: 1 }, '*')
 
-  const mine = comments.all.filter((c) => c.pin?.board === PAGE_PIN_BOARD && !c.parentId)
+  // useDesignComments legt Seiten-Pins auf die Entwurfs-Seite (DRAFT_BOARD_ID), damit Seite und Leinwand dieselben zeigen
+  const mine = comments.all.filter((c) => (c.pin?.board === PAGE_PIN_BOARD || c.pin?.board === DRAFT_BOARD_ID) && !c.parentId)
   const pins = mine.map((c) => ({ id: c.id, n: comments.numbers.get(c.id) ?? 0, x: c.pin!.x, y: c.pin!.y, done: !!c.resolvedAt, draft: c.draft, active: card?.id === c.id }))
   if (composer) pins.push({ id: 'neu', n: comments.numbers.size + 1, x: composer.x, y: composer.y, done: false, draft: false, active: true })
   const pinKey = JSON.stringify(pins)
@@ -77,34 +94,24 @@ export function PageWithPins({ artifact, url, onConverted }: { artifact: Pick<Hu
         ref={frame}
         key={artifact.version}
         title={artifact.title}
-        src={`${url}?v=${artifact.version}&ls-pins=1`}
+        src={`${url}?v=${artifact.version}${pinsOn ? '&ls-pins=1' : ''}`}
         sandbox="allow-scripts"
         className="h-full w-full flex-1 border-0 bg-white"
       />
       <div className="absolute top-3 right-3 flex gap-2">
-      <button
-        type="button"
-        aria-label="In Design umwandeln"
-        data-tip="Als Design mit einer Seite öffnen: Leinwand, Werkzeuge, Abspielen (neue Version, der Entwurf bleibt im Verlauf)"
-        disabled={converting}
-        onClick={() => {
-          setConverting(true)
-          invoke('hub.design.convert', artifact.id).then(
-            (a) => {
-              setConverting(false)
-              toast.success(`„${artifact.title}“ ist jetzt ein Design`)
-              onConverted?.(a)
-            },
-            (e) => {
-              setConverting(false)
-              toast.error(friendlyError(e))
-            }
-          )
-        }}
-        className="flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-pop px-2.5 text-[12.5px] text-ink shadow-[0_2px_8px_rgba(0,0,0,0.12)] hover:bg-hover disabled:opacity-60"
-      >
-        <LayoutTemplate size={14} /> {converting ? 'Wandelt um …' : 'In Design umwandeln'}
-      </button>
+      {onCanvas && (
+        <button
+          type="button"
+          aria-label="Auf der Leinwand bearbeiten"
+          data-tip="Mit Werkzeugen, Ebenen und Abspielen auf der Leinwand öffnen"
+          onClick={onCanvas}
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-pop px-2.5 text-[12.5px] text-ink shadow-[0_2px_8px_rgba(0,0,0,0.12)] hover:bg-hover"
+        >
+          <LayoutGrid size={14} /> Leinwand
+          {canvasComments > 0 && <span className="rounded-full bg-accent px-1.5 text-[11px] text-accent-fg" aria-label={`${canvasComments} offene Kommentare`}>{canvasComments}</span>}
+        </button>
+      )}
+      {pinsOn && (
       <button
         type="button"
         aria-label="Kommentar"
@@ -120,6 +127,7 @@ export function PageWithPins({ artifact, url, onConverted }: { artifact: Pick<Hu
       >
         <MessageSquarePlus size={14} /> {on ? 'Klick auf eine Stelle' : 'Kommentar'}
       </button>
+      )}
       </div>
       {comments.drafts > 0 && (
         <div className="pointer-events-none absolute inset-x-0 bottom-16 z-30 flex justify-center">

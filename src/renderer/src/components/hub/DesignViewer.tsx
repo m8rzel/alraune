@@ -2,8 +2,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { convertToWhiteboard } from '../../lib/htmlToWhiteboard'
 import { downloadMenuEntry } from './downloadMenu'
 import { overlayOpen } from '../../lib/keys'
-import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Shapes, Trash2, ClipboardCopy, ClipboardPaste, Lock, Group, Image as ImageIcon } from 'lucide-react'
-import { designGroups, designLayout, type DesignBoard, type DesignChange, type DesignMergeInfo, type DesignNote, type DesignView } from '@shared/api/hub'
+import { ArrowDown, ArrowUp, CheckCheck, ChevronDown, Copy, CopyPlus, Expand, FileImage, FileText, FolderInput, LayoutGrid, Maximize2, MessagesSquare, MoreHorizontal, MousePointerClick, PanelLeft, Pencil, Play, Plus, Presentation, Shapes, Trash2, ClipboardCopy, ClipboardPaste, Lock, Group, Image as ImageIcon } from 'lucide-react'
+import { designGroups, designLayout, designOpensAsPage, type DesignBoard, type DesignChange, type DesignMergeInfo, type DesignNote, type DesignView } from '@shared/api/hub'
 import { friendlyError, invoke } from '../../lib/api'
 import { toast } from '../../lib/toast'
 import { chatAboutDesign, type ChatContext } from '../../lib/chatContext'
@@ -17,6 +17,7 @@ import { DesignSlides } from './DesignSlides'
 import { DesignPlayer } from './DesignPlayer'
 import { BoardCode, BoardTweaks, LayerSearch, layerName, matches, NoteLayers, ShapeProps, SideTabs, type SideTab } from './DesignSidePanel'
 import { DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
+import { PageWithPins } from './PageComments'
 import { CollabPresence } from './CollabPresence'
 import { ArtifactLockChip, useArtifactLock } from '../share/ArtifactRights'
 
@@ -41,7 +42,10 @@ function reportMerge(m: DesignMergeInfo): void {
 
 /** Leinwand-Schlüssel einer Gruppe (ohne Gruppe = „Allgemein“) */
 const pageKey = (g: string | null) => g ?? ''
+
 const pageName = (g: string | null) => g ?? 'Allgemein'
+/** Zuletzt gewählte Ansicht je Artefakt (Seite oder Leinwand), solange die App läuft */
+const viewChoice = new Map<string, 'page' | 'canvas'>()
 /** „Eigenschaften kopieren“ gilt über Designs hinweg, bis die App neu startet */
 let copiedProps: { width: number; height: number; fill: boolean; interactive: boolean } | null = null
 
@@ -70,6 +74,29 @@ export function DesignViewer({
 }) {
   const [view, setView] = useState<DesignView | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [choice, setChoiceState] = useState<'page' | 'canvas' | null>(() => viewChoice.get(artifactId) ?? null)
+  const setChoice = (c: 'page' | 'canvas') => {
+    viewChoice.set(artifactId, c)
+    setChoiceState(c)
+  }
+  /** Adresse der Seite eines Entwurfs (dort hängt das Protokoll die Kommentar-Pins ein) */
+  const [pageUrl, setPageUrl] = useState<string | null>(null)
+  const isDraft = !!view?.draft
+  // Anderes Artefakt im selben Viewer: dessen gewählte Ansicht und Adresse
+  useEffect(() => {
+    setChoiceState(viewChoice.get(artifactId) ?? null)
+    setPageUrl(null)
+  }, [artifactId])
+  useEffect(() => {
+    if (!isDraft) return
+    let live = true
+    invoke('artifacts.url', artifactId)
+      .then((u) => live && setPageUrl(u))
+      .catch((e) => live && setErr(friendlyError(e)))
+    return () => {
+      live = false
+    }
+  }, [artifactId, isDraft])
   const [page, setPage] = useState<string | null>(null)
   const [sel, setSel] = useState<CanvasSel>(null)
   const [current, setCurrent] = useState<string | null>(null)
@@ -517,6 +544,30 @@ export function DesignViewer({
         <Spinner />
       </div>
     )
+  const pageLike = designOpensAsPage(view)
+  if (pageLike && (choice ?? 'page') === 'page' && flat[0]) {
+    const b = flat[0]
+    // Entwurf: die Seite selbst (mit Kommentar-Pins); Design mit einer Seite: deren Board
+    const url = view.draft ? pageUrl : `leitstand-artifact://${artifactId}/${view.current ? '' : `@v${view.version}/`}boards/${b.id}.html`
+    if (!url)
+      return (
+        <div className="m-auto">
+          <Spinner />
+        </div>
+      )
+    return (
+      <PageWithPins
+        key={`${artifactId}@${view.version}`}
+        artifact={{ id: artifactId, version: view.version, title: view.title }}
+        hasThread={!!hasThread}
+        url={url}
+        pins={!!view.draft && (view.current || view.locked === 'commenter')}
+        onCanvas={() => setChoice('canvas')}
+        // Design mit einer Seite: dessen Board-Kommentare stehen auf der Leinwand – Anzahl am Knopf
+        canvasComments={view.draft ? 0 : comments.all.filter((c) => c.pin?.board === b.id && !c.parentId && !c.resolvedAt).length}
+      />
+    )
+  }
 
   // Leinwand: das Board wird an Ort und Stelle bearbeitet; Folien und alte Versionen öffnen die eigene Ansicht
   const inPlace = !!openBoard && !slides && view.current
@@ -653,6 +704,9 @@ export function DesignViewer({
             ]
           : [
               { kind: 'label', label: 'Darstellung' },
+              ...(pageLike
+                ? [{ id: 'page', label: 'Seite', description: 'Volle Breite und scrollbar, wie bei Claude', icon: <FileText size={14} />, checked: false, onSelect: () => leaveEditor(() => { setOpen(null); setOpenAt(null); setChoice('page') }) }]
+                : []),
               { id: 'canvas', label: 'Leinwand', description: 'Boards einer Gruppe nebeneinander', icon: <LayoutGrid size={14} />, checked: !slides, disabled: !view.current, onSelect: () => slides && void change({ mode: 'canvas' }, 'Als Leinwand') },
               { id: 'slides', label: 'Folien', description: 'Eins nach dem anderen, präsentierbar', icon: <Presentation size={14} />, checked: slides, disabled: !view.current, onSelect: () => !slides && void change({ mode: 'slides' }, 'Als Folien') },
               { kind: 'separator' },

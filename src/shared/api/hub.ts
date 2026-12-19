@@ -204,6 +204,17 @@ export interface DesignView {
   merge?: DesignMergeInfo
 }
 
+/**
+ * Wie bei Claude je nach Art des Dokuments: eine einfache HTML-Seite (Übersicht, Bericht, Daten) oder ein Design aus genau
+ * einer fensterfüllenden Seite öffnet als volle, scrollbare Seite. Leinwand nur für Designs mit festen Boards, mehrere
+ * Boards, Folien und Whiteboards.
+ */
+export function designOpensAsPage(v: DesignView): boolean {
+  if (v.draft) return true
+  const m = v.manifest
+  return (!m.mode || m.mode === 'canvas') && m.boards.length === 1 && !!m.boards[0]?.fill && !m.notes?.length
+}
+
 /** Zusammenführen einer Änderung auf überholtem Stand (gleiche Regeln wie im Abgleich, docs/KRYPTO.md) */
 export interface DesignMergeInfo {
   /** Version, auf der die Änderung beruhte */
