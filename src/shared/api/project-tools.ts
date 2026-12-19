@@ -40,6 +40,8 @@ export interface ProjectNotifyPrefs {
   finished: boolean
   failed: boolean
   reminders: boolean
+  /** Koordinator meldet sich von selbst im Projekt-Chat, wenn ein Thread fertig ist, fragt oder scheitert. */
+  coordinatorAuto: boolean
 }
 
 // ---------- Angeheftete Dateien ----------

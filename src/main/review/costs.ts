@@ -1,4 +1,5 @@
 // Kosten je Thread und Projekt: nur aus den thread.run-Ereignissen, also aus dem, was die Harnesses selbst melden.
+// Dazu im Projekt-Gesamt die eigenen Rückmeldungen des Koordinators (coordinator.auto, ohne Thread).
 // Nichts wird geschätzt – fehlt eine Angabe, bleibt sie null („unbekannt“).
 import type { ProjectCost, ThreadCost } from '@shared/api/review'
 import type { AppEventRecord } from '@shared/types'
@@ -21,11 +22,15 @@ function addTo(c: ThreadCost, p: Record<string, unknown>): void {
 
 const round = (c: ThreadCost): ThreadCost => ({ ...c, costUsd: c.costUsd === null ? null : Math.round(c.costUsd * 10000) / 10000 })
 
-/** Summen aus thread.run-Ereignissen (andere Typen werden ignoriert). */
+/** Summen aus thread.run-Ereignissen; coordinator.auto zählt nur ins Gesamt (andere Typen werden ignoriert). */
 export function aggregateCosts(events: AppEventRecord[]): ProjectCost {
   const total = emptyCost()
   const byThread: Record<string, ThreadCost> = {}
   for (const e of events) {
+    if (e.type === 'coordinator.auto') {
+      addTo(total, e.payload)
+      continue
+    }
     if (e.type !== 'thread.run' || !e.threadId) continue
     addTo(total, e.payload)
     addTo((byThread[e.threadId] ??= emptyCost()), e.payload)
@@ -35,7 +40,8 @@ export function aggregateCosts(events: AppEventRecord[]): ProjectCost {
 }
 
 export function projectCosts(projectId: string): ProjectCost {
-  return aggregateCosts(getRepo().listEvents({ projectId, type: 'thread.run', limit: 1_000_000 }))
+  const repo = getRepo()
+  return aggregateCosts([...repo.listEvents({ projectId, type: 'thread.run', limit: 1_000_000 }), ...repo.listEvents({ projectId, type: 'coordinator.auto', limit: 1_000_000 })])
 }
 
 export function threadCosts(threadId: string): ThreadCost {

@@ -20,6 +20,37 @@ const r = report('opencode', argv)
 const listeners = new Set()
 const send = (ev) => listeners.forEach((res) => res.write(`data: ${JSON.stringify(ev)}\n\n`))
 let n = 0
+const aborted = new Set()
+
+// Szene „steps“ (FAKE_HARNESS_SCENARIO=steps): FAKE_HARNESS_STEPS Werkzeugschritte (Standard 3) à FAKE_HARNESS_STEP_MS
+// (Standard 1500 ms), dann Antwort mit dem Auftragstext. POST /abort hält nach dem laufenden Schritt an (wie OpenCode:
+// fertige Teile bleiben, die Sitzung meldet MessageAbortedError und wird idle).
+async function stepsTurn(sid, mid, raw) {
+  aborted.delete(sid)
+  let prompt = ''
+  try {
+    prompt = (JSON.parse(raw).parts ?? []).map((p) => p.text ?? '').join(' ')
+  } catch {
+    /* egal */
+  }
+  const steps = Number(process.env.FAKE_HARNESS_STEPS ?? 3)
+  const stepMs = Number(process.env.FAKE_HARNESS_STEP_MS ?? 1500)
+  send({ type: 'message.updated', properties: { info: { id: mid, sessionID: sid, role: 'assistant' } } })
+  for (let i = 1; i <= steps; i++) {
+    const part = { id: `prt_${mid}_${i}`, sessionID: sid, messageID: mid, type: 'tool', tool: 'bash', callID: `call_${mid}_${i}` }
+    send({ type: 'message.part.updated', properties: { part: { ...part, state: { status: 'running', input: { command: `sleep ${stepMs / 1000}` }, title: `Schritt ${i} von ${steps}` } } } })
+    await new Promise((r) => setTimeout(r, stepMs))
+    send({ type: 'message.part.updated', properties: { part: { ...part, state: { status: 'completed', input: { command: `sleep ${stepMs / 1000}` }, output: `Schritt ${i} fertig` } } } })
+    if (aborted.has(sid)) {
+      send({ type: 'message.updated', properties: { info: { id: mid, sessionID: sid, role: 'assistant', error: { name: 'MessageAbortedError', data: { message: 'Aborted' } } } } })
+      send({ type: 'session.idle', properties: { sessionID: sid } })
+      return
+    }
+  }
+  const text = `OpenCode-Ersatz: fertig (${prompt.replace(/\s+/g, ' ').slice(-100)})`
+  send({ type: 'message.part.updated', properties: { part: { id: `prt_${mid}_t`, sessionID: sid, messageID: mid, type: 'text', text, time: { end: Date.now() } } } })
+  send({ type: 'session.idle', properties: { sessionID: sid } })
+}
 http
   .createServer((req, res) => {
     if (req.headers.authorization !== want) return res.writeHead(401).end()
@@ -35,9 +66,18 @@ http
     const m = /^\/session\/([^/]+)\/(prompt_async|message|abort)$/.exec(url)
     if (req.method === 'POST' && m) {
       res.writeHead(200, { 'content-type': 'application/json' }).end('{}')
-      if (m[2] === 'abort') return
+      if (m[2] === 'abort') {
+        aborted.add(m[1])
+        return
+      }
       const sid = m[1]
       const mid = 'msg_' + ++n
+      if (process.env.FAKE_HARNESS_SCENARIO === 'steps') {
+        let body = ''
+        req.on('data', (d) => (body += d))
+        req.on('end', () => void stepsTurn(sid, mid, body))
+        return
+      }
       setTimeout(() => {
         send({ type: 'message.updated', properties: { info: { id: mid, sessionID: sid, role: 'assistant' } } })
         const text = summary(r) + '\n```json\n' + JSON.stringify(r, null, 2) + '\n```'

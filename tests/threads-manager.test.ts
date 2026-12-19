@@ -150,7 +150,8 @@ describe('ThreadManager', () => {
     expect(chat[1]).toMatchObject({ role: 'thread', meta: { threadId: t.id, threadTitle: 'Hallo-Datei' } })
     expect(chat[1].content).toContain('fertig')
     expect(attention.map((a) => a.kind)).toEqual(['finished'])
-    expect(finished).toEqual([{ projectId: p.id, threadId: t.id, status: 'review', summary: 'fertig' }])
+    // origin: direkt in der Oberfläche gestartet (keine eigene Rückmeldung des Koordinators)
+    expect(finished).toEqual([{ projectId: p.id, threadId: t.id, status: 'review', summary: 'fertig', origin: 'user' }])
     expect(repo.listMessages(p.id, null)[0].meta).toMatchObject({ threadId: t.id, harness: 'claude-code' })
     // System-Kontext enthält Projekt und Thread-Regeln
     expect(claude.inputs[0].systemContext).toContain('# Projekt: Demo')

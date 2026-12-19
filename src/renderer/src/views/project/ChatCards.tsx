@@ -3,10 +3,11 @@ import { splitAttachments } from '@shared/attachments'
 import { withSyncedFiles } from '@shared/synced-files'
 import { splitTags, type MessageTag } from '@shared/tags'
 import { calmNotice, displayTitle } from '@shared/notice-text'
+import { routedLabel, routedThreadsOf } from '@shared/thread-routing'
 import { MessageFiles } from '../../components/sync/Transfers'
 import { MessageTags } from '../../components/composer/Tags'
 import { useState } from 'react'
-import { AlertTriangle, Info, Wrench } from 'lucide-react'
+import { AlertTriangle, CornerDownRight, Info, Wrench } from 'lucide-react'
 import type { Message, RoutingRule, RoutingSuggestion } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { DecisionCard } from '../../components/DecisionCard'
@@ -87,6 +88,7 @@ export function ChatMessage({
         <MessageTags list={tagged.tags} />
         <MessageFiles list={parts.attachments} meta={m.meta} messageId={m.id} projectId={m.projectId} />
         {parts.text.trim() && <div className="selectable max-w-[520px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap animate-pop-in">{parts.text}</div>}
+        <RoutedThreads m={m} />
       </MessageShell>
     )
   }
@@ -151,6 +153,7 @@ export function ChatMessage({
     <div className="flex flex-col gap-2.5 animate-fade-in">
       {threadTitle && <ThreadLabel title={threadTitle} done={thread?.status === 'done' || thread?.status === 'review'} onOpen={thread ? () => store.openThread(project.id, thread.id, thread.title) : undefined} />}
       {body}
+      {m.role === 'coordinator' && Array.isArray(m.meta.threadIds) && <AutoThreadLinks m={m} />}
     </div>
   )
   if (m.kind === 'text' && !streaming && m.content)
@@ -172,6 +175,59 @@ export function ChatMessage({
       </MessageShell>
     )
   return inner
+}
+
+/** Unter einer Nutzer-Nachricht: wohin der Koordinator sie gegeben hat (meta.routedThreads), je Zeile ein Klick zum Thread. */
+export function RoutedThreads({ m }: { m: Message }) {
+  const { threads, project } = useProjectData()
+  const s = useStore()
+  const list = routedThreadsOf(m.meta)
+  if (!list.length) return null
+  const open = (threadId: string, title: string) => {
+    const t = threads.find((x) => x.id === threadId)
+    if (t) return s.openThread(project.id, threadId, t.title)
+    // Thread liegt evtl. in einem anderen Projekt (verschoben) – dort öffnen
+    void invoke('threads.get', threadId)
+      .then((d) => s.openThread(d.thread.projectId, threadId, d.thread.title))
+      .catch(() => toast.info(`„${title}“ gibt es nicht mehr.`))
+  }
+  return (
+    <div className="flex flex-col items-end gap-0.5" data-testid="routed-threads">
+      {list.map((r) => {
+        const title = threads.find((x) => x.id === r.threadId)?.title ?? r.title
+        return (
+          <button
+            key={r.threadId}
+            type="button"
+            onClick={() => open(r.threadId, title)}
+            title="Thread öffnen"
+            className="flex max-w-[520px] items-center gap-1 rounded text-xs text-faint transition-colors hover:text-ink"
+          >
+            <CornerDownRight size={12} className="flex-none" />
+            <span className="truncate">{routedLabel({ action: r.action, title })}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Eigene Rückmeldung des Koordinators (Thread fertig, Frage, Fehler): Verweise auf die betroffenen Threads */
+function AutoThreadLinks({ m }: { m: Message }) {
+  const { threads, project } = useProjectData()
+  const store = useStore()
+  const ids = (m.meta.threadIds as unknown[]).filter((x): x is string => typeof x === 'string')
+  const titles = Array.isArray(m.meta.threadTitles) ? (m.meta.threadTitles as unknown[]) : []
+  if (!ids.length) return null
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1">
+      {ids.map((id, i) => {
+        const t = threads.find((x) => x.id === id)
+        const title = displayTitle(t?.title ?? (typeof titles[i] === 'string' ? (titles[i] as string) : 'Thread'))
+        return <ThreadLabel key={id} title={title} done={t?.status === 'done' || t?.status === 'review'} onOpen={t ? () => store.openThread(project.id, t.id, t.title) : undefined} />
+      })}
+    </div>
+  )
 }
 
 function ThreadCard({ m }: { m: Message }) {

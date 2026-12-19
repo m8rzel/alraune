@@ -3,10 +3,13 @@ import { getRepo } from '../context'
 import { toggleUserReaction } from '../messages/reactions'
 import { handle } from '../ipc/handle'
 import { acceptSuggestion, deleteRule, rejectSuggestion, resolveRouting, saveRule } from '../routing/service'
+import { initAutoReply } from './auto-reply'
 import { coordinatorChoiceFor, getCoordinatorDefault, initCoordinator, prewarmChat, sendChat, setCoordinatorDefault, setProjectCoordinator, stopChat } from './coordinator'
 
 export function registerCoordinatorIpc(): void {
   initCoordinator()
+  // Koordinator meldet sich von selbst, wenn Threads fertig sind, fragen oder scheitern (abschaltbar je Projekt)
+  initAutoReply()
 
   handle('chat.list', (projectId) => getRepo().listMessages(projectId, null))
   handle('chat.send', (projectId, text) => {

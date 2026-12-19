@@ -60,19 +60,20 @@ async function collect(events: AsyncIterable<HarnessEvent>): Promise<HarnessEven
 }
 
 describe('Vorgewärmter Claude-Prozess', () => {
-  it('stream-json-Eingabe nur beim Vorwärmen', () => {
-    expect(buildClaudeArgs(input(), [], undefined, undefined, true)).toContain('--input-format')
+  it('stream-json-Eingabe mit Rückmeldung nur mit offenem Eingabestrom (Threads nutzen ihn immer)', () => {
+    expect(buildClaudeArgs(input(), [], undefined, undefined, true).join(' ')).toContain('--input-format stream-json --replay-user-messages')
     expect(buildClaudeArgs(input())).not.toContain('--input-format')
     expect(JSON.parse(claudeStreamJsonPrompt('Hi'))).toEqual({ type: 'user', message: { role: 'user', content: 'Hi' } })
+    expect(JSON.parse(claudeStreamJsonPrompt('Hi', 'u-1'))).toEqual({ type: 'user', message: { role: 'user', content: 'Hi' }, parent_tool_use_id: null, uuid: 'u-1' })
   })
 
-  // Attrappe der CLI: schreibt Argumente und stdin in Dateien und meldet ein Ergebnis
+  // Attrappe der CLI: schreibt Argumente und die erste stdin-Zeile in Dateien und meldet ein Ergebnis (stdin bleibt bis dahin offen)
   const fake = () => {
     const dir = mkdtempSync(join(tmpdir(), 'leitstand-warm-'))
     const bin = join(dir, 'claude')
     writeFileSync(
       bin,
-      `#!/bin/sh\necho "$@" > "${dir}/args"\ncat > "${dir}/stdin"\necho '{"type":"system","subtype":"init","session_id":"sess-1"}'\necho '{"type":"result","subtype":"success","result":"OK","session_id":"sess-1"}'\n`
+      `#!/bin/sh\necho "$@" > "${dir}/args"\nhead -n 1 > "${dir}/stdin"\necho '{"type":"system","subtype":"init","session_id":"sess-1"}'\necho '{"type":"result","subtype":"success","result":"OK","session_id":"sess-1"}'\n`
     )
     chmodSync(bin, 0o755)
     return { dir, adapter: new ClaudeCodeAdapter({ binary: bin }) }
@@ -94,9 +95,8 @@ describe('Vorgewärmter Claude-Prozess', () => {
     const run = adapter.start(input({ prompt: 'Mit anderem Modell', model: 'haiku' }))
     await collect(run.events)
     const args = readFileSync(join(dir, 'args'), 'utf8')
-    expect(args).not.toContain('--input-format')
     expect(args).toContain('--model haiku')
-    expect(readFileSync(join(dir, 'stdin'), 'utf8')).toBe('Mit anderem Modell')
+    expect(JSON.parse(readFileSync(join(dir, 'stdin'), 'utf8')).message.content).toBe('Mit anderem Modell')
   })
 
   it('wärmt nur lokal vor', () => {

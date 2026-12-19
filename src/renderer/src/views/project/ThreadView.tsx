@@ -1,3 +1,4 @@
+import { DeliveryNote } from '../../components/DeliveryNote'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toolLabel } from '@shared/tool-labels'
 import { HarnessLogo } from '../../components/HarnessLogo'
@@ -37,6 +38,7 @@ import { WorkdirArtifactsBar } from '../../components/hub/WorkdirArtifacts'
 import type { Artifact, HarnessId, Message } from '@shared/types'
 import { HARNESS_LABELS, INBOX_PROJECT_ID, THREAD_STATUS_LABELS } from '@shared/types'
 import { ActivityCard } from '../../components/ActivityCard'
+import { FromCoordinator } from '../../components/FromCoordinator'
 import { ArtifactPreview } from '../../components/ArtifactPreview'
 import { useOpenContent } from '../../lib/contentTabs'
 import { Composer } from '../../components/Composer'
@@ -315,7 +317,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
   // Die laufende Checkliste gehört zum aktuellen Durchgang: direkt unter die neueste Nutzernachricht
   const lastUserIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role === 'user')
   const isRunning = t.status === 'running' || t.status === 'queued'
-  const lastAnswerIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role !== 'user' && i.m.kind === 'text')
+  // Antworten der Harness – nicht die Aufträge des Koordinators
+  const lastAnswerIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role !== 'user' && i.m.role !== 'coordinator' && i.m.kind === 'text')
   /** Text der Nutzernachricht vor einer Antwort (für „Erneut versuchen“). */
   const prevUserText = (idx: number): string | null => {
     for (let k = idx - 1; k >= 0; k--) {
@@ -442,6 +445,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           <MessageTags list={tagged.tags} />
           <MessageFiles list={parts.attachments} meta={m.meta} messageId={m.id} projectId={m.projectId} />
           {parts.text.trim() && <div className="selectable max-w-[400px] rounded-[18px] bg-userbubble px-4 py-[11px] text-[15px] leading-[1.55] break-words whitespace-pre-wrap">{parts.text}</div>}
+          <DeliveryNote meta={m.meta} />
           {idx === firstUserIdx && (m.meta.forwarded || m.meta.source === 'chat') ? (
             <span className="flex items-center gap-1 text-xs text-faint">
               <CornerDownRight size={12} /> Aus dem Projektchat weitergeleitet
@@ -462,6 +466,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
         <div key={m.id} className="selectable rounded-xl border border-[#F1D2CD] bg-[#FDF6F5] px-3 py-2.5 text-[13px] text-[#A33A31]">
           {content}
         </div>
+      )
+    // Auftrag bzw. Nachricht des Koordinators: als Eingabe rechts, gekennzeichnet, mit den Worten des Nutzers zum Aufklappen
+    if (m.role === 'coordinator' && m.kind === 'text' && content && !streaming)
+      return (
+        <MessageShell key={m.id} m={m} text={content} align="end" markdown locked={!!lockedBy} onReply={() => setDraft(quoteFor(content))}>
+          <FromCoordinator m={m} content={content} />
+        </MessageShell>
       )
     if (streaming || !content) return <Markdown key={m.id} text={content} className={streaming ? 'caret' : undefined} />
     return (

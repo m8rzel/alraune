@@ -71,6 +71,11 @@ export type HarnessEvent =
   | { type: 'limit'; message: string; resetsAt?: string }
   /** Die CLI wiederholt eine fehlgeschlagene API-Anfrage (z. B. kein Netz); nur Zwischenstand, kein Fehler. */
   | { type: 'retry'; attempt: number; maxRetries?: number; delayMs?: number; error?: string }
+  /**
+   * Eine per run.inject() nachgereichte Nachricht hat die laufende CLI erreicht (in Reihenfolge des Nachreichens).
+   * Claude Code: Rückmeldung per --replay-user-messages bzw. user_message_uuids im result.
+   */
+  | { type: 'input_ack' }
   | { type: 'exit'; code: number | null }
 
 export interface HarnessRun {
@@ -84,10 +89,25 @@ export interface HarnessRun {
   send?(text: string): void
   /** Nur bei vorgewärmten Läufen: läuft der Prozess noch? */
   alive?(): boolean
+  /**
+   * Nur bei Läufen mit offenem Eingabestrom (Claude Code, stream-json): reicht eine weitere Nutzer-Nachricht in den
+   * laufenden Prozess nach. false = geht nicht (mehr), z. B. weil der Eingabestrom nach dem Ergebnis schon zu ist.
+   */
+  inject?(text: string): boolean
 }
+
+/**
+ * Wie eine Nachricht einen laufenden Lauf erreicht:
+ * - 'stream': im laufenden Prozess über run.inject() (die CLI liest sie nach dem aktuellen Werkzeugschritt)
+ * - 'after_step': nach dem aktuellen Werkzeugschritt unterbrechen und die Sitzung mit der Nachricht fortsetzen
+ * - 'end' (oder fehlend): erst nach dem ganzen Zug als neuer Lauf
+ */
+export type MidRunInput = 'stream' | 'after_step' | 'end'
 
 export interface HarnessAdapter {
   id: HarnessId
+  /** Zustellung während eines Laufs (siehe MidRunInput); fehlt = 'end'. Steht je Harness in docs/ARCHITEKTUR.md. */
+  midRunInput?: MidRunInput
   /** Ist die CLI installiert und angemeldet? Darf nichts installieren oder einloggen. */
   detect(): Promise<HarnessInfo>
   /**

@@ -126,6 +126,9 @@ function Notifications({ p }: { p: Project }) {
           <Switch label={r.label} checked={prefs.data?.[r.key] ?? true} onChange={(v) => void set(r.key, v)} />
         </Item>
       ))}
+      <Item label="Koordinator meldet sich" hint="Ist ein Thread fertig, hat eine Frage oder scheitert, schreibt der Koordinator von selbst eine kurze Zeile in den Projekt-Chat – gebündelt, mit kleinem Modell. Aus: es bleibt bei der Fertig-Meldung.">
+        <Switch label="Koordinator meldet sich" checked={prefs.data?.coordinatorAuto ?? true} onChange={(v) => void set('coordinatorAuto', v)} />
+      </Item>
     </>
   )
 }

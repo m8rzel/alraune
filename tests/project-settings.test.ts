@@ -54,8 +54,8 @@ describe('Mitteilungen je Projekt', () => {
   })
 
   it('ohne Eintrag ist alles an; Abweichungen werden gespeichert, „alles an“ räumt den Eintrag weg', () => {
-    expect(getNotifyPrefs(projectId)).toEqual({ decisions: true, finished: true, failed: true, reminders: true })
-    expect(setNotifyPrefs(projectId, { finished: false })).toEqual({ decisions: true, finished: false, failed: true, reminders: true })
+    expect(getNotifyPrefs(projectId)).toEqual({ decisions: true, finished: true, failed: true, reminders: true, coordinatorAuto: true })
+    expect(setNotifyPrefs(projectId, { finished: false })).toEqual({ decisions: true, finished: false, failed: true, reminders: true, coordinatorAuto: true })
     expect(getNotifyPrefs(projectId).finished).toBe(false)
     expect(getRepo().getSetting<Record<string, unknown>>('notify.projects', {})[projectId]).toBeTruthy()
     setNotifyPrefs(projectId, { finished: true, failed: 'nein' as unknown as boolean })

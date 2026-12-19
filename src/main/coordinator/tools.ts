@@ -13,12 +13,25 @@ import { linkHint, listArtifactsText, publishArtifact, readArtifactForTool, read
 import { DOWNLOAD_FORMATS, type DownloadFormat } from '@shared/download'
 import { recordRoutingDecision, recordRoutingFeedback, resolveRouting, saveRule, suggestRule } from '../routing/service'
 import { ruleLabel } from '../routing/router'
-import { sendToThread, startThread } from '../threads/manager'
+import { isThreadActive, resumeThread, sendToThread, startThread, stopThread } from '../threads/manager'
+import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
+import { emitUi } from '../bus'
+import { plainInline, plainTitle } from '@shared/notice-text'
 import { postMessage } from './chat'
+import { noteRoutedThread } from './turn-origin'
 import { addAgentReaction } from '../messages/reactions'
 import { designToolDefs } from '../mcp/design-tools'
 
 export const COORDINATOR_MCP_NAME = 'leitstand'
+
+/** Antwort von thread_message je Zustellstand (threads/manager sendToThread). */
+const SEND_RESULT_TEXT: Record<'started' | 'step' | 'end', string> = {
+  started: 'Nachricht zugestellt.',
+  step: 'Nachricht kommt nach dem laufenden Schritt an (der Thread arbeitet gerade).',
+  end: 'Nachricht kommt nach dem Ende des Laufs an (der Thread arbeitet gerade und kann sie vorher nicht annehmen).'
+}
+
+const USER_WORDS_HINT = 'Gibst du eine Nachricht des Nutzers weiter: seine Worte aus dieser Nachricht, wörtlich (der Thread zeigt sie zum Aufklappen)'
 
 /** Ein Werkzeug in neutraler Form: Name, Beschreibung, zod-Felder, Handler. */
 export interface CoordinatorToolDef {
@@ -78,7 +91,8 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
         task_kind: z.string().optional().describe(`Aufgabenart: ${Object.keys(TASK_KIND_LABELS).join(', ')}`),
         harness: z.enum(HARNESS_IDS).optional(),
         model: z.string().optional(),
-        effort: z.string().optional().describe('Nur, wenn der Nutzer einen Aufwand nennt (low, medium, high …)')
+        effort: z.string().optional().describe('Nur, wenn der Nutzer einen Aufwand nennt (low, medium, high …)'),
+        user_words: z.string().optional().describe(USER_WORDS_HINT)
       },
       async (a) =>
         run(async () => {
@@ -92,8 +106,10 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
             effort: a.effort?.trim() || undefined,
             taskKind: res.taskKind,
             routing: res,
-            startedBy: 'coordinator'
+            startedBy: 'coordinator',
+            userWords: a.user_words
           })
+          noteRoutedThread(projectId, { threadId: thread.id, title: thread.title, action: 'started' })
           // Falls der Thread-Manager die Entscheidung nicht selbst gespeichert hat
           if (!getRepo().latestRoutingDecision(thread.id)) recordRoutingDecision(thread.id, projectId, res)
           postMessage({
@@ -114,13 +130,74 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     tool(
       'thread_message',
       'Schickt eine Nachricht an einen laufenden oder fertigen Thread (Folgeauftrag, Antwort, Korrektur). Mit harness wechselt der Thread ab dieser Nachricht die Harness (Verlauf und Arbeitsstand ziehen mit) – nur, wenn der Nutzer das verlangt.',
-      { thread_id: z.string(), text: z.string().min(1), harness: z.enum(HARNESS_IDS).optional() },
+      { thread_id: z.string(), text: z.string().min(1), harness: z.enum(HARNESS_IDS).optional(), user_words: z.string().optional().describe(USER_WORDS_HINT) },
       async (a) =>
         run(async () => {
           const t = threadOfProject(projectId, a.thread_id)
           const sw = a.harness && a.harness !== t.harness ? a.harness : undefined
-          await sendToThread(a.thread_id, a.text, { from: 'coordinator', ...(sw ? { harness: sw, switchMode: 'once' as const } : {}) })
-          return text(sw ? `Nachricht zugestellt, Thread läuft ab jetzt mit ${HARNESS_LABELS[sw]}.` : 'Nachricht zugestellt.')
+          const r = await sendToThread(a.thread_id, a.text, { from: 'coordinator', userWords: a.user_words, ...(sw ? { harness: sw, switchMode: 'once' as const } : {}) })
+          noteRoutedThread(projectId, { threadId: t.id, title: t.title, action: 'messaged' })
+          if (sw) return text(`Nachricht zugestellt, Thread läuft ab jetzt mit ${HARNESS_LABELS[sw]}.`)
+          return text(SEND_RESULT_TEXT[r.delivery])
+        })
+    ),
+    tool(
+      'thread_stop',
+      'Hält einen laufenden Thread an (z. B. weil er in die falsche Richtung läuft oder der Nutzer es verlangt). Mit reason nennst du den Grund in einem kurzen Satz; er steht im Projekt-Chat. Fortsetzen mit thread_resume.',
+      { thread_id: z.string(), reason: z.string().optional().describe('Kurzer Grund, z. B. "läuft in die falsche Richtung"') },
+      async (a) =>
+        run(async () => {
+          const t = threadOfProject(projectId, a.thread_id)
+          assertProjectUnlocked(projectId)
+          assertThreadUnlocked(t.id)
+          if (!isThreadActive(t.id) && !['running', 'queued', 'needs_you'].includes(t.status))
+            throw new ToolError(`Thread „${plainTitle(t.title)}“ läuft nicht (Status ${THREAD_STATUS_LABELS[t.status]}).`)
+          const reason = plainInline(a.reason ?? '').slice(0, 200)
+          await stopThread(t.id, { reason: reason ? `vom Koordinator: ${reason}` : 'vom Koordinator' })
+          // Ruhige Zeile im Projekt-Chat, damit der Nutzer sieht, wer warum angehalten hat
+          postMessage({ projectId, role: 'system', kind: 'status', content: `Thread „${plainTitle(t.title)}“ angehalten${reason ? ` – ${reason}` : ''}`, meta: { threadId: t.id, stoppedBy: 'coordinator' } })
+          return text(`Thread „${plainTitle(t.title)}“ angehalten. Fortsetzen mit thread_resume.`)
+        })
+    ),
+    tool(
+      'thread_resume',
+      'Setzt einen angehaltenen oder fehlgeschlagenen Thread fort. Mit note gibst du ihm einen Hinweis mit (z. B. die Korrektur); ohne note macht er dort weiter, wo er aufgehört hat.',
+      { thread_id: z.string(), note: z.string().optional() },
+      async (a) =>
+        run(async () => {
+          const t = threadOfProject(projectId, a.thread_id)
+          assertProjectUnlocked(projectId)
+          assertThreadUnlocked(t.id)
+          if (isThreadActive(t.id) || ['running', 'queued'].includes(t.status)) throw new ToolError(`Thread „${plainTitle(t.title)}“ läuft schon – für eine Korrektur thread_message.`)
+          // Nur angehaltene oder fehlgeschlagene Threads; fertige oder wartende bekommen eine Nachricht (thread_message)
+          if (!['stopped', 'failed'].includes(t.status))
+            throw new ToolError(`Thread „${plainTitle(t.title)}“ ist nicht angehalten (Status ${THREAD_STATUS_LABELS[t.status]}) – für einen Folgeauftrag thread_message.`)
+          const note = a.note?.trim() || undefined
+          await resumeThread(t.id, note, undefined, { by: 'coordinator' })
+          // Ruhige Zeile im Projekt-Chat wie beim Anhalten; mit Hinweis außerdem der Weitergabe-Vermerk unter der Nutzer-Nachricht
+          postMessage({ projectId, role: 'system', kind: 'status', content: `Thread „${plainTitle(t.title)}“ fortgesetzt`, meta: { threadId: t.id, resumedBy: 'coordinator' } })
+          if (note) noteRoutedThread(projectId, { threadId: t.id, title: t.title, action: 'messaged' })
+          return text(`Thread „${plainTitle(t.title)}“ läuft wieder.`)
+        })
+    ),
+    tool(
+      'thread_rename',
+      'Gibt einem Thread einen neuen, kurzen Titel (reiner Text, ohne Markdown).',
+      { thread_id: z.string(), title: z.string().min(1) },
+      async (a) =>
+        run(() => {
+          const t = threadOfProject(projectId, a.thread_id)
+          assertProjectUnlocked(projectId)
+          assertThreadUnlocked(t.id)
+          // Wie beim Anlegen: Markdown fällt weg, Leerraum wird zusammengezogen
+          const title = plainInline(a.title).trim().slice(0, 120)
+          if (!title) throw new ToolError('Der neue Titel ist leer.')
+          if (title === t.title) return text(`Titel bleibt „${title}“.`)
+          const repo = getRepo()
+          repo.updateThread(t.id, { title })
+          repo.addEvent('thread.renamed', { from: t.title, to: title, by: 'coordinator' }, projectId, t.id)
+          emitUi({ type: 'thread.updated', projectId, threadId: t.id })
+          return text(`Thread umbenannt in „${title}“.`)
         })
     ),
     tool(

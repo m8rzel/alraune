@@ -46,6 +46,7 @@ import { setPendingWorkdirResolver } from '../hub/connector-proxy'
 import { branchNameFor, discardPreparedWorkdir, prepareWorkdir, renameWorktreeBranch, type Workdir } from './worktree'
 import { threadDiff } from '../review/diff'
 import { stripArtifactLinks } from '@shared/artifact-links'
+import { type DeliveryState, deliveryOf, nextDelivery } from '@shared/delivery'
 import { withReactionHints } from '../messages/reactions'
 import { PRODUCT_NAME } from '@shared/brand'
 import { collectResultFiles, forgetAccessCache, resultFilesMeta, takeSnapshot } from './result-files'
@@ -53,12 +54,16 @@ import { saveToolImages, toolImagesDir } from './tool-images'
 import { handoffContextKey } from '../handoff/resume'
 import { forgetRemoteCache, remoteCollect as collectRemoteResultFiles, remoteMark, remoteResultFilesMeta } from './remote-result-files'
 import type { ResultFilesMeta } from '@shared/result-files'
+import { cleanUserWords, directThreadNote } from '@shared/thread-routing'
+import { pushCoordinatorNote } from '../coordinator/chat'
 
 export interface StartThreadOptions extends StartThreadInput {
   /** Bereits getroffene Routing-Entscheidung (sonst löst der Manager selbst auf). */
   routing?: RoutingResolution
   /** Wer hat gestartet: 'user' (direkt in der Oberfläche) oder 'coordinator'. */
   startedBy?: 'user' | 'coordinator'
+  /** Nur vom Koordinator: die Worte des Nutzers, die er weitergibt (meta.userWords, im Thread aufklappbar). */
+  userWords?: string
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -68,14 +73,56 @@ interface ActiveRun {
   threadId: string
   projectId: string
   run: HarnessRun | null
-  /** Nachrichten, die nach dem aktuellen Lauf gesendet werden. */
-  queue: string[]
+  /** Nachrichten, die mit dem nächsten Lauf zugestellt werden (nach Unterbrechen oder am Ende des Zugs). */
+  queue: PendingInput[]
+  /** In den laufenden Prozess nachgereicht (run.inject), Rückmeldung der CLI steht aus – in Reihenfolge. */
+  injected: PendingInput[]
+  /** Lauf wird für eine wartende Nachricht nach dem Werkzeugschritt unterbrochen (kein Stopp, kein Fehler). */
+  interrupting: boolean
+  /** Offene Werkzeugschritte des laufenden Prozesses (ohne Checkliste) – für die Zustellanzeige bei 'after_step'. */
+  openTools: Set<string>
   stopping: boolean
   /** Promise, das nach Ende des Laufs (inkl. Warteschlange) auflöst. */
   done: Promise<void>
 }
 
+/** Wartende Nachricht während eines Laufs (messageId = die Nutzer-Nachricht im Thread, für die Zustellanzeige). */
+interface PendingInput {
+  messageId: string
+  prompt: string
+}
+
 const active = new Map<string, ActiveRun>()
+
+/**
+ * Wer hat den laufenden bzw. letzten Lauf eines Threads angestoßen? 'user' = direkt in der Oberfläche (Start, Nachricht
+ * im Thread, Fortsetzen), 'coordinator' = thread_start/thread_message/thread_resume. Die letzte Eingabe zählt. Die
+ * eigene Rückmeldung des Koordinators (auto-reply.ts) meldet sich nur bei 'coordinator' – was der Nutzer selbst im
+ * Thread angestoßen hat, verfolgt er dort.
+ */
+export type RunOrigin = 'user' | 'coordinator'
+const runOrigins = new Map<string, RunOrigin>()
+
+function setRunOrigin(threadId: string, origin: RunOrigin): void {
+  runOrigins.set(threadId, origin)
+}
+
+/**
+ * Herkunft des laufenden/letzten Laufs. Nicht im Speicher (z. B. nach einem Neustart): die letzte Eingabe im Verlauf
+ * (Nachricht von Nutzer oder Koordinator); ohne jede Eingabe 'coordinator' (dann meldet sich der Koordinator wie bisher).
+ */
+export function threadRunOrigin(threadId: string): RunOrigin {
+  const known = runOrigins.get(threadId)
+  if (known) return known
+  const repo = getRepo()
+  const t = repo.getThread(threadId)
+  if (!t) return 'coordinator'
+  const last = repo
+    .listMessages(t.projectId, threadId, 100_000)
+    .filter((m) => m.kind === 'text' && (m.role === 'user' || m.role === 'coordinator'))
+    .at(-1)
+  return last?.role === 'user' ? 'user' : 'coordinator'
+}
 /** Laufende Läufe je Arbeitsordner und Läufe, die ihn zeitweise geteilt haben (dann zählt kein Ordnervergleich) */
 const runsInDir = new Map<string, Set<string>>()
 const sharedRuns = new Set<string>()
@@ -96,10 +143,31 @@ let hooksInstalled = false
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const firstLine = (s: string, n = 160) => clip((s.trim().split('\n').find((l) => l.trim()) ?? '').trim(), n)
 
+/** Sichtbarer Text einer Nachricht: ohne Anhang-Block (Pfade) und Auftrags-Pillen */
+const visibleText = (text: string): string => splitTags(splitAttachments(text).text).text
+
 function addMsg(input: { projectId: string; threadId: string | null; role: MessageRole; kind?: MessageKind; content: string; meta?: Record<string, unknown> }): Message {
   const m = getRepo().addMessage(input)
   emitUi({ type: 'message.created', projectId: m.projectId, threadId: m.threadId, message: m })
   return m
+}
+
+/** Zustellstand an der Nutzer-Nachricht (meta.delivery); die Oberfläche zeigt ihn darunter. */
+function setDelivery(messageId: string, state: DeliveryState): void {
+  const repo = getRepo()
+  const m = repo.getMessage(messageId)
+  if (!m) return
+  const next = nextDelivery(deliveryOf(m.meta), state)
+  if (m.meta?.delivery === next) return
+  repo.updateMessage(messageId, { meta: { ...(m.meta ?? {}), delivery: next } })
+  if (m.threadId) emitUi({ type: 'thread.updated', projectId: m.projectId, threadId: m.threadId })
+}
+
+/** Alles, was noch wartet, als „nicht zugestellt“ markieren (Stopp). */
+function dropPending(ar: ActiveRun): void {
+  for (const id of [...ar.queue.map((q) => q.messageId), ...ar.injected.map((q) => q.messageId)]) setDelivery(id, 'dropped')
+  ar.queue.length = 0
+  ar.injected.length = 0
 }
 
 function patchThread(threadId: string, patch: Partial<Thread>): Thread {
@@ -111,7 +179,7 @@ function patchThread(threadId: string, patch: Partial<Thread>): Thread {
 
 /** Internes Event für den Koordinator (siehe ARCHITEKTUR.md „Interne Events“). */
 function emitFinished(t: Pick<Thread, 'projectId' | 'id'>, status: ThreadStatus, summary?: string): void {
-  internal.emit('thread.finished', { projectId: t.projectId, threadId: t.id, status, summary: summary ? clip(stripArtifactLinks(summary), 2000) : undefined })
+  internal.emit('thread.finished', { projectId: t.projectId, threadId: t.id, status, summary: summary ? clip(stripArtifactLinks(summary), 2000) : undefined, origin: threadRunOrigin(t.id) })
 }
 
 function statusLine(t: Pick<Thread, 'projectId' | 'id'>, text: string, meta: Record<string, unknown> = {}): void {
@@ -269,6 +337,8 @@ interface RunOptions {
   workdirNote?: string | null
   /** Harnesses, die in dieser Kette schon ins Limit gelaufen sind (Ausweich nicht im Kreis). */
   tried?: HarnessId[]
+  /** Nachrichten (IDs), die dieser Lauf zustellt: beim Start als „zugestellt“ markiert. */
+  deliverIds?: string[]
   /** Start eines vorgewärmten neuen Chats: Kontext ohne Titel und Branch-Namen (stehen beim Vorwärmen noch nicht fest). */
   warmStart?: boolean
 }
@@ -278,7 +348,7 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
   assertNotMoving(threadId)
   const t = getRepo().getThread(threadId)!
   let resolveDone!: () => void
-  const ar: ActiveRun = { threadId, projectId: t.projectId, run: null, queue: [], stopping: false, done: new Promise((r) => (resolveDone = r)) }
+  const ar: ActiveRun = { threadId, projectId: t.projectId, run: null, queue: [], injected: [], interrupting: false, openTools: new Set(), stopping: false, done: new Promise((r) => (resolveDone = r)) }
   active.set(threadId, ar)
   void (async () => {
     let next: RunOptions | null = opts
@@ -289,8 +359,9 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
           next = r.next // Ausweich-Harness nach Limit
           continue
         }
-        const q = ar.queue.shift()
-        next = !ar.stopping && q !== undefined ? { prompt: q, resume: true } : null
+        // Alle wartenden Nachrichten zusammen, in Reihenfolge, mit einem Lauf zustellen
+        const waiting = ar.stopping ? [] : ar.queue.splice(0)
+        next = waiting.length ? { prompt: waiting.map((q) => q.prompt).join('\n\n'), resume: true, deliverIds: waiting.map((q) => q.messageId) } : null
       }
     } catch (err) {
       console.error('[threads] Lauf fehlgeschlagen:', err)
@@ -565,6 +636,16 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   const run = adapter.start(runInput(t, location, opts, resumeSessionId, mcp, extraMcp))
   mark(t.id, 'spawn')
   ar.run = run
+  for (const id of opts.deliverIds ?? []) setDelivery(id, 'delivered')
+  // Während des Starts geschrieben: gleich in den Eingabestrom (falls die Harness einen hat), sonst bleibt es in der Warteschlange
+  while (run.inject && ar.queue.length && run.inject(ar.queue[0].prompt)) {
+    const q = ar.queue.shift()!
+    ar.injected.push(q)
+    setDelivery(q.messageId, 'step')
+  }
+  // Eingabestrom-Harness, deren Lauf keinen hat (z. B. ältere Claude-CLI im Rückfall): ehrlich „nach dem Ende des Laufs“
+  if (adapter.midRunInput === 'stream' && !run.inject) for (const q of ar.queue) setDelivery(q.messageId, 'end')
+  ar.openTools.clear()
 
   // Zustand dieses Laufs
   let streamMsg: { id: string; text: string; savedAt: number } | null = null
@@ -581,6 +662,21 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   const toolNames = new Map<string, string>()
   /** Werkzeug-Aufrufe ohne eigene Nachricht (Checkliste) – deren Ergebnis auch nicht zeigen. */
   const silentTools = new Set<string>()
+  /** Laufende Werkzeugschritte (ohne Checkliste): unterbrochen wird nur, wenn keiner mehr offen ist. */
+  const openTools = ar.openTools
+  /**
+   * Harness ohne Eingabestrom ('after_step'): wartet eine Nachricht und ist der Werkzeugschritt fertig, Lauf unterbrechen
+   * und mit der Nachricht fortsetzen. Nur mit bekannter Sitzung (sonst ginge der Stand verloren) und ohne offene Karte.
+   */
+  const maybeInterrupt = () => {
+    if (adapter.midRunInput !== 'after_step' || ar.interrupting || ar.stopping || !ar.queue.length || openTools.size) return
+    const cur = repo.getThread(t.id)
+    if (!cur?.sessionId || cur.status === 'needs_you') return
+    ar.interrupting = true
+    statusLine(t, 'Werkzeugschritt fertig – Lauf kurz unterbrochen, deine Nachricht geht jetzt hinein.', { interruptedForInput: true })
+    patchThread(t.id, { stepText: 'Unterbricht für deine Nachricht …' })
+    void run.stop().catch(() => {})
+  }
 
   const finalizeStream = (finalText?: string) => {
     if (!streamMsg) return
@@ -647,6 +743,11 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         toolNames.set(e.id, e.name)
         const items = checklistFromTool(e.name, e.input)
         if (items || e.name.endsWith('checklist_set')) silentTools.add(e.id)
+        else {
+          openTools.add(e.id)
+          // 'after_step': jetzt folgt sicher ein Schrittende, nach dem unterbrochen wird – wartende Nachrichten kommen danach an
+          if (adapter.midRunInput === 'after_step' && !ar.stopping) for (const q of ar.queue) setDelivery(q.messageId, 'step')
+        }
         if (items) {
           repo.setChecklist(t.id, items)
           emitUi({ type: 'checklist.updated', projectId: t.projectId, threadId: t.id })
@@ -667,6 +768,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
       }
       case 'tool_result': {
         const name = toolNames.get(e.id) ?? ''
+        openTools.delete(e.id)
         if (silentTools.has(e.id)) break
         if (e.output.trim() || e.isError)
           addMsg({
@@ -679,6 +781,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
           })
         // Nach dem Ergebnis, damit Aufruf und Ausgabe in der Werkzeug-Zeile zusammenbleiben
         if (e.images?.length) addToolImages(e.id, name, e.images)
+        maybeInterrupt()
+        break
+      }
+      case 'input_ack': {
+        const q = ar.injected.shift()
+        if (q) setDelivery(q.messageId, 'delivered')
         break
       }
       case 'file_changed':
@@ -703,6 +811,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         break
       case 'error': {
         finalizeStream()
+        // Abbruchmeldung der CLI nach dem gewollten Unterbrechen ist kein Fehler des Threads
+        if (ar.interrupting) break
         errors.push(e.message)
         // Lauf auf diesem Mac (lokal oder Docker) ohne Netz: die Ursache vorne nennen statt nur der Fehlermeldung der CLI
         const offline = offlineHere()
@@ -765,6 +875,13 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   }
   finalizeStream()
   ar.run = null
+  ar.interrupting = false
+  // Nachgereicht, aber von der CLI nicht bestätigt: mit dem nächsten Lauf zustellen (vorn, Reihenfolge bleibt)
+  if (ar.injected.length && !ar.stopping) {
+    const lost = ar.injected.splice(0)
+    ar.queue.unshift(...lost)
+    for (const q of lost) setDelivery(q.messageId, 'end')
+  }
 
   // Ergebnis-Dateien dieses Laufs als Kacheln (ohne die, die die Harness schon angehängt hat)
   if (resultRoot) {
@@ -1065,10 +1182,15 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
   }
   emitUi({ type: 'thread.updated', projectId: t.projectId, threadId: t.id })
   statusLine(t, routing.reason || `${HARNESS_LABELS[routing.harness]} gewählt`, { routing: true, ruleId: routing.ruleId, fallbackUsed: routing.fallbackUsed })
-  addMsg({ projectId: t.projectId, threadId: t.id, role: opts.startedBy === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: opts.prompt })
-  if (opts.startedBy !== 'coordinator' && !isInbox(t.projectId)) {
+  const fromCoordinator = opts.startedBy === 'coordinator'
+  setRunOrigin(t.id, fromCoordinator ? 'coordinator' : 'user')
+  const userWords = fromCoordinator ? cleanUserWords(opts.userWords) : undefined
+  addMsg({ projectId: t.projectId, threadId: t.id, role: fromCoordinator ? 'coordinator' : 'user', kind: 'text', content: opts.prompt, meta: userWords ? { userWords } : undefined })
+  if (!fromCoordinator && !isInbox(t.projectId)) {
     // Direkt in der Oberfläche gestartet: Verweis im Projekt-Chat (der Koordinator legt seinen eigenen an)
     addMsg({ projectId: t.projectId, threadId: null, role: 'system', kind: 'thread_card', content: t.title, meta: { threadId: t.id, threadTitle: t.title, harness: t.harness, reason: routing.reason } })
+    // Der Koordinator erfährt es beim nächsten Zug (ein Satz, nicht der ganze Auftrag)
+    pushCoordinatorNote(t.projectId, directThreadNote({ title: t.title, threadId: t.id, text: visibleText(opts.prompt), started: true }), { wake: false })
   }
 
   let wd = await prepareWorkdir({ projectPath: project.path, dataDir: getCtx().dataDir, projectId: t.projectId, threadId: t.id, title: t.title, location: project.location })
@@ -1107,7 +1229,16 @@ export function closeChecklistTurn(t: Thread): void {
   emitUi({ type: 'checklist.updated', projectId: t.projectId, threadId: t.id })
 }
 
-export async function sendToThread(threadId: string, text: string, opts?: SendToThreadOptions & { from?: 'user' | 'coordinator' }): Promise<void> {
+/** Was mit einer Nachricht an einen Thread passiert ist: 'started' = neuer Lauf mit ihr, sonst Zustellstand im laufenden. */
+export interface SendResult {
+  delivery: 'started' | 'step' | 'end'
+}
+
+export async function sendToThread(
+  threadId: string,
+  text: string,
+  opts?: SendToThreadOptions & { from?: 'user' | 'coordinator'; /** nur vom Koordinator: weitergegebene Worte des Nutzers */ userWords?: string }
+): Promise<SendResult> {
   initThreadManager()
   const repo = getRepo()
   let t = repo.getThread(threadId)
@@ -1117,7 +1248,12 @@ export async function sendToThread(threadId: string, text: string, opts?: SendTo
   assertNotMoving(threadId)
   if (!active.has(threadId)) startClock(threadId) // eingereihte Nachricht: die Uhr des laufenden Laufs nicht zurücksetzen
   closeChecklistTurn(t)
-  addMsg({ projectId: t.projectId, threadId, role: opts?.from === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: text })
+  const userWords = opts?.from === 'coordinator' ? cleanUserWords(opts.userWords) : undefined
+  const userMsg = addMsg({ projectId: t.projectId, threadId, role: opts?.from === 'coordinator' ? 'coordinator' : 'user', kind: 'text', content: text, meta: userWords ? { userWords } : undefined })
+  // Direkt im Thread geschrieben: der Koordinator bekommt beim nächsten Zug einen Satz dazu (nie die Thread-Historie)
+  if (opts?.from === 'user') pushCoordinatorNote(t.projectId, directThreadNote({ title: t.title, threadId, text: visibleText(text) }), { wake: false })
+  // Die letzte Eingabe bestimmt, wer den Lauf angestoßen hat (eigene Rückmeldung des Koordinators nur für seine)
+  setRunOrigin(threadId, opts?.from === 'coordinator' ? 'coordinator' : 'user')
   patchThread(threadId, { unread: false })
 
   // Harness-Wechsel: Übergabe-Kontext statt fremder Sitzung; zurück zu einer früheren Harness setzt deren Sitzung fort
@@ -1140,27 +1276,41 @@ export async function sendToThread(threadId: string, text: string, opts?: SendTo
       { switch: true, from, to, mode, resumed: prep.resume }
     )
     launch(threadId, prep.resume ? { prompt: prep.prompt, resume: true } : { prompt: prep.prompt, resume: false, history: prep.history })
-    return
+    return { delivery: 'started' }
   }
 
   // 👍/👎 des Nutzers auf frühere Antworten geht als Hinweis mit (gespeichert bleibt nur sein Text)
   const prompt = withReactionHints(t.projectId, threadId, text)
   const ar = active.get(threadId)
   if (ar && !ar.stopping) {
-    ar.queue.push(prompt)
-    patchThread(threadId, { stepText: 'Neue Nachricht wartet auf den laufenden Schritt' })
-    return
+    // Eingabestrom (Claude Code): direkt in den laufenden Prozess, die CLI liest sie nach dem Werkzeugschritt
+    if (!ar.queue.length && ar.run?.inject?.(prompt)) {
+      ar.injected.push({ messageId: userMsg.id, prompt })
+      setDelivery(userMsg.id, 'step')
+      patchThread(threadId, { stepText: 'Neue Nachricht kommt nach dem laufenden Schritt an' })
+      return { delivery: 'step' }
+    }
+    // Sonst warten: nach dem Werkzeugschritt unterbrechen (after_step) oder am Ende des Zugs.
+    // after_step nur dann „nach dem Schritt“, wenn gerade ein Werkzeugschritt offen ist – sonst ist nicht sicher, dass noch
+    // einer kommt (dann „nach dem Ende“; beginnt doch noch ein Schritt, wechselt die Anzeige, siehe runOnce/tool_use).
+    const mode = getAdapter(t.harness).midRunInput
+    const state: DeliveryState = (mode === 'after_step' && ar.openTools.size > 0) || (mode === 'stream' && !ar.run) ? 'step' : 'end'
+    ar.queue.push({ messageId: userMsg.id, prompt })
+    setDelivery(userMsg.id, state)
+    patchThread(threadId, { stepText: state === 'step' ? 'Neue Nachricht kommt nach dem laufenden Schritt an' : 'Neue Nachricht wartet auf das Ende des Laufs' })
+    return { delivery: state }
   }
   if (ar) await ar.done
   t = repo.getThread(threadId)!
   launch(threadId, t.sessionId ? { prompt, resume: true } : { prompt, resume: false, history: buildHistorySummary(threadId) })
+  return { delivery: 'started' }
 }
 
 async function stopRun(threadId: string): Promise<boolean> {
   const ar = active.get(threadId)
   if (!ar) return false
   ar.stopping = true
-  ar.queue.length = 0
+  dropPending(ar)
   try {
     await ar.run?.stop()
   } catch (err) {
@@ -1188,7 +1338,11 @@ export async function stopThread(threadId: string, opts?: { reason?: string; /**
   statusLine(u, opts?.reason ? `Gestoppt: ${opts.reason}` : opts?.forHandoff ? 'Angehalten für den Gerätewechsel.' : 'Gestoppt.', { forHandoff: !!opts?.forHandoff })
 }
 
-export async function resumeThread(threadId: string, note?: string, context?: string): Promise<void> {
+/**
+ * Setzt einen Thread fort. by: wer fortsetzt ('user' über die Oberfläche, 'coordinator' über thread_resume); fehlt es
+ * (Gerätewechsel, Wiederaufnahme nach dem Neustart), bleibt die bisherige Herkunft des Laufs.
+ */
+export async function resumeThread(threadId: string, note?: string, context?: string, opts?: { by?: RunOrigin }): Promise<void> {
   initThreadManager()
   const repo = getRepo()
   const t = repo.getThread(threadId)
@@ -1203,7 +1357,12 @@ export async function resumeThread(threadId: string, note?: string, context?: st
   const pendingCtx = context ?? repo.getSetting<string | null>(handoffContextKey(threadId), null) ?? undefined
   if (pendingCtx) repo.deleteSetting(handoffContextKey(threadId))
   const prompt = [note?.trim() || 'Mach dort weiter, wo du aufgehört hast.', pendingCtx?.trim()].filter(Boolean).join('\n\n')
-  statusLine(t, note?.trim() ? `Fortgesetzt: ${note.trim()}` : 'Fortgesetzt.')
+  if (opts?.by) setRunOrigin(threadId, opts.by)
+  if (opts?.by === 'coordinator') {
+    // Hinweis des Koordinators steht im Thread wie seine anderen Nachrichten („vom Koordinator“)
+    statusLine(t, 'Vom Koordinator fortgesetzt.', { resumedBy: 'coordinator' })
+    if (note?.trim()) addMsg({ projectId: t.projectId, threadId, role: 'coordinator', kind: 'text', content: note.trim() })
+  } else statusLine(t, note?.trim() ? `Fortgesetzt: ${note.trim()}` : 'Fortgesetzt.')
   if (!t.worktreePath) {
     const project = repo.getProject(t.projectId)
     if (project) patchThread(threadId, { worktreePath: project.path })

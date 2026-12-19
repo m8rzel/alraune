@@ -29,6 +29,7 @@ import { harnessPolicyBlock } from '../sync/harness-policy'
 import { postMessage, pushCoordinatorNote, takeCoordinatorNotes } from './chat'
 import { takeReactionHints } from '../messages/reactions'
 import { buildCoordinatorSystemContext } from './prompt'
+import { beginTurnOrigin, clearQueuedOrigins, endTurnOrigin, queueTurnOrigin } from './turn-origin'
 import { coordinatorToolsSignature } from './tools'
 import { PRODUCT_NAME } from '@shared/brand'
 
@@ -229,7 +230,8 @@ export function sendChat(projectId: string, text: string): void {
   assertProjectUnlocked(projectId)
   const t = text.trim()
   if (!t) return
-  postMessage({ projectId, role: 'user', content: t })
+  const m = postMessage({ projectId, role: 'user', content: t })
+  queueTurnOrigin(projectId, m.id)
   const run = getRun(projectId)
   run.queue.push(t)
   if (!run.busy) void drain(projectId)
@@ -240,6 +242,7 @@ export function stopChat(projectId: string): void {
   const run = runs.get(projectId)
   if (!run) return
   run.queue = []
+  clearQueuedOrigins(projectId)
   if (run.run) {
     run.stopped = true
     void run.run.stop().catch(() => undefined)
@@ -253,11 +256,15 @@ async function drain(projectId: string): Promise<void> {
   try {
     while (run.queue.length) {
       const texts = run.queue.splice(0)
+      // Herkunft des Zugs: thread_start/thread_message vermerken an dieser Nutzer-Nachricht, wohin sie ging
+      beginTurnOrigin(projectId)
       try {
         await runTurn(projectId, texts)
       } catch (err) {
         console.error('[koordinator] Zug fehlgeschlagen:', err)
         postMessage({ projectId, role: 'system', kind: 'error', content: `Der Koordinator konnte nicht antworten: ${(err as Error).message}` })
+      } finally {
+        endTurnOrigin(projectId)
       }
     }
   } finally {
@@ -552,6 +559,8 @@ export interface ThreadFinishedEvent {
   status: string
   /** Kurzfassung des Ergebnisses (letzte Antwort der Harness), optional. */
   summary?: string
+  /** Wer den Lauf angestoßen hat (threads/manager threadRunOrigin); fehlt = unbekannt. */
+  origin?: 'user' | 'coordinator'
 }
 
 let initialized = false
@@ -570,7 +579,8 @@ export function initCoordinator(): void {
       const t = getRepo().getThread(e.threadId)
       const title = t?.title ?? e.threadId
       const summary = e.summary?.trim() ? `: ${e.summary.trim().slice(0, 4000)}` : ''
-      pushCoordinatorNote(e.projectId, `Thread „${title}“ (${e.threadId}) ist beendet, Status ${e.status}${summary}`)
+      // threadId + finished: nimmt ein Zug des Nutzers diesen Hinweis mit, entfällt die eigene Rückmeldung zu diesem Thread
+      pushCoordinatorNote(e.projectId, `Thread „${title}“ (${e.threadId}) ist beendet, Status ${e.status}${summary}`, { threadId: e.threadId, finished: true })
     } catch (err) {
       console.warn('[koordinator] thread.finished nicht verarbeitet:', err)
     }

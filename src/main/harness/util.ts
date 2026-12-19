@@ -338,6 +338,11 @@ export interface JsonlRunOptions {
   stdin?: string
   /** stdin offen lassen; der Auftrag kommt später über run.send() (vorgewärmter Prozess, nur lokal). */
   deferStdin?: boolean
+  /**
+   * stdin nach dem Auftrag (stdin bzw. send()) offen lassen: weitere Zeilen über writeInput(), Schluss über endInput().
+   * Für CLIs mit Eingabestrom (Claude Code `--input-format stream-json`). Auch an entfernten Orten (nach der Präambel).
+   */
+  keepStdinOpen?: boolean
   /** Übersetzt eine JSON-Zeile in Events. Darf Zustand halten. */
   onJson: (obj: Record<string, any>) => HarnessEvent[]
   /** Nicht-JSON-Zeilen auf stdout (optional). */
@@ -353,7 +358,17 @@ export interface JsonlRunOptions {
  * stop(): SIGINT, nach 3 s SIGTERM, nach weiteren 3 s SIGKILL. An entfernten Orten gehen die Signale über eine
  * zweite Verbindung an die CLI am Ziel; danach wird die lokale ssh/docker-Verbindung beendet.
  */
-export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
+/** Lauf mit Zugriff auf den Eingabestrom (nur sinnvoll mit keepStdinOpen). */
+export interface JsonlRun extends HarnessRun {
+  /** Schreibt in den offenen Eingabestrom; false, wenn er zu ist oder der Prozess endete. */
+  writeInput(text: string): boolean
+  /** Schließt den Eingabestrom (die CLI arbeitet ab, was sie hat, und endet). */
+  endInput(): void
+  /** Ist der Eingabestrom noch offen? */
+  inputOpen(): boolean
+}
+
+export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
   const q = new AsyncQueue<HarnessEvent>()
   const splitter = new LineSplitter()
   let stderrTail = ''
@@ -374,7 +389,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
     } catch {
       /* egal */
     }
-    return { events: q, stop: async () => {} }
+    return { events: q, stop: async () => {}, writeInput: () => false, endInput: () => {}, inputOpen: () => false }
   }
   const target = targetOf(loc)
   let remote: RemoteRunPlan | null = null
@@ -440,7 +455,7 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
     q.push({ type: 'error', message: `${o.label} konnte nicht gestartet werden: ${(err as Error).message}` })
     q.push({ type: 'exit', code: null })
     q.close()
-    return { events: q, stop: async () => {} }
+    return { events: q, stop: async () => {}, writeInput: () => false, endInput: () => {}, inputOpen: () => false }
   }
 
   child.stdout?.setEncoding('utf8')
@@ -464,13 +479,16 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
   if (remote && child.stdin) {
     child.stdin.on('error', () => {})
     child.stdin.write(remote.preamble)
-    child.stdin.end(o.stdin ?? '')
+    if (o.keepStdinOpen) child.stdin.write(o.stdin ?? '')
+    else child.stdin.end(o.stdin ?? '')
   } else if (o.stdin !== undefined && child.stdin) {
     child.stdin.on('error', () => {})
-    child.stdin.end(o.stdin)
+    if (o.keepStdinOpen) child.stdin.write(o.stdin)
+    else child.stdin.end(o.stdin)
   } else if (o.deferStdin && child.stdin) {
     child.stdin.on('error', () => {})
   }
+  const inputOpen = () => !exited && !!child.stdin && !child.stdin.writableEnded && !child.stdin.destroyed
 
   const waitExit = (ms: number) =>
     new Promise<boolean>((resolve) => {
@@ -485,10 +503,22 @@ export function spawnJsonlRun(o: JsonlRunOptions): HarnessRun {
   return {
     events: q,
     pid: child.pid,
+    writeInput(text: string) {
+      if (!o.keepStdinOpen || !inputOpen()) return false
+      child.stdin!.write(text)
+      return true
+    },
+    endInput() {
+      if (inputOpen()) child.stdin!.end()
+    },
+    inputOpen: () => !!o.keepStdinOpen && inputOpen(),
     ...(o.deferStdin && !remote
       ? {
           send(text: string) {
-            if (!exited && child.stdin && !child.stdin.writableEnded) child.stdin.end(text)
+            if (!inputOpen()) return
+            // Mit offenem Eingabestrom bleibt stdin für Folge-Nachrichten offen, sonst ist der Auftrag die einzige Eingabe
+            if (o.keepStdinOpen) child.stdin!.write(text)
+            else child.stdin!.end(text)
           },
           alive: () => !exited
         }

@@ -96,7 +96,7 @@ Hauptprozess-intern über `internal` aus `src/main/bus.ts` (EventEmitter, nicht 
 
 | Event | Sender | Empfänger | Payload |
 |---|---|---|---|
-| `thread.finished` | Thread-Manager, wenn ein Lauf endet (Status `review`, `done`, `failed`, `stopped`, `needs_you` durch Rückfrage) | Koordinator: Ergebnis geht beim nächsten Koordinator-Zug als Hinweis in den Kontext | `{ projectId, threadId, status, summary? }` – `summary` = letzte Antwort der Harness (gekürzt ist ok) |
+| `thread.finished` | Thread-Manager, wenn ein Lauf endet (Status `review`, `done`, `failed`, `stopped`, `needs_you` durch Rückfrage) | Koordinator: Ergebnis geht beim nächsten Koordinator-Zug als Hinweis in den Kontext; `coordinator/auto-reply.ts` bündelt `review`/`done`/`failed`/`needs_you` für die eigene Rückmeldung (`stopped` nicht; nur bei `origin: 'coordinator'`) | `{ projectId, threadId, status, summary?, origin? }` – `summary` = letzte Antwort der Harness (gekürzt ist ok); `origin` = wer den Lauf angestoßen hat (`threadRunOrigin`) |
 
 Senden: `internal.emit('thread.finished', { projectId, threadId, status, summary })`.
 
@@ -161,6 +161,47 @@ Kontingent), sonst gegen eine Fake-CLI geprüft (tests/harness-grok.test.ts).
   Connector-Import liest `~/.grok/config.toml` nur lesend. Eigene MCP-Server des Nutzers: siehe unten.
 - Orte: SSH ja (Status am Ziel nur lesend: Version, Existenz von auth.json); Docker ohne eingehängten Login.
 
+## Nachrichten während eines Laufs (src/main/threads/manager.ts `sendToThread`)
+
+Schreibt der Nutzer in einen laufenden Thread, wird die Nachricht so früh zugestellt, wie die Harness es sauber zulässt.
+Jede Adapter-Klasse sagt es mit `midRunInput` (`src/main/harness/types.ts`); der Zustand steht an der Nutzer-Nachricht
+in `meta.delivery` (`src/shared/delivery.ts`) und erscheint ruhig darunter (`components/DeliveryNote.tsx`):
+„Kommt nach dem laufenden Schritt an“ / „Kommt nach dem Ende des Laufs an“ → „Zugestellt“, bei Stopp „Nicht zugestellt – Lauf gestoppt“.
+
+| Harness | Weg | Wie | Stand |
+|---|---|---|---|
+| Claude Code | `stream` | Thread-Läufe immer mit `--input-format stream-json --replay-user-messages` (auch SSH/Docker: stdin bleibt nach der Boot-Präambel offen). Auftrag und Nachrichten sind stream-json-Zeilen mit eigener `uuid`; `run.inject()` schreibt eine weitere Zeile. Laut Agent-SDK-Doku liest Claude sie nach den laufenden Werkzeugaufrufen und beantwortet beides in einer Antwort; endet der Zug vorher, beginnt im selben Prozess ein neuer Zug. „Zugestellt“, sobald die CLI die Zeile zurückgibt (`isReplay`) oder das `result` sie in `user_message_uuids` nennt. Beim ersten `result` schließt der Adapter stdin: Geschriebenes arbeitet die CLI noch ab und endet; spätere Nachrichten gehen wie bisher mit `--resume` in einen neuen Lauf. Unbestätigte Zeilen stellt der Manager am Ende mit einem neuen Lauf zu; gab die CLI nie eine Rückmeldung (ältere Fassung) und endete sauber, gelten sie als gelesen. Kosten: `total_cost_usd` ist im Eingabestrom eine laufende Summe – ab dem zweiten Zug im selben Prozess wird nur der Zuwachs gemeldet. Rechte (`--permission-prompt-tool`), Sitzungs-ID, Stopp (SIGINT…) und Vorwärmen unverändert. Koordinator-Läufe unverändert (Text-Eingabe bzw. vorgewärmt mit einer Zeile). | nur Test (Ersatz-Harness), nicht live geprüft |
+| OpenCode | `after_step` | Nach dem Werkzeugschritt, wenn kein Schritt mehr offen ist und die Sitzung bekannt ist: `POST /session/:id/abort` (offizieller Abbruch, fertige Werkzeug-Teile liegen bei OpenCode schon gespeichert), dann neuer Lauf mit der Sitzung und allen wartenden Nachrichten (in Reihenfolge, ein Auftrag). Restrisiko: startet das Modell genau zwischen Werkzeug-Ergebnis und Abbruch schon den nächsten Schritt, bricht der Abbruch diesen ab (Fenster von Millisekunden). `prompt_async` während eines Zugs nicht genutzt – ob OpenCode das einreiht oder verwirft, ist ungeprüft. | nur Test (Attrappe + Ersatz-Harness-Szene „steps“), nicht live geprüft |
+| Codex | `end` | `codex exec` liest den Auftrag einmal von stdin; kein Eingabestrom (Hilfe 0.178). Unterbrechen per Signal ist nicht dokumentiert als „Ergebnis des letzten Werkzeugschritts bleibt in der Sitzung“ – deshalb wie bisher am Ende des Zugs, dann `codex exec resume`. | wie bisher |
+| Gemini CLI | `end` | `-p` ist einmalig (Hilfe: „non-interactive“), kein Eingabestrom; Verhalten der Sitzungsaufzeichnung bei SIGINT unbekannt → am Ende, dann `--resume`. | wie bisher |
+| Grok | `end` | `--single` ist laut Hilfe „Single-turn“, kein Eingabestrom; Abbruchverhalten nicht dokumentiert → am Ende, dann `--resume`. | wie bisher |
+
+Abläufe im Manager: Bei `after_step` unterbricht `runOnce` nur nach einem `tool_result`, wenn keine Werkzeug-Aufrufe
+mehr offen sind (Checklisten-Aufrufe ohne Ergebnis zählen nicht), keine Karte offen ist und die Sitzung bekannt ist;
+Fehlermeldungen der CLI nach dem gewollten Abbruch zählen nicht. Mehrere wartende Nachrichten gehen in einem Lauf mit
+(Leerzeile getrennt, Reihenfolge bleibt). Stopp verwirft Wartendes sichtbar („nicht zugestellt“).
+Anzeige bei `after_step` (OpenCode): „Kommt nach dem laufenden Schritt an“ nur, wenn beim Schreiben ein Werkzeugschritt
+offen ist (dann folgt sicher ein Schrittende, nach dem unterbrochen wird). Sonst ehrlich „Kommt nach dem Ende des Laufs an“;
+beginnt danach doch noch ein Werkzeugschritt, wechselt die Anzeige auf „nach dem Schritt“ (`runOnce`, `tool_use`).
+Gleiche Anzeige auch unter Nachrichten des Koordinators (`thread_message` während eines Laufs, `FromCoordinator.tsx`);
+`thread_message` antwortet dem Koordinator je nach Stand „zugestellt“ / „kommt nach dem laufenden Schritt an“ / „kommt
+nach dem Ende des Laufs an“ (`sendToThread` gibt `{ delivery }` zurück).
+
+**Rückfall für ältere Claude-CLIs** (z. B. über SSH/Docker, die `--replay-user-messages`/`--input-format stream-json` nicht
+kennen): Endet der Thread-Lauf ohne jede Ausgabe mit Code ≠ 0 und nennt stderr „unknown option“/„unrecognized option“ zu
+einer dieser beiden Optionen (`isUnknownStreamOptionError`), verschluckt der Adapter Fehler und Exit des Versuchs und
+startet **einmal** ohne Eingabestrom neu – wie vor dem Eingabestrom: Auftrag als Text über stdin, stdin danach zu, kein
+`run.inject`. Der Ort (Ort ohne Arbeitsordner plus CLI-Pfad) wird bis zum Neustart der App gemerkt
+(`ClaudeCodeAdapter.isLegacyCli`); weitere Läufe dort starten gleich ohne, Thread-Läufe werden dort nicht vorgewärmt.
+Nachrichten während eines solchen Laufs zeigen „Kommt nach dem Ende des Laufs an“ (der Manager setzt das auch für schon
+wartende Nachrichten, wenn der gestartete Lauf kein `inject` hat). Andere Fehler (z. B. eine unbekannte `--effort`) lösen
+keinen Rückfall aus. Ersatz-Harness: `FAKE_HARNESS_OLD_CLI=1` lehnt `--replay-user-messages` mit
+„error: unknown option '--replay-user-messages'“ (Code 1) ab.
+
+Ersatz-Harness: `scripts/fake-harness/claude` versteht den Eingabestrom (Replay, `user_message_uuids`; Szene
+`FAKE_HARNESS_SCENARIO=steps` mit `FAKE_HARNESS_STEPS`, `FAKE_HARNESS_STEP_MS`, `FAKE_HARNESS_ANSWER_MS`;
+`FAKE_HARNESS_NO_ACK=1` spielt eine CLI ohne Rückmeldung). `scripts/fake-harness/opencode` hat dieselbe Szene mit Abbruch.
+
 ## Eigene MCP-Server des Nutzers in Harness-Läufen
 
 Grundsatz: In normalen Läufen (Threads) kommt Alraunes Server-Injektion (Leitstand-MCP, Connectors) **dazu**; die
@@ -214,6 +255,65 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
   an den Thread bzw. Koordinator), „Weiterbearbeiten“ mit frei wählbarer Harness (neuer Thread mit Auftrag, der auf
   `artifact_read`/`artifact_update` verweist). Import aus ChatGPT/Gemini/v0/Datei/Link bleibt manuell.
 
+## Koordinator meldet sich von selbst (`src/main/coordinator/auto-reply.ts`)
+
+Ist ein Thread fertig (`review`/`done`), scheitert (`failed`) oder hat eine Frage (`needs_you` bzw. `decision_request` eines
+Threads, Entscheidung `kind: 'choice'`; Rechte-Anfragen zählen nicht), schreibt der Koordinator ohne Zutun des Nutzers eine
+kurze Nachricht in den Projekt-Chat (role `coordinator`, meta `auto: true`, `threadIds`, `threadTitles`; die Oberfläche
+hängt darunter je Thread einen Verweis an, `AutoThreadLinks` in `ChatCards.tsx`). Ausgelöst wird nur über eigene
+Ereignisse (`thread.finished`, `onDecisionCreated`), nie über `onCoordinatorNote` – Hinweise ohne Weckwunsch lösen nichts aus.
+
+- **Herkunft:** Nur Läufe, die der Koordinator angestoßen hat, bekommen eine eigene Rückmeldung. Der Thread-Manager merkt
+  sich je Thread, wer die letzte Eingabe gab (`threadRunOrigin`): Start (`startedBy`), Folgenachricht (`from`),
+  Fortsetzen (`resumeThread(…, { by })`: Oberfläche `user`, `thread_resume` `coordinator`; Gerätewechsel und
+  Wiederaufnahme nach dem Neustart lassen die Herkunft stehen). Nicht im Speicher (Neustart): letzte Eingabe im Verlauf
+  (Nachricht von Nutzer oder Koordinator), ohne jede Eingabe `coordinator`. `thread.finished` trägt `origin`, Fragen per
+  `decision_request` lesen sie beim Ereignis. Was der Nutzer direkt im Thread gestartet oder geschrieben hat, verfolgt er
+  dort – dafür bleibt es bei der Fertig-Meldung.
+
+- **Bündelung:** Fenster von 25 s ab dem ersten Ereignis; je Thread zählt das letzte Ereignis. Beim Auslösen wird geprüft,
+  ob es noch der Rede wert ist (Frage noch offen, Thread noch im Projekt).
+- **Nie dazwischen:** Läuft gerade ein Koordinator-Zug des Nutzers, wird nach einem weiteren Fenster neu versucht. Nimmt ein
+  Zug des Nutzers die Hinweise mit (`takeCoordinatorNotes` → `onCoordinatorNotesTaken(projectId, taken)`), entfällt die
+  eigene Rückmeldung **nur für die Threads, deren Hinweis „Thread … ist beendet“ er mitgenommen hat** (Hinweise tragen
+  `threadId` und `finished`). Fragen per `decision_request` legen keinen Hinweis ab und bleiben stehen; leere Liste
+  verwirft nichts.
+- **Obergrenze:** höchstens 6 eigene Züge je Stunde und Projekt (gezählt werden Starts, auch ausgefallene); darüber bleibt
+  es bei der Fertig-Meldung.
+- **Abschalter:** Projekteinstellungen → Mitteilungen → „Koordinator meldet sich“ (`ProjectNotifyPrefs.coordinatorAuto`,
+  Standard an).
+- **Schleifenschutz:** Der Zug läuft in einer eigenen Wegwerf-Sitzung (`threadId` `coordinator-auto:<projectId>`, kein
+  `--resume`) **ohne** Leitstand-Werkzeuge und ohne Connectors (`mcp.url` leer, `extraMcp` leer). Er kann also keinen
+  Thread starten oder anschreiben und damit kein neues Ereignis auslösen. Claude Code bekommt dafür zusätzlich
+  `--strict-mcp-config` ohne `--mcp-config` (lädt auch keine MCP-Server aus der Nutzer-Konfiguration).
+- **Kleiner Kontext:** Systemkontext `AUTO_REPLY_ROLE` (wenige Zeilen) und als Auftrag nur `<ereignisse>` (je Ereignis
+  Titel, Art, Kurzfassung bis 700 Zeichen) und `<projektstand>` (Projektname, bis zu 5 offene Threads). Keine Historie,
+  kein Memory. Die Hauptsitzung erfährt die Rückmeldung beim nächsten Zug über die übliche Kurzfassung (`since`).
+- **Ausfall:** Limit (merkt `markHarnessLimited`), Fehler, Zeitüberschreitung (120 s) oder leere Antwort → nur Protokoll,
+  keine Meldung im Chat; die Fertig-Karte bleibt.
+- **Modell je Harness** (`autoReplyModel`): Harness ist immer die Koordinator-Harness des Projekts. Reihenfolge:
+  1. Routing-Regel dieser Harness, deren Name oder Stichwort „Rückmeldung“/„Kurzmeldung“ enthält → deren Modell und Aufwand.
+  2. Erstes Modell aus der Modell-Liste der Harness-Erkennung, das nach klein klingt (`haiku`, `flash`, `mini`, `nano`,
+     `lite`, `small` – nur als Wortteil nach Anfang, `-`, `/`, `_`, `.` oder `:`; „gemini-2.5-pro“ ist kein „mini“,
+     `pickSmallModel`).
+  3. Fester Rückfall: Claude Code `haiku`, Gemini CLI `gemini-2.5-flash`. Codex, OpenCode und Grok: kein fester Rückfall
+     (Standardmodell der CLI) – für sie hilft eine Regel nach 1.
+  Aufwand: jeweils die niedrigste Stufe der Harness (`low`; Gemini ohne Stufen). Ausnahme Claude Code mit Haiku: kein
+  `--effort` (ob Haiku den Aufwand annimmt, ist ungeprüft); eine Regel mit ausdrücklichem Aufwand gilt trotzdem.
+- **Kosten:** Ereignis `coordinator.auto` mit `costUsd`/Tokens; die Kostenübersicht des Projekts (`review/costs.ts`) zählt
+  es ins Gesamt (nicht zu einem Thread). Kontingent: die Parser melden Tokens wie bei jedem Lauf selbst (`reportUsage`,
+  Claude Code und Codex). Die normalen Koordinator-Züge (`coordinator.turn`) stehen weiterhin nicht in der Kostenübersicht.
+  Bei Codex, Gemini, OpenCode und Grok heißt „ohne Leitstand-Werkzeuge“: kein Leitstand-Server in der Konfiguration;
+  eigene MCP-Server aus der Nutzer-Konfiguration dieser CLIs können geladen werden, sind im Koordinator-Modus aber nicht
+  freigegeben (nur lesend).
+
+Koordinator-Werkzeuge für Threads (`tools.ts`): `thread_stop` (Grund optional; ruhige Statuszeile im Projekt-Chat
+„Thread „X“ angehalten – Grund“, meta `stoppedBy: 'coordinator'`), `thread_resume` (nur Status `stopped`/`failed`, sonst
+Hinweis auf `thread_message`; ruhige Zeile im Projekt-Chat „Thread „X“ fortgesetzt“, meta `resumedBy: 'coordinator'`; im
+Thread Statuszeile „Vom Koordinator fortgesetzt.“ und der Hinweis als Koordinator-Nachricht – „vom Koordinator“ wie
+`thread_message`; mit Hinweis außerdem der Weitergabe-Vermerk `messaged` unter der Nutzer-Nachricht), `thread_rename` (Markdown fällt weg wie beim Anlegen, `plainInline`, höchstens 120 Zeichen). Alle prüfen
+Projektzugehörigkeit und Sperre (Projekt und Thread, Gerätewechsel).
+
 ## Abmachungen Koordinator / Routing / MCP
 
 - **Streaming im Projekt-Chat:** `message.delta` trägt in `text` nur das **neue Stück** (anhängen). `messageId` ist eine vorläufige
@@ -227,6 +327,27 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
   `routing.acceptSuggestion` / `routing.rejectSuggestion`), `decision_card` (meta `decisionId`, auch im Thread bei
   `decision_request` eines Threads), `artifact` (meta `artifactId`, bei Threads zusätzlich `threadId`, `threadTitle`).
   Nachrichten von Threads an den Koordinator: role `thread`, kind `text`, meta `threadId`, `threadTitle`.
+- **Weitergabe-Zeilen wie bei claude.ai** (`src/main/coordinator/turn-origin.ts`, `src/shared/thread-routing.ts`):
+  `sendChat` merkt sich die Kennung jeder Nutzer-Nachricht, `drain` ordnet sie dem Zug zu, der sie beantwortet
+  (`beginTurnOrigin`/`endTurnOrigin`). `thread_start` und `thread_message` rufen `noteRoutedThread` und vermerken an der
+  **jüngsten** Nutzer-Nachricht des Zugs `meta.routedThreads: [{ threadId, title, action: 'started' | 'messaged' }]` (je
+  Thread eine Zeile, „gestartet“ bleibt „gestartet“), danach `message.created` mit der geänderten Nachricht. Der
+  Projekt-Chat zeigt darunter „Neuer Thread „…“ gestartet“ bzw. „An Thread „…“ weitergegeben“ (`RoutedThreads` in
+  `ChatCards.tsx`, Klick öffnet den Thread, aktueller Titel aus der Thread-Liste). Ein Zug ohne Nutzer-Nachricht (oder ein
+  Werkzeugaufruf außerhalb eines Zugs) vermerkt nichts. **Abgleich/Teilen: bewusst lokal** – `routedThreads` und
+  `userWords` stehen nicht in `META_KEYS` (`sync/records.ts`), ein empfangenes Update behält sie; auf dem anderen Gerät
+  fehlt die Zeile, so wie die Thread-Karten (`thread_card` geht ebenfalls nicht mit).
+- **Koordinator-Nachrichten im Thread:** Startauftrag (`startedBy: 'coordinator'`) und `thread_message` stehen mit role
+  `coordinator` im Thread; mit dem optionalen Werkzeug-Parameter `user_words` kommt `meta.userWords` dazu. Die Oberfläche
+  zeigt sie rechts, gekennzeichnet „vom Koordinator“, die Nutzerworte aufklappbar (`FromCoordinator.tsx`). Die Kennzeichnung
+  hängt nur an der Rolle und gilt damit auch auf anderen Geräten; die Nutzerworte bleiben lokal (siehe oben).
+- **Direkt im Thread geschrieben:** `sendToThread(…, { from: 'user' })` und ein direkt gestarteter Thread (`startedBy` nicht
+  `coordinator`, nicht „Ohne Projekt“) legen per `pushCoordinatorNote(projectId, note, { wake: false })` einen Satz für den
+  nächsten Koordinator-Zug ab („Der Nutzer hat direkt im Thread geschrieben: „Titel“ (thr_…) – erster Satz“, ohne
+  Anhang-Block, höchstens 200 Zeichen). `wake: false` heißt: reiner Kontext, kein Anlass für einen eigenen Zug – wer auf
+  `onCoordinatorNote` hört, um Züge anzustoßen, prüft das. Zurzeit hört dort niemand mit einem Zug (die eigene Rückmeldung
+  hängt an `thread.finished`/Entscheidungen); der Schalter ist die Abmachung für spätere Zuhörer. `from: 'user'` kommt auch über den Dispatcher (Doc-Kommentar an
+  einen Thread); auch das meldet einen Satz.
 - **Harness-Verfügbarkeit für den Router:** `routing/availability.ts` liest `listHarnesses()` aus `harness/registry.ts`
   (oder einen per `setHarnessInfoProvider` gesetzten Anbieter). Limits: `markHarnessLimited(harness, resetsAt?)`.
 - **MCP-Server:** `getMcpEndpoint({ projectId, threadId })` liefert `http://127.0.0.1:<port>/mcp?project=…&thread=…` und das

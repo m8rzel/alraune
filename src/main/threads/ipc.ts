@@ -29,7 +29,9 @@ export function registerThreadIpc(): void {
     }
   })
   handle('threads.start', (input) => startThread({ ...input, startedBy: 'user' }))
-  handle('threads.send', (threadId, text, opts) => sendToThread(threadId, text, { ...opts, from: 'user' }))
+  handle('threads.send', async (threadId, text, opts) => {
+    await sendToThread(threadId, text, { ...opts, from: 'user' })
+  })
   handle('threads.stop', (threadId) => stopThread(threadId))
   handle('threads.prewarm', (threadId) => {
     void prewarmThread(threadId)
@@ -38,7 +40,7 @@ export function registerThreadIpc(): void {
     if (input && typeof input.projectId === 'string' && HARNESS_IDS.includes(input.harness))
       void prewarmNewChat({ projectId: input.projectId, harness: input.harness, model: typeof input.model === 'string' ? input.model : null })
   })
-  handle('threads.resume', (threadId) => resumeThread(threadId))
+  handle('threads.resume', (threadId) => resumeThread(threadId, undefined, undefined, { by: 'user' }))
   handle('threads.interruptedNotice', () => interruptedNotice())
   handle('threads.dismissInterrupted', (threadIds) => dismissInterrupted(threadIds))
   handle('threads.resumeInterrupted', (threadIds) => resumeInterrupted(threadIds))

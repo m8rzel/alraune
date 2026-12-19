@@ -382,6 +382,16 @@ describe('Kosten', () => {
     expect(c.total).toEqual({ runs: 4, costUsd: 0.15, inputTokens: 1500, outputTokens: 250 })
   })
 
+  it('eigene Rückmeldung des Koordinators (coordinator.auto) zählt ins Projekt-Gesamt, nicht zu einem Thread', () => {
+    const c = aggregateCosts([ev('a', { costUsd: 0.1, inputTokens: 100, outputTokens: 10 }), ev(null, { costUsd: 0.002, inputTokens: 300, outputTokens: 40 }, 'coordinator.auto'), ev(null, { costUsd: 5 }, 'coordinator.turn')])
+    expect(c.total).toEqual({ runs: 2, costUsd: 0.102, inputTokens: 400, outputTokens: 50 })
+    expect(Object.keys(c.byThread)).toEqual(['a'])
+    const repo = getRepo()
+    const p = repo.createProject({ name: 'K2', path: tmp('rv-k2-') })
+    repo.addEvent('coordinator.auto', { costUsd: 0.003, inputTokens: 200, outputTokens: 20 }, p.id)
+    expect(projectCosts(p.id).total).toEqual({ runs: 1, costUsd: 0.003, inputTokens: 200, outputTokens: 20 })
+  })
+
   it('je Thread und Projekt aus der DB', () => {
     const repo = getRepo()
     const p = repo.createProject({ name: 'K', path: tmp('rv-k-') })

@@ -294,6 +294,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export class OpenCodeAdapter implements HarnessAdapter {
   readonly id = 'opencode' as const
+  /**
+   * Nachricht während eines Laufs: nach dem Werkzeugschritt per POST /session/:id/abort anhalten (offizieller Abbruch,
+   * fertige Werkzeug-Teile liegen bei OpenCode schon auf der Platte) und die Sitzung mit der Nachricht fortsetzen.
+   * Nicht live geprüft. prompt_async während eines laufenden Zugs wird nicht genutzt: ob OpenCode die Nachricht dann
+   * einreiht oder ablehnt (Nachricht verloren), ist ungeprüft.
+   */
+  readonly midRunInput = 'after_step' as const
   constructor(private opts: { binary?: string } = {}) {}
   private bin(): string | null {
     return this.opts.binary ?? findBinary('opencode')

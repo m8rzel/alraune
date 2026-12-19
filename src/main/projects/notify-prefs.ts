@@ -3,7 +3,7 @@ import type { ProjectNotifyPrefs } from '@shared/api/project-tools'
 import { getRepo } from '../context'
 
 const KEY = 'notify.projects'
-export const NOTIFY_DEFAULTS: ProjectNotifyPrefs = { decisions: true, finished: true, failed: true, reminders: true }
+export const NOTIFY_DEFAULTS: ProjectNotifyPrefs = { decisions: true, finished: true, failed: true, reminders: true, coordinatorAuto: true }
 
 function all(): Record<string, Partial<ProjectNotifyPrefs>> {
   const v = getRepo().getSetting<Record<string, Partial<ProjectNotifyPrefs>>>(KEY, {})
@@ -16,7 +16,8 @@ export function getNotifyPrefs(projectId: string): ProjectNotifyPrefs {
     decisions: p.decisions !== false,
     finished: p.finished !== false,
     failed: p.failed !== false,
-    reminders: p.reminders !== false
+    reminders: p.reminders !== false,
+    coordinatorAuto: p.coordinatorAuto !== false
   }
 }
 
