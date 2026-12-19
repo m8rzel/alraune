@@ -9,7 +9,7 @@ import { toast } from '../../lib/toast'
 import { Select } from '../controls'
 import { Button, Spinner } from '../ui'
 import { onShareEvent } from './shareApi'
-import { LEAVE_ORG_BLOCKED, PRIVATE_TARGET, adminOrgs, leavingOrgBlocked, locationText, moveAvailability, moveConsequences, moveErrorText, notOrgAdminText, sameTarget, type MoveTarget } from './shareModel'
+import { LEAVE_ORG_BLOCKED, PRIVATE_TARGET, adminOrgs, leavingOrgBlocked, locationText, moveAvailability, moveConsequences, moveErrorText, notOrgAdminText, projectTeam, sameTarget, type MoveTarget } from './shareModel'
 
 const WHOLE_ORG = ''
 
@@ -51,8 +51,9 @@ export function MoveProject({ share, onMoved }: { share: ProjectShare; onMoved: 
       </div>
     )
 
-  const currentTeamId = current.data?.projects.find((p) => p.id === share.projectId)?.teamId ?? null
-  const currentTeamName = current.data?.teams.find((t) => t.id === currentTeamId)?.name ?? null
+  const currentTeam = projectTeam(current.data, share.projectId)
+  const currentTeamId = currentTeam?.id ?? null
+  const currentTeamName = currentTeam?.name ?? null
   const here = locationText(share.scope, current.data?.name, currentTeamName)
   const currentTarget: MoveTarget | null =
     share.scope === 'org' ? { orgId: share.orgId, teamId: currentTeamId } : share.scope === 'private' ? { orgId: null, teamId: null } : null
@@ -63,7 +64,13 @@ export function MoveProject({ share, onMoved }: { share: ProjectShare; onMoved: 
     ...(share.scope === 'org' || share.scope === 'shared'
       ? [{ value: PRIVATE_TARGET, label: 'Privat – nur deine Geräte', description: blocked(null) ?? 'Niemand sonst hat Zugriff.', disabled: blocked(null) }]
       : []),
-    ...adminOrgs(orgs.data).map((o) => ({ value: o.id, label: o.name, description: blocked(o.id) ?? `${o.memberCount} ${o.memberCount === 1 ? 'Mitglied' : 'Mitglieder'}`, disabled: blocked(o.id) }))
+    ...adminOrgs(orgs.data).map((o) => {
+      // Die Organisation, in der das Projekt schon liegt: als solche kennzeichnen; wählbar bleibt sie nur für einen Team-Wechsel
+      const isHere = fromOrg === o.id
+      const noTeams = isHere && current.data?.teams.length === 0
+      const count = `${o.memberCount} ${o.memberCount === 1 ? 'Mitglied' : 'Mitglieder'}`
+      return { value: o.id, label: o.name, description: blocked(o.id) ?? (isHere ? `Liegt gerade hier · ${count}` : count), disabled: blocked(o.id) ?? noTeams }
+    })
   ]
   const t = target.data
   const teamOptions = [{ value: WHOLE_ORG, label: 'Ganze Organisation', description: 'Alle Mitglieder' }, ...(t?.teams ?? []).map((x) => ({ value: x.id, label: `Team „${x.name}“`, description: x.members.length === 0 ? 'Noch niemand im Team' : `${x.members.length} ${x.members.length === 1 ? 'Person' : 'Personen'}` }))]
@@ -109,7 +116,7 @@ export function MoveProject({ share, onMoved }: { share: ProjectShare; onMoved: 
         <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
           <Select
             label="Verschieben nach"
-            placeholder="Verschieben nach …"
+            placeholder={share.scope === 'org' ? 'Woandershin verschieben …' : 'Verschieben nach …'}
             value={dest}
             onChange={(v) => {
               setDest(v)

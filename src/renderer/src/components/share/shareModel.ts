@@ -136,8 +136,8 @@ export const SHARED_OMITTED = 'Was nicht mitgeht: der Ort von Dateien auf deinem
 export function localFilesText(info: LocalFilesInfo | null | undefined, via: 'share' | 'link' = 'share'): string | null {
   const n = (info?.attachments ?? 0) + (info?.resultFiles ?? 0)
   if (n <= 0) return null
-  const what = n === 1 ? 'Eine Datei auf deinem Rechner wird' : `${n} Dateien auf deinem Rechner werden`
-  return `${what} nicht mitgeteilt – nur der Text.${via === 'share' ? ' Die anderen sehen höchstens den Dateinamen.' : ''}`
+  const what = n === 1 ? 'Eine Datei auf deinem Rechner bleibt' : `${n} Dateien auf deinem Rechner bleiben`
+  return `${what} hier, mitgeteilt wird nur der Text.${via === 'share' ? ' Die anderen sehen höchstens den Dateinamen.' : ''}`
 }
 
 // ---- Sicherheitscode ----
@@ -284,6 +284,41 @@ export function notOrgAdminText(orgs: { name: string; locked?: boolean }[]): str
 
 export function sameTarget(a: MoveTarget, b: MoveTarget): boolean {
   return a.orgId === b.orgId && (a.orgId === null || a.teamId === b.teamId)
+}
+
+/**
+ * Kopf des Teilen-Dialogs: Ist das Projekt geteilt, und mit wem? Steht ganz oben, damit der Stand ohne Lesen der Abschnitte klar ist.
+ * others: Personen außer dir mit Einzelfreigabe; audience: Mitglieder von Organisation oder Team, dich eingerechnet (null = noch nicht geladen).
+ */
+export function shareStatus(
+  scope: 'local' | 'private' | 'shared' | 'org',
+  p: { others?: number; orgName?: string | null; teamName?: string | null; audience?: number | null } = {}
+): { shared: boolean; title: string; detail: string } {
+  if (scope === 'org') {
+    const org = p.orgName ? `Organisation „${p.orgName}“` : 'einer Organisation'
+    const where = p.teamName ? `Team „${p.teamName}“ in ${org}` : org
+    // audience zählt dich mit: ohne weitere Mitglieder sieht niemand sonst das Projekt
+    const n = p.audience == null ? null : Math.max(0, p.audience - 1)
+    if (n === 0) return { shared: false, title: 'Noch mit niemandem geteilt', detail: `Das Projekt liegt in ${where}, außer dir ist dort aber noch niemand.` }
+    const who = n == null ? 'Alle Mitglieder' : n === 1 ? 'Eine weitere Person' : `${n} weitere Personen`
+    return { shared: true, title: `Geteilt mit ${where}`, detail: `${who} ${n === 1 ? 'sieht' : 'sehen'} das ganze Projekt mit allen Threads.` }
+  }
+  const others = p.others ?? 0
+  if (scope === 'shared' && others > 0)
+    return { shared: true, title: others === 1 ? 'Geteilt mit einer Person' : `Geteilt mit ${others} Personen`, detail: 'Sie sehen das ganze Projekt mit allen Threads.' }
+  if (scope === 'local') return { shared: false, title: 'Nicht geteilt', detail: 'Das Projekt liegt nur auf diesem Gerät.' }
+  return { shared: false, title: 'Nicht geteilt', detail: 'Nur du siehst das Projekt, auf deinen Geräten.' }
+}
+
+/** Team, in dem das Projekt innerhalb seiner Organisation liegt (null = ganze Organisation oder nicht geladen) */
+export function projectTeam<T extends { id: string }>(org: { projects: { id: string; teamId: string | null }[]; teams: T[] } | null | undefined, projectId: string): T | null {
+  const teamId = org?.projects.find((p) => p.id === projectId)?.teamId ?? null
+  return org?.teams.find((t) => t.id === teamId) ?? null
+}
+
+/** Wie viele Menschen außer dir sehen das Projekt – ohne den Notfall-Zugang der Organisation (Pseudo-Konto org-recovery:…) */
+export function otherPeopleCount(list: { account: string }[], me: string | null | undefined): number {
+  return list.filter((m) => m.account !== me && !m.account.startsWith('org-recovery:')).length
 }
 
 /** Wo liegt das Projekt gerade – in Worten */

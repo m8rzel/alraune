@@ -16,6 +16,8 @@ import {
   isUpgradeError,
   limitLines,
   locationText,
+  shareStatus,
+  otherPeopleCount,
   moveAvailability,
   moveConsequences,
   notOrgAdminText,
@@ -148,6 +150,28 @@ describe('Projekt in Organisation verschieben', () => {
     expect(sameTarget({ orgId: null, teamId: 'x' }, { orgId: null, teamId: null })).toBe(true)
   })
 
+  it('Status oben: geteilt oder nicht, und mit wem', () => {
+    expect(shareStatus('org', { orgName: 'DYNO', audience: 4 })).toEqual({ shared: true, title: 'Geteilt mit Organisation „DYNO“', detail: '3 weitere Personen sehen das ganze Projekt mit allen Threads.' })
+    expect(shareStatus('org', { orgName: 'DYNO', teamName: 'Design', audience: 2 }).title).toBe('Geteilt mit Team „Design“ in Organisation „DYNO“')
+    expect(shareStatus('org', { orgName: 'DYNO', audience: 2 }).detail).toMatch(/^Eine weitere Person sieht/)
+    // Nur du in Organisation oder Team (oder leeres Team): nicht als geteilt melden
+    expect(shareStatus('org', { orgName: 'DYNO', audience: 1 }).shared).toBe(false)
+    expect(shareStatus('org', { orgName: 'DYNO', teamName: 'Leer', audience: 0 }).title).toBe('Noch mit niemandem geteilt')
+    expect(shareStatus('org', {})).toMatchObject({ shared: true, title: 'Geteilt mit einer Organisation' })
+    expect(shareStatus('shared', { others: 2 }).title).toBe('Geteilt mit 2 Personen')
+    expect(shareStatus('shared', { others: 0 }).shared).toBe(false)
+    expect(shareStatus('private').title).toBe('Nicht geteilt')
+    expect(shareStatus('local').detail).toBe('Das Projekt liegt nur auf diesem Gerät.')
+  })
+
+  it('zählt nur andere Menschen, nicht dich und nicht den Notfall-Zugang', () => {
+    const team = [{ account: 'me' }, { account: 'org-recovery:o1' }]
+    expect(otherPeopleCount(team, 'me')).toBe(0)
+    expect(shareStatus('org', { teamName: 'T', audience: otherPeopleCount(team, 'me') + 1 }).shared).toBe(false)
+    // Du selbst nicht im Team: die andere Person zählt trotzdem
+    expect(otherPeopleCount([{ account: 'b' }], 'me')).toBe(1)
+  })
+
   it('Ort in Worten', () => {
     expect(locationText('private')).toBe('Privat – nur deine Geräte')
     expect(locationText('shared')).toBe('Mit einzelnen Personen geteilt')
@@ -201,9 +225,9 @@ describe('Teilen: Dateien und Thread-Kopie', () => {
   it('Hinweis nur, wenn Dateien auf dem Rechner bleiben', () => {
     expect(localFilesText(undefined)).toBeNull()
     expect(localFilesText({ attachments: 0, resultFiles: 0 })).toBeNull()
-    expect(localFilesText({ attachments: 1, resultFiles: 0 })).toMatch(/^Eine Datei auf deinem Rechner wird nicht mitgeteilt – nur der Text/)
-    expect(localFilesText({ attachments: 2, resultFiles: 3 })).toMatch(/^5 Dateien auf deinem Rechner werden nicht mitgeteilt/)
-    expect(localFilesText({ attachments: 1, resultFiles: 0 }, 'link')).toBe('Eine Datei auf deinem Rechner wird nicht mitgeteilt – nur der Text.')
+    expect(localFilesText({ attachments: 1, resultFiles: 0 })).toMatch(/^Eine Datei auf deinem Rechner bleibt hier, mitgeteilt wird nur der Text/)
+    expect(localFilesText({ attachments: 2, resultFiles: 3 })).toMatch(/^5 Dateien auf deinem Rechner bleiben hier/)
+    expect(localFilesText({ attachments: 1, resultFiles: 0 }, 'link')).toBe('Eine Datei auf deinem Rechner bleibt hier, mitgeteilt wird nur der Text.')
   })
   it('Link zeigt ganzes Projekt oder nur einen Thread', () => {
     expect(linkScopeText({ threadId: null })).toBe('Ganzes Projekt')

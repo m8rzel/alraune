@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { Copy, Link2, LogOut, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
-import type { ProjectShare, ShareLink, ShareMember, ShareRole } from '@shared/api/share'
+import type { OrgDetail, ProjectShare, ShareLink, ShareMember, ShareRole } from '@shared/api/share'
 import { useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { useStore } from '../../lib/store'
@@ -60,6 +60,8 @@ export function ShareDialog({ projectId, threadId, onClose }: { projectId: strin
 function ShareBody({ projectId, threadId, onClose }: { projectId: string; threadId: string | null; onClose: () => void }) {
   const share = useApi('share.get', [projectId], onShareEvent)
   const d = share.data ?? null
+  // Organisation einmal laden: Stand oben und Mitgliederliste brauchen dieselbe
+  const org = useApi('org.get', d?.scope === 'org' && d.orgId ? [d.orgId] : null, onShareEvent)
   // Die Aufrufe liefern den neuen Stand mit; neu geladen wird trotzdem, damit nichts Veraltetes stehen bleibt
   const update = () => share.reload()
   if (share.error && !d) return <span className="text-[13.5px] text-text2">{share.error}</span>
@@ -68,9 +70,9 @@ function ShareBody({ projectId, threadId, onClose }: { projectId: string; thread
   const links = canCreateLinks(d.myRole)
   return (
     <>
-      <ScopeNote projectId={projectId} fromThread={!!threadId} />
+      <ScopeNote share={d} org={org.data ?? null} fromThread={!!threadId} />
       {manage && <AddPerson projectId={projectId} onShared={update} />}
-      <Members share={d} onChange={update} onLeft={onClose} />
+      <Members share={d} org={org.data ?? null} onChange={update} onLeft={onClose} />
       <MoveProject share={d} onMoved={() => share.reload()} />
       {links && <Links share={d} onChange={() => share.reload()} />}
       {links && threadId && <ThreadCopy projectId={projectId} threadId={threadId} onCreated={() => share.reload()} />}
@@ -197,19 +199,18 @@ function AddPerson({ projectId, onShared }: { projectId: string; onShared: (s: P
 
 // ---------------------------------------------------------------- Mitglieder
 
-function Members({ share, onChange, onLeft }: { share: ProjectShare; onChange: (s: ProjectShare | undefined) => void; onLeft: () => void }) {
+function Members({ share, org, onChange, onLeft }: { share: ProjectShare; org: OrgDetail | null; onChange: (s: ProjectShare | undefined) => void; onLeft: () => void }) {
   const call = useShareAct()
   const s = useStore()
   const me = share.members.find((m) => m.self)
   // Projekt einer Organisation: deren Mitglieder kommen über die Organisation und werden dort verwaltet, nicht hier
-  const org = useApi('org.get', share.scope === 'org' && share.orgId ? [share.orgId] : null, onShareEvent)
-  const viaOrg = new Set(share.scope === 'org' ? (org.data?.members ?? []).map((m) => m.account) : [])
+  const viaOrg = new Set(share.scope === 'org' ? (org?.members ?? []).map((m) => m.account) : [])
   return (
     <div className="flex flex-col gap-2">
       <SectionTitle>Personen mit Zugriff</SectionTitle>
       {share.scope === 'org' && (
         <span className="text-[12.5px] leading-relaxed text-muted">
-          Mitglieder der Organisation{org.data ? ` „${org.data.name}“` : ''} haben Zugriff, solange sie dort Mitglied sind. Hinzufügen und entfernen unter{' '}
+          Mitglieder der Organisation{org ? ` „${org.name}“` : ''} haben Zugriff, solange sie dort Mitglied sind. Hinzufügen und entfernen unter{' '}
           <button className="text-text2 underline decoration-line3 underline-offset-2 hover:text-ink" onClick={() => s.openSettings('org')}>
             Einstellungen → Organisation
           </button>
