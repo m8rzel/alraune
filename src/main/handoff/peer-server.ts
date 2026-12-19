@@ -20,6 +20,7 @@ import { checkFreeSpace, clearBlobDir, computeMissing, importBundle, planImport,
 import { formatBytes, sha256File } from './files'
 import { CHUNK_SIZE, HANDOFF_PROTOCOL, type BundleData, type ImportPlan, type ManifestEntry, type PeerIdentity, type PeerVerifier, type TargetRoots } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
+import type { RemoteBridge } from './remote'
 
 export interface PeerServerOptions {
   /** Eigene Tailscale-IPv4 (Tests: 127.0.0.1). */
@@ -37,6 +38,8 @@ export interface PeerServerOptions {
   /** threadIds nur bei Chats ohne Projekt: genau diese zurückschicken. */
   onReturnRequested?: (projectId: string, from: PeerIdentity, threadIds?: string[]) => Promise<void> | void
   onProgress?: (projectId: string, phase: 'transferring' | 'importing' | 'resuming' | 'done' | 'failed', percent: number, detail?: string) => void
+  /** Fernsteuerung für die iPhone-App unter /leitstand/remote/… (remote.ts). Ohne: 404. */
+  remote?: RemoteBridge
 }
 
 export interface PeerServer {
@@ -65,6 +68,8 @@ class HttpError extends Error {
 }
 
 const JSON_LIMIT = 512 * 1024 * 1024
+/** Aufrufe der iPhone-App sind klein (Texte, IDs). */
+const REMOTE_JSON_LIMIT = 256 * 1024
 const SHA_RE = /^[0-9a-f]{64}$/
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/
 
@@ -95,6 +100,12 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
     const m = req.method ?? 'GET'
 
     if (m === 'GET' && p === '/leitstand/hello') return send(res, 200, { app: 'leitstand', version: HANDOFF_PROTOCOL, protocol: HANDOFF_PROTOCOL, deviceName: opts.deviceName })
+
+    if (p.startsWith('/leitstand/remote/')) {
+      if (!opts.remote) throw new HttpError(404, 'Fernsteuerung ist auf diesem Gerät aus')
+      const r = await opts.remote.handle(m, p, url.searchParams, () => readJson(req, REMOTE_JSON_LIMIT), who)
+      return send(res, r.status, r.body)
+    }
 
     if (m === 'GET' && p === '/leitstand/handoff/lock') {
       const id = url.searchParams.get('projectId') ?? ''
@@ -343,8 +354,8 @@ function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   })
 }
 
-async function readJson(req: IncomingMessage): Promise<unknown> {
-  const b = await readBody(req, JSON_LIMIT)
+async function readJson(req: IncomingMessage, limit = JSON_LIMIT): Promise<unknown> {
+  const b = await readBody(req, limit)
   try {
     return JSON.parse(b.toString('utf8'))
   } catch {

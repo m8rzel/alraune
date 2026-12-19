@@ -1,13 +1,16 @@
 // Gerätewechsel-Dienst (Vertrag: startHandoff, getHandoffStatus). Verdrahtet den testbaren Ablauf
 // (runner.ts) mit globalem Kontext, Thread-Manager, Tailscale und Oberfläche.
-import { homedir } from 'node:os'
+import { cpus, freemem, homedir, loadavg, totalmem } from 'node:os'
+import { app } from 'electron'
 import type { HandoffStatus } from '@shared/ipc'
 import { INBOX_PROJECT_ID, type Device } from '@shared/types'
-import { emitUi } from '../bus'
+import { addUiSink, emitUi } from '../bus'
+import { localHandler } from '../ipc/handle'
 import { getCtx } from '../context'
 import { discardWarmRuns, resumeThread, runningThreadIds, stopThread } from '../threads/manager'
 import { recheckHarnesses } from '../harness/registry'
 import { startPeerServer, type PeerServer } from './peer-server'
+import { createRemoteBridge, type RemoteBridge, type RemoteStatus } from './remote'
 import { resumeAfterHandoff } from './resume'
 import { performHandoff } from './runner'
 import { readStatus, refreshDevices, tailscaleVerifier } from './tailscale'
@@ -20,6 +23,7 @@ const statuses = new Map<string, HandoffStatus>()
 const RETURN_START_TIMEOUT_MS = 120_000
 const active = new Set<string>()
 let server: PeerServer | null = null
+let remote: RemoteBridge | null = null
 let devicesHint: string | null = null
 let timer: NodeJS.Timeout | null = null
 
@@ -153,13 +157,44 @@ export function getDevicesHint(): string | null {
   return devicesHint
 }
 
+const GB = 1024 ** 3
+const ACTIVE: ReadonlySet<string> = new Set(['queued', 'running', 'needs_you', 'review'])
+
+/** Zustand dieses Macs für die Geräte-Ansicht der iPhone-App. */
+function remoteStatus(): RemoteStatus {
+  const { repo, deviceName } = getCtx()
+  const activeThreads = repo
+    .listProjects()
+    .flatMap((p) => repo.listThreads(p.id))
+    .filter((t) => ACTIVE.has(t.status))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const cores = cpus().length || 1
+  return {
+    deviceName,
+    appVersion: app.getVersion(),
+    platform: process.platform,
+    cpuPercent: Math.min(100, Math.round((loadavg()[0] / cores) * 100)),
+    memUsedGb: Math.round(((totalmem() - freemem()) / GB) * 10) / 10,
+    memTotalGb: Math.round((totalmem() / GB) * 10) / 10,
+    runningThreads: activeThreads.filter((t) => t.status === 'running').length,
+    activeThreads
+  }
+}
+
 /** Beim App-Start: Peer-Server auf der eigenen Tailscale-IPv4 und Geräteliste alle 60 s. */
 export async function startHandoffServices(): Promise<void> {
   const { repo, dataDir, deviceName } = getCtx()
   try {
     const st = await readStatus()
     if (st.backendState === 'Running' && st.self?.ipv4 && st.selfLogin) {
+      remote = createRemoteBridge({
+        handler: localHandler,
+        subscribe: addUiSink,
+        status: remoteStatus,
+        audit: (channel, who) => repo.addEvent('remote.call', { channel, node: who.nodeName ?? who.nodeId ?? null })
+      })
       server = await startPeerServer({
+        remote,
         host: st.self.ipv4,
         port: peerPort(),
         repo,
@@ -223,4 +258,6 @@ export async function stopHandoffServices(): Promise<void> {
   timer = null
   await server?.close()
   server = null
+  remote?.close()
+  remote = null
 }
