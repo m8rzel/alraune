@@ -2,15 +2,21 @@
 // Ohne React, damit testbar: Reihenfolge der Navigation, Titel, Zuordnung eines Sprungziels zum Bereich.
 
 export const SETTINGS_SECTIONS = [
-  { id: 'general', label: 'Allgemein' },
-  { id: 'permissions', label: 'Rechte' },
-  { id: 'account', label: 'Konto' },
-  { id: 'sync', label: 'Speicherort & Schlüssel' },
-  { id: 'billing', label: 'Abo' },
-  { id: 'org', label: 'Organisation' },
-  { id: 'usage', label: 'Nutzung' },
-  { id: 'shortcuts', label: 'Tastaturkürzel' },
-  { id: 'data', label: 'Daten' }
+  { id: 'general', label: 'Allgemein', group: 'Du' },
+  { id: 'account', label: 'Konto', group: 'Du' },
+  { id: 'billing', label: 'Abo', group: 'Du' },
+  { id: 'org', label: 'Organisation', group: 'Du' },
+  { id: 'usage', label: 'Nutzung', group: 'Du' },
+  { id: 'harness', label: 'Harnesses', group: 'Agenten' },
+  { id: 'routing', label: 'Routing', group: 'Agenten' },
+  { id: 'permissions', label: 'Rechte', group: 'Agenten' },
+  { id: 'connectors', label: 'Connectors', group: 'Erweiterungen' },
+  { id: 'skills', label: 'Skills', group: 'Erweiterungen' },
+  { id: 'plugins', label: 'Plugins', group: 'Erweiterungen' },
+  { id: 'devices', label: 'Geräte', group: 'Diese App' },
+  { id: 'sync', label: 'Speicherort & Schlüssel', group: 'Diese App' },
+  { id: 'data', label: 'Daten', group: 'Diese App' },
+  { id: 'shortcuts', label: 'Tastaturkürzel', group: 'Diese App' }
 ] as const
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]['id']

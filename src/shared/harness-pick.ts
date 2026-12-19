@@ -30,7 +30,7 @@ export interface HarnessPickability {
 export function harnessPickability(id: HarnessId, info: HarnessInfo | undefined | null, opts: { limited?: boolean; locationNote?: string | null } = {}): HarnessPickability {
   const label = HARNESS_LABELS[id]
   if (info?.status === 'not_installed')
-    return { pickable: false, reason: `${label} ist nicht installiert`, hint: 'Unter „Harnesses & Abos“ siehst du, wie du sie installierst.', warning: null }
+    return { pickable: false, reason: `${label} ist nicht installiert`, hint: 'Unter Einstellungen → Harnesses siehst du, wie du sie installierst.', warning: null }
   if (info?.status === 'not_logged_in')
     return {
       pickable: false,

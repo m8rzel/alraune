@@ -561,9 +561,9 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
             })
           ),
           { kind: 'separator' },
-          { label: 'Plugins verwalten …', onSelect: () => store.go('plugins') }
+          { label: 'Plugins verwalten …', onSelect: () => store.openSettings('plugins') }
         ]
-      : [{ label: 'Plugins hinzufügen …', description: 'Aus Claude Code übernehmen oder aus einem Marktplatz installieren', onSelect: () => store.go('plugins') }]
+      : [{ label: 'Plugins hinzufügen …', description: 'Aus Claude Code übernehmen oder aus einem Marktplatz installieren', onSelect: () => store.openSettings('plugins') }]
     const active = list.filter((p) => p.on && !p.unavailable).length
     return [{ label: 'Plugins', icon: <Puzzle size={15} />, hint: list.length ? `${active}/${list.length}` : undefined, submenu: sub }]
   }
@@ -588,9 +588,9 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
             })
           ),
           { kind: 'separator' },
-          { label: 'Skills verwalten …', onSelect: () => store.go('skills') }
+          { label: 'Skills verwalten …', onSelect: () => store.openSettings('skills') }
         ]
-      : [{ label: 'Skills hinzufügen …', description: 'Aus Claude Code, Codex & Co. übernehmen oder selbst anlegen', onSelect: () => store.go('skills') }]
+      : [{ label: 'Skills hinzufügen …', description: 'Aus Claude Code, Codex & Co. übernehmen oder selbst anlegen', onSelect: () => store.openSettings('skills') }]
     const active = list.filter((s) => s.on && !s.unavailable).length
     return [{ label: 'Skills', icon: <BookOpen size={15} />, hint: list.length ? `${active}/${list.length}` : undefined, submenu: sub }]
   }
@@ -616,9 +616,9 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
             })
           ),
           { kind: 'separator' },
-          { label: 'Connectors verwalten …', onSelect: () => store.go('connectors') }
+          { label: 'Connectors verwalten …', onSelect: () => store.openSettings('connectors') }
         ]
-      : [{ label: 'Connectors hinzufügen …', description: 'Katalog, eigene Server, aus CLIs übernehmen', onSelect: () => store.go('connectors') }]
+      : [{ label: 'Connectors hinzufügen …', description: 'Katalog, eigene Server, aus CLIs übernehmen', onSelect: () => store.openSettings('connectors') }]
     const active = list.filter((c) => c.on && !c.unavailable).length
     return [{ label: 'Connectors', icon: <Plug size={15} />, hint: list.length ? `${active}/${list.length}` : undefined, submenu: sub }]
   }

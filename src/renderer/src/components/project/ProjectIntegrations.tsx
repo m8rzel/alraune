@@ -86,7 +86,7 @@ export function ProjectConnectors({ projectId, onManage, hideManage, onChanged }
     onManage ??
     (() => {
       s.setDialog(null)
-      s.go('connectors')
+      s.openSettings('connectors')
     })
   if (list.loading && !list.data)
     return (

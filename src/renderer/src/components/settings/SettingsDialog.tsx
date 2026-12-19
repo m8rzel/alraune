@@ -1,9 +1,10 @@
 // Einstellungen als Dialog wie claude.ai und die Projekteinstellungen: links Bereiche, rechts Inhalt mit Kopf und
 // Schließen. Darstellung (System/Hell/Dunkel), Koordinator, Rechte, Konto, Speicherort & Schlüssel, Abo, Organisation,
-// Nutzung (Kontingente), Tastaturkürzel, Daten (Datenordner, archivierte Projekte). Öffnen mit ⌘, bzw. „Einstellungen…“
+// Nutzung (Kontingente), Harnesses, Routing, Connectors, Skills, Plugins, Geräte, Tastaturkürzel, Daten (Datenordner,
+// archivierte Projekte). Harnesses bis Geräte waren früher eigene Seiten in der Seitenleiste. Öffnen mit ⌘, bzw. „Einstellungen…“
 // im App-Menü oder per Sprung mit Bereich (store.openSettings); Bereichsliste in lib/settingsSections.ts.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArchiveRestore, Building2, CreditCard, FolderOpen, Gauge, Keyboard, KeyRound, Database, Monitor, Moon, Settings2, ShieldCheck, Sun, User, X } from 'lucide-react'
+import { ArchiveRestore, BookOpen, Building2, CreditCard, FolderOpen, Gauge, Keyboard, KeyRound, Database, Laptop, Monitor, Moon, Plug, Puzzle, Server, Signpost, Settings2, ShieldCheck, Sun, User, X } from 'lucide-react'
 import type { ThemeSource } from '@shared/api/ui'
 import { ShortcutList } from '../ShortcutList'
 import { HarnessModelEffortFields, type HarnessModelEffortValue } from '../HarnessModelEffortFields'
@@ -12,6 +13,11 @@ import { QuotaPanel } from '../phase2/QuotaPanel'
 import { SyncSettings } from '../sync/SyncSettings'
 import { BillingSettings } from '../share/BillingSettings'
 import { OrgSettings } from '../share/OrgSettings'
+import { ConnectorsView } from '../../views/ConnectorsView'
+import { HarnessView, RoutingView } from '../../views/HarnessView'
+import { PluginsView } from '../../views/PluginsView'
+import { SkillsView } from '../../views/SkillsView'
+import { DevicesSettings } from './DevicesSettings'
 import { Button, IconButton, Modal, ProjectIcon } from '../ui'
 import { act, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
@@ -28,6 +34,12 @@ const ICONS: Record<SettingsSection, ReactNode> = {
   billing: <CreditCard size={16} />,
   org: <Building2 size={16} />,
   usage: <Gauge size={16} />,
+  harness: <Server size={16} />,
+  routing: <Signpost size={16} />,
+  connectors: <Plug size={16} />,
+  skills: <BookOpen size={16} />,
+  plugins: <Puzzle size={16} />,
+  devices: <Laptop size={16} />,
   shortcuts: <Keyboard size={16} />,
   data: <Database size={16} />
 }
@@ -136,11 +148,11 @@ function Account() {
       </Row>
       <Row label="Gerät">
         <span className="text-[14px]">{s.info?.deviceName ?? '…'}</span>
-        <Button size="sm" variant="ghost" className="ml-3" onClick={() => s.setDialog({ kind: 'devices' })}>
+        <Button size="sm" variant="ghost" className="ml-3" onClick={() => s.openSettings('devices')}>
           Geräte ansehen
         </Button>
       </Row>
-      <Row label="Abos" hint="Anmeldung je Harness verwaltest du unter Harnesses & Abos.">
+      <Row label="Abos" hint="Anmeldung je Harness verwaltest du unter Harnesses.">
         <div className="flex flex-col gap-1 text-[14px]">
           {(harness.data ?? []).map((h) => (
             <span key={h.id} className="flex gap-2">
@@ -148,8 +160,8 @@ function Account() {
               {h.status === 'connected' ? (h.plan ?? 'angemeldet') : h.status === 'not_installed' ? 'nicht installiert' : h.status === 'not_logged_in' ? 'nicht angemeldet' : 'Fehler'}
             </span>
           ))}
-          <Button size="sm" className="mt-2 self-start" onClick={() => s.go('harness')}>
-            Harnesses & Abos öffnen
+          <Button size="sm" className="mt-2 self-start" onClick={() => s.openSettings('harness')}>
+            Harnesses öffnen
           </Button>
         </div>
       </Row>
@@ -218,8 +230,13 @@ export function SettingsDialog() {
           aria-label="Einstellungsbereiche"
           className="flex w-[212px] flex-none flex-col gap-px overflow-y-auto border-r border-line-soft bg-raised px-2.5 py-3.5 max-[860px]:w-auto max-[860px]:flex-row max-[860px]:items-center max-[860px]:overflow-x-auto max-[860px]:overflow-y-hidden max-[860px]:border-r-0 max-[860px]:border-b max-[860px]:py-2"
         >
-          <div className="truncate px-2.5 pb-2.5 text-[13px] text-muted max-[860px]:hidden">Einstellungen</div>
-          {SETTINGS_SECTIONS.map((x) => (
+          {SETTINGS_SECTIONS.map((x, i) => [
+            // Gruppenkopf wie bei claude.ai: nur in der senkrechten Navigation, in der schmalen Leiste reicht die Reihenfolge
+            (i === 0 || SETTINGS_SECTIONS[i - 1].group !== x.group) && (
+              <div key={'g:' + x.group} className={cx('truncate px-2.5 pb-1 text-[12px] text-faint max-[860px]:hidden', i > 0 && 'pt-3')}>
+                {x.group}
+              </div>
+            ),
             <button
               key={x.id}
               aria-current={sec === x.id ? 'page' : undefined}
@@ -232,7 +249,7 @@ export function SettingsDialog() {
               <span className="text-muted">{ICONS[x.id]}</span>
               {x.label}
             </button>
-          ))}
+          ])}
         </nav>
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="flex flex-none items-center px-6 pt-4 pb-1">
@@ -256,6 +273,12 @@ export function SettingsDialog() {
             {sec === 'usage' && <QuotaPanel />}
             {sec === 'shortcuts' && <ShortcutList />}
             {sec === 'data' && <Data />}
+            {sec === 'harness' && <HarnessView />}
+            {sec === 'routing' && <RoutingView />}
+            {sec === 'connectors' && <ConnectorsView />}
+            {sec === 'skills' && <SkillsView />}
+            {sec === 'plugins' && <PluginsView />}
+            {sec === 'devices' && <DevicesSettings />}
           </div>
         </section>
       </div>

@@ -18,7 +18,9 @@ function clearProjectUnread(id: string): void {
   }
 }
 
-export type View = 'home' | 'project' | 'projects' | 'shared' | 'library' | 'harness' | 'docs' | 'schedule' | 'connectors' | 'skills' | 'plugins'
+export type View = 'home' | 'project' | 'projects' | 'shared' | 'library' | 'docs' | 'schedule'
+// Harnesses, Routing, Connectors, Skills, Plugins und Geräte sind Bereiche der Einstellungen (openSettings), keine Seiten mehr.
+const VIEWS: readonly string[] = ['home', 'project', 'projects', 'shared', 'library', 'docs', 'schedule'] satisfies View[]
 /** Bereiche der Projekteinstellungen (components/project/ProjectSettingsDialog.tsx). */
 export type ProjectSettingsSection = 'general' | 'notifications' | 'memory' | 'routing' | 'environment' | 'tools' | 'usage' | 'advanced'
 export type { SettingsSection } from './settingsSections'
@@ -30,7 +32,6 @@ export type DialogState =
   | { kind: 'renameProject'; projectId: string }
   | { kind: 'deleteProject'; projectId: string }
   | { kind: 'reorderProjects' }
-  | { kind: 'devices' }
   | { kind: 'shortcuts' }
   | { kind: 'about' }
   | { kind: 'feedback'; projectId: string }
@@ -153,7 +154,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!r) return
       const p = r.place
       setHistory(r.history)
-      setView(p.view as View)
+      // Verlauf aus der Zeit vor dem Umzug in die Einstellungen kann noch frühere Seiten enthalten
+      setView(VIEWS.includes(p.view) ? (p.view as View) : 'home')
       if (p.projectId) setProjectId(p.projectId)
       setThreadId(p.threadId)
       if (p.threadId) {

@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import { BadgeCheck, ChevronRight, Download, KeyRound, LayoutGrid, LogOut, Pencil, Plug, Plus, RefreshCw, X } from 'lucide-react'
 import { MAX_CONNECTOR_HEADERS, type ConnectorClientMode, type ConnectorImportCandidate, type ConnectorInput, type ConnectorScope, type ConnectorView as Connector } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
-import { HeaderLead } from '../components/HeaderLead'
 import { selectCls } from '../components/hub/ImportDialog'
 import { CatalogDialog } from '../components/hub/CatalogDialog'
 import { ConnectorTools } from '../components/hub/ConnectorTools'
@@ -541,14 +540,8 @@ export function ConnectorsView() {
   }
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
-      <div className="drag flex h-12 flex-none items-center px-4">
-        <HeaderLead />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
+    <div className="flex flex-col gap-[22px] pt-2">
           <div className="flex items-center gap-3">
-            <h1 className="title-28">Connectors</h1>
             <Button className="ml-auto" onClick={() => setImporting(true)}>
               <Download size={14} /> Aus CLIs übernehmen
             </Button>
@@ -641,8 +634,6 @@ export function ConnectorsView() {
             </section>
           )}
           <SourcesSection kind="connectors" onInstalled={list.reload} />
-        </div>
-      </div>
       {catalog && (
         <CatalogDialog
           onClose={() => setCatalog(false)}
@@ -681,6 +672,6 @@ export function ConnectorsView() {
           }}
         />
       )}
-    </main>
+    </div>
   )
 }

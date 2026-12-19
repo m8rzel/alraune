@@ -396,7 +396,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     },
     { label: 'Branch kopieren', icon: <GitBranch size={14} />, disabled: t.branch ? false : 'Kein eigener Branch', onSelect: () => t.branch && copy(t.branch, 'Branch') },
     { label: 'Thread-ID kopieren', icon: <Copy size={14} />, onSelect: () => copy(t.id, 'Thread-ID') },
-    { label: 'Routing-Regeln ansehen', icon: <Route size={14} />, onSelect: () => s.go('harness') }
+    { label: 'Routing-Regeln ansehen', icon: <Route size={14} />, onSelect: () => s.openSettings('routing') }
   ]
   const moveItems = (): MenuEntry[] => [
     {

@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react'
 import { ChevronDown, Download, Plus, Puzzle, RefreshCw, Search, Store, TriangleAlert, X } from 'lucide-react'
 import { pluginCommandKinds, pluginRunsCommands, type MarketplaceChanges, type MarketplaceCheck, type MarketplaceEntry, type MarketplaceView, type PluginView as Plugin } from '@shared/api/hub'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
-import { HeaderLead } from '../components/HeaderLead'
 import { AddSourceDialog, sourceCounts } from '../components/hub/SourcesSection'
 import { HarnessLogo } from '../components/HarnessLogo'
 import { MenuButton } from '../components/Menu'
@@ -354,14 +353,8 @@ export function PluginsView() {
   }
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
-      <div className="drag flex h-12 flex-none items-center px-4">
-        <HeaderLead />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
+    <div className="flex flex-col gap-[22px] pt-2">
           <div className="flex items-center gap-3">
-            <h1 className="title-28">Plugins</h1>
             <Button className="ml-auto" onClick={() => setImporting(true)}>
               <Download size={14} /> Aus Claude Code übernehmen
             </Button>
@@ -494,8 +487,6 @@ export function PluginsView() {
               ))}
             </div>
           )}
-        </div>
-      </div>
       {importing && (
         <ImportClaudeDialog
           onClose={() => setImporting(false)}
@@ -517,6 +508,6 @@ export function PluginsView() {
           }}
         />
       )}
-    </main>
+    </div>
   )
 }

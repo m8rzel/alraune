@@ -1,4 +1,4 @@
-// „Verbinden ⌄“ auf Harnesses & Abos: je Harness Login im eigenen Terminal, Pfad zur CLI wählen, Erkennung neu prüfen.
+// „Verbinden ⌄“ unter Einstellungen → Harnesses: je Harness Login im eigenen Terminal, Pfad zur CLI wählen, Erkennung neu prüfen.
 // Leitstand meldet nie selbst an und speichert keine Tokens – es öffnet nur Terminal.app und legt den Befehl bereit.
 import { useState } from 'react'
 import { ChevronDown, FolderSearch, KeyRound, RefreshCw, RotateCcw, TerminalSquare } from 'lucide-react'

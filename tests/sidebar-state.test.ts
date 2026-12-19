@@ -32,7 +32,7 @@ describe('Seitenleiste', () => {
     // Sonst verschluckt der Ziehbereich (app-region: drag) einer Kopfzeile Hover und Klick am Umschalter – nur mit echter Maus sichtbar
     const app = readFileSync(join(__dirname, '../src/renderer/src/App.tsx'), 'utf8')
     const shell = app.slice(app.indexOf('function Shell'))
-    const lastView = shell.lastIndexOf("s.view === 'plugins'")
+    const lastView = shell.lastIndexOf("s.view === 'schedule'")
     expect(lastView).toBeGreaterThan(0)
     for (const el of ['<TitleBar', '<PeekEdge', '<Sidebar overlay']) expect(shell.indexOf(el)).toBeGreaterThan(lastView)
     // Ortstitel unter der Überlagerung, Umschalter und Pfeile darüber

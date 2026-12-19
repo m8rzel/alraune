@@ -15,7 +15,7 @@ in Docker oder per SSH auf einem anderen Rechner.
   `curl -fsSL https://x.ai/cli/install.sh | bash`, dann `grok login`; ohne Alraune-Werkzeuge und Connectors, siehe docs/ARCHITEKTUR.md).
   Alraune meldet nie selbst an; die Anmeldung bleibt bei der jeweiligen CLI („Verbinden“ → „Im Terminal anmelden …“ öffnet nur deren
   Login-Befehl im Terminal). Liegt eine CLI nicht im üblichen Pfad, lässt sie sich unter
-  auf der Seite Harnesses & Abos über „Verbinden“ → „Pfad zur CLI wählen“ verbinden.
+  Einstellungen → Harnesses über „Verbinden“ → „Pfad zur CLI wählen“ verbinden.
 - Optional: `gh` für Pull Requests, Docker für Container-Orte, Tailscale für den Gerätewechsel.
 
 ## Starten

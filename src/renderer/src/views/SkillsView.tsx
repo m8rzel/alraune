@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react'
 import { BookOpen, ChevronDown, Download, Pencil, Plus, X } from 'lucide-react'
 import { SKILL_NAME_RE as NAME_RE, type SkillView as Skill } from '@shared/api/hub'
 import { HARNESS_IDS, HARNESS_LABELS } from '@shared/types'
-import { HeaderLead } from '../components/HeaderLead'
 import { HarnessLogo } from '../components/HarnessLogo'
 import { MenuButton } from '../components/Menu'
 import { Button, Empty, Field, IconButton, inputCls, Modal, Spinner, Switch, textareaCls } from '../components/ui'
@@ -156,14 +155,8 @@ export function SkillsView() {
   }
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
-      <div className="drag flex h-12 flex-none items-center px-4">
-        <HeaderLead />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[880px] flex-col gap-[22px] px-8 pt-2 pb-10">
+    <div className="flex flex-col gap-[22px] pt-2">
           <div className="flex items-center gap-3">
-            <h1 className="title-28">Skills</h1>
             <Button className="ml-auto" onClick={() => setImporting(true)}>
               <Download size={14} /> Aus CLIs übernehmen
             </Button>
@@ -234,8 +227,6 @@ export function SkillsView() {
             })}
           </div>
           <SourcesSection kind="skills" onInstalled={list.reload} />
-        </div>
-      </div>
       {importing && (
         <ImportSkillsDialog
           onClose={() => setImporting(false)}
@@ -257,6 +248,6 @@ export function SkillsView() {
           }}
         />
       )}
-    </main>
+    </div>
   )
 }

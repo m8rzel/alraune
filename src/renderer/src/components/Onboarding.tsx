@@ -182,7 +182,7 @@ function Harnesses({ onNext, onBack }: { onNext: () => void; onBack: () => void 
         })}
       </div>
       <span className="text-xs text-muted">
-        {rows.length ? `${ready} von ${rows.length} bereit.` : ''} Fehlende Harnesses kannst du später unter „Harnesses &amp; Abos“ verbinden.
+        {rows.length ? `${ready} von ${rows.length} bereit.` : ''} Fehlende Harnesses kannst du später unter Einstellungen → Harnesses verbinden.
       </span>
       <div className="flex gap-2 pt-1">
         <Button variant="ghost" onClick={onBack}>

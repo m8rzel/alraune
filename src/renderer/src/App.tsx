@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ProjectSettingsDialog } from './components/project/ProjectSettingsDialog'
-import { AboutDialog, DeleteProjectDialog, DevicesDialog, FeedbackDialog, RenameProjectDialog, ReorderProjectsDialog, ShortcutsDialog } from './components/appDialogs'
+import { AboutDialog, DeleteProjectDialog, FeedbackDialog, RenameProjectDialog, ReorderProjectsDialog, ShortcutsDialog } from './components/appDialogs'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { CommandPalette } from './components/CommandPalette'
 import { HandoffDialog, HandoffNotices, NewProjectDialog, NewThreadDialog } from './components/dialogs'
@@ -15,11 +15,7 @@ import { invoke, onUiEvent } from './lib/api'
 import { closeContent, contentVisible, getContent } from './lib/contentTabs'
 import { setIncomingLink } from './lib/incoming-link'
 import { StoreProvider, useStore } from './lib/store'
-import { ConnectorsView } from './views/ConnectorsView'
-import { SkillsView } from './views/SkillsView'
-import { PluginsView } from './views/PluginsView'
 import { DocsView } from './views/DocsView'
-import { HarnessView } from './views/HarnessView'
 import { HomeView } from './views/HomeView'
 import { LibraryView } from './views/LibraryView'
 import { ProjectView } from './views/project/ProjectView'
@@ -164,8 +160,6 @@ function Dialogs() {
       return <DeleteProjectDialog projectId={d.projectId} onClose={close} />
     case 'reorderProjects':
       return <ReorderProjectsDialog onClose={close} />
-    case 'devices':
-      return <DevicesDialog onClose={close} />
     case 'shortcuts':
       return <ShortcutsDialog onClose={close} />
     case 'about':
@@ -218,12 +212,8 @@ function Shell() {
         {s.view === 'projects' && <ProjectsView />}
         {s.view === 'shared' && <SharedView />}
         {s.view === 'library' && <LibraryView />}
-        {s.view === 'harness' && <HarnessView />}
         {s.view === 'docs' && <DocsView />}
         {s.view === 'schedule' && <ScheduleView />}
-        {s.view === 'connectors' && <ConnectorsView />}
-        {s.view === 'skills' && <SkillsView />}
-        {s.view === 'plugins' && <PluginsView />}
       </ErrorBoundary>
       {/* Fest positionierte Leisten NACH den Ansichten: Chromium sammelt die Ziehbereiche (app-region) in DOM-Reihenfolge,
           spätere gewinnen. Stünden sie davor, verschluckte der Ziehbereich der Kopfzeile darunter Hover und Klick am

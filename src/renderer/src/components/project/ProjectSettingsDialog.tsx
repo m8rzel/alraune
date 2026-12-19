@@ -212,7 +212,7 @@ function Routing({ p }: { p: Project }) {
         </div>
       </Item>
       {global.length > 0 && (
-        <Item label="Gelten auch hier" hint="Allgemeine Regeln aus „Harnesses & Abos“." stacked>
+        <Item label="Gelten auch hier" hint="Allgemeine Regeln aus Einstellungen → Routing." stacked>
           <div className="flex flex-col overflow-hidden rounded-xl border border-line">{global.map(row)}</div>
         </Item>
       )}

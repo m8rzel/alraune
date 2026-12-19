@@ -18,12 +18,9 @@ import {
   Plug,
   Plus,
   Search,
-  Server,
   Settings,
   Shapes,
   SquareStack,
-  BookOpen,
-  Puzzle,
   Users,
   WifiOff
 } from 'lucide-react'
@@ -259,12 +256,12 @@ function AccountRow() {
   const btn = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const name = account.data?.fullName ?? account.data?.userName ?? s.info?.deviceName ?? 'Du'
-  // Nichts angemeldet: Hinweis statt „0 Abos“, Klick führt zu Harnesses & Abos (dort „Verbinden“)
+  // Nichts angemeldet: Hinweis statt „0 Abos“, Klick führt zu Einstellungen → Harnesses (dort „Verbinden“)
   const none = !!harness.data && connected.length === 0
   const plan = none ? 'Kein Abo verbunden – verbinden' : connected.length === 1 ? (connected[0].plan ?? connected[0].label) : `${connected.length} Abos`
   const items: MenuEntry[] = [
     { kind: 'label', label: account.data ? `${name} · ${s.info?.deviceName ?? ''}` : name },
-    ...(none ? [{ label: 'Abos verbinden', description: 'Claude, Codex, Gemini … anmelden', icon: <Plug size={15} />, onSelect: () => s.go('harness') } as MenuEntry] : []),
+    ...(none ? [{ label: 'Abos verbinden', description: 'Claude, Codex, Gemini … anmelden', icon: <Plug size={15} />, onSelect: () => s.openSettings('harness') } as MenuEntry] : []),
     { label: 'Einstellungen', icon: <Settings size={15} />, shortcut: keysOf('settings'), onSelect: () => s.openSettings('general') },
     { label: 'Nutzung', description: 'Abos und Füllstände', icon: <Gauge size={15} />, onSelect: () => s.openSettings('usage') },
     {
@@ -281,7 +278,7 @@ function AccountRow() {
       ]
     },
     { kind: 'separator' },
-    { label: 'Geräte', icon: <Monitor size={15} />, onSelect: () => s.setDialog({ kind: 'devices' }) }
+    { label: 'Geräte', icon: <Monitor size={15} />, onSelect: () => s.openSettings('devices') }
   ]
   const close = () => setOpen(false)
   return (
@@ -301,7 +298,7 @@ function AccountRow() {
         </span>
         <ChevronDown size={14} className="flex-none text-muted" />
       </button>
-      <button aria-label="Geräte" title="Geräte" className="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink" onClick={() => s.setDialog({ kind: 'devices' })}>
+      <button aria-label="Geräte" title="Geräte" className="flex h-8 w-8 flex-none items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-ink" onClick={() => s.openSettings('devices')}>
         <Monitor size={16} strokeWidth={1.8} />
       </button>
       {open && btn.current && <Menu items={withClose(items, close)} anchor={{ rect: btn.current.getBoundingClientRect() }} onClose={close} placement="top-start" width={260} label="Kontomenü" />}
@@ -334,8 +331,8 @@ function SubscriptionsToday() {
   return (
     <div className="flex-none px-3 pt-2 pb-1">
       <button
-        onClick={() => s.go('harness')}
-        aria-label="Abos heute – Harnesses & Abos öffnen"
+        onClick={() => s.openSettings('usage')}
+        aria-label="Abos heute – Nutzung öffnen"
         data-testid="subscriptions-today"
         className="flex w-full flex-col gap-1.5 rounded-[10px] border border-line bg-surface px-2.5 py-2 text-left hover:bg-hover"
       >
@@ -437,10 +434,6 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
             </span>
           }
         />
-        <NavItem icon={<Server size={16} strokeWidth={1.8} />} label="Harnesses & Abos" active={s.view === 'harness'} onClick={() => s.go('harness')} />
-        <NavItem icon={<Plug size={16} strokeWidth={1.8} />} label="Connectors" active={s.view === 'connectors'} onClick={() => s.go('connectors')} />
-        <NavItem icon={<BookOpen size={16} strokeWidth={1.8} />} label="Skills" active={s.view === 'skills'} onClick={() => s.go('skills')} />
-        <NavItem icon={<Puzzle size={16} strokeWidth={1.8} />} label="Plugins" active={s.view === 'plugins'} onClick={() => s.go('plugins')} />
       </div>
 
       <InterruptedNotice />
