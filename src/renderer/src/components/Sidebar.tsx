@@ -48,6 +48,7 @@ import { docIdOf, noteOpened, useOpened, usePins } from './library/prefs'
 import { createTileEntries, TypeIcon } from './library/types'
 import { useStableOrder } from '../lib/stableOrder'
 import { PRODUCT_NAME } from '@shared/brand'
+import { onShareEvent, useSyncReady } from './share/shareApi'
 
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left text-[14px] text-ink transition-colors hover:bg-hover'
 const rowActive = 'bg-active hover:bg-active'
@@ -62,6 +63,20 @@ function NavItem({ icon, label, active, onClick, kbd, extra }: { icon: ReactNode
       {kbd && !extra && <span className="ml-auto text-[11px] text-faint opacity-0 transition-opacity group-hover:opacity-100">{kbd}</span>}
       {extra}
     </div>
+  )
+}
+
+/** Zahl neben „Mit mir geteilt“: geteilte Projekte plus Organisationen, die noch auf den Schlüssel warten */
+function SharedCount() {
+  const sync = useSyncReady()
+  const list = useApi('share.withMe', sync.ready ? [] : null, onShareEvent)
+  const waiting = useApi('share.waiting', sync.ready ? [] : null, onShareEvent)
+  const n = sync.ready ? (list.data?.length ?? 0) + (waiting.data?.length ?? 0) : 0
+  if (!n) return null
+  return (
+    <span className="ml-auto text-[12px] text-muted tabular-nums" aria-label={`${n} mit dir geteilt`}>
+      {n > 99 ? '99+' : n}
+    </span>
   )
 }
 
@@ -399,7 +414,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         <NavItem icon={<Search size={16} strokeWidth={1.8} />} label="Suchen" onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
         <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label="Projekte" active={s.view === 'projects'} onClick={() => s.go('projects')} />
         {/* immer da: „Aus Link übernehmen“ geht auch ohne Konto; die Liste selbst erst mit Speicherort und Schlüssel */}
-        <NavItem icon={<Users size={16} strokeWidth={1.8} />} label="Mit mir geteilt" active={s.view === 'shared'} onClick={() => s.go('shared')} />
+        <NavItem icon={<Users size={16} strokeWidth={1.8} />} label="Mit mir geteilt" active={s.view === 'shared'} onClick={() => s.go('shared')} extra={<SharedCount />} />
         <NavItem
           icon={<Library size={16} strokeWidth={1.8} />}
           label="Deine Bibliothek"

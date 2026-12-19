@@ -5,7 +5,7 @@ import { Box, ChevronLeft, ChevronRight, ExternalLink, File, FileArchive, FileAu
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ResultFileEntry, ResultFileInfo } from '@shared/api/files'
 import { displayPath, formatSize, isOpenable, type ResultFile, type ResultFileKind } from '@shared/result-files'
-import { invoke, onUiEvent, useApi } from '../lib/api'
+import { friendlyError, invoke, onUiEvent, useApi } from '../lib/api'
 import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Select } from './controls'
@@ -295,12 +295,12 @@ export function ChatFilesDialog({ threadId, projects, onClose }: { threadId: str
   const present = files.filter((f) => f.exists).map((f) => f.path)
   const [target, setTarget] = useState('')
   const save = async () => {
-    const n = await invoke('files.saveTo', present).catch((e) => (toast.error(String(e)), 0))
+    const n = await invoke('files.saveTo', present).catch((e) => (toast.error(friendlyError(e)), 0))
     if (n) toast.success(n === 1 ? '1 Datei gesichert' : `${n} Dateien gesichert`)
   }
   const adopt = async () => {
     if (!target) return
-    const n = await invoke('files.copyToProject', present, target).catch((e) => (toast.error(e instanceof Error ? e.message : String(e)), 0))
+    const n = await invoke('files.copyToProject', present, target).catch((e) => (toast.error(friendlyError(e)), 0))
     if (n) toast.success(`${n === 1 ? '1 Datei' : `${n} Dateien`} in den Ordner „Ergebnisse“ des Projekts kopiert`)
   }
   return (

@@ -87,16 +87,16 @@ describe('Connector-Rechte: Abbildung je CLI', () => {
     expect(buildCodexArgs(base, P).join(' ')).not.toContain('GEHEIM')
   })
 
-  it('Gemini: trust / excludeTools / includeTools, abgelehnter Connector fehlt auch in --allowed-mcp-server-names', () => {
+  it('Gemini: trust / excludeTools / includeTools, abgelehnter Connector fehlt und steht in mcp.excluded', () => {
     const s = geminiSettings(base, P).mcpServers as Record<string, any>
     expect(s.gh).toMatchObject({ httpUrl: 'https://mcp.example/gh', trust: true, excludeTools: ['delete_repo'] })
     expect(s.files).toMatchObject({ command: 'npx', trust: true, includeTools: ['read'] })
     expect(s.echo_x).toMatchObject({ command: 'node', excludeTools: ['write'] })
     expect(s.echo_x.trust).toBeUndefined()
-    const g = buildGeminiArgs(base, perms({ denyTools: ['mcp__files'] }))
-    const i = g.indexOf('--allowed-mcp-server-names')
-    expect(g.slice(i + 1, i + 4).sort()).toEqual(['echo_x', 'gh', 'leitstand'])
+    // keine Erlaubnisliste mehr (sie blendete die eigenen MCP-Server des Nutzers aus); Sperre über mcp.excluded
+    expect(buildGeminiArgs(base, perms({ denyTools: ['mcp__files'] }))).not.toContain('--allowed-mcp-server-names')
     expect(geminiSettings(base, perms({ denyTools: ['mcp__files'] })).mcpServers).not.toHaveProperty('files')
+    expect(geminiSettings(base, perms({ denyTools: ['mcp__files'] })).mcp).toEqual({ excluded: ['files'] })
   })
 
   it('OpenCode: permission-Einträge <server>_* und <server>_<werkzeug>, Rückfrage → mcp__-Name', () => {

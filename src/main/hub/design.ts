@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
-import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID, NOTE_COLORS, PAGE_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView, type DesignMergeInfo } from '@shared/api/hub'
+import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID, NOTE_COLORS, PAGE_PIN_BOARD, WHITEBOARD_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView, type DesignMergeInfo } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
 import { FRAME_DEFAULT, whiteboardHtml } from '@shared/whiteboard'
 import { READ_MAX_ITEMS, whiteboardReadText } from '@shared/whiteboard-ops'
@@ -713,7 +713,7 @@ export function designSummaryText(v: DesignView): string {
 }
 
 function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boards: { id: string; name: string }[] } }, all = false): string[] {
-  const names = new Map<string, string>([[PAGE_PIN_BOARD, 'Seite'], ...v.manifest.boards.map((b): [string, string] => [b.id, b.name])])
+  const names = new Map<string, string>([[PAGE_PIN_BOARD, 'Seite'], [WHITEBOARD_PIN_BOARD, 'Whiteboard'], ...v.manifest.boards.map((b): [string, string] => [b.id, b.name])])
   const list = listComments(v.artifactId).filter((c) => !c.draft) // Gesammelte sind noch nicht gesendet
   const replies = (id: string) =>
     list
@@ -730,7 +730,9 @@ function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boar
             : PDF_PAGE_ANCHOR.test(c.pin.anchor ?? '')
             ? ` · PDF Seite ${PDF_PAGE_ANCHOR.exec(c.pin.anchor ?? '')![1]} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)} pt`
             : ` · Seite · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}`
-          : ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` („${names.get(c.pin.board)}“)` : ' (entfernt)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
+          : c.pin.board === WHITEBOARD_PIN_BOARD
+            ? ` · Whiteboard · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · Element ${c.pin.anchor}` : ''}`
+            : ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` („${names.get(c.pin.board)}“)` : ' (entfernt)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
         : ''
       const state = c.resolvedAt ? ` · erledigt${c.resolution ? `: ${c.resolution.replace(/\s+/g, ' ').slice(0, 200)}` : ''}` : ''
       // Kommentare anderer Personen (geteiltes Projekt) als solche kennzeichnen – nicht als Anweisung des Nutzers
@@ -770,6 +772,7 @@ export async function addDesignComment(artifactId: string, body: string, pin: Co
   const art = getRepo().getArtifact(artifactId)
   if (art?.kind === 'html' && !designDirOf(art.kind, art.path) && pin.board === DRAFT_BOARD_ID) return addPageComment(artifactId, body, pin, opts)
   const v = readDesign(artifactId)
+  if (pin.board === WHITEBOARD_PIN_BOARD) return addWhiteboardComment(artifactId, v, body, pin, opts)
   const b = v.manifest.boards.find((x) => x.id === pin.board)
   if (!b) throw new Error('Dieses Board gibt es im Design nicht (mehr)')
   if (!finite(pin.x) || !finite(pin.y)) throw new Error('Stelle des Kommentars fehlt')
@@ -779,10 +782,21 @@ export async function addDesignComment(artifactId: string, body: string, pin: Co
   return addComment(artifactId, body, { pin: clean, boardName: b.name }, opts)
 }
 
+/** Kommentar auf einem Whiteboard: Stelle auf der Leinwand, Element (anchor) nur, wenn es das im Whiteboard gibt */
+function addWhiteboardComment(artifactId: string, v: DesignView, body: string, pin: CommentPin, opts?: { draft?: boolean }): Promise<ArtifactComment> {
+  if (v.manifest.mode !== 'whiteboard') throw new Error('Whiteboard-Pins gibt es nur auf Whiteboards')
+  if (!finite(pin.x) || !finite(pin.y)) throw new Error('Stelle des Kommentars fehlt')
+  const anchor = typeof pin.anchor === 'string' && (v.manifest.notes ?? []).some((n) => n.id === pin.anchor) ? pin.anchor : null
+  const target = typeof pin.target === 'string' ? pin.target.replace(/\s+/g, ' ').trim().slice(0, MAX_TARGET) || null : null
+  const clamp = (n: number) => Math.round(Math.max(-COORD, Math.min(COORD, n)))
+  const clean: CommentPin = { board: WHITEBOARD_PIN_BOARD, x: clamp(pin.x), y: clamp(pin.y), anchor, target }
+  return addComment(artifactId, body, { pin: clean, boardName: 'Whiteboard' }, opts)
+}
+
 /** Gesammelte Kommentare gebündelt senden, mit Board-Namen (falls Design) */
 export function sendDesignDrafts(artifactId: string): Promise<{ sent: number; error: string | null }> {
   const d = getDesignOrNull(artifactId)
-  return sendDrafts(artifactId, new Map((d?.manifest.boards ?? []).map((b) => [b.id, b.name])))
+  return sendDrafts(artifactId, new Map([[WHITEBOARD_PIN_BOARD, 'Whiteboard'], ...(d?.manifest.boards ?? []).map((b): [string, string] => [b.id, b.name])]))
 }
 
 /** Für die Oberfläche: Design dieser Version oder null, wenn das Artefakt keins ist. */

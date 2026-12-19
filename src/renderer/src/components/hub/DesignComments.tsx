@@ -77,7 +77,11 @@ export function PinDot({ n, resolved, active, onClick, label, draft = false }: {
 function Floating({ x, y, children, onClose, label }: { x: number; y: number; children: React.ReactNode; onClose: () => void; label: string }) {
   return (
     <Popover anchor={{ point: { x: x + 12, y: y - 10 } }} placement="right-start" onClose={onClose} label={label} className="w-[min(340px,calc(100vw-16px))] p-3">
-      {children}
+      {/* React reicht Zeiger-Ereignisse aus dem Portal an die Leinwand weiter: dort finge der Auswahlrahmen den Zeiger
+          ein (setPointerCapture) und Klicks auf Ändern, Löschen, Erledigt kämen nie an */}
+      <div onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        {children}
+      </div>
     </Popover>
   )
 }

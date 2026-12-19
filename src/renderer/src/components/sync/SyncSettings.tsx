@@ -6,7 +6,7 @@ import { Cloud, Copy, ExternalLink, FileDown, FolderSync, HardDrive, KeyRound, L
 import { PRODUCT_NAME } from '@shared/brand'
 import type { StorageMode, SyncStatus } from '@shared/api/sync'
 import { SYNC_FILE_LIMIT_TEXT } from '@shared/transfers'
-import { act, invoke, useApi } from '../../lib/api'
+import { act, friendlyError, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
@@ -54,7 +54,8 @@ function ModePicker({ st, onChange }: { st: SyncStatus; onChange: () => void }) 
     const r = await act('sync.setStorage', { mode, url: mode === 'server' ? url : null })
     setBusy(false)
     if (r) onChange()
-    else setPick(st.storage.mode)
+    // Eigener Server: Auswahl und Adresse stehen lassen, damit man sie nach der Meldung korrigieren kann
+    else if (mode !== 'server') setPick(st.storage.mode)
   }
 
   return (
@@ -97,7 +98,7 @@ function ModePicker({ st, onChange }: { st: SyncStatus; onChange: () => void }) 
         >
           <span className="text-[13px] font-medium text-ink2">Adresse des Servers</span>
           <div className="flex gap-2">
-            <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://sync.example.com" autoFocus={st.storage.mode !== 'server'} spellCheck={false} />
+            <input className={inputCls} aria-label="Adresse des Servers" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://sync.example.com" autoFocus={st.storage.mode !== 'server'} spellCheck={false} />
             <Button type="submit" variant="primary" disabled={busy || !url.trim() || (st.storage.mode === 'server' && url.trim() === st.storage.url)}>
               {busy ? <Spinner /> : null} Verbinden
             </Button>
@@ -318,7 +319,7 @@ function NeedsKey({ onChange }: { onChange: () => void }) {
     const tick = async () => {
       if (stop) return
       const r = await invoke('sync.pairPoll').catch((e: unknown) => {
-        toast.error(e instanceof Error ? e.message : 'Kopplung fehlgeschlagen')
+        toast.error(e instanceof Error ? friendlyError(e) : 'Kopplung fehlgeschlagen')
         setPair(null)
         return null
       })
@@ -471,7 +472,7 @@ function AddDevice({ onApproved }: { onApproved: () => void }) {
     const tick = async () => {
       if (stop) return
       const r = await invoke('sync.pairInspect', text).catch((e: unknown) => {
-        toast.error(e instanceof Error ? e.message : 'Kopplung fehlgeschlagen')
+        toast.error(e instanceof Error ? friendlyError(e) : 'Kopplung fehlgeschlagen')
         setWaiting(false)
         return null
       })
@@ -548,7 +549,7 @@ function AddDevice({ onApproved }: { onApproved: () => void }) {
   )
 }
 
-function Devices({ storage = false }: { storage?: boolean }) {
+function Devices({ storage = false, locked = false }: { storage?: boolean; locked?: boolean }) {
   const devs = useApi('sync.devices', [], (e) => e.type === 'sync.updated')
   // Nach einer Freigabe meldet sich das neue Gerät erst, wenn es seinen Schlüssel geholt hat: bis dahin nachfragen
   const [awaitNew, setAwaitNew] = useState<number | null>(null)
@@ -570,7 +571,9 @@ function Devices({ storage = false }: { storage?: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col">
-        {devs.error && <span className="text-[13px] text-muted">Geräte konnten nicht geladen werden.</span>}
+        {devs.error && (
+          <span className="text-[13px] text-muted">{locked ? 'Gesperrt, solange das Konto zum Löschen vorgemerkt ist.' : 'Geräte konnten nicht geladen werden.'}</span>
+        )}
         {devs.data?.map((d) => (
           <div key={d.id} className="flex items-center gap-2.5 border-b border-line-soft py-1.5 last:border-0">
             <Laptop size={15} className="flex-none text-muted" />
@@ -604,7 +607,7 @@ function Devices({ storage = false }: { storage?: boolean }) {
 }
 
 /** Alraune Cloud: Stufe des Kontos und der Weg zu den Konto-Seiten (Abo, Rechnungen, Export, Löschen) im Browser */
-function CloudAccount() {
+function CloudAccount({ locked = false }: { locked?: boolean }) {
   const billing = useApi('billing.get', [], (e) => e.type === 'share.updated')
   const [busy, setBusy] = useState(false)
   const b = billing.data
@@ -618,7 +621,8 @@ function CloudAccount() {
   return (
     <span className="flex flex-col gap-1.5">
       <span className="text-[13px] text-text2">
-        {b ? <>Stufe <span className="font-medium text-ink">{plan?.name ?? b.tier}</span></> : billing.error ? 'Stufe nicht abrufbar' : 'Stufe wird geladen …'}
+        {/* Zum Löschen vorgemerkt: der Server sperrt das Abo – dann nur „Konto verwalten“ (dort: Zurücknehmen) */}
+        {b ? <>Stufe <span className="font-medium text-ink">{plan?.name ?? b.tier}</span></> : billing.error ? (locked ? 'Abo gesperrt, solange das Konto zum Löschen vorgemerkt ist' : 'Stufe nicht abrufbar') : 'Stufe wird geladen …'}
       </span>
       <span className="flex flex-wrap gap-2">
         {b && b.tier === 'free' && (
@@ -657,7 +661,7 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
               {st.error}
             </span>
           )}
-          {st.storage.mode === 'cloud' && <CloudAccount />}
+          {st.storage.mode === 'cloud' && <CloudAccount locked={st.deletionPending} />}
           <Button
             size="sm"
             variant="ghost"
@@ -676,13 +680,14 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
       </Row>
       )}
       <Row label="Geräte">
-        <Devices storage={st.storage.mode === 'storage'} />
+        <Devices storage={st.storage.mode === 'storage'} locked={st.deletionPending} />
       </Row>
       <Row label="Abgleich" hint="Projekte, die du hier einschaltest, erscheinen auf deinen anderen Geräten – verschlüsselt.">
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2 text-[13px] text-text2">
             <span className={cx('h-2 w-2 rounded-full', st.error ? 'bg-warn' : st.online ? 'bg-ok' : 'bg-line3')} />
-            <span className="min-w-0 flex-1 truncate">
+            {/* Meldungen ganz zeigen (umbrechen), nur die kurze Zeitangabe wird gekürzt */}
+            <span className={cx('min-w-0 flex-1', !st.error && 'truncate')}>
               {st.error ?? (st.lastSyncAt ? `Zuletzt abgeglichen ${new Date(st.lastSyncAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : 'Noch nicht abgeglichen')}
             </span>
             <Button

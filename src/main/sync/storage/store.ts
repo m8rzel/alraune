@@ -73,12 +73,17 @@ export class DeviceStore {
     return decodeManifest(await this.backend.get(`${devDir(me.id)}/manifest.json`), me.id, me.signPublic)
   }
 
-  /** Segment anhängen: erst das Segment, dann das Manifest (Leser finden nie ein Manifest ohne sein Segment vor) */
-  async append<T>(me: LocalDevice, pos: ChainPos, payload: T, snap: ChainPos | null): Promise<ChainPos> {
+  /**
+   * Segment anhängen: erst das Segment, dann das Manifest (Leser finden nie ein Manifest ohne sein Segment vor).
+   * beforeManifest: das Gerät merkt sich den neuen Stand, bevor er gilt – bricht die App danach hart ab, erkennt es beim
+   * nächsten Start das Manifest als eigenes wieder (statt als fremde Kette unter der eigenen Kennung).
+   */
+  async append<T>(me: LocalDevice, pos: ChainPos, payload: T, snap: ChainPos | null, beforeManifest?: (head: ChainPos) => void): Promise<ChainPos> {
     const seq = pos.seq + 1
     const s = await encodeSegment({ t: 'seg', dev: me.id, seq, prev: pos.hash, payload, storeKey: this.storeKey, signSecret: me.signSecret })
     await this.backend.put(segPath(me.id, seq), s.bytes)
     const head = { seq, hash: s.hash }
+    beforeManifest?.(head)
     await this.writeManifest(me, head, snap)
     return head
   }

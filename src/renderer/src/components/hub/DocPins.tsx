@@ -9,13 +9,16 @@ import { friendlyError, invoke, useApi } from '../../lib/api'
 import { Markdown } from '../Markdown'
 import { Spinner } from '../ui'
 import { CommentCard, CommentComposer, DraftsBar, PinDot, sendPinComment, useDesignComments } from './DesignComments'
+import { useArtifactLock } from '../share/ArtifactRights'
 
 type PinPick = { x: number; y: number; anchor: string | null; target: string | null; sx: number; sy: number }
-type Art = Pick<HubArtifact, 'id' | 'version' | 'title' | 'threadId'>
+type Art = Pick<HubArtifact, 'id' | 'version' | 'title' | 'threadId'> & { projectId?: string }
 
 /** Gemeinsamer Zustand: Kommentare, Modus, Eingabe und Karte. Liefert die Pins und die schwebenden Teile. */
 function usePagePins(artifact: Art) {
   const comments = useDesignComments(artifact.id)
+  // „Nur lesen“ (Rechte je Artefakt im geteilten Projekt): Pins sehen, aber nicht kommentieren
+  const canComment = useArtifactLock(artifact.projectId, `design:${artifact.id}`) !== 'viewer'
   const [on, setOn] = useState(false)
   const [composer, setComposer] = useState<PinPick | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
@@ -67,7 +70,7 @@ function usePagePins(artifact: Art) {
   const current = card ? comments.all.find((c) => c.id === card.id) : undefined
   const floating = (
     <>
-      <div className="absolute top-3 right-5 z-20">
+      <div className={`absolute top-3 right-5 z-20 ${canComment ? '' : 'hidden'}`}>
         <button
           type="button"
           aria-label="Kommentar"
@@ -111,6 +114,7 @@ function usePagePins(artifact: Art) {
           comment={current}
           thread={comments.all.filter((c) => c.parentId === card.id)}
           boardName="Stelle"
+          readOnly={!canComment}
           onChanged={comments.reload}
           onClose={() => setCard(null)}
         />

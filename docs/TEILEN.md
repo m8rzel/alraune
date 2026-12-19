@@ -73,10 +73,19 @@ Größe der Einträge und angehängten Dateien, Zeitpunkte. Keine Titel, keine I
 - Ändern zwei Geräte denselben Thread oder dasselbe Projekt, bevor sie abgeglichen haben, gewinnt die zuletzt
   hochgeladene Fassung als Ganzes (keine Zusammenführung einzelner Felder). Eine noch nicht hochgeladene eigene
   Änderung wird nie von außen überschrieben.
-- Die Reihenfolge stützt sich auf die Uhr des hochladenden Geräts. Zeitpunkte mehr als 5 Minuten in der Zukunft
-  zählen als „jetzt“, eine leicht falsch gehende Uhr kann aber trotzdem den Ausschlag geben.
+- Die Reihenfolge stützt sich auf die Uhr des hochladenden Geräts, aber je Datensatz immer aufsteigend: eine neue
+  Fassung bekommt mindestens den Zeitpunkt der hier bekannten plus 1 ms. Geht eine Uhr Stunden oder Tage nach, gewinnt
+  ihre Änderung trotzdem gegen das, was sie ersetzt; geht eine Uhr vor, übernehmen die anderen ihre späteren Änderungen
+  weiter (nur Zeitpunkte mehr als 400 Tage voraus zählen als „jetzt“). Nur bei wirklich gleichzeitigen Änderungen an
+  demselben Datensatz entscheidet die falsch gehende Uhr.
+- Uhr und Server: Abläufe, die der Server prüft (Anmeldung über das Firmenkonto, Ablauf von Lese-Links, Nachweis des
+  Notfall-Zugangs), rechnet die App über die Uhr des Servers (Date-Kopf der Antworten). Ein S3-Speicher („Nur
+  Speicher“) lehnt Signaturen einer falsch gehenden Uhr ab; die App lernt dann seine Uhr aus der Ablehnung und versucht
+  es einmal neu, sonst sagt die Meldung, dass die Uhr des Geräts falsch geht.
+- Robustheit (Abbruch, Server-Neustart, volle Platte, sehr große Projekte): docs/GEPRUEFT.md, Abschnitt Robustheit.
 - Der Laufstatus eines Threads bleibt auf dem Gerät, auf dem er läuft.
-- Bei jedem Abgleich wird jeder Datensatz eines Projekts geprüft; bei sehr großen Projekten kostet das spürbar Zeit.
+- Bei jedem Abgleich wird jeder Datensatz eines Projekts geprüft; gemessen bei 300 Threads und 20 003 Nachrichten: 0,15 s
+  (SQLite) bzw. 0,3 s (Postgres) für einen Abgleich ohne Änderung (siehe GEPRUEFT.md, Robustheit).
 
 ## Bezahlmodell (Phase 3)
 
@@ -202,13 +211,30 @@ sagt das so. „Nur kommentieren“ erlaubt Kommentare, Antworten und Erledigen 
 
 ## Kommentare
 
-Kommentare an Docs (Zitat) und Designs (Pins auf Boards) samt Antworten und Erledigt-Status gehen in abgeglichenen
-Projekten mit – zu den eigenen Geräten (auch „Nur Speicher“) und in geteilten Projekten zu allen Mitgliedern. Kommentare
+Kommentare an Docs (Zitat), Designs (Pins auf Boards), Whiteboards (Pins auf der Leinwand) und einfachen Seiten
+(Pins auf HTML-Seiten, Markdown und PDFs) samt Antworten und Erledigt-Status gehen in abgeglichenen Projekten mit – zu den eigenen Geräten (auch „Nur Speicher“) und in geteilten Projekten zu allen Mitgliedern. Kommentare
 anderer zeigen deren E-Mail, eigene „Du“. Ändern kann nur der Autor; löschen der Autor und Besitzer/Admins (mit
 Rückfrage, für alle). Was andere kommentieren, geht nicht an die eigene Harness – nur eigene Kommentare werden wie
 bisher an Thread bzw. Projekt-Chat geschickt; `design_comments` kennzeichnet fremde mit „von Mitglied …“.
 Mitglieder mit der Rolle „Kommentieren“ (oder Gast) im Projekt kommentieren jedes Doc/Design, bearbeiten aber keins;
 Leser kommentieren nicht. Technik: [KRYPTO.md](KRYPTO.md) „Kommentare an Docs und Designs“.
+
+**Whiteboards** haben dasselbe Kommentar-Werkzeug wie der Design-Editor (Taste C, Klick auf eine Stelle oder ein
+Element): der Pin steht an der Stelle auf der Leinwand, auf einem Element merkt er sich dessen ID und Text (für die
+Harness). Verschiebt jemand das Element danach, bleibt der Pin an seiner Stelle. Datenhaltung, Abgleich und Rechte
+(„Nur kommentieren“/„Nur lesen“ am Whiteboard) wie bei Design-Pins.
+
+**Einfache Seiten (HTML, Markdown, PDF) gehen jetzt selbst mit – und damit ihre Pins.** Vorher glich der Abgleich nur
+Docs und Designs ab (`listLocal`); eine Markdown-Datei, eine einzelne HTML-Seite oder ein PDF gab es beim anderen nicht,
+ihre Pins wären also nur geparkt worden und nie angekommen. Weil Markdown und HTML Text sind und PDFs einzelne Dateien,
+war das mit vertretbarem Aufwand zu machen: dieselbe Kennung wie ein Design (`design:<artefakt-id>`, also dieselbe
+Rechte-Marke und derselbe Server-Weg, keine Server-Änderung), als Yjs-Text (Markdown, HTML; zeichengenau
+zusammengeführt) bzw. als ein verschlüsselter Datei-Verweis wie Design-Dateien (PDF). Beim Empfänger entsteht das
+Artefakt als neue Version; Pins warten, bis es da ist. Rechte je Artefakt („Rechte“ im Kopf der Seite) gelten auch hier.
+Grenzen: HTML-Seiten gehen ohne Nebendateien mit (nur die Seite selbst); Seiten über 2 MB und PDFs über der Dateigrenze
+bleiben auf dem Gerät; PDFs nur aus der eigenen Ablage (Versionsordner), Dateinamen nach den Pfadregeln der
+Design-Dateien; Bilder und sonstige Dateien gehen weiter nicht mit. Eine Seite überschreibt nie ein Artefakt anderer Art
+oder anderen Formats mit derselben ID.
 
 ## Bilder aus Werkzeug-Ergebnissen
 

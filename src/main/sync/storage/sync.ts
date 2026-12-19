@@ -61,6 +61,8 @@ interface StoreState {
   warnings: string[]
   pendingSince: Record<string, string>
   otherDevices: number
+  /** Segment geschrieben, Manifest gerade im Schreiben (harter Abbruch dazwischen: beim nächsten Abgleich übernehmen) */
+  appending?: ChainPos | null
 }
 
 interface StoreSecrets {
@@ -92,6 +94,8 @@ export interface StoreHost {
   collectRecords(projectId: string): AnyRecord[]
   emitTouched(touched: Touched): void
   markKnown(objectId: string, r: AnyRecord): void
+  /** Zeitpunkt für eine neue eigene Fassung (nie vor der hier bekannten, siehe clock.ts) */
+  stampAt(objectId: string, r: AnyRecord): string
   uploadFiles(objectId: string, projectId: string): Promise<void>
 }
 
@@ -381,6 +385,12 @@ export class StoreSync {
     await pairCleanup(c.b).catch(() => undefined)
     let st = this.state()
     const own = await c.store.ownManifest(c.me)
+    // Harter Abbruch zwischen Manifest und eigenem Stand: das Manifest ist das eigene – übernehmen (Einträge dieses
+    // Segments gelten noch nicht als gesendet und gehen erneut mit; doppelt schadet nicht)
+    if (st.appending) {
+      if (own && own.head === st.appending.seq && own.hash === st.appending.hash) st = this.patch({ head: st.appending, sinceSnap: st.sinceSnap + 1 })
+      st = this.patch({ appending: null })
+    }
     let full = false
     // Eigene Kennung schreibt anderswo weiter (Datenordner kopiert) oder eigener Ordner ist verschwunden: als neues
     // Gerät mit dem vollen Stand weiterschreiben – nie zwei Ketten unter einer Kennung
@@ -529,9 +539,9 @@ export class StoreSync {
     const flush = async (): Promise<void> => {
       if (!objects.length && !entries.length) return
       const st = this.state()
-      const head = await c.store.append(c.me, st.head, { objects, entries } satisfies StorePayload, st.snap)
+      const head = await c.store.append(c.me, st.head, { objects, entries } satisfies StorePayload, st.snap, (h) => this.patch({ appending: h }))
       const ids = objects.map((o) => o.id)
-      this.patch({ head, sinceSnap: st.sinceSnap + 1, announced: [...new Set([...this.state().announced, ...ids])] })
+      this.patch({ head, appending: null, sinceSnap: st.sinceSnap + 1, announced: [...new Set([...this.state().announced, ...ids])] })
       for (const f of after) f(head.seq)
       wrote = true
       objects = []
@@ -550,10 +560,9 @@ export class StoreSync {
       if (!this.state().announced.includes(o.object_id)) objects.push(await this.announce(o))
       const known = new Map((db.prepare('SELECT record_id, hash FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash]))
       const records = this.host.collectRecords(o.local_id).filter((r) => known.get(recordId(r)) !== recordHash(r))
-      const at = new Date().toISOString()
       const { key, version } = await this.host.currentContentKey(o)
       for (const r of records) {
-        r.at = at
+        r.at = this.host.stampAt(o.object_id, r)
         const s = await this.host.sealRecord(o, r, key)
         await add({ object: o.object_id, id: s.id, body: s.body, keyVersion: version }, () => this.host.markKnown(o.object_id, r))
       }
@@ -603,8 +612,8 @@ export class StoreSync {
   private async appendFull(c: { store: DeviceStore; me: LocalDevice }, priv: string): Promise<void> {
     const payload = await this.fullState(priv)
     const st = this.state()
-    const head = await c.store.append(c.me, st.head, payload, st.snap)
-    this.patch({ head, sinceSnap: st.sinceSnap + 1, announced: payload.objects.map((o) => o.id) })
+    const head = await c.store.append(c.me, st.head, payload, st.snap, (h) => this.patch({ appending: h }))
+    this.patch({ head, appending: null, sinceSnap: st.sinceSnap + 1, announced: payload.objects.map((o) => o.id) })
   }
 
   // ---------- Anhänge ----------

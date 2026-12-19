@@ -1,13 +1,13 @@
 // Gleichzeitiges Bearbeiten: lokalen Stand von Docs (hub_docs) und Designs (Artefakt-Ordner mit design.json) lesen und
 // eingetroffene Stände als neue Version schreiben. Nur Repo und Datenordner, ohne globalen Kontext (Tests: zwei Geräte).
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { DESIGN_BOARD_ID_RE } from '@shared/api/hub'
-import { cleanAssetRefs } from '@shared/design-assets'
+import { cleanAssetPath, cleanAssetRefs } from '@shared/design-assets'
 import { newId, nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
-import type { CollabContent, DesignContent, DesignItem, DocContent } from './collab-model'
-import { assetRefsFor, assetStamp, designVersionDir, recordAssets, stageAssets } from './design-assets'
+import type { CollabContent, DesignContent, DesignItem, DocContent, PageContent } from './collab-model'
+import { assetRefsFor, assetStamp, designVersionDir, pdfVersionDir, recordAssets, stageAssets } from './design-assets'
 
 /** doc:<hub_docs.id> oder design:<artifacts.id> */
 export type DocKey = `doc:${string}` | `design:${string}`
@@ -42,15 +42,57 @@ const statKey = (p: string): string => {
   }
 }
 
-/** Docs und Designs eines Projekts, die gemeinsam bearbeitet werden können */
+/** Größte Seite (Markdown/HTML), die als Text mitgeht – wie ein Board */
+const MAX_PAGE_BYTES = MAX_BOARD_BYTES
+
+/**
+ * Einfaches Artefakt, das als Seite mitgeht: Format, Ordner und Quelldatei. null: geht nicht mit (Design, Bild, Link,
+ * sonstige Datei, keine Quelle, Verknüpfung, zu groß). HTML-Seiten gehen ohne Nebendateien mit (nur die Seite selbst).
+ */
+export function pageSource(dataDir: string, a: Pick<ArtifactRow, 'kind' | 'path'>): { format: PageContent['format']; dir: string; file: string } | null {
+  const file = join(artifactsRoot(dataDir), a.path)
+  const dir = dirname(file)
+  const plain = (f: string, max: number): boolean => {
+    try {
+      const st = lstatSync(f)
+      return st.isFile() && st.size <= max
+    } catch {
+      return false
+    }
+  }
+  if (a.kind === 'html') {
+    if (designDir(dataDir, a) || !/\.html?$/i.test(file)) return null
+    return plain(file, MAX_PAGE_BYTES) ? { format: 'html', dir, file } : null
+  }
+  if (a.kind === 'markdown') {
+    let md: string | undefined
+    try {
+      md = readdirSync(dir).filter((f) => /\.(md|markdown)$/i.test(f)).sort()[0]
+    } catch {
+      return null
+    }
+    return md && plain(join(dir, md), MAX_PAGE_BYTES) ? { format: 'markdown', dir, file: join(dir, md) } : null
+  }
+  const pdf = pdfVersionDir(dataDir, a.kind, a.path)
+  // Die PDF-Datei darf (beim Empfänger) noch fehlen: sie wird geholt und danach abgelegt
+  if (!pdf || !cleanAssetPath(basename(file)) || (existsSync(file) && !plain(file, Number.MAX_SAFE_INTEGER))) return null
+  return { format: 'pdf', dir: pdf, file }
+}
+
+/** Docs, Designs und einfache Seiten (Markdown, HTML, PDF) eines Projekts, die gemeinsam bearbeitet werden können */
 export function listLocal(repo: Repo, dataDir: string, projectId: string): LocalDoc[] {
   const out: LocalDoc[] = []
   const docs = repo.db.prepare('SELECT id, version, updated_at FROM hub_docs WHERE project_id = ?').all(projectId) as { id: string; version: number; updated_at: string }[]
   for (const d of docs) if (DOC_KEY_RE.test(`doc:${d.id}`)) out.push({ key: `doc:${d.id}`, projectId, stamp: `${d.version}|${d.updated_at}` })
-  const arts = repo.db.prepare("SELECT id, project_id, title, kind, path, version FROM artifacts WHERE project_id = ? AND kind = 'html'").all(projectId) as ArtifactRow[]
+  const arts = repo.db.prepare("SELECT id, project_id, title, kind, path, version FROM artifacts WHERE project_id = ? AND kind IN ('html', 'markdown', 'file')").all(projectId) as ArtifactRow[]
   for (const a of arts) {
+    if (!DOC_KEY_RE.test(`design:${a.id}`)) continue
     const dir = designDir(dataDir, a)
-    if (!dir || !DOC_KEY_RE.test(`design:${a.id}`)) continue
+    if (!dir) {
+      const page = pageSource(dataDir, a)
+      if (page) out.push({ key: `design:${a.id}`, projectId, stamp: `page|${a.version}|${a.path}|${a.title}|${statKey(page.file)}${page.format === 'pdf' ? `|${assetStamp(repo, a.id, page.dir)}` : ''}` })
+      continue
+    }
     let boards = ''
     try {
       boards = readdirSync(join(dir, 'boards')).sort().map((f) => `${f}=${statKey(join(dir, 'boards', f))}`).join(',')
@@ -72,6 +114,7 @@ export function readLocal(repo: Repo, dataDir: string, key: DocKey, projectId: s
   }
   const a = repo.db.prepare('SELECT id, project_id, title, kind, path, version FROM artifacts WHERE id = ? AND project_id = ?').get(id, projectId) as ArtifactRow | undefined
   const dir = a ? designDir(dataDir, a) : null
+  if (a && !dir) return readPage(repo, dataDir, a)
   if (!a || !dir) return null
   let m: Record<string, unknown>
   try {
@@ -101,6 +144,22 @@ export function readLocal(repo: Repo, dataDir: string, key: DocKey, projectId: s
   const assets = assetRefsFor(repo, a.id, dir)
   if (assets) out.assets = assets
   return out
+}
+
+/** Einfache Seite lesen. PDF: erst, wenn die Datei gehasht ist und einen Verweis hat (sonst null – nächstes Mal) */
+function readPage(repo: Repo, dataDir: string, a: ArtifactRow): PageContent | null {
+  const src = pageSource(dataDir, a)
+  if (!src) return null
+  if (src.format === 'pdf') {
+    const name = basename(src.file)
+    const ref = assetRefsFor(repo, a.id, src.dir)?.[name]
+    return ref ? { kind: 'page', title: a.title, format: 'pdf', text: '', assets: { [name]: ref } } : null
+  }
+  try {
+    return { kind: 'page', title: a.title, format: src.format, text: readFileSync(src.file, 'utf8') }
+  } catch {
+    return null
+  }
 }
 
 /** Eingetroffenen Stand bereinigen: nur gültige, eindeutige IDs (sie werden zu Dateinamen), Größen begrenzt */
@@ -162,10 +221,12 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
     })()
     return true
   }
+  if (c.kind === 'page') return writePage(repo, dataDir, id, projectId, c, author)
   if (c.kind !== 'design') return false
   const d = cleanDesign(c)
   const cur = db.prepare('SELECT id, project_id, title, kind, path, version FROM artifacts WHERE id = ?').get(id) as ArtifactRow | undefined
-  if (cur && (cur.project_id !== projectId || !designDir(dataDir, cur))) return false
+  // Eine einfache HTML-Seite darf anderswo zum Design umgewandelt worden sein; alles andere bleibt unberührt
+  if (cur && (cur.project_id !== projectId || (!designDir(dataDir, cur) && !(cur.kind === 'html' && pageSource(dataDir, cur)?.format === 'html')))) return false
   const title = d.title.trim() || cur?.title || 'Design'
   const manifest: Record<string, unknown> = { format: 'leitstand-design', version: 1, title, boards: d.boards }
   if (d.mode) manifest.mode = d.mode
@@ -210,6 +271,126 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
       db.prepare('INSERT INTO artifacts (id, project_id, thread_id, title, kind, path, version, created_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?)').run(id, projectId, title, 'html', path, next, now)
     }
     db.prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(newId('arv'), id, next, 'html', path, 'Gemeinsam bearbeitet', author, now)
+  })()
+  return true
+}
+
+/** Schlichte Vorschau einer Markdown-Seite (wie beim Import): der Text, nicht gerendert */
+function markdownPreview(title: string, md: string): string {
+  return `<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
+<style>body{font:15px/1.6 -apple-system,system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1f1f1f}
+pre{white-space:pre-wrap;word-wrap:break-word;font:inherit}</style></head>
+<body><pre>${escapeHtml(md)}</pre></body></html>
+`
+}
+
+/** Höchstens so viel an Nebendateien je Version mitnehmen; darüber bleibt die neue Version ohne (lieber kaputte Bilder als
+ *  eine volle Platte, die Dateien liegen ja weiter in der alten Version) */
+const MAX_SIDE_BYTES = 50 * 1024 * 1024
+
+function dirBytes(dir: string, limit: number): number {
+  let total = 0
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.isSymbolicLink()) continue
+    const p = join(dir, e.name)
+    total += e.isDirectory() ? dirBytes(p, limit - total) : e.isFile() ? statSync(p).size : 0
+    if (total > limit) return total
+  }
+  return total
+}
+
+/** Dateien neben der Hauptdatei einer HTML-Seite in die neue Version kopieren (ohne Verknüpfungen, ohne die Hauptdatei) */
+function carrySideFiles(fromDir: string, toDir: string, mainFile: string): void {
+  if (dirBytes(fromDir, MAX_SIDE_BYTES) > MAX_SIDE_BYTES) {
+    console.warn('[abgleich] Nebendateien der Seite zu groß – neue Version ohne sie')
+    return
+  }
+  cpSync(fromDir, toDir, {
+    recursive: true,
+    filter: (from: string) => {
+      const st = lstatSync(from)
+      if (st.isSymbolicLink()) return false
+      return !(from === join(fromDir, mainFile))
+    }
+  })
+}
+
+/**
+ * Eingetroffene Seite als neue Version schreiben. Nie über Projekt- oder Artgrenzen: ein Artefakt mit derselben ID, das
+ * hier etwas anderes ist (Design, Bild, anderes Format), bleibt unberührt → false.
+ */
+function writePage(repo: Repo, dataDir: string, id: string, projectId: string, c: PageContent, author: string): boolean {
+  const db = repo.db
+  const cur = db.prepare('SELECT id, project_id, title, kind, path, version FROM artifacts WHERE id = ?').get(id) as ArtifactRow | undefined
+  if (cur && cur.project_id !== projectId) return false
+  const src = cur ? pageSource(dataDir, cur) : null
+  if (cur && (!src || src.format !== c.format)) return false
+  const title = c.title.trim().slice(0, MAX_TITLE) || cur?.title || 'Seite'
+  let pdfName: string | null = null
+  if (c.format === 'pdf') {
+    const names = Object.keys(c.assets ?? {})
+    if (names.length !== 1 || cleanAssetPath(names[0]) !== names[0] || !/\.pdf$/i.test(names[0]) || names[0].includes('/')) return false
+    pdfName = names[0]
+    const ref = c.assets![pdfName]
+    const had = cur && src ? assetRefsFor(repo, id, src.dir)?.[basename(src.file)] : undefined
+    if (cur && src && basename(src.file) === pdfName && had?.h === ref.h && cur.title === title) return true
+  } else {
+    if (Buffer.byteLength(c.text, 'utf8') > MAX_PAGE_BYTES) return false
+    if (cur && src && cur.title === title) {
+      try {
+        if (readFileSync(src.file, 'utf8') === c.text) return true
+      } catch {
+        /* neu schreiben */
+      }
+    }
+  }
+  const next = cur ? cur.version + 1 : 1
+  const rel = join(projectId, id, `v${next}`)
+  const target = join(artifactsRoot(dataDir), rel)
+  const staged = `${target}.abgleich-${process.pid}-${Date.now()}`
+  mkdirSync(staged, { recursive: true })
+  let main: string
+  try {
+    if (c.format === 'html') {
+      // Nebendateien (Bilder, CSS) der bisherigen Version hier behalten – sonst wäre die Seite auf dem Gerät, das sie
+      // mitgebracht hat, nach einer Änderung von anderswo kaputt (beim Empfänger gibt es sie ohnehin nicht)
+      // nur aus einem echten Versionsordner (v<n>) – Seiten ohne (z. B. per MCP veröffentlicht) liegen im Artefakt-Ordner
+      // selbst, der auch die Versionen enthält; daneben gibt es dort ohnehin keine Nebendateien zu retten
+      if (src && src.format === 'html' && /^v\d{1,6}$/.test(basename(src.dir))) carrySideFiles(src.dir, staged, basename(src.file))
+      writeFileSync(join(staged, 'index.html'), c.text)
+      main = 'index.html'
+    } else if (c.format === 'markdown') {
+      writeFileSync(join(staged, 'index.md'), c.text)
+      writeFileSync(join(staged, 'index.html'), markdownPreview(title, c.text))
+      main = 'index.html'
+    } else {
+      // PDF: aus dem Zwischenspeicher oder der bisherigen Version; fehlt sie noch, wird sie geholt und danach abgelegt
+      stageAssets(repo, dataDir, projectId, id, src && src.format === 'pdf' ? src.dir : null, staged, c.assets ?? {})
+      main = pdfName!
+    }
+    if (existsSync(target)) {
+      if (lstatSync(target).isSymbolicLink()) throw new Error('Versionsordner ist eine Verknüpfung')
+      rmSync(target, { recursive: true, force: true })
+    }
+    renameSync(staged, target)
+  } catch (e) {
+    rmSync(staged, { recursive: true, force: true })
+    throw e
+  }
+  if (c.format === 'pdf') recordAssets(repo, dataDir, projectId, id, target, c.assets ?? {})
+  const kind = c.format === 'pdf' ? 'file' : c.format
+  const path = join(rel, main)
+  const now = nowIso()
+  db.transaction(() => {
+    if (cur) {
+      const n = db.prepare('SELECT COUNT(*) AS n FROM hub_artifact_versions WHERE artifact_id = ?').get(id) as { n: number }
+      if (!n.n) db.prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(newId('arv'), id, cur.version, cur.kind, cur.path, null, now)
+      db.prepare('UPDATE artifacts SET version = ?, path = ?, kind = ?, title = ? WHERE id = ?').run(next, path, kind, title, id)
+    } else {
+      db.prepare('INSERT INTO artifacts (id, project_id, thread_id, title, kind, path, version, created_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?)').run(id, projectId, title, kind, path, next, now)
+    }
+    db.prepare('INSERT INTO hub_artifact_versions (id, artifact_id, version, kind, path, note, author, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(newId('arv'), id, next, kind, path, 'Gemeinsam bearbeitet', author, now)
   })()
   return true
 }

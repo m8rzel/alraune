@@ -28,6 +28,7 @@ import type { HubApi } from './api/hub'
 import type { InterruptedApi } from './api/interrupted'
 import type { FilesApi } from './api/files'
 import type { HarnessLoginApi } from './api/harness-login'
+import type { HarnessMcpApi } from './api/harness-mcp'
 import type { LocationsApi } from './api/locations'
 import type { Phase2Api } from './api/phase2'
 import type { ProjectToolsApi } from './api/project-tools'
@@ -81,7 +82,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi {
   'app.info': () => AppInfo
 
   'projects.list': () => Project[]

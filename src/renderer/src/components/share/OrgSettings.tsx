@@ -1,11 +1,12 @@
 // Einstellungen → Organisation: eingehende Einladungen, anlegen, Name, Mitglieder (Rollen, Sicherheitscodes,
 // „wartet auf Schlüssel“), einladen/zurückziehen, Teams, Projekte (zurück in privat), Richtlinien, Notfall-Zugang (24 Wörter), verlassen.
 import { useState } from 'react'
-import { Building2, FileDown, FolderLock, Hourglass, KeyRound, LogOut, Mail, Plus, Puzzle, Trash2, Users } from 'lucide-react'
+import { Building2, CreditCard, FileDown, FolderLock, Hourglass, KeyRound, LogOut, Mail, Plus, Puzzle, Trash2, Users } from 'lucide-react'
 import type { IncomingInvite, OrgDetail, OrgMember, OrgPolicies, OrgRecoveryPart, OrgRole } from '@shared/api/share'
 import { HARNESS_IDS, HARNESS_LABELS, type HarnessId } from '@shared/types'
 import { friendlyError, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
+import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { Checkbox, Radio, RadioGroup, Select, confirmDialog } from '../controls'
 import { MenuButton, type MenuEntry } from '../Menu'
@@ -108,6 +109,7 @@ function IncomingRow({ inv, onAccepted }: { inv: IncomingInvite; onAccepted: (or
 }
 
 function CreateOrg({ onCreated }: { onCreated: (id: string) => void }) {
+  const s = useStore()
   const call = useShareAct()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -115,7 +117,14 @@ function CreateOrg({ onCreated }: { onCreated: (id: string) => void }) {
   // ohne Abrechnung (eigener Server) bleibt es wie bisher
   const billing = useApi('billing.get', [], onShareEvent)
   if (billing.data?.limits.orgs === false) {
-    return <p className="text-[12.5px] text-muted">Organisationen gibt es ab der Stufe Team – buchbar unter Einstellungen → Abo.</p>
+    return (
+      <div className="flex flex-col items-start gap-2.5">
+        <span className="text-[13.5px] text-text2">Organisationen gibt es ab der Stufe Team.</span>
+        <Button size="sm" onClick={() => s.openSettings('billing')}>
+          <CreditCard size={14} /> Zum Abo
+        </Button>
+      </div>
+    )
   }
   return (
     <form
@@ -132,7 +141,7 @@ function CreateOrg({ onCreated }: { onCreated: (id: string) => void }) {
         }
       }}
     >
-      <input className={cx(inputCls, 'max-w-[320px]')} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name der Organisation" aria-label="Name der Organisation" />
+      <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name der Organisation" aria-label="Name der Organisation" />
       <Button type="submit" disabled={busy || !name.trim()}>
         {busy ? <Spinner /> : <Building2 size={14} />} Anlegen
       </Button>
@@ -286,7 +295,7 @@ function OrgName({ o, onChanged }: { o: OrgDetail; onChanged: () => void }) {
         }
       }}
     >
-      <input className={cx(inputCls, 'max-w-[320px]')} value={name} onChange={(e) => setName(e.target.value)} aria-label="Name der Organisation" />
+      <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} aria-label="Name der Organisation" />
       {dirty && (
         <Button type="submit" variant="primary">
           Speichern
@@ -475,7 +484,7 @@ function Teams({ o, admin, onChanged }: { o: OrgDetail; admin: boolean; onChange
             }
           }}
         >
-          <input className={cx(inputCls, 'max-w-[260px]')} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name des Teams" aria-label="Name des Teams" />
+          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name des Teams" aria-label="Name des Teams" />
           <Button type="submit" disabled={!name.trim()}>
             <Plus size={14} /> Team anlegen
           </Button>

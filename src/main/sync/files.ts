@@ -10,6 +10,7 @@ import { mkdir, open, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { b64, newKey, sodium, unb64, type BlobWire } from '@protocol'
 import { ATTACHMENT_MAX_BYTES, splitAttachments } from '@shared/attachments'
+import { checkTestDiskFull, isNoSpace } from './disk'
 import { BLOB_ID_RE, cleanFileRefs, localFiles, partsOf, safeFileName, SYNCED_FILES_MAX, type SyncedFileLocal, type SyncedFileRef } from '@shared/synced-files'
 import type { SyncTransfer } from '@shared/api/sync'
 import type { Repo } from '../db/repo'
@@ -289,6 +290,8 @@ export class FileSync {
           // übrigen Anhänge des Projekts nicht aufhalten
           if (e instanceof SyncHttpError && e.status === 409) continue
           if (e instanceof SyncHttpError && (e.status === 0 || e.status >= 500 || e.status === 429)) throw e
+          // Platte voll: bleibt wartend, das schon Geschriebene auch (geht nach dem Freigeben dort weiter)
+          if (isNoSpace(e)) throw e
           // endgültig (verändert, falscher Schlüssel, passt nicht): nichts Halbes liegen lassen
           await rm(`${row.path}.teil`, { force: true })
           this.db.prepare('UPDATE sync_files SET done_parts = 0 WHERE blob_id = ?').run(row.blob_id)
@@ -357,7 +360,8 @@ export class FileSync {
     const start = existsSync(tmp) ? Math.min(row.done_parts, row.parts) : 0
     const fh = await open(tmp, start > 0 ? 'r+' : 'w', 0o600)
     try {
-      await fh.truncate(start * row.part_size)
+      // nie über die Dateigröße hinaus (Abbruch nach dem letzten Teil, vor dem Umbenennen: alle Teile schon da)
+      await fh.truncate(Math.min(start * row.part_size, row.size))
       for (let i = start; i < row.parts; i++) {
         if (ctl.signal.aborted) throw new Cancelled()
         let sealed: Uint8Array
@@ -370,6 +374,7 @@ export class FileSync {
         const plain = await openPart(key, row.blob_id, i, row.parts, sealed)
         const want = Math.min(row.part_size, row.size - i * row.part_size)
         if (plain.length !== Math.max(0, want)) throw new Error('Teil hat die falsche Länge')
+        checkTestDiskFull(tmp)
         await fh.write(plain, 0, plain.length, i * row.part_size)
         this.db.prepare('UPDATE sync_files SET done_parts = ?, updated_at = ? WHERE blob_id = ?').run(i + 1, nowIso(), row.blob_id)
         this.tick(row.blob_id, Math.min(row.size, (i + 1) * row.part_size))
@@ -408,6 +413,8 @@ export class FileSync {
       if (e instanceof Cancelled) return 'cancelled'
       if (row.direction === 'down' && e instanceof SyncHttpError && e.status === 409) return 'later'
       if (e instanceof SyncHttpError && (e.status === 0 || e.status >= 500 || e.status === 429 || e.status === 401)) throw e
+      // Platte voll: wartend lassen (nach dem Freigeben weiter), Fehler geht als klare Meldung nach oben
+      if (isNoSpace(e)) throw e
       if (row.direction === 'down') {
         await rm(`${row.path}.teil`, { force: true })
         this.db.prepare('UPDATE sync_files SET done_parts = 0 WHERE blob_id = ?').run(row.blob_id)

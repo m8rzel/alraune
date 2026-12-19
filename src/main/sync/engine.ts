@@ -17,7 +17,7 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { sharedContent } from '@shared/attachments'
 import type { Repo } from '../db/repo'
 import type { StorageMode, StorageSetting, StoreTargetInput, SyncDevice, SyncPhase, SyncStatus, SyncTransfer } from '@shared/api/sync'
-import { SyncClient, SyncHttpError, normalizeServerUrl } from './client'
+import { SERVER_UNREACHABLE, SyncClient, SyncHttpError, normalizeServerUrl } from './client'
 import { authorSigner, verifyAuthorSig, type AuthorSigner } from './author-sig'
 import { acceptGrant, canWrite, unwrapContentKey } from './keyring'
 import { FileSync } from './files'
@@ -28,6 +28,8 @@ import { vaultGet, vaultSet } from './vault'
 import { CollabSync, isCrdtRecord, MAX_UPDATE_BYTES, type Activity, type CrdtRecord, type PendingUpdate } from './collab'
 import { listLocal, type DocKey } from './collab-local'
 import { StoreSync, migrationView, readMigration, writeMigration } from './storage/sync'
+import { clockHint, defaultClock, normalizeAt, stampAfter, type Clock } from './clock'
+import { isNoSpace, NO_SPACE_MESSAGE } from './disk'
 
 const STORAGE_KEY = 'sync.storage'
 export const ACCOUNT_KEY = 'sync.account'
@@ -64,12 +66,8 @@ export interface SyncEngineDeps {
   openExternal?: (url: string) => Promise<void>
   /** Übersichtsseite (index.html) eines gemeinsam bearbeiteten Designs */
   designOverview?: (manifest: Record<string, unknown>) => string
-}
-
-/** Nur ISO-Zeitpunkte; was mehr als 5 Minuten in der Zukunft liegt (falsch gehende Uhr), zählt als jetzt */
-function normalizeAt(at: unknown): string {
-  const raw = typeof at === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(at) ? at : ''
-  return raw > new Date(Date.now() + 5 * 60_000).toISOString() ? new Date().toISOString() : raw
+  /** Uhr des Abgleichs (Tests: Gerät geht vor/nach); Standard: Systemzeit bzw. Testschalter, siehe clock.ts */
+  now?: Clock
 }
 
 /** Je Bereich festgehaltene Aussteller von Freigaben (öffentliche Signatur-Schlüssel, kein Geheimnis) */
@@ -140,8 +138,17 @@ export class SyncEngine {
   /** „Nur Speicher“: Abgleich der eigenen Geräte über Ordner oder Bucket, ohne Server */
   readonly store: StoreSync
   private lastFocusSync = 0
+  /** Uhr des Abgleichs (siehe clock.ts) */
+  readonly now: Clock
+  /** Live-Kanal: Wartezeit bis zum nächsten Verbindungsversuch (wächst bei Fehlschlägen, Tests setzen kleiner) */
+  liveRetryMs = { min: 2_000, max: 60_000 }
+  private liveFails = 0
+  /** Live-Kanal: Anmeldung abgelehnt (Sitzung beendet, Gerät widerrufen) – erst nach erfolgreichem Abgleich neu versuchen */
+  private liveRejected = false
+  private liveRetry: NodeJS.Timeout | null = null
 
   constructor(private deps: SyncEngineDeps) {
+    this.now = deps.now ?? defaultClock()
     this.collab = new CollabSync({ repo: deps.repo, dataDir: deps.dataDir, overview: deps.designOverview })
     this.files = new FileSync({
       repo: deps.repo,
@@ -170,6 +177,7 @@ export class SyncEngine {
       materializeCrdt: (touched) => this.materializeCrdt(touched),
       emitTouched: (touched) => this.emitTouched(touched),
       markKnown: (objectId, r) => this.markKnown(objectId, r),
+      stampAt: (objectId, r) => this.stampAt(objectId, r),
       // Anhänge und Dateien von Designs – vor den Yjs-Einträgen, damit deren Verweise beim Lesen schon da sind
       uploadFiles: async (objectId, projectId) => {
         await this.files.uploadFor(objectId, projectId)
@@ -266,7 +274,10 @@ export class SyncEngine {
   private api(): SyncClient {
     const url = this.serverUrl()
     if (!url) throw new Error('Kein Server eingestellt')
-    if (!this.client || this.client.base !== url) this.client = new SyncClient(url)
+    if (!this.client || this.client.base !== url) {
+      this.client = new SyncClient(url)
+      this.client.setClock(this.now)
+    }
     this.client.setToken(vaultGet(this.deps.repo, 'token'))
     this.client.setDevice(this.account()?.deviceId ?? null)
     return this.client
@@ -286,7 +297,7 @@ export class SyncEngine {
       await new SyncClient(normalizeServerUrl(raw), null, null, 8000).info()
       return null
     } catch (e) {
-      return e instanceof Error ? e.message : 'Server nicht erreichbar'
+      return e instanceof Error ? e.message : SERVER_UNREACHABLE
     }
   }
 
@@ -421,7 +432,9 @@ export class SyncEngine {
     }
     if (target.origin !== new URL(base).origin || !target.pathname.endsWith('/v1/auth/oidc/start'))
       throw new Error('Die Anmeldeadresse des Servers passt nicht zur eingestellten Adresse (PUBLIC_URL prüfen)')
-    this.oidc = { poll: b.poll, expiresAt: Date.parse(b.expiresAt) || Date.now() + 10 * 60_000 }
+    // Ablauf nach der Uhr des Servers, umgerechnet auf die eigene: eine vorgehende Geräte-Uhr bricht sonst sofort ab
+    const exp = Date.parse(b.expiresAt)
+    this.oidc = { poll: b.poll, expiresAt: Number.isFinite(exp) ? exp + (this.client?.skewMs ?? 0) : this.now() + 10 * 60_000 }
     if (this.deps.openExternal) await this.deps.openExternal(target.toString())
     return { url: target.toString(), userCode: b.userCode }
   }
@@ -430,9 +443,9 @@ export class SyncEngine {
   async oidcPoll(): Promise<{ done: boolean }> {
     const o = this.oidc
     if (!o) throw new Error('Keine Anmeldung über das Firmenkonto offen')
-    if (Date.now() > o.expiresAt) {
+    if (this.now() > o.expiresAt) {
       this.oidc = null
-      throw new Error('Anmeldung abgelaufen – bitte neu starten')
+      throw new Error(`Anmeldung abgelaufen – bitte neu starten${clockHint(this.clockSkew())}`)
     }
     let r: OidcPollResult
     try {
@@ -1172,6 +1185,11 @@ export class SyncEngine {
         this.online = true
         const a = this.account()
         if (a) this.setAccount({ ...a, lastSyncAt: new Date().toISOString() })
+        // Live-Kanal war abgelehnt (z. B. neue Anmeldung): wieder verbinden
+        if (this.liveRejected && !this.stopped) {
+          this.liveRejected = false
+          this.connectLive()
+        }
         // Löschen wurde zurückgenommen: Live-Kanal wieder öffnen
         if (this.deletionPendingAt !== null) {
           this.deletionPendingAt = null
@@ -1181,10 +1199,14 @@ export class SyncEngine {
         this.online = false
         if (e instanceof SyncHttpError && e.code === 'deletion_pending') this.markDeletionPending()
         // Nur Meldungen des Servers zeigen; Rohtexte aus Krypto oder Datenbank gehen ins Log
-        if (e instanceof SyncHttpError) this.error = e.status === 401 ? 'Anmeldung abgelaufen – bitte neu anmelden' : e.message
+        if (isNoSpace(e)) {
+          // Platte voll (Datenbank, Anhänge, Speicher-Ordner): nichts ist halb übernommen, der nächste Abgleich macht weiter
+          console.warn('[sync] Kein Platz:', e instanceof Error ? e.message : e)
+          this.error = NO_SPACE_MESSAGE
+        } else if (e instanceof SyncHttpError) this.error = e.status === 401 ? `Anmeldung abgelaufen – bitte neu anmelden${clockHint(this.clockSkew())}` : e.message
         else if (this.storeMode()) {
           console.warn('[sync] Abgleich über den Speicher fehlgeschlagen:', e instanceof Error ? e.message : e)
-          this.error = `Abgleich fehlgeschlagen – der Speicher ist gerade nicht erreichbar${e instanceof Error && /Zugriff|Bucket|Zugangsdaten|Ordner/.test(e.message) ? ` (${e.message})` : ''}`
+          this.error = `Abgleich fehlgeschlagen – der Speicher ist gerade nicht erreichbar${e instanceof Error && /Zugriff|Bucket|Zugangsdaten|Ordner|Uhr/.test(e.message) ? ` (${e.message})` : ''}`
         } else {
           console.warn('[sync] Abgleich fehlgeschlagen:', e instanceof Error ? e.message : e)
           this.error = 'Abgleich fehlgeschlagen – der Server ist nicht erreichbar oder die Daten passen nicht'
@@ -1225,11 +1247,11 @@ export class SyncEngine {
     const rows = this.deps.repo.db.prepare("SELECT local_id FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as { local_id: string }[]
     for (const r of rows) {
       await this.files.downloadFor(r.local_id).catch((e) => {
-        if (e instanceof SyncHttpError && e.status === 401) throw e
+        if ((e instanceof SyncHttpError && e.status === 401) || isNoSpace(e)) throw e
         console.warn('[sync] Anhänge nicht geholt:', e instanceof Error ? e.message : e)
       })
       await this.designAssets.download(r.local_id).catch((e) => {
-        if (e instanceof SyncHttpError && e.status === 401) throw e
+        if ((e instanceof SyncHttpError && e.status === 401) || isNoSpace(e)) throw e
         console.warn('[sync] Dateien von Designs nicht geholt:', e instanceof Error ? e.message : e)
       })
     }
@@ -1289,17 +1311,18 @@ export class SyncEngine {
         console.warn('[sync] Anhänge nicht hochgeladen:', e instanceof Error ? e.message : e)
       })
       const known = new Map(
-        (db.prepare('SELECT record_id, hash FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash])
+        (db.prepare('SELECT record_id, hash, at FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string; at: string }[]).map((r) => [r.record_id, r])
       )
       // Nur, was der Server in dieser Fassung noch nicht hat (neu, geändert, fertig gestreamt, umbenannt)
       const locked = this.lockedDocs(o.local_id)
       const records = this.collectRecords(o.local_id, o.space_id !== priv)
-        .filter((r) => known.get(recordId(r)) !== recordHash(r))
+        .filter((r) => known.get(recordId(r))?.hash !== recordHash(r))
         // „Nur lesen“ an einem Artefakt: Kommentare dazu nähme der Server nicht an (der ganze Stapel bekäme 403)
         .filter((r) => !isCommentType(r.t) || locked.get((r as CommentSyncRecord).v.doc) !== 'viewer')
-      // Zeitpunkt dieser Fassung: bei konkurrierenden Änderungen gewinnt überall die zuletzt hochgeladene
-      const at = new Date().toISOString()
-      for (const r of records) r.at = at
+      // Zeitpunkt dieser Fassung: bei konkurrierenden Änderungen gewinnt überall die zuletzt hochgeladene; nie vor der
+      // Fassung, die hier schon bekannt ist (Uhr geht nach: die eigene Änderung darf nicht als älter verworfen werden)
+      const now = this.now()
+      for (const r of records) r.at = stampAfter(now, known.get(recordId(r))?.at)
       try {
         for (let i = 0; i < records.length; i += PUSH_CHUNK) {
           const part = records.slice(i, i + PUSH_CHUNK)
@@ -1330,12 +1353,12 @@ export class SyncEngine {
   /** Nur Kommentare senden (Rolle commenter/guest im Bereich) */
   private async pushComments(o: ObjectRow): Promise<void> {
     const db = this.deps.repo.db
-    const known = new Map((db.prepare("SELECT record_id, hash FROM sync_pushed WHERE object_id = ? AND record_id LIKE 'comment%'").all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash]))
+    const known = new Map((db.prepare("SELECT record_id, hash, at FROM sync_pushed WHERE object_id = ? AND record_id LIKE 'comment%'").all(o.object_id) as { record_id: string; hash: string; at: string }[]).map((r) => [r.record_id, r]))
     const locked = this.lockedDocs(o.local_id)
     const docs = new Set(listLocal(this.deps.repo, this.deps.dataDir, o.local_id).map((l) => l.key))
-    const records = collectComments(this.deps.repo, o.local_id, docs).filter((r) => known.get(recordId(r)) !== recordHash(r) && locked.get(r.v.doc) !== 'viewer')
-    const at = new Date().toISOString()
-    for (const r of records) r.at = at
+    const records = collectComments(this.deps.repo, o.local_id, docs).filter((r) => known.get(recordId(r))?.hash !== recordHash(r) && locked.get(r.v.doc) !== 'viewer')
+    const now = this.now()
+    for (const r of records) r.at = stampAfter(now, known.get(recordId(r))?.at)
     try {
       for (let i = 0; i < records.length; i += PUSH_CHUNK) {
         const part = records.slice(i, i + PUSH_CHUNK)
@@ -1459,7 +1482,23 @@ export class SyncEngine {
   private markKnown(objectId: string, r: AnyRecord): void {
     this.deps.repo.db
       .prepare('INSERT INTO sync_pushed (object_id, record_id, hash, at) VALUES (?, ?, ?, ?) ON CONFLICT(object_id, record_id) DO UPDATE SET hash = excluded.hash, at = excluded.at')
-      .run(objectId, recordId(r), recordHash(r), normalizeAt(r.at))
+      .run(objectId, recordId(r), recordHash(r), normalizeAt(r.at, this.now()))
+  }
+
+  /** Zeitpunkt für eine neue eigene Fassung („Nur Speicher“): nie vor der hier bekannten (siehe clock.ts) */
+  private stampAt(objectId: string, r: AnyRecord): string {
+    const kn = this.deps.repo.db.prepare('SELECT at FROM sync_pushed WHERE object_id = ? AND record_id = ?').get(objectId, recordId(r)) as { at: string } | undefined
+    return stampAfter(this.now(), kn?.at)
+  }
+
+  /** Abweichung der eigenen Uhr zum Server (ms, positiv: Gerät geht vor); null: noch nicht bekannt */
+  clockSkew(): number | null {
+    return this.client?.skewMs ?? null
+  }
+
+  /** Jetzt nach der Uhr des Servers (Abläufe, die der Server prüft: Links); ohne Server die eigene Uhr */
+  serverNow(): number {
+    return this.now() - (this.clockSkew() ?? 0)
   }
 
   private hasUnsentChange(objectId: string, r: AnyRecord, shared: boolean): boolean {
@@ -1473,7 +1512,7 @@ export class SyncEngine {
   private isNewer(objectId: string, r: AnyRecord): boolean {
     const kn = this.deps.repo.db.prepare('SELECT hash, at FROM sync_pushed WHERE object_id = ? AND record_id = ?').get(objectId, recordId(r)) as { hash: string; at: string } | undefined
     if (!kn) return true
-    const at = normalizeAt(r.at)
+    const at = normalizeAt(r.at, this.now())
     return at > kn.at || (at === kn.at && recordHash(r) > kn.hash)
   }
 
@@ -1898,7 +1937,8 @@ export class SyncEngine {
     this.stopped = true
     if (this.timer) clearInterval(this.timer)
     if (this.pushTimer) clearTimeout(this.pushTimer)
-    this.timer = this.pushTimer = null
+    if (this.liveRetry) clearTimeout(this.liveRetry)
+    this.timer = this.pushTimer = this.liveRetry = null
     this.socket?.close()
     this.socket = null
     this.online = false
@@ -1913,12 +1953,15 @@ export class SyncEngine {
   }
 
   private connectLive(): void {
-    if (this.socket || typeof WebSocket === 'undefined' || this.deletionPendingAt !== null) return
+    if (this.socket || typeof WebSocket === 'undefined' || this.deletionPendingAt !== null || this.liveRejected) return
+    if (this.liveRetry) clearTimeout(this.liveRetry)
+    this.liveRetry = null
     const url = this.serverUrl()
     const token = vaultGet(this.deps.repo, 'token')
     if (!url || !token) return
     const ws = new WebSocket(url.replace(/^http/, 'ws') + '/v1/live')
     this.socket = ws
+    const reconnect = this.liveFails > 0
     ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token }))
     ws.onmessage = (ev) => {
       let m: LiveMessage
@@ -1926,6 +1969,11 @@ export class SyncEngine {
         m = JSON.parse(String(ev.data)) as LiveMessage
       } catch {
         return
+      }
+      if (m.type === 'hello') {
+        this.liveFails = 0
+        // Wieder verbunden (Server neu gestartet, Netz zurück): was in der Zwischenzeit kam, gleich holen
+        if (reconnect) void this.syncNow()
       }
       if (m.type === 'feed' && m.last > this.deps.repo.getSetting<number>(CURSOR_KEY, 0)) void this.syncNow()
       const sm = m as unknown as LiveShareMessage
@@ -1945,8 +1993,18 @@ export class SyncEngine {
         }
         return
       }
-      // Neu verbinden, solange eingerichtet (der Minuten-Abgleich läuft unabhängig weiter)
-      if (!this.stopped && this.phase() === 'ready') setTimeout(() => this.connectLive(), 10_000).unref?.()
+      if (this.stopped || this.phase() !== 'ready') return
+      // Anmeldung abgelehnt (Sitzung beendet, Gerät widerrufen): kein Dauerversuch mit derselben Anmeldung – erst
+      // wieder, wenn ein Abgleich klappt (der meldet abgelaufene Anmeldungen in den Einstellungen)
+      if (ev?.code === 4401) {
+        this.liveRejected = true
+        return
+      }
+      // Neu verbinden mit wachsendem Abstand (Server startet neu, Netz weg); der Minuten-Abgleich läuft unabhängig weiter
+      this.liveFails++
+      const base = Math.min(this.liveRetryMs.max, this.liveRetryMs.min * 2 ** Math.min(10, this.liveFails - 1))
+      this.liveRetry = setTimeout(() => this.connectLive(), Math.round(base * (0.8 + Math.random() * 0.4)))
+      this.liveRetry.unref?.()
     }
     ws.onerror = () => undefined
   }

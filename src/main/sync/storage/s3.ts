@@ -3,6 +3,7 @@
 // (ListObjectsV2). Keine Umleitungen: Zugangsdaten gehen nie an einen anderen Host.
 import { createHash, createHmac } from 'node:crypto'
 import { checkKey, type StoreBackend, type StoreEntry } from './backend'
+import { defaultClock } from '../clock'
 
 export interface S3Target {
   endpoint: string
@@ -77,8 +78,26 @@ export function normalizeS3Target(t: S3Target): S3Target {
   return { endpoint: u.origin + u.pathname.replace(/\/+$/, ''), region, bucket, prefix, pathStyle: t.pathStyle !== false, accessKeyId: t.accessKeyId.trim() }
 }
 
-export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?: typeof fetch; timeoutMs?: number } = {}): StoreBackend {
+/** Klartext zu einer S3-Antwort: was ist los, was ist zu tun (ohne Statuscode und S3-Fehlercode) */
+export function s3ErrorText(op: string, status: number, code: string): string {
+  if (code === 'NoSuchBucket') return 'Diesen Bucket gibt es nicht – Namen prüfen oder den Bucket beim Anbieter anlegen'
+  if (code === 'SignatureDoesNotMatch' || code === 'InvalidAccessKeyId' || code === 'InvalidSecretAccessKey')
+    return 'Schlüssel-ID oder geheimer Schlüssel stimmt nicht – Zugangsdaten prüfen'
+  if (code === 'RequestTimeTooSkewed') return 'Die Uhrzeit dieses Geräts weicht zu stark ab – Uhrzeit automatisch stellen lassen'
+  if (status === 401 || status === 403) return 'Zugriff auf den Bucket verweigert – Zugangsdaten und Rechte des Schlüssels prüfen'
+  if (status === 404) return 'Bucket oder Adresse nicht gefunden – Endpunkt und Bucket-Namen prüfen'
+  if (status >= 500) return `Der Speicher hat gerade ein Problem (${op}) – bitte später noch einmal versuchen`
+  return `Der Speicher hat das ${op} abgelehnt – Einstellungen prüfen`
+}
+
+/** Abweichung der Geräte-Uhr zum Speicher je Adresse (ms): S3 lehnt Signaturen mit mehr als 15 min Abstand ab
+ *  (RequestTimeTooSkewed); einmal gelernt, gilt sie für alle weiteren Anfragen an diesen Speicher */
+const skews = new Map<string, number>()
+
+export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?: typeof fetch; timeoutMs?: number; now?: () => number } = {}): StoreBackend {
   const doFetch = opts.fetch ?? fetch
+  const now = opts.now ?? defaultClock()
+  const skewKey = cfg.endpoint
   const timeoutMs = opts.timeoutMs ?? 30_000
   const base = new URL(cfg.endpoint)
   const keyOf = (key: string): string => (cfg.prefix ? `${cfg.prefix}/` : '') + key
@@ -95,8 +114,19 @@ export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?
     return u
   }
   async function send(method: 'GET' | 'PUT' | 'DELETE', url: URL, body?: Uint8Array): Promise<Response> {
+    const res = await sendOnce(method, url, body)
+    if (res.status !== 403) return res
+    // Uhr geht falsch: wie die AWS-SDKs mit der Uhr des Speichers (Date-Kopf der Ablehnung) einmal neu signieren
+    const text = await res.clone().text().catch(() => '')
+    if (!/<Code>RequestTimeTooSkewed<\/Code>/.test(text)) return res
+    const server = Date.parse(res.headers.get('date') ?? '')
+    if (!Number.isFinite(server)) return res
+    skews.set(skewKey, now() - server)
+    return sendOnce(method, url, body)
+  }
+  async function sendOnce(method: 'GET' | 'PUT' | 'DELETE', url: URL, body?: Uint8Array): Promise<Response> {
     const payloadHash = sha256hex(body ?? new Uint8Array())
-    const date = new Date()
+    const date = new Date(now() - (skews.get(skewKey) ?? 0))
     const headers: Record<string, string> = { 'x-amz-content-sha256': payloadHash, 'x-amz-date': date.toISOString().replace(/[:-]|\.\d{3}/g, '') }
     const { authorization } = signV4({ method, url, headers, payloadHash, date, region: cfg.region, accessKeyId: cfg.accessKeyId, secretAccessKey })
     const reqHeaders: Record<string, string> = { ...headers, authorization }
@@ -104,16 +134,16 @@ export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?
     try {
       return await doFetch(url, { method, headers: reqHeaders, body: body ? Buffer.from(body) : undefined, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
     } catch (e) {
-      throw new Error(`Speicher nicht erreichbar (${(e as Error).message})`)
+      console.warn(`[s3] ${method} nicht erreichbar:`, (e as Error).message)
+      throw new Error('Speicher nicht erreichbar – Adresse (Endpunkt) und Internetverbindung prüfen')
     }
   }
-  /** Fehlertext ohne Geheimnisse: nur Status und S3-Fehlercode */
+  /** Fehlertext ohne Geheimnisse und ohne Fachcodes; Status und S3-Fehlercode nur ins Log */
   async function fail(op: string, res: Response): Promise<never> {
     const text = await res.text().catch(() => '')
     const code = /<Code>([^<]{1,64})<\/Code>/.exec(text)?.[1] ?? ''
-    if (res.status === 403) throw new Error(`Zugriff auf den Bucket verweigert (${code || 'HTTP 403'}) – Zugangsdaten prüfen`)
-    if (code === 'NoSuchBucket') throw new Error('Diesen Bucket gibt es nicht')
-    throw new Error(`Speicher: ${op} fehlgeschlagen (HTTP ${res.status}${code ? ` ${code}` : ''})`)
+    console.warn(`[s3] ${op} abgelehnt: ${res.status}${code ? ` ${code}` : ''}`)
+    throw new Error(s3ErrorText(op, res.status, code))
   }
   async function listRaw(prefix: string, delimiter: boolean): Promise<{ keys: string[]; prefixes: string[] }> {
     const keys: string[] = []

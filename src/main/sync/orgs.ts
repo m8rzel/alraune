@@ -467,7 +467,8 @@ export class OrgService {
     const account = recoveryAccountOf(d.id)
     const path = `/v1/orgs/${encodeURIComponent(d.id)}/recovery`
     const proof = async () => {
-      const at = Date.now()
+      // Zeitpunkt nach der Uhr des Servers: der Nachweis gilt nur 5 Minuten – eine falsch gehende Geräte-Uhr ließe ihn sonst scheitern
+      const at = Math.round(this.engine.serverNow())
       return { at, sig: await signRecoveryClaim(rec, d.id, me.account, at) }
     }
     const r = await this.api().req<RecoveryKeysWire>('POST', `${path}/keys`, await proof())

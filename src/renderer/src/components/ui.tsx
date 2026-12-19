@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import type { HarnessId, ThreadStatus } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import { cx, initials, projectTint } from '../lib/format'
+import { FOCUSABLE, trapTarget } from '../lib/focusTrap'
 import { usePref } from '../lib/prefs'
 import { HarnessLogo } from './HarnessLogo'
 import { PROJECT_SYMBOLS } from './project-symbols'
@@ -166,8 +167,31 @@ export function Modal({
   footer?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  // Fokus: kommt der Inhalt erst später (Laden), steht der Fokus auf dem Dialog selbst – nicht hinter ihm.
+  // Beim Schließen zurück auf das auslösende Element.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const t = window.setTimeout(() => {
+      if (ref.current && !ref.current.contains(document.activeElement)) ref.current.focus()
+    }, 0)
+    return () => {
+      window.clearTimeout(t)
+      if (opener?.isConnected) opener.focus()
+    }
+  }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Tab bleibt im obersten Dialog
+      if (e.key === 'Tab' && ref.current) {
+        const dialogs = document.querySelectorAll('[role="dialog"]')
+        if (dialogs[dialogs.length - 1] !== ref.current) return
+        const items = Array.from(ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null || el === document.activeElement)
+        const next = trapTarget(items.length, items.indexOf(document.activeElement as HTMLElement), e.shiftKey)
+        if (next === null) return
+        e.preventDefault()
+        if (next !== 'none') items[next].focus()
+        return
+      }
       if (e.key === 'Escape') {
         // Ein offener Bestätigungsdialog (controls.tsx) hat Vorrang vor dem Dialog darunter
         if (document.querySelector('[data-confirm]') && !ref.current?.closest('[data-confirm]')) return
@@ -192,8 +216,9 @@ export function Modal({
         ref={ref}
         role="dialog"
         aria-modal="true"
-        aria-label={bare && typeof title === 'string' ? title : undefined}
-        className={cx('flex flex-col overflow-hidden rounded-2xl border border-line2 bg-pop shadow-[0_24px_60px_rgba(0,0,0,0.22)] animate-pop-in', height ? 'max-h-[calc(100vh-48px)]' : 'max-h-[76vh]')}
+        tabIndex={-1}
+        aria-label={typeof title === 'string' ? title : undefined}
+        className={cx('flex flex-col overflow-hidden outline-none rounded-2xl border border-line2 bg-pop shadow-[0_24px_60px_rgba(0,0,0,0.22)] animate-pop-in', height ? 'max-h-[calc(100vh-48px)]' : 'max-h-[76vh]')}
         style={{ width, maxWidth: 'calc(100vw - 48px)', height }}
         onMouseDown={(e) => e.stopPropagation()}
       >

@@ -6,7 +6,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, Copy, CornerUpLeft, MessageSquarePlus, MoreHorizontal, Pencil, RotateCcw, Search, SmilePlus } from 'lucide-react'
 import { reactionsOf } from '@shared/reactions'
 import type { Message, MessageReaction } from '@shared/types'
-import { invoke } from '../lib/api'
+import { friendlyError, invoke } from '../lib/api'
 import { cx, relTime } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, Popover, type MenuEntry } from './Menu'
@@ -72,7 +72,7 @@ export async function continueInNewThread(projectId: string, content: string): P
 }
 
 const react = (messageId: string, emoji: string) =>
-  invoke('messages.react', messageId, emoji).catch((err: Error) => toast.error(err.message || 'Reaktion nicht möglich'))
+  invoke('messages.react', messageId, emoji).catch((err: Error) => toast.error(friendlyError(err) || 'Reaktion nicht möglich'))
 
 /** Reiner Text aus Markdown (für „Kopieren“); „Als Markdown kopieren“ nimmt den Rohtext. */
 export function plainText(md: string): string {

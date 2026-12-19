@@ -352,7 +352,12 @@ export function grokPermissionArgs(perms: ProjectPermissions | null, withLeitsta
       if (perms.sensitive?.credentials !== false) for (const g of CREDENTIAL_GLOBS) deny.push(`Read(${g})`)
     }
     // Connectors bindet der Adapter nicht an; MCP-Server aus der Grok-Konfiguration des Nutzers mit gleichem Namen
-    // bekommen die Sperren trotzdem (Grok-Werkzeugnamen: server__werkzeug ohne mcp__).
+    // bekommen die Regeln trotzdem (Grok-Werkzeugnamen: server__werkzeug ohne mcp__). „Immer erlauben“ wird zu --allow,
+    // sonst lehnt dontAsk jedes Werkzeug der eigenen Server ab (Grok kann nicht nachfragen); Sperren gehen vor.
+    for (const t of perms.allowTools ?? []) {
+      const m = splitMcpToolName(t)
+      if (m && SAFE.test(t)) allow.push(`MCPTool(${m.server}__${m.tool ?? '*'})`)
+    }
     for (const t of perms.denyTools ?? []) {
       const m = splitMcpToolName(t)
       if (m && SAFE.test(t)) deny.push(`MCPTool(${m.server}__${m.tool ?? '*'})`)
@@ -536,7 +541,8 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
           'Connector-Werkzeuge mit „fragen“: keine Rückfrage möglich – Gemini führt nicht vertrauenswürdige MCP-Werkzeuge im Hintergrundbetrieb nicht aus (nicht live geprüft)',
           'Keine Rückfrage möglich: Shell-Befehle (auch Muster „ohne Rückfrage“) lehnt Gemini im Hintergrundbetrieb ab, statt zu fragen (nicht live geprüft)',
           '„Immer fragen“ wirkt dadurch wie „abgelehnt“',
-          'Dateiänderungen laufen automatisch (auto_edit), auch an ausführungsrelevanten Dateien (.git/, Hooks, .envrc …)'
+          'Dateiänderungen laufen automatisch (auto_edit), auch an ausführungsrelevanten Dateien (.git/, Hooks, .envrc …)',
+          'Eigene MCP-Server aus deinen Gemini-Einstellungen: nur ganz sperren wirkt (mcp.excluded), einzelne Werkzeuge daran nicht'
         ]
       }
     case 'grok':
@@ -554,7 +560,7 @@ function enforcementBase(harness: HarnessId, perms: ProjectPermissions): Harness
           'Keine Rückfrage möglich (Ausgabe ist nur lesend): „Immer fragen“ wirkt wie „abgelehnt“',
           'Ein Muster „ohne Rückfrage“ ohne Argumente (z. B. nur „npm test“) greift nur mit Zusatzargumenten – sonst lehnt Grok ab',
           'Lesen geht überall: Grok führt Nur-lese-Werkzeuge und Nur-lese-Shell-Befehle (ls, cat, git log …) in jedem Modus ohne Freigabe aus, auch außerhalb des Projekts',
-          `${PRODUCT_NAME}-Werkzeuge und Connectors stehen Grok nicht zur Verfügung (keine Laufzeit-Anbindung von MCP-Servern ohne Änderung an ~/.grok); MCP-Server aus der eigenen Grok-Konfiguration bleiben aktiv`,
+          `Connectors aus ${PRODUCT_NAME} bindet der Grok-Adapter nicht an (nur die ${PRODUCT_NAME}-Werkzeuge per --plugin-dir, nur lokal); MCP-Server aus der eigenen Grok-Konfiguration bleiben aktiv, ihre Werkzeuge laufen aber nur mit „immer erlauben“ oder einer Freigabe in der eigenen Grok-Konfiguration`,
           ...(perms.network === 'ask' && levelOf(perms) === 'ask' ? ['„Netzwerk: fragen“ wird zu „aus“'] : [])
         ]
       }

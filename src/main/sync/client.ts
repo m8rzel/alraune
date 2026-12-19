@@ -9,6 +9,7 @@ import {
   type ErrorWire,
   type ServerInfo,
 } from '@protocol'
+import { skewFromDateHeader, type Clock } from './clock'
 
 /** App-Version für den Server (x.y.z); der Hauptprozess setzt sie beim Start (app.getVersion()) */
 let appVersion: string | null = null
@@ -29,7 +30,21 @@ function httpError(status: number, e: ErrorWire): SyncHttpError {
     const detail = /mindestens Version ([0-9][0-9A-Za-z.+-]*)/.exec(e.error ?? '')?.[1]
     return new SyncHttpError(appOutdatedMessage(PRODUCT_NAME, detail ? `der Server verlangt mindestens Version ${detail}` : undefined), status, 'upgrade')
   }
-  return new SyncHttpError(e.error || `Server antwortet mit Fehler ${status}`, status, e.code)
+  return new SyncHttpError(e.error || serverErrorText(status), status, e.code)
+}
+
+/** Meldung, wenn keine Verbindung zustande kommt – sagt, was zu prüfen ist */
+export const SERVER_UNREACHABLE = 'Server nicht erreichbar – Internetverbindung und Adresse prüfen'
+
+/** Fehler ohne eigene Meldung des Servers (z. B. von einem Proxy davor): Klartext statt Statuscode */
+export function serverErrorText(status: number): string {
+  if (status === 401) return 'Nicht mehr angemeldet – bitte unter Einstellungen → Speicherort & Schlüssel neu anmelden'
+  if (status === 403) return 'Dafür fehlt die Berechtigung'
+  if (status === 404) return `Unter dieser Adresse antwortet kein ${PRODUCT_NAME}-Server – Adresse prüfen`
+  if (status === 413) return 'Zu groß für den Server'
+  if (status === 429) return 'Zu viele Anfragen – bitte kurz warten und noch einmal versuchen'
+  if (status >= 500) return 'Der Server hat gerade ein Problem – bitte später noch einmal versuchen'
+  return 'Der Server hat die Anfrage abgelehnt – bitte später noch einmal versuchen'
 }
 
 export class SyncHttpError extends Error {
@@ -53,7 +68,15 @@ export function normalizeServerUrl(raw: string): string {
 }
 
 export class SyncClient {
+  /** Abweichung der eigenen Uhr zum Server (ms, positiv: Gerät geht vor), aus dem Date-Kopf der letzten Antwort */
+  skewMs: number | null = null
+  private clock: Clock = Date.now
+
   constructor(readonly base: string, private token: string | null = null, private deviceId: string | null = null, private timeoutMs = 15_000) {}
+
+  setClock(c: Clock): void {
+    this.clock = c
+  }
 
   setToken(t: string | null): void {
     this.token = t
@@ -69,11 +92,14 @@ export class SyncClient {
     if (this.token) headers.authorization = `Bearer ${this.token}`
     if (this.deviceId) headers['x-device'] = this.deviceId
     let res: Response
+    const sentAt = this.clock()
     try {
       res = await fetch(this.base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs) })
     } catch {
-      throw new SyncHttpError('Server nicht erreichbar', 0)
+      throw new SyncHttpError(SERVER_UNREACHABLE, 0)
     }
+    const skew = skewFromDateHeader(res.headers.get('date'), sentAt, this.clock())
+    if (skew !== null) this.skewMs = skew
     const text = await res.text()
     let data: unknown = null
     try {
@@ -109,7 +135,7 @@ export class SyncClient {
       res = await fetch(this.base + path, { method, headers, body: body as RequestInit['body'], signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
     } catch {
       if (signal?.aborted) throw new SyncHttpError('Abgebrochen', 0)
-      throw new SyncHttpError('Server nicht erreichbar', 0)
+      throw new SyncHttpError(SERVER_UNREACHABLE, 0)
     }
     if (!res.ok) {
       let e: ErrorWire = { error: '' }

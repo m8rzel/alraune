@@ -250,7 +250,7 @@ export class LinkService {
       body = sealed.body
       entry = { k: b64(key), c: sealed.contentKey }
     } else body = await sealLink(b64(key), id, snapshot)
-    const expiresAt = expiresInDays === null ? null : new Date(Date.now() + expiresInDays * 86_400_000).toISOString()
+    const expiresAt = expiresInDays === null ? null : new Date(this.engine.serverNow() + expiresInDays * 86_400_000).toISOString()
     // Schlüssel vor dem Hochladen sichern: sonst gäbe es einen Link, dessen Adresse niemand mehr kennt
     this.setKey(id, entry)
     this.setTarget(id, target)
@@ -289,7 +289,7 @@ export class LinkService {
   /** Ablauf nachträglich ändern (expiresInDays ab jetzt; null = ohne Ablauf). Abgelaufene Links lehnt der Server ab (410). */
   async setExpiry(linkId: string, expiresInDays: number | null): Promise<ShareLink> {
     checkDays(expiresInDays)
-    const expiresAt = expiresInDays === null ? null : new Date(Date.now() + expiresInDays * 86_400_000).toISOString()
+    const expiresAt = expiresInDays === null ? null : new Date(this.engine.serverNow() + expiresInDays * 86_400_000).toISOString()
     const l = await this.engine.http().req<LinkWire>('PUT', `/v1/links/${encodeURIComponent(linkId)}`, { expiresAt })
     this.emit()
     return this.toShare(l)

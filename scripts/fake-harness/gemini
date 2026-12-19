@@ -1,3 +1,18 @@
-#!/bin/sh
-echo "Ersatz-Harness: gemini ist in Test-Instanzen nicht nachgebildet" >&2
-exit 3
+#!/usr/bin/env node
+// Ersatz-Harness für Test-Instanzen (LEITSTAND_FAKE_HARNESS_DIR=<dieser Ordner>): spricht das stream-json-Format der
+// Gemini CLI, ruft aber kein Modell auf. Antwortet mit den MCP-Servern, die die echte CLI mit diesen Argumenten,
+// dieser Umgebung und diesen Konfigurationsdateien laden würde (siehe mcp-view.cjs).
+import { createRequire } from 'node:module'
+const { report, summary } = createRequire(import.meta.url)('./mcp-view.cjs')
+const argv = process.argv.slice(2)
+if (argv[0] === '--version') {
+  process.stdout.write('9.9.9\n')
+  process.exit(0)
+}
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
+const r = report('gemini', argv)
+const session = 'ersatz-gemini-' + process.pid
+out({ type: 'init', session_id: session, model: 'ersatz' })
+out({ type: 'message', role: 'assistant', content: summary(r) })
+out({ type: 'message', role: 'assistant', content: '\n```json\n' + JSON.stringify(r, null, 2) + '\n```' })
+out({ type: 'result', status: 'success', stats: { duration_ms: 1 } })

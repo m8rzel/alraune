@@ -14,6 +14,8 @@ import { keysOf } from '../lib/shortcuts'
 import { keyBelongsElsewhere } from '../lib/keys'
 import { confirmDialog, Select } from '../components/controls'
 import { ArtifactLockChip, ArtifactRightsButton, useArtifactLock } from '../components/share/ArtifactRights'
+import { ShareButton } from '../components/share/ShareDialog'
+import { INBOX_PROJECT_ID } from '@shared/types'
 
 type Side = 'comments' | 'versions'
 type Mode = 'split' | 'edit' | 'preview'
@@ -144,14 +146,15 @@ function CommentItem({
       )}
       {lost && <span className="text-[11px] text-[#B5611E]">Stelle steht nicht mehr im Text</span>}
       {editing === c.id ? <EditBox initial={c.body} onCancel={() => setEditing(null)} onSave={(t) => saveEdit(c.id, t)} /> : <span className="whitespace-pre-wrap">{c.body}</span>}
-      <span className="flex items-center gap-1.5 text-xs text-muted">
+      {/* Schmale Spalte: Kopfzeile darf umbrechen, „Erledigt“/„Wieder öffnen“ bleibt in einer Zeile */}
+      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
         <span className="font-medium text-text2">{authorOf(c)}</span> · v{c.version} · {agoShort(c.createdAt)}
         {c.editedAt && ' · geändert'}
         {c.sentAt && <> · an „{sentTo ?? 'Thread'}“ geschickt</>}
         <CommentActions c={c} readOnly={readOnly} onEdit={() => setEditing(c.id)} onChanged={onChanged} />
         {!readOnly && (
           <button
-            className="ml-auto flex items-center gap-1 rounded px-1 hover:bg-hover hover:text-ink"
+            className="ml-auto flex items-center gap-1 rounded px-1 whitespace-nowrap hover:bg-hover hover:text-ink"
             onClick={() => void act('hub.docs.resolveComment', c.id, !c.resolved).then(onChanged)}
           >
             <Check size={12} /> {c.resolved ? 'Wieder öffnen' : 'Erledigt'}
@@ -180,7 +183,7 @@ function CommentItem({
           aria-label="Antworten"
           rows={1}
           className={cx(textareaCls, 'min-h-8 text-[12.5px]')}
-          placeholder={c.resolved ? 'Antworten öffnet den Kommentar wieder …' : 'Antworten …'}
+          placeholder={c.resolved ? 'Antworten öffnet wieder …' : 'Antworten …'}
           value={reply}
           onChange={(e) => setReply(e.target.value)}
           onKeyDown={(e) => {
@@ -342,8 +345,9 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 gap-4">
-      <section className="flex min-w-0 flex-1 flex-col gap-3">
+    // Schmal (Container = Bereich neben der Seitenleiste): Kommentare/Versionen unter den Editor statt darüber zu liegen
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 @[960px]:flex-row">
+      <section className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <input aria-label="Titel" className={cx(inputCls, 'h-10 min-w-[200px] flex-1 basis-[240px] border-transparent font-display text-[20px] font-medium tracking-[-0.02em] hover:border-[#E3E1DB]')} value={title} readOnly={!!locked} onChange={(e) => setTitle(e.target.value)} />
           <div role="group" aria-label="Ansicht" className="flex flex-none gap-1">
@@ -373,7 +377,13 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
               Speichern
             </Button>
           )}
-          {doc.projectId && <ArtifactRightsButton projectId={doc.projectId} artifact={`doc:${doc.id}`} title={doc.title} />}
+          {/* Teilen und Rechte wie im Kopf von Designs und Artefakten: rechts, Teilen gilt dem ganzen Projekt */}
+          {doc.projectId && doc.projectId !== INBOX_PROJECT_ID && (
+            <span className="ml-auto flex flex-none items-center gap-1">
+              <ShareButton projectId={doc.projectId} />
+              <ArtifactRightsButton projectId={doc.projectId} artifact={`doc:${doc.id}`} title={doc.title} />
+            </span>
+          )}
         </div>
         <div className="text-xs text-muted">
           Version {doc.version} · {agoShort(doc.updatedAt)}
@@ -416,7 +426,7 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
         )}
       </section>
 
-      <aside className="flex w-[290px] flex-none flex-col gap-3">
+      <aside className="flex max-h-[40%] min-h-0 w-full flex-none flex-col gap-3 @[960px]:max-h-none @[960px]:w-[290px]">
         <div className="flex gap-[18px] border-b border-[#F0EEEA]">
           {(['comments', 'versions'] as Side[]).map((t) => (
             <button key={t} onClick={() => setSide(t)} className={cx('-mb-px pb-2 text-[13px]', side === t ? 'border-b-2 border-ink font-medium' : 'text-muted hover:text-ink')}>
@@ -562,7 +572,7 @@ export function DocsView() {
       <div className="drag flex h-12 flex-none items-center px-4">
         <HeaderLead />
       </div>
-      <div className="flex min-h-0 flex-1 gap-5 px-6 pb-6">
+      <div className="@container flex min-h-0 flex-1 gap-5 px-6 pb-6">
         <nav aria-label="Docs" className="flex w-[220px] flex-none flex-col gap-3">
           <h1 className="title-28">Docs</h1>
           {projects.length > 0 && <ProjectSelect projects={projects} value={projectId} onChange={setProjectId} />}

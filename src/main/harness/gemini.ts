@@ -3,13 +3,21 @@
 // (geminicli.com/docs, "Headless mode"): JSONL-Events init, message, tool_use, tool_result, error, result.
 // MCP-Server: Gemini liest sie nur aus settings.json. Wir legen dafür eine eigene Einstellungsdatei an und
 // verweisen per GEMINI_CLI_SYSTEM_SETTINGS_PATH darauf (ohne die Einstellungen des Nutzers zu ändern).
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+// Eigene MCP-Server des Nutzers (~/.gemini/settings.json, <projekt>/.gemini/settings.json, Erweiterungen) bleiben aktiv:
+// Gemini führt mcpServers aller Ebenen zusammen (mergeStrategy shallow_merge, geprüft im Bundle 0.74.1). Deshalb in
+// normalen Läufen KEIN --allowed-mcp-server-names (das ließe nur unsere Server zu und überginge auch mcp.excluded);
+// gesperrte Connectors kommen stattdessen nach mcp.excluded. Die bisherigen System-Einstellungen (Datei, auf die
+// GEMINI_CLI_SYSTEM_SETTINGS_PATH sonst zeigt) werden in unsere Datei übernommen, die System-Vorgaben
+// (system-defaults.json) per GEMINI_CLI_SYSTEM_DEFAULTS_PATH weiter vom alten Ort gelesen.
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { HarnessInfo } from '@shared/types'
 import type { McpServerSpec } from '@shared/api/hub'
 import type { ProjectPermissions } from '@shared/api/phase2'
 import { MCP_SERVER_NAME } from '../mcp/endpoint'
+import { parseJsonc } from '../hub/toml-lite'
+import { splitMcpToolName } from '@shared/connector-policy'
 import { connectorServerPolicy, geminiConnectorConfig, geminiPermissionArgs, geminiReadonlyPolicy } from '../permissions/harness-args'
 import { permissionsForRun } from '../permissions/store'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
@@ -24,8 +32,10 @@ export function buildGeminiArgs(input: HarnessRunInput, perms?: ProjectPermissio
   const args = [`--prompt=${prompt}`, '--output-format', 'stream-json', '--approval-mode', approval, '--skip-trust']
   if (input.model) args.push('-m', input.model)
   if (input.resumeSessionId) args.push('--resume', input.resumeSessionId)
-  const servers = Object.keys(geminiSettings(input, perms).mcpServers as Record<string, unknown>)
-  if (servers.length) args.push('--allowed-mcp-server-names', ...servers)
+  // Nur der Koordinator bekommt ausschließlich die eigenen Server (wie bei Codex/OpenCode); normale Läufe behalten die
+  // MCP-Server des Nutzers (siehe Kopfkommentar)
+  const servers = Object.keys(geminiLeitstandServers(input, perms))
+  if (isCoordinatorRun(input) && servers.length) args.push('--allowed-mcp-server-names', ...servers)
   // Projekt-Rechte: Gemini kann im Hintergrundbetrieb nicht nachfragen → nur Freigabe-Liste und zusätzliche Ordner
   if (perms) args.push(...geminiPermissionArgs(perms))
   // „Frei im Arbeitsordner“: lesende Befehle (auch in Pipes) über eine Richtliniendatei
@@ -50,10 +60,63 @@ export function geminiExtraMcpServers(extra: McpServerSpec[] = [], perms?: Proje
   return out
 }
 
-export function geminiSettings(input: HarnessRunInput, perms?: ProjectPermissions | null): Record<string, unknown> {
+/** Die Server, die Leitstand selbst mitgibt (Connectors + Leitstand-MCP). */
+function geminiLeitstandServers(input: HarnessRunInput, perms?: ProjectPermissions | null): Record<string, unknown> {
   const servers = geminiExtraMcpServers(input.extraMcp, perms)
   if (input.mcp?.url) servers[MCP_SERVER_NAME] = { httpUrl: input.mcp.url, headers: { Authorization: `Bearer ${input.mcp.token}` }, trust: true }
-  return { mcpServers: servers }
+  return servers
+}
+
+/** Ganz gesperrte Server (mcp__<server> abgelehnt, kein Werkzeug einzeln erlaubt) → mcp.excluded; trifft auch gleichnamige Server des Nutzers. */
+export function geminiExcludedServers(perms?: ProjectPermissions | null): string[] {
+  const out: string[] = []
+  for (const t of perms?.denyTools ?? []) {
+    const m = splitMcpToolName(t)
+    if (!m || m.tool || m.server === MCP_SERVER_NAME) continue
+    if ((perms?.allowTools ?? []).some((a) => a.startsWith(`mcp__${m.server}__`))) continue
+    out.push(m.server)
+  }
+  return [...new Set(out)]
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * Inhalt unserer System-Einstellungsdatei. base = bisherige System-Einstellungen (bleiben erhalten; unsere Server
+ * gehen bei gleichem Namen vor, mcp.excluded wird ergänzt).
+ */
+export function geminiSettings(input: HarnessRunInput, perms?: ProjectPermissions | null, base: Record<string, unknown> | null = null): Record<string, unknown> {
+  const servers = geminiLeitstandServers(input, perms)
+  const out: Record<string, unknown> = { ...(base ?? {}), mcpServers: { ...(isObj(base?.mcpServers) ? base.mcpServers : {}), ...servers } }
+  const prevMcp = isObj(base?.mcp) ? base.mcp : null
+  const prevExcluded = Array.isArray(prevMcp?.excluded) ? (prevMcp.excluded as unknown[]).filter((x): x is string => typeof x === 'string') : []
+  const excluded = [...new Set([...prevExcluded, ...(isCoordinatorRun(input) ? [] : geminiExcludedServers(perms))])]
+  if (prevMcp || excluded.length) out.mcp = { ...(prevMcp ?? {}), ...(excluded.length ? { excluded } : {}) }
+  return out
+}
+
+/** Datei, die Gemini ohne unsere Umleitung als System-Einstellungen liest (wie getSystemSettingsPath in der CLI). */
+export function geminiSystemSettingsPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  if (env.GEMINI_CLI_SYSTEM_SETTINGS_PATH) return env.GEMINI_CLI_SYSTEM_SETTINGS_PATH
+  if (platform === 'darwin') return '/Library/Application Support/GeminiCli/settings.json'
+  if (platform === 'win32') return 'C:\\ProgramData\\gemini-cli\\settings.json'
+  return '/etc/gemini-cli/settings.json'
+}
+
+/** System-Vorgaben: Gemini sucht sie sonst neben der System-Einstellungsdatei – also in unserem Temp-Ordner. */
+export function geminiSystemDefaultsPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  return env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH || join(dirname(geminiSystemSettingsPath(env, platform)), 'system-defaults.json')
+}
+
+/** Bisherige System-Einstellungen lesen; fehlt/kaputt → null (nie werfen, Inhalt nie loggen). */
+export function readGeminiSystemSettings(path: string): Record<string, unknown> | null {
+  try {
+    if (!existsSync(path)) return null
+    const j = parseJsonc(readFileSync(path, 'utf8'))
+    return isObj(j) ? j : null
+  } catch {
+    return null
+  }
 }
 
 export class GeminiStreamParser {
@@ -148,7 +211,10 @@ export class GeminiAdapter implements HarnessAdapter {
     const coordinator = isCoordinatorRun(runInput)
     const input = coordinator ? { ...runInput, extraMcp: [] } : runInput
     const perms = coordinator ? null : permissionsForRun(input.projectId)
-    writeFileSync(settingsPath, JSON.stringify(geminiSettings(input, perms)), { mode: 0o600 })
+    // Nur lokal: die bisherigen System-Einstellungen dieses Rechners übernehmen (an entfernten Orten gelten deren eigene)
+    const local = input.location.kind === 'local'
+    const base = local ? readGeminiSystemSettings(geminiSystemSettingsPath()) : null
+    writeFileSync(settingsPath, JSON.stringify(geminiSettings(input, perms, base)), { mode: 0o600 })
     const policy = input.location.kind === 'local' ? geminiReadonlyPolicy(perms) : null
     const policyPath = policy ? join(dir, 'leitstand-policy.toml') : undefined
     if (policy && policyPath) writeFileSync(policyPath, policy, { mode: 0o600 })
@@ -158,7 +224,7 @@ export class GeminiAdapter implements HarnessAdapter {
       args: buildGeminiArgs(input, perms, policyPath),
       cwd: input.location.cwd,
       location: input.location,
-      env: { ...input.env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath },
+      env: { ...input.env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath, ...(local ? { GEMINI_CLI_SYSTEM_DEFAULTS_PATH: geminiSystemDefaultsPath() } : {}) },
       onJson: (o) => parser.parse(o),
       onClose: () => {
         rmSync(dir, { recursive: true, force: true })

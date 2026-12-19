@@ -1,7 +1,7 @@
 import { keyBelongsElsewhere } from '../../lib/keys'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowUpRight, Circle, Frame, Hand, Lock, Heading, Maximize2, MessageSquarePlus, MousePointer2, Pencil, Search, Spline, Square, SquareDashed, StickyNote, ChevronDown, Group, Trash2, Ungroup, X } from 'lucide-react'
-import { NOTE_COLORS, type ArtifactComment, type DesignBoard, type DesignNote, type DesignShape, type NoteColor } from '@shared/api/hub'
+import { NOTE_COLORS, WHITEBOARD_PIN_BOARD, type ArtifactComment, type DesignBoard, type DesignNote, type DesignShape, type NoteColor } from '@shared/api/hub'
 import { FRAME_DEFAULT, NOTE_PALETTE, connectorLine, cullNotes, insideFrame, noteRect, searchNotes, type Rect } from '@shared/whiteboard'
 import { CommentCard, CommentComposer, PinDot } from './DesignComments'
 import { MenuButton, useContextMenu, type MenuEntry } from '../Menu'
@@ -89,7 +89,8 @@ export function DesignCanvas({
   showResolved: boolean
   /** „an den Thread …“ / „in den Projekt-Chat“ */
   sendTo: string
-  onComment: (board: string, x: number, y: number, text: string, draft: boolean) => Promise<boolean>
+  /** Whiteboard: board = WHITEBOARD_PIN_BOARD, x/y auf der Leinwand, anchor/target = angeklicktes Element */
+  onComment: (board: string, x: number, y: number, text: string, draft: boolean, anchor?: string | null, target?: string | null) => Promise<boolean>
   onCommentsChanged: () => void
   /** Board, das gerade an Ort und Stelle bearbeitet wird: der Editor hängt sich in stageSlot und toolbarSlot */
   editBoard?: string | null
@@ -118,7 +119,7 @@ export function DesignCanvas({
   const [editing, setEditing] = useState<string | null>(null)
   const [shape, setShape] = useState<DesignShape>('rect')
   const [sketch, setSketch] = useState<Sketch | null>(null)
-  const [composer, setComposer] = useState<{ board: string; x: number; y: number; sx: number; sy: number } | null>(null)
+  const [composer, setComposer] = useState<{ board: string; x: number; y: number; sx: number; sy: number; anchor?: string | null; target?: string | null } | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
   /** Verbinden: zuerst angeklicktes Element (Start) */
   const [connectFrom, setConnectFrom] = useState<string | null>(null)
@@ -424,11 +425,26 @@ export function DesignCanvas({
     el.addEventListener('pointerup', up)
   }
 
+  /** Whiteboard: Pin an die Stelle auf der Leinwand; auf einem Element merkt er sich dessen ID und Text (für die Harness) */
+  const pinOnWhiteboard = (e: React.PointerEvent, noteId: string | null) => {
+    host.current?.focus()
+    if (!canComment) return
+    const w = toWorld(e.clientX, e.clientY)
+    const n = noteId ? notes.find((x) => x.id === noteId) : undefined
+    const text = n?.text.replace(/\s+/g, ' ').trim().slice(0, 80) || null
+    setCard(null)
+    setComposer({ board: WHITEBOARD_PIN_BOARD, x: Math.round(w.x), y: Math.round(w.y), sx: e.clientX, sy: e.clientY, anchor: n?.id ?? null, target: text })
+  }
+
   const onBackground = (e: React.PointerEvent) => {
     host.current?.focus()
     if (e.button === 1 || panning) return startPan(e)
     if (e.button !== 0) return
     if ((tool === 'shape' || tool === 'pen' || tool === 'board') && !readOnly) return startSketch(e)
+    if (tool === 'comment' && whiteboard) {
+      e.preventDefault()
+      return pinOnWhiteboard(e, null)
+    }
     if ((tool === 'note' || tool === 'heading') && !readOnly) {
       e.preventDefault() // kein mousedown hinterher, das den Fokus vom neuen Textfeld zurück auf die Leinwand holt
       const p = toWorld(e.clientX, e.clientY)
@@ -540,6 +556,7 @@ export function DesignCanvas({
     if (tool === 'comment' && e.button === 0 && !space) {
       e.stopPropagation()
       e.preventDefault()
+      if (whiteboard) return pinOnWhiteboard(e, kind === 'note' ? id : null)
       const b = kind === 'board' ? boards.find((x) => x.id === id) : null
       const p = b && positions.get(b.id)
       if (!b || !p || !canComment) return
@@ -748,7 +765,7 @@ export function DesignCanvas({
     else if (k === 'h') setTool('hand')
     else if (k === 'n' && !readOnly) setTool('note')
     else if (k === 't' && !readOnly) setTool('heading')
-    else if (k === 'c' && canComment && !whiteboard) setTool('comment')
+    else if (k === 'c' && canComment) setTool('comment')
     else if (k === 'f' && !readOnly && whiteboard) setTool('frame')
     else if (k === 'x' && !readOnly && whiteboard) setTool('connect')
     else if (k === 'p' && !readOnly) setTool('pen')
@@ -865,12 +882,8 @@ export function DesignCanvas({
         >
           {SHAPE_ICON[shape]} <ChevronDown size={11} />
         </MenuButton>
-        {!whiteboard && (
-          <>
-            <div className="mx-1 h-4 w-px bg-line-soft" />
-            {toolBtn('comment', 'Kommentar', <MessageSquarePlus size={14} />, 'C')}
-          </>
-        )}
+        <div className="mx-1 h-4 w-px bg-line-soft" />
+        {toolBtn('comment', 'Kommentar', <MessageSquarePlus size={14} />, 'C')}
         </div>
         <span className="ml-auto" />
         <MenuButton
@@ -1152,6 +1165,30 @@ export function DesignCanvas({
               </div>
             ) : null
           )}
+          {/* Whiteboard: Kommentar-Pins auf der Leinwand, in fester Bildschirmgröße */}
+          {whiteboard &&
+            comments.map((c) =>
+              c.pin?.board === WHITEBOARD_PIN_BOARD && !c.parentId && (showResolved || !c.resolvedAt) ? (
+                <div key={c.id} className="absolute z-10" style={{ left: c.pin.x, top: c.pin.y, transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
+                  <PinDot
+                    n={numbers.get(c.id) ?? 0}
+                    resolved={!!c.resolvedAt}
+                    draft={c.draft}
+                    active={card?.id === c.id}
+                    label={`Kommentar ${numbers.get(c.id) ?? ''}: ${c.body.slice(0, 60)}`}
+                    onClick={(e) => {
+                      setComposer(null)
+                      setCard(card?.id === c.id ? null : { id: c.id, sx: e.clientX, sy: e.clientY })
+                    }}
+                  />
+                </div>
+              ) : null
+            )}
+          {whiteboard && composer?.board === WHITEBOARD_PIN_BOARD && (
+            <div className="pointer-events-none absolute z-10" style={{ left: composer.x, top: composer.y, transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
+              <PinDot n={nextNumber} resolved={false} active label="Neuer Kommentar" onClick={() => undefined} />
+            </div>
+          )}
           {sketch && <SketchPreview s={sketch} z={cam.z} />}
           {/* Hilfslinien beim Ziehen, über den sichtbaren Ausschnitt */}
           {drag?.gx !== undefined && <div className="pointer-events-none absolute bg-danger" style={{ left: drag.gx, top: view.y - view.h, width: 1 / cam.z, height: view.h * 3 }} />}
@@ -1251,9 +1288,9 @@ export function DesignCanvas({
           <CommentComposer
             x={composer.sx}
             y={composer.sy}
-            target={boards.find((b) => b.id === composer.board)?.name ?? null}
+            target={composer.board === WHITEBOARD_PIN_BOARD ? (composer.target ? `„${composer.target}“` : 'Whiteboard') : (boards.find((b) => b.id === composer.board)?.name ?? null)}
             sendTo={sendTo}
-            onSend={(text, draft) => onComment(composer.board, composer.x, composer.y, text, draft)}
+            onSend={(text, draft) => onComment(composer.board, composer.x, composer.y, text, draft, composer.anchor ?? null, composer.target ?? null)}
             onClose={() => {
               setComposer(null)
               host.current?.focus()
@@ -1263,7 +1300,7 @@ export function DesignCanvas({
         {card && comments.find((c) => c.id === card.id) && (
           <CommentCard x={card.sx} y={card.sy} n={numbers.get(card.id) ?? 0} comment={comments.find((c) => c.id === card.id)!}
             thread={comments.filter((c) => c.parentId === card.id)}
-            boardName={boards.find((b) => b.id === comments.find((c) => c.id === card.id)?.pin?.board)?.name}
+            boardName={whiteboard ? 'Whiteboard' : boards.find((b) => b.id === comments.find((c) => c.id === card.id)?.pin?.board)?.name}
             readOnly={!canComment}
             onChanged={onCommentsChanged}
             onClose={() => { setCard(null); host.current?.focus() }}

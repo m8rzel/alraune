@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { HarnessInfo, RoutingRule } from '@shared/types'
+import type { HarnessUserMcp } from '@shared/api/harness-mcp'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { HeaderLead } from '../components/HeaderLead'
 import { HarnessConnectMenu } from '../components/HarnessConnect'
@@ -23,7 +24,32 @@ const STATE_CHIP: Record<HarnessInfo['status'], { label: string; bg: string; fg:
   error: { label: 'Fehler', bg: 'var(--c-danger-bg2)', fg: 'var(--c-danger)' }
 }
 
-function HarnessRow({ h, first }: { h: HarnessInfo; first: boolean }) {
+/** Eigene MCP-Server aus der Konfiguration der Harness (nur Name und Art; Fundort im Tooltip). */
+function UserMcpLine({ mcp }: { mcp: HarnessUserMcp | undefined }) {
+  if (!mcp || (!mcp.servers.length && !mcp.errors.length)) return null
+  const title = mcp.servers.map((x) => `${x.name} (${x.transport}) – ${x.origin}${x.disabled ? ' – abgeschaltet' : ''}`).join('\n')
+  return (
+    <span className="flex flex-col gap-[3px] text-xs">
+      {mcp.servers.length > 0 && (
+        <span className="flex flex-wrap items-center gap-1" title={title}>
+          <span className="text-faint">Eigene MCP-Server:</span>
+          {mcp.servers.map((x) => (
+            <span key={`${x.origin}|${x.name}`} className={cx('rounded-[5px] border border-line px-1.5 py-px text-muted', x.disabled && 'line-through opacity-60')}>
+              {x.name} <span className="text-faint">{x.transport === 'unknown' ? '?' : x.transport}</span>
+            </span>
+          ))}
+        </span>
+      )}
+      {mcp.errors.map((e) => (
+        <span key={e} className="truncate text-warn" title={e}>
+          Konfiguration nicht lesbar: {e}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+function HarnessRow({ h, first, mcp }: { h: HarnessInfo; first: boolean; mcp?: HarnessUserMcp }) {
   const chip = STATE_CHIP[h.status]
   const sub = [h.plan, h.version ? `Version ${h.version}` : null].filter(Boolean).join(' · ') || (h.status === 'not_installed' ? 'CLI nicht gefunden' : '–')
   const hint =
@@ -44,6 +70,7 @@ function HarnessRow({ h, first }: { h: HarnessInfo; first: boolean }) {
           {hint}
         </span>
         {h.models.length > 0 && <span className="truncate text-xs text-faint">Modelle: {h.models.slice(0, 4).join(', ')}</span>}
+        <UserMcpLine mcp={mcp} />
         {h.id === 'grok' && (
           <span className="text-xs text-[#B45309]">Noch nicht im echten Lauf geprüft – wird nur gewählt, wenn du Grok ausdrücklich nimmst. An SSH- und Docker-Orten ohne {PRODUCT_NAME}-Werkzeuge.</span>
         )}
@@ -62,6 +89,7 @@ function ruleScope(r: RoutingRule, names: Map<string, string>): string {
 export function HarnessView() {
   const s = useStore()
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
+  const userMcp = useApi('harness.userMcp', [], (e) => e.type === 'harness.updated')
   const rules = useApi('routing.rules', [], (e) => e.type === 'routing.updated')
   const suggestions = useApi('routing.suggestions', [], (e) => e.type === 'routing.updated')
   const devices = useApi('devices.list', [], (e) => e.type === 'devices.updated')
@@ -76,6 +104,7 @@ export function HarnessView() {
     await act('quota.refresh')
     setRefreshing(false)
     if (res) harness.reload()
+    userMcp.reload()
   }
   const reloadRouting = () => {
     rules.reload()
@@ -111,7 +140,7 @@ export function HarnessView() {
                 <Empty title="Harness-Erkennung ist noch nicht verfügbar">Sobald der Dienst läuft, siehst du hier Claude Code, Codex, Gemini CLI, OpenCode und Grok Build mit Login-Status.</Empty>
               </div>
             )}
-            {harness.data?.map((h, i) => <HarnessRow key={h.id} h={h} first={i === 0} />)}
+            {harness.data?.map((h, i) => <HarnessRow key={h.id} h={h} first={i === 0} mcp={userMcp.data?.find((m) => m.harness === h.id)} />)}
           </section>
 
           <HarnessLoginCards />

@@ -646,7 +646,11 @@ export function DesignViewer({
       className="flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink"
       items={
         whiteboard
-          ? [downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: !view.draft }, view.current ? undefined : view.version)!]
+          ? [
+              { id: 'resolved', label: 'Erledigte Kommentare zeigen', icon: <CheckCheck size={14} />, checked: showResolved, onSelect: () => setShowResolved((v) => !v) },
+              { kind: 'separator' },
+              downloadMenuEntry({ id: artifactId, kind: 'html', isDesign: !view.draft }, view.current ? undefined : view.version)!
+            ]
           : [
               { kind: 'label', label: 'Darstellung' },
               { id: 'canvas', label: 'Leinwand', description: 'Boards einer Gruppe nebeneinander', icon: <LayoutGrid size={14} />, checked: !slides, disabled: !view.current, onSelect: () => slides && void change({ mode: 'canvas' }, 'Als Leinwand') },
@@ -823,7 +827,7 @@ export function DesignViewer({
           showResolved={showResolved}
           sendTo={SEND_TO}
           onCommentsChanged={comments.reload}
-          onComment={(board, x, y, text, draft) => onComment(board, x, y, text, null, null, draft)}
+          onComment={(board, x, y, text, draft, anchor, target) => onComment(board, x, y, text, anchor ?? null, target ?? null, draft)}
         />
       )}
       {inPlace && onPage && openBoard && slotEls.toolbar?.isConnected && slotEls.stage?.isConnected && (

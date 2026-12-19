@@ -1,13 +1,14 @@
 // Gleichzeitiges Bearbeiten: Abbildung von Docs und Designs auf ein Yjs-Dokument (CRDT) und zurück. Reine Logik ohne
 // Datenbank und Netz. Aufbau des Yjs-Dokuments und Grenzen: docs/KRYPTO.md, Abschnitt „Gleichzeitiges Bearbeiten“.
 //
-//   meta   Y.Map   kind ('doc' | 'design'), title, mode
-//   text   Y.Text  Doc: der Markdown-Text (zeichengenau zusammengeführt)
+//   meta   Y.Map   kind ('doc' | 'design' | 'page'), title, mode, format (Seite: 'markdown' | 'html' | 'pdf')
+//   text   Y.Text  Doc: der Markdown-Text; Seite: Markdown bzw. HTML der Seite (zeichengenau zusammengeführt)
 //   boards Y.Map   Design: Board-ID → JSON der Board-Eigenschaften (je Board gewinnt eine Fassung)
 //   html   Y.Map   Design: Board-ID → Y.Text mit dem HTML des Boards (zeichengenau zusammengeführt)
 //   notes  Y.Map   Design: Element-ID → JSON des Elements (je Element gewinnt eine Fassung)
 //   order  Y.Map   Design: 'boards' | 'notes' → Y.Array der IDs (Reihenfolge, Ebenen)
-//   assets Y.Map   Design: Pfad im Versionsordner → JSON des Verweises auf die verschlüsselte Datei (src/shared/design-assets.ts)
+//   assets Y.Map   Design: Pfad im Versionsordner → JSON des Verweises auf die verschlüsselte Datei (src/shared/design-assets.ts);
+//                  PDF-Seite: genau ein Eintrag, die PDF-Datei selbst
 import * as Y from 'yjs'
 import { cleanAssetRefs, type DesignAssetRef } from '@shared/design-assets'
 
@@ -35,7 +36,22 @@ export interface DesignContent {
   assets?: Record<string, DesignAssetRef>
 }
 
-export type CollabContent = DocContent | DesignContent
+/**
+ * Einfaches Artefakt ohne Boards unter demselben Schlüssel wie ein Design (design:<artefakt-id>, gleiche Rechte-Marke):
+ * Markdown und einzelne HTML-Seiten als Text, PDFs als ein verschlüsselter Datei-Verweis (wie Design-Dateien).
+ */
+export interface PageContent {
+  kind: 'page'
+  title: string
+  format: 'markdown' | 'html' | 'pdf'
+  text: string
+  /** Nur PDF: Dateiname → Verweis (genau einer) */
+  assets?: Record<string, DesignAssetRef>
+}
+
+export const PAGE_FORMATS = new Set(['markdown', 'html', 'pdf'])
+
+export type CollabContent = DocContent | DesignContent | PageContent
 
 /** Reihenfolge der Schlüssel fest, damit gleiche Inhalte gleiche Zeichenketten ergeben (kein Schein-Update) */
 export function canonical(v: unknown): string {
@@ -191,13 +207,23 @@ export function ingest(doc: Y.Doc, c: CollabContent, origin: unknown): void {
   doc.transact(() => {
     setIfChanged(meta, 'kind', c.kind)
     setIfChanged(meta, 'title', c.title)
-    if (c.kind === 'doc') applyTextDiff(doc.getText('text'), c.text)
-    else {
+    if (c.kind === 'doc' || c.kind === 'page') applyTextDiff(doc.getText('text'), c.text)
+    if (c.kind === 'page') setIfChanged(meta, 'format', c.format)
+    else if (c.kind === 'design') {
       setIfChanged(meta, 'mode', c.mode)
       const html = doc.getMap<Y.Text>('html')
       for (const id of [...html.keys()]) if (!(id in c.html)) html.delete(id)
     }
   }, origin)
+  if (c.kind === 'page') {
+    const assets = doc.getMap<string>('assets')
+    const want = c.assets ?? {}
+    doc.transact(() => {
+      for (const p of [...assets.keys()]) if (!(p in want)) assets.delete(p)
+      for (const [p, ref] of Object.entries(want)) setIfChanged(assets as Y.Map<unknown>, p, canonical(ref))
+    }, origin)
+    return
+  }
   if (c.kind !== 'design') return
   syncItems(doc, 'boards', c.boards, origin)
   syncItems(doc, 'notes', c.notes, origin)
@@ -226,6 +252,14 @@ export function render(doc: Y.Doc): CollabContent | null {
   const kind = meta.get('kind')
   const title = typeof meta.get('title') === 'string' ? (meta.get('title') as string) : ''
   if (kind === 'doc') return { kind: 'doc', title, text: doc.getText('text').toString() }
+  if (kind === 'page') {
+    const format = meta.get('format')
+    if (typeof format !== 'string' || !PAGE_FORMATS.has(format)) return null
+    const page: PageContent = { kind: 'page', title, format: format as PageContent['format'], text: doc.getText('text').toString() }
+    const assets = cleanAssetRefs(rawAssets(doc))
+    if (Object.keys(assets).length) page.assets = assets
+    return page
+  }
   if (kind !== 'design') return null
   const parse = (which: 'boards' | 'notes'): DesignItem[] => {
     const m = doc.getMap<string>(which)
@@ -247,6 +281,12 @@ export function render(doc: Y.Doc): CollabContent | null {
   const mode = meta.get('mode')
   const out: DesignContent = { kind: 'design', title, mode: typeof mode === 'string' ? mode : null, boards: parse('boards'), notes: parse('notes'), html }
   // Verweise aus fremder Hand: nur gültige Pfade und Felder (Pfade werden zu Dateien im Versionsordner)
+  const assets = cleanAssetRefs(rawAssets(doc))
+  if (Object.keys(assets).length) out.assets = assets
+  return out
+}
+
+function rawAssets(doc: Y.Doc): Record<string, unknown> {
   const raw: Record<string, unknown> = {}
   doc.getMap<string>('assets').forEach((v, p) => {
     try {
@@ -255,9 +295,7 @@ export function render(doc: Y.Doc): CollabContent | null {
       /* kaputter Eintrag: weglassen */
     }
   })
-  const assets = cleanAssetRefs(raw)
-  if (Object.keys(assets).length) out.assets = assets
-  return out
+  return raw
 }
 
 /**

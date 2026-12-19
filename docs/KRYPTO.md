@@ -70,7 +70,9 @@ Konflikte löst die App:
   So kommen auch Umbenennungen ohne neuen Zeitstempel und fertig gestreamte Antworten an. Noch laufende Antworten
   warten, bis sie fertig sind. Geholte Fassungen gelten als bekannt und werden nicht zurückgeschickt.
 - Projekte und Threads: Jede Fassung trägt den Zeitpunkt ihres Hochladens; die zuletzt hochgeladene gewinnt überall,
-  bei Gleichstand entscheidet die Prüfsumme. Geholt wird vor dem Senden, damit eine Änderung vom anderen Gerät nicht
+  bei Gleichstand entscheidet die Prüfsumme. Der Zeitpunkt liegt immer nach dem der hier bekannten Fassung desselben
+  Datensatzes (+1 ms, `clock.ts`), damit eine nachgehende Geräte-Uhr keine eigene Änderung verlieren lässt;
+  eingetroffene Zeitpunkte gelten bis 400 Tage voraus (eine vorgehende Uhr bricht so den Abgleich der anderen nicht). Geholt wird vor dem Senden, damit eine Änderung vom anderen Gerät nicht
   von einer älteren eigenen Fassung überholt wird. Übernommen wird genau die ankommende Fassung (sonst schicken sich
   die Geräte abweichende Prüfsummen endlos zurück). Ändern zwei Geräte denselben Datensatz zwischen zwei Abgleichen,
   gewinnt die später hochgeladene Fassung als Ganzes.
@@ -84,8 +86,8 @@ Code: `src/main/sync/collab*.ts`. Je Doc bzw. Design führt jedes Gerät ein Yjs
 
 | Teil | Typ | Inhalt | Zusammenführen |
 |---|---|---|---|
-| `meta` | Y.Map | `kind` (`doc`/`design`), `title`, `mode` | je Feld gewinnt eine Fassung |
-| `text` | Y.Text | Markdown des Docs | zeichengenau |
+| `meta` | Y.Map | `kind` (`doc`/`design`/`page`), `title`, `mode`, `format` (Seite: `markdown`/`html`/`pdf`) | je Feld gewinnt eine Fassung |
+| `text` | Y.Text | Markdown des Docs; Text einer Seite (Markdown, HTML) | zeichengenau |
 | `boards` | Y.Map | Board-ID → JSON der Eigenschaften | je Board gewinnt eine Fassung |
 | `html` | Y.Map → Y.Text | HTML je Board | zeichengenau |
 | `notes` | Y.Map | Element-ID → JSON (Notiz, Form, Verbinder …) | je Element gewinnt eine Fassung |
@@ -122,6 +124,16 @@ Inhalt über die Momentaufnahme. Grenze: Der Server kann nicht prüfen, ob die M
 wirklich enthält – ein bösartiges Mitglied mit Schreibrecht kann den Doc-Verlauf beim Server so durch einen leeren Stand
 ersetzen. Die lokalen Versionen der anderen Geräte bleiben. Gewöhnliche Datensätze kann der Server dabei nie löschen (Route und Speicher prüfen das
 Präfix). Das Kontingent gilt wie beim Anhängen.
+
+**Einfache Seiten** (`kind: 'page'`, Code `collab-local.ts` `pageSource`/`writePage`): Markdown-Artefakte, einzelne
+HTML-Seiten (ohne Design-Ordner) und PDFs aus einem eigenen Versionsordner gehen unter derselben Kennung wie ein Design
+mit (`design:<artefakt-id>`) – gleiche Marke, gleiche Rechte, für den Server nicht zu unterscheiden. Markdown und HTML
+als `text` (höchstens 2 MB, sonst bleibt die Seite auf dem Gerät), PDFs als genau ein Eintrag in `assets` (Verweis wie
+bei Design-Dateien: Blob, Schlüssel, Größe, SHA-256; Datei verschlüsselt in Teilen über den Blob-Weg). Beim Schreiben
+gilt: eine Seite ersetzt nie ein Artefakt anderer Art oder anderen Formats mit derselben ID (auch kein Design); ein
+PDF-Inhalt mit mehr als einer Datei, einem Pfad mit Ordner oder einer anderen Endung als `.pdf` wird verworfen. Eine
+HTML-Seite darf anderswo zum Design umgewandelt werden (dann gilt der Design-Inhalt). Nebendateien einer HTML-Seite
+gehen nicht mit.
 
 **Prüfungen beim Schreiben.** Ein Eintrag gilt nur für das Projekt seines Objekts; ein Doc/Design mit derselben ID in
 einem anderen lokalen Projekt bleibt unberührt. Board- und Element-IDs müssen dem festen Muster entsprechen (sie werden
@@ -209,7 +221,8 @@ Code: `src/main/sync/comments.ts` (Datensätze, Signatur, Prüfen/Übernehmen), 
 „Kommentare“, `applyEntry`), Server `server/src/rights.ts` (`checkSpaceWrite`, `checkArtifactWrite`), Vertrag
 `packages/protocol/src/wire-share.ts` (`COMMENT_ENTRY_PREFIX`).
 
-Kommentare (Doc-Kommentare am Zitat, Design-Pins am Board, Antworten) gehen als **gewöhnliche Datensätze** ins Log – nicht
+Kommentare (Doc-Kommentare am Zitat, Design-Pins am Board, Whiteboard-Pins auf der Leinwand, Pins an einfachen Seiten,
+Antworten) gehen als **gewöhnliche Datensätze** ins Log – nicht
 über Yjs: Yjs-Einträge sind für den Server undurchsichtig, er könnte „nur kommentieren“ dort nicht von „bearbeiten“
 unterscheiden, und Autor, Signatur und „zuletzt gewinnt“ gibt es für Datensätze schon (wie bei Nachrichten).
 
@@ -240,7 +253,9 @@ unterscheiden, und Autor, Signatur und „zuletzt gewinnt“ gibt es für Datens
   - `comment` an einer bekannten ID mit anderem Autor (niemand übernimmt oder ändert fremde Kommentare), an einem anderen
     Doc, oder Antwort auf einen Kommentar eines anderen Docs;
   - `comment-del` von jemandem, der weder Autor noch owner/admin des Bereichs ist (Rolle laut Mitgliederliste).
-  Fehlt das Doc/Design noch (es kommt per Yjs später im selben Abgleich), wartet der Eintrag (`sync.pendingComments`,
+  Whiteboard-Pins stehen unter der Board-Kennung `_wb` (x/y auf der Leinwand, Element-ID als Anker), Seiten-Pins unter
+  `_page` – beides am Schlüssel `design:<artefakt-id>`, Prüfungen wie oben.
+  Fehlt das Doc/Design/die Seite noch (es kommt per Yjs später im selben Abgleich), wartet der Eintrag (`sync.pendingComments`,
   höchstens 2000) und wird nach dem nächsten Übernehmen erneut angewendet.
 - **Eigenes Gerät**: Kommentieren, Antworten, Erledigen sperrt der Hauptprozess bei „Nur lesen“ (`assertCanComment`);
   Ändern nur eigene, Löschen eigene oder als owner/admin (`commentAuthority`). Kommentare an „Nur lesen“-Artefakten gehen
@@ -681,7 +696,11 @@ das monatelang offline war, liest danach den Snapshot und den Rest.
   eintragen. Abhilfe nur über neue Wörter und einen neuen Speicher.
 - **Angehängte Dateien** werden im Speicher nie aufgeräumt. Ihre IDs sind zufällig; die Integrität kommt aus der
   sha256 im versiegelten Verweis, nicht aus dem Speicher.
-- **Reihenfolge** über `at` hängt an den Uhren der Geräte (wie beim Server, aber ohne Server-Zeit als Gegenprobe).
+- **Reihenfolge** über `at` hängt an den Uhren der Geräte (wie beim Server, aber ohne Server-Zeit als Gegenprobe); je
+  Datensatz steigt `at` immer an (siehe oben), falsch gehende Uhren entscheiden nur echte Gleichzeitigkeit.
+- **Harter Abbruch** zwischen Segment/Manifest und dem eigenen Stand: Das Gerät merkt sich den neuen Stand vor dem
+  Manifest (`appending`) und übernimmt beim nächsten Abgleich das eigene Manifest, statt sich als neues Gerät
+  einzutragen. Schreiben in den Ordner ist atomar; scheitert es (Platte voll), bleibt keine Temp-Datei liegen.
 - **Sichtbar** bleiben: Anzahl der Geräte, Anzahl und Größe der Segmente und Dateien, Zeitpunkte der Dateien.
 - **Alten Speicher leeren** nach einem Umzug bietet die App nur für einen Speicher an, in dem dieses Gerät eingetragen
   war. Wer einen Ordner nur gewählt hat (Schlüssel fehlt noch), kann ihn darüber nicht löschen. Schreibrechte auf den

@@ -268,7 +268,9 @@ describe('Connectors (extraMcp) je Adapter', () => {
     expect(s.github).toEqual({ httpUrl: 'https://mcp.example/gh', headers: { Authorization: 'Bearer GEHEIM1' } })
     expect(s.files).toEqual({ command: 'npx', args: ['-y', 'files-mcp'], env: { FILES_TOKEN: 'GEHEIM2' } })
     const g = buildGeminiArgs(base)
-    expect(g.slice(g.indexOf('--allowed-mcp-server-names') + 1, g.indexOf('--allowed-mcp-server-names') + 4).sort()).toEqual(['files', 'github', 'leitstand'])
+    // Server laufen über die Einstellungsdatei; keine Erlaubnisliste, damit die eigenen MCP-Server des Nutzers bleiben
+    expect(g).not.toContain('--allowed-mcp-server-names')
+    expect(Object.keys(geminiSettings(base).mcpServers as object).sort()).toEqual(['files', 'github', 'leitstand'])
     expect(g.join(' ')).not.toContain('GEHEIM')
     const oc = opencodeConfig(base) as Record<string, any>
     expect(oc.mcp.github).toEqual({ type: 'remote', url: 'https://mcp.example/gh', enabled: true, headers: { Authorization: 'Bearer GEHEIM1' } })

@@ -1,3 +1,53 @@
-#!/bin/sh
-echo "Ersatz-Harness: opencode ist in Test-Instanzen nicht nachgebildet" >&2
-exit 3
+#!/usr/bin/env node
+// Ersatz-Harness für Test-Instanzen (LEITSTAND_FAKE_HARNESS_DIR=<dieser Ordner>): `opencode serve` mit den Endpunkten,
+// die der Adapter nutzt (Basic-Auth, /config, /session, /event, prompt_async), ohne Modell. Die Antwort nennt die
+// MCP-Server, die die echte CLI aus Konfiguration + OPENCODE_CONFIG_CONTENT laden würde (siehe mcp-view.cjs).
+import http from 'node:http'
+import { createRequire } from 'node:module'
+const { report, summary } = createRequire(import.meta.url)('./mcp-view.cjs')
+const argv = process.argv.slice(2)
+if (argv[0] === '--version') {
+  process.stdout.write('9.9.9\n')
+  process.exit(0)
+}
+if (argv[0] !== 'serve') {
+  process.stderr.write('Ersatz-Harness: nur `opencode serve` ist nachgebildet\n')
+  process.exit(3)
+}
+const port = Number(argv[argv.indexOf('--port') + 1])
+const want = 'Basic ' + Buffer.from(`opencode:${process.env.OPENCODE_SERVER_PASSWORD ?? ''}`).toString('base64')
+const r = report('opencode', argv)
+const listeners = new Set()
+const send = (ev) => listeners.forEach((res) => res.write(`data: ${JSON.stringify(ev)}\n\n`))
+let n = 0
+http
+  .createServer((req, res) => {
+    if (req.headers.authorization !== want) return res.writeHead(401).end()
+    const url = req.url ?? ''
+    if (req.method === 'GET' && url === '/config') return res.writeHead(200, { 'content-type': 'application/json' }).end('{}')
+    if (req.method === 'GET' && url === '/event') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(': ersatz\n\n')
+      listeners.add(res)
+      return
+    }
+    if (req.method === 'POST' && url === '/session') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: 'ses_ersatz' }))
+    const m = /^\/session\/([^/]+)\/(prompt_async|message|abort)$/.exec(url)
+    if (req.method === 'POST' && m) {
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{}')
+      if (m[2] === 'abort') return
+      const sid = m[1]
+      const mid = 'msg_' + ++n
+      setTimeout(() => {
+        send({ type: 'message.updated', properties: { info: { id: mid, sessionID: sid, role: 'assistant' } } })
+        const text = summary(r) + '\n```json\n' + JSON.stringify(r, null, 2) + '\n```'
+        send({ type: 'message.part.updated', properties: { part: { id: 'prt_' + n, sessionID: sid, messageID: mid, type: 'text', text, time: { end: Date.now() } } } })
+        send({ type: 'session.idle', properties: { sessionID: sid } })
+      }, 30)
+      return
+    }
+    res.writeHead(404).end()
+  })
+  .listen(port, '127.0.0.1')
+process.on('SIGTERM', () => process.exit(0))
+process.on('SIGINT', () => process.exit(0))

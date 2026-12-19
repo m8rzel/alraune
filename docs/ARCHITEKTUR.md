@@ -158,8 +158,35 @@ Kontingent), sonst gegen eine Fake-CLI geprüft (tests/harness-grok.test.ts).
   Nur lokal: `planRemoteRun` überträgt nur einzelne Dateien ans SSH/Docker-Ziel, keinen Plugin-Ordner – dort hat Grok
   (noch) keine Leitstand-Werkzeuge. Grok kennt kein eigenes MCP-Timeout wie Claude Code (`MCP_TOOL_TIMEOUT`); ob eine lange
   offene Entscheidung abbricht, zeigt erst ein echter Lauf. Connectors bindet der Adapter weiterhin nicht an;
-  Connector-Import liest `~/.grok/config.toml` nur lesend.
+  Connector-Import liest `~/.grok/config.toml` nur lesend. Eigene MCP-Server des Nutzers: siehe unten.
 - Orte: SSH ja (Status am Ziel nur lesend: Version, Existenz von auth.json); Docker ohne eingehängten Login.
+
+## Eigene MCP-Server des Nutzers in Harness-Läufen
+
+Grundsatz: In normalen Läufen (Threads) kommt Alraunes Server-Injektion (Leitstand-MCP, Connectors) **dazu**; die
+MCP-Server, die der Nutzer in seiner CLI selbst eingerichtet hat, bleiben aktiv. Kein fremdes `HOME`/`XDG_*`/`*_HOME`,
+keine ersetzte Konfigurationsdatei, kein `--strict-mcp-config`/`--no-mcp`. Nur der Koordinator bekommt ausschließlich
+die eigenen Server (Claude `--strict-mcp-config`, Codex `codexUserMcpOffArgs`, Gemini `--allowed-mcp-server-names`,
+OpenCode über `OPENCODE_COORDINATOR_PERMISSION`, Grok über `dontAsk` ohne Freigabe).
+
+| Harness | Wie Alraune injiziert | Warum die Nutzer-Server bleiben |
+|---|---|---|
+| Claude Code | `--mcp-config <tmp>` (ohne `--strict-mcp-config`) | Claude führt `--mcp-config` mit `~/.claude.json`/`.mcp.json` zusammen |
+| Codex | `-c mcp_servers.<name>.…` | Überschreibt nur diese Schlüssel, `config.toml` bleibt |
+| Gemini CLI | eigene System-Einstellungsdatei per `GEMINI_CLI_SYSTEM_SETTINGS_PATH` | `mcpServers` ist `shallow_merge` über System-Vorgaben < Nutzer < Workspace < System (Bundle 0.74.1 gelesen). Bis Dezember 2026 setzte der Adapter zusätzlich `--allowed-mcp-server-names <nur unsere>` – das blendete Nutzer- und Erweiterungs-Server aus und überging `mcp.excluded`. Jetzt: keine Erlaubnisliste; ganz gesperrte Connectors/Server (`mcp__<name>` abgelehnt) kommen nach `mcp.excluded`. Die bisherige System-Einstellungsdatei wird in unsere übernommen (unsere Server gehen bei gleichem Namen vor), `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` zeigt weiter auf die alte `system-defaults.json` |
+| OpenCode | `OPENCODE_CONFIG_CONTENT` | Wird als letzte Ebene über global (`$XDG_CONFIG_HOME/opencode`), `OPENCODE_CONFIG` und Projekt gemischt (Binary 1.19.6 gelesen); Alraune setzt nur eigene `mcp`-Schlüssel |
+| Grok Build | `--plugin-dir <tmp>/…/leitstand` | `~/.grok/config.toml` (`GROK_HOME`) bleibt; Plugin kommt dazu. Im Modus `dontAsk` laufen Werkzeuge eigener Server nur mit „immer erlauben“ in den Projekt-Rechten (wird `--allow MCPTool(<server>__…)`) oder einer Freigabe in der eigenen Grok-Konfiguration. Projekt-`.grok/config.toml` bleibt ohne `--trust` aus |
+
+Einstellungen → Harnesses zeigt je Harness die eigenen MCP-Server (Name, Art stdio/http/sse, Fundort im Tooltip,
+abgeschaltete durchgestrichen) über `harness.userMcp` → `listHarnessUserMcp` (`hub/connector-import.ts`, dieselben
+Leser wie der Connector-Import). Befehle, URLs, Kopfzeilen und Umgebung verlassen den Hauptprozess nicht; kaputte Dateien
+erscheinen als „Konfiguration nicht lesbar: <pfad>: Syntaxfehler in Zeile …“ ohne Inhalt. Nicht angezeigt: Gemini-
+Erweiterungen und Gemini-System-Einstellungen (laufen aber mit).
+
+Trockenlauf: `scripts/fake-harness/{gemini,opencode,grok}` bilden die Ladereihenfolge der echten CLIs nach
+(`mcp-view.cjs`) und antworten mit den Servern, die die CLI mit genau diesen Argumenten, dieser Umgebung und diesen
+Dateien laden würde; `FAKE_HARNESS_DUMP_DIR` legt den Bericht als JSON ab. `tests/harness-user-mcp.test.ts` fährt die
+echten Adapter damit gegen ein Test-HOME.
 
 ## Artefakte unabhängig von Harness und Konto
 

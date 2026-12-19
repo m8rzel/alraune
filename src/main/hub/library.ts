@@ -5,7 +5,7 @@ import { closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdt
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import type { ArtifactComment, CommentPin, ArtifactSource, ArtifactVersion, ArtifactVersionPreview, HubArtifact, WorkdirArtifactFile } from '@shared/api/hub'
-import { ARTIFACT_SOURCE_LABELS, PAGE_PIN_BOARD } from '@shared/api/hub'
+import { ARTIFACT_SOURCE_LABELS, PAGE_PIN_BOARD, WHITEBOARD_PIN_BOARD } from '@shared/api/hub'
 import { HARNESS_LABELS, type Artifact } from '@shared/types'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
@@ -453,6 +453,14 @@ export function artifactCommentText(
     return (
       `Kommentar ${pinned.id} zu Artefakt „${a.title}“ v${version}${how}, ${where}: ${body.trim()}\n` +
       `Wenn umgesetzt: design_resolve_comment (gilt auch für Seiten) mit artifact_id ${a.id}, comment_id ${pinned.id} und kurzer Notiz. Rückfragen am Pin: design_reply_comment.`
+    )
+  }
+  if (pinned && pinned.pin.board === WHITEBOARD_PIN_BOARD) {
+    const { pin } = pinned
+    const el = pin.target ? `, am Element „${pin.target}“${pin.anchor ? ` (id ${pin.anchor} in notes)` : ''}` : ''
+    return (
+      `Kommentar ${pinned.id} zu Whiteboard „${a.title}“ v${version}${how}${el}, Stelle x ${Math.round(pin.x)} / y ${Math.round(pin.y)} auf der Leinwand: ${body.trim()}\n` +
+      `Wenn umgesetzt: design_resolve_comment mit artifact_id ${a.id}, comment_id ${pinned.id} und einer kurzen Notiz. Rückfragen am Pin: design_reply_comment.`
     )
   }
   if (pinned) {

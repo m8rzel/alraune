@@ -6,7 +6,9 @@ import { dirname, join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { setDispatcherForTests } from '../src/main/hub/dispatch'
-import { changeDesign, getDesignOrNull, hasScripts, readDesign, designSummaryText } from '../src/main/hub/design'
+import { addDesignComment, changeDesign, getDesignOrNull, hasScripts, readDesign, designSummaryText } from '../src/main/hub/design'
+import { artifactCommentText } from '../src/main/hub/library'
+import { WHITEBOARD_PIN_BOARD } from '../src/shared/api/hub'
 import { createDesignForTool, changeDesignForTool } from '../src/main/mcp/tools'
 import { applyWhiteboardOps } from '../src/shared/whiteboard-ops'
 
@@ -62,5 +64,22 @@ describe('Whiteboard (Design ohne Boards)', () => {
     expect(v.manifest.boards.map((b) => !!b.scripted)).toEqual([true, false])
     // nie gespeichert
     expect(readFileSync(join(getCtx().dataDir, 'artifacts', dirname(art.path), 'design.json'), 'utf8')).not.toContain('scripted')
+  })
+
+  it('Kommentar-Pins auf dem Whiteboard: Stelle auf der Leinwand, Element nur, wenn es das gibt; nur auf Whiteboards', async () => {
+    const { notes } = applyWhiteboardOps([], { add: [{ id: 'idee', kind: 'note', text: 'Erste Idee' }] })
+    const art = createDesignForTool({ projectId, threadId: null }, { title: 'Pinnwand', boards: [], mode: 'whiteboard', notes })
+    const c = await addDesignComment(art.id, 'Genauer?', { board: WHITEBOARD_PIN_BOARD, x: -120.4, y: 9_999_999, anchor: 'idee', target: 'Erste   Idee' }, { draft: true })
+    expect(c.pin).toEqual({ board: WHITEBOARD_PIN_BOARD, x: -120, y: 200_000, anchor: 'idee', target: 'Erste Idee' })
+    // unbekanntes Element: kein Anker, die Stelle bleibt
+    const d = await addDesignComment(art.id, 'Hier frei', { board: WHITEBOARD_PIN_BOARD, x: 10, y: 20, anchor: 'gibtsnicht' }, { draft: true })
+    expect(d.pin).toMatchObject({ x: 10, y: 20, anchor: null })
+    const text = artifactCommentText({ id: art.id, title: 'Pinnwand', version: 1, kind: 'html', path: art.path }, 'Genauer?', 1, { id: c.id, pin: c.pin!, boardName: 'Whiteboard' })
+    expect(text).toContain('Whiteboard „Pinnwand“')
+    expect(text).toContain('am Element „Erste Idee“ (id idee in notes)')
+    expect(text).toContain('x -120 / y 200000')
+    // Auf einem Design mit Boards gibt es keine Whiteboard-Pins
+    const board = createDesignForTool({ projectId, threadId: null }, { title: 'Mit Boards', boards: [{ name: 'Start', html: '<h1>Hallo</h1>' }] })
+    await expect(addDesignComment(board.id, 'x', { board: WHITEBOARD_PIN_BOARD, x: 1, y: 1 })).rejects.toThrow(/nur auf Whiteboards/)
   })
 })

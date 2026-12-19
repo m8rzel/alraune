@@ -36,9 +36,9 @@ async function codeFor(email: string, after: number): Promise<string> {
 interface Person { d: Device; e: SyncEngine; share: ShareService; orgs: OrgService }
 const people: Person[] = []
 
-async function person(name: string, email: string): Promise<Person> {
+async function person(name: string, email: string, now?: () => number): Promise<Person> {
   const d = makeDevice(root, name)
-  const e = new SyncEngine({ repo: d.repo, dataDir: d.dataDir, deviceName: `Gerät ${name}`, emitStatus: () => undefined, emitApplied: () => undefined })
+  const e = new SyncEngine({ repo: d.repo, dataDir: d.dataDir, deviceName: `Gerät ${name}`, emitStatus: () => undefined, emitApplied: () => undefined, now })
   const share = new ShareService(e, { repo: d.repo, emit: () => undefined })
   const orgs = new OrgService(e, share, d.repo, () => undefined)
   people.push({ d, e, share, orgs })
@@ -155,7 +155,8 @@ describe.skipIf(!existsSync(SERVER))('Notfall-Zugang in 3 Teilen (echter Server)
   })
   it('Inhaber weg: Admin setzt 2 Teile zusammen, bekommt die Schlüssel und liest die Projekte der Organisation', async () => {
     const owner = await person('owner2', 'inhaber@example.invalid')
-    const admin = await person('admin2', 'admin@example.invalid')
+    // Uhr des Admin-Geräts geht zwei Stunden vor: der Nachweis (5 Minuten gültig) richtet sich nach der Uhr des Servers
+    const admin = await person('admin2', 'admin@example.invalid', () => Date.now() + 2 * 3_600_000)
     const orgId = await orgWith(owner, 'Weiterfirma', admin, 'admin@example.invalid', 'admin')
     // Projekt mit Nachricht in die Organisation
     const p = owner.d.repo.createProject({ name: 'Firmengeheimnis', path: join(root, 'owner2-projekt') })

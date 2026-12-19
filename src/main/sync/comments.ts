@@ -1,4 +1,4 @@
-// Kommentare an Docs, Designs und Whiteboards im Abgleich: lokale Kommentare (hub_doc_comments, hub_artifact_comments)
+// Kommentare an Docs, Designs, Whiteboards und einfachen Seiten (HTML, Markdown, PDF) im Abgleich: lokale Kommentare (hub_doc_comments, hub_artifact_comments)
 // als Datensätze einsammeln, Autor stempeln und signieren, eingetroffene prüfen und übernehmen. Reine Datenbank-Logik ohne
 // Netz; Kennung, Marke und Server-Regeln: packages/protocol/src/wire-share.ts (COMMENT_ENTRY_PREFIX), Format docs/KRYPTO.md.
 //
@@ -143,11 +143,18 @@ interface Target { table: 'hub_doc_comments' | 'hub_artifact_comments'; parentCo
 const targetOf = (doc: DocKey): Target => (doc.startsWith('doc:') ? { table: 'hub_doc_comments', parentCol: 'doc_id' } : { table: 'hub_artifact_comments', parentCol: 'artifact_id' })
 const idOf = (doc: DocKey): string => doc.slice(doc.indexOf(':') + 1)
 
-/** Gibt es das Doc/Design in diesem Projekt (sonst kommt es noch – Kommentar wartet) */
+/**
+ * Artefakte, deren Kommentare mitgehen: HTML, Markdown und von den Dateien nur PDFs (nur die gleicht pageSource ab –
+ * Kommentare an Bildern o. ä. warteten beim Empfänger sonst ewig auf ein Artefakt, das nie kommt)
+ */
+const SYNCED_KINDS = "(kind IN ('html', 'markdown') OR (kind = 'file' AND lower(path) LIKE '%.pdf'))"
+
+/** Gibt es das Doc/Design/die Seite in diesem Projekt (sonst kommt es noch – Kommentar wartet) */
 export function docExists(repo: Repo, projectId: string, doc: DocKey): boolean {
   const id = idOf(doc)
   if (doc.startsWith('doc:')) return !!repo.db.prepare('SELECT 1 FROM hub_docs WHERE id = ? AND project_id = ?').get(id, projectId)
-  return !!repo.db.prepare("SELECT 1 FROM artifacts WHERE id = ? AND project_id = ? AND kind = 'html'").get(id, projectId)
+  // Designs, Whiteboards und einfache Seiten (HTML, Markdown, PDF) – alle unter design:<artefakt-id>
+  return !!repo.db.prepare(`SELECT 1 FROM artifacts WHERE id = ? AND project_id = ? AND ${SYNCED_KINDS}`).get(id, projectId)
 }
 
 /** Kommentar suchen (beide Tabellen); doc = zugehöriges Doc/Design */
@@ -188,7 +195,7 @@ function rowsOf(repo: Repo, projectId: string): { r: Row; doc: DocKey }[] {
   const docs = repo.db.prepare('SELECT c.* FROM hub_doc_comments c JOIN hub_docs d ON d.id = c.doc_id WHERE d.project_id = ? ORDER BY c.created_at, c.id').all(projectId) as Row[]
   for (const r of docs) if (DOC_KEY_RE.test(`doc:${r.doc_id}`)) out.push({ r, doc: `doc:${r.doc_id}` as DocKey })
   const arts = repo.db
-    .prepare("SELECT c.* FROM hub_artifact_comments c JOIN artifacts a ON a.id = c.artifact_id WHERE a.project_id = ? AND a.kind = 'html' AND c.draft = 0 ORDER BY c.created_at, c.id")
+    .prepare(`SELECT c.* FROM hub_artifact_comments c JOIN artifacts a ON a.id = c.artifact_id WHERE a.project_id = ? AND ${SYNCED_KINDS.replace(/\b(kind|path)\b/g, 'a.$1')} AND c.draft = 0 ORDER BY c.created_at, c.id`)
     .all(projectId) as Row[]
   for (const r of arts) if (DOC_KEY_RE.test(`design:${r.artifact_id}`)) out.push({ r, doc: `design:${r.artifact_id}` as DocKey })
   return out

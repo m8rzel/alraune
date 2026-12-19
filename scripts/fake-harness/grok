@@ -1,3 +1,17 @@
-#!/bin/sh
-echo "Ersatz-Harness: grok ist in Test-Instanzen nicht nachgebildet" >&2
-exit 3
+#!/usr/bin/env node
+// Ersatz-Harness für Test-Instanzen (LEITSTAND_FAKE_HARNESS_DIR=<dieser Ordner>): spricht streaming-json von Grok Build,
+// ruft aber kein Modell auf. Antwortet mit den MCP-Servern, die die echte CLI laden würde (siehe mcp-view.cjs).
+import { createRequire } from 'node:module'
+const { report, summary } = createRequire(import.meta.url)('./mcp-view.cjs')
+const argv = process.argv.slice(2)
+if (argv[0] === '--version') {
+  process.stdout.write('grok 9.9.9 (Ersatz-Harness)\n')
+  process.exit(0)
+}
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
+const r = report('grok', argv)
+const i = argv.indexOf('--session-id')
+const sid = i >= 0 ? argv[i + 1] : argv[argv.indexOf('--resume') + 1] || 'ersatz-grok'
+out({ type: 'text', data: summary(r) })
+out({ type: 'text', data: '\n```json\n' + JSON.stringify(r, null, 2) + '\n```' })
+out({ type: 'end', stopReason: 'end_turn', sessionId: sid, usage: { input_tokens: 0, output_tokens: 0 } })

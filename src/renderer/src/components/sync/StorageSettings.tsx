@@ -165,16 +165,19 @@ export function StoreAccount({ st, onChange }: { st: SyncStatus; onChange: () =>
       <span className="text-[12.5px] text-muted">
         {s?.otherDevices ? `${s.otherDevices} weitere${s.otherDevices === 1 ? 's' : ''} Gerät${s.otherDevices === 1 ? '' : 'e'} im Speicher` : 'Noch kein weiteres Gerät im Speicher'}
       </span>
-      <div className="flex items-center gap-2 text-[13px] text-text2">
-        Nach Änderungen schauen
-        <Select
-          label="Abstand zwischen zwei Lesedurchgängen"
-          value={INTERVALS.some((o) => o.value === iv) ? iv : '60'}
-          onChange={(v) => void act('sync.storeInterval', Number(v)).then((r) => r && onChange())}
-          size="sm"
-          options={INTERVALS}
-        />
-        <span className="text-xs text-muted">und sofort, wenn du die App öffnest</span>
+      {/* umbrechen statt quetschen: Beschriftung und Auswahl bleiben je eine Zeile */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text2">
+        <span className="whitespace-nowrap">Nach Änderungen schauen</span>
+        <span className="w-[170px] flex-none">
+          <Select
+            label="Abstand zwischen zwei Lesedurchgängen"
+            value={INTERVALS.some((o) => o.value === iv) ? iv : '60'}
+            onChange={(v) => void act('sync.storeInterval', Number(v)).then((r) => r && onChange())}
+            size="sm"
+            options={INTERVALS}
+          />
+        </span>
+        <span className="text-xs whitespace-nowrap text-muted">und sofort, wenn du die App öffnest</span>
       </div>
       {!!s?.warnings.length && (
         <div className="flex flex-col gap-1 rounded-lg border border-line2 px-3 py-2 text-[12.5px] text-text2">

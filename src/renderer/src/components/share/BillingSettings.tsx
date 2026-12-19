@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { AlertTriangle, Check, CreditCard, ExternalLink, FlaskConical, Lock, Minus, Plus, Server } from 'lucide-react'
 import type { BillingInfo, BillingInvoice, Tier } from '@shared/api/share'
+import { PRODUCT_NAME } from '@shared/brand'
 import { useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
@@ -25,7 +26,7 @@ function BillingBody() {
   const b = info.data
   if (!b.hosted)
     return (
-      <SettingsRow label="Abo">
+      <SettingsRow label="Abo" hint={`Bezahlt wird nur bei der ${PRODUCT_NAME} Cloud.`}>
         <span className="flex items-center gap-2 text-[14px]">
           <Server size={15} className="text-muted" /> Eigener Server: alle Funktionen, keine Grenzen.
         </span>

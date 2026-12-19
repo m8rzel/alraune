@@ -65,6 +65,8 @@ export interface HubArtifact extends Artifact {
 export const DESIGN_BOARD_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 /** Pin auf einer einfachen HTML-Seite (kein Design): steht statt einer Board-id */
 export const PAGE_PIN_BOARD = '_page'
+/** Pin auf einem Whiteboard (keine Boards): x/y in Leinwand-Koordinaten, anchor = Element-ID, falls auf eines geklickt */
+export const WHITEBOARD_PIN_BOARD = '_wb'
 
 export interface DesignBoard {
   /** Stabil: beim Anlegen aus dem Namen, danach unveränderlich */

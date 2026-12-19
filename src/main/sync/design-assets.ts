@@ -38,6 +38,19 @@ export function designVersionDir(dataDir: string, kind: string, path: string): s
   return existsSync(join(dir, DESIGN_FILE)) ? dir : null
 }
 
+/**
+ * Versionsordner eines PDF-Artefakts, das als Seite mitgeht (null: kein PDF oder nicht in einem eigenen Versionsordner
+ * v<n> – dort lägen womöglich andere Dateien, die nicht mitgehen dürfen). Die PDF-Datei ist das einzige Asset.
+ */
+export function pdfVersionDir(dataDir: string, kind: string, path: string): string | null {
+  if (kind !== 'file' || !/\.pdf$/i.test(path)) return null
+  const dir = join(dataDir, 'artifacts', dirname(path))
+  return /^v\d{1,6}$/.test(basename(dir)) && existsSync(dir) ? dir : null
+}
+
+/** Ordner, dessen Dateien als Assets mitgehen: Versionsordner eines Designs oder eines PDFs */
+export const assetDirOf = (dataDir: string, kind: string, path: string): string | null => designVersionDir(dataDir, kind, path) ?? pdfVersionDir(dataDir, kind, path)
+
 export interface ScannedAsset {
   /** Pfad relativ zum Versionsordner (mit /) */
   path: string
@@ -297,10 +310,10 @@ export class DesignAssetSync {
   }
 
   private designs(projectId: string): { id: string; dir: string }[] {
-    const rows = this.db.prepare("SELECT id, kind, path FROM artifacts WHERE project_id = ? AND kind = 'html'").all(projectId) as DesignRow[]
+    const rows = this.db.prepare("SELECT id, kind, path FROM artifacts WHERE project_id = ? AND kind IN ('html', 'file')").all(projectId) as DesignRow[]
     const out: { id: string; dir: string }[] = []
     for (const r of rows) {
-      const dir = designVersionDir(this.deps.dataDir, r.kind, r.path)
+      const dir = assetDirOf(this.deps.dataDir, r.kind, r.path)
       if (dir) out.push({ id: r.id, dir })
     }
     return out
@@ -404,7 +417,7 @@ export class DesignAssetSync {
     let placed = false
     for (const r of rows) {
       const cache = assetCachePath(this.deps.dataDir, projectId, r.sha256)
-      const dir = designVersionDir(this.deps.dataDir, r.kind, r.art_path)
+      const dir = assetDirOf(this.deps.dataDir, r.kind, r.art_path)
       if (!cache || !dir || !existsSync(cache)) continue
       const target = safeAssetTarget(dir, r.path)
       if (!target) continue

@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { ConnectorImportCandidate, ConnectorImportResult, ConnectorView } from '@shared/api/hub'
+import type { HarnessUserMcp } from '@shared/api/harness-mcp'
 import { getRepo } from '../context'
 import { listConnectors, saveConnector } from './connectors'
 import { ConfigSyntaxError, parseJson, parseJsonc, parseTomlLite } from './toml-lite'
@@ -312,9 +313,11 @@ function readGemini(ctx: ImportContext): RawServer[] {
 
 function readOpenCode(ctx: ImportContext): RawServer[] {
   const out: RawServer[] = []
-  const dir = join(ctx.home, '.config', 'opencode')
+  // OpenCode liest die globale Konfiguration aus $XDG_CONFIG_HOME/opencode (sonst ~/.config/opencode) und zusätzlich $OPENCODE_CONFIG
+  const dir = join(ctx.env.XDG_CONFIG_HOME || join(ctx.home, '.config'), 'opencode')
   const files = [
     ...['opencode.json', 'opencode.jsonc', 'config.json'].map((n) => join(dir, n)),
+    ...(ctx.env.OPENCODE_CONFIG ? [ctx.env.OPENCODE_CONFIG] : []),
     ...ctx.projectPaths.flatMap((p) => ['opencode.json', 'opencode.jsonc'].map((n) => join(p, n)))
   ]
   for (const f of files) {
@@ -395,6 +398,30 @@ function readAll(ctx: ImportContext): { raws: RawServer[]; errors: string[] } {
     }
   }
   return { raws, errors }
+}
+
+const READERS: Record<HarnessId, (ctx: ImportContext) => RawServer[]> = {
+  'claude-code': readClaude,
+  codex: readCodex,
+  gemini: readGemini,
+  opencode: readOpenCode,
+  grok: readGrok
+}
+
+/**
+ * Eigene MCP-Server je Harness für die Anzeige in den Einstellungen: nur Name, Art, Fundort und abgeschaltet.
+ * Befehle, URLs, Kopfzeilen und Umgebung verlassen diese Funktion nicht. Kaputte/unlesbare Dateien → errors
+ * (nur Pfad, Zeile, Spalte), die übrigen Harnesses werden trotzdem gelesen.
+ */
+export function listHarnessUserMcp(ctx: ImportContext = defaultImportContext()): HarnessUserMcp[] {
+  return (Object.keys(READERS) as HarnessId[]).map((harness) => {
+    try {
+      const servers = READERS[harness](ctx).map((r) => ({ name: r.originalName, transport: r.transport, origin: r.origin, disabled: r.disabled === true }))
+      return { harness, servers, errors: [] }
+    } catch (err) {
+      return { harness, servers: [], errors: [err instanceof ConfigFileError ? err.message : 'Konfiguration nicht lesbar'] }
+    }
+  })
 }
 
 function prepare(ctx: ImportContext, existing: ConnectorView[]): { items: Prepared[]; errors: string[] } {

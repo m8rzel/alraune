@@ -3,7 +3,7 @@
 // Chat links (Thread, in dem das Artefakt entstand, sonst Projekt-Chat, jeweils mit Harness-Auswahl), Artefakt rechts als Tab.
 import { useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, Columns2, Copy, Eye, FolderInput, FolderKanban, FolderOpen, History, LayoutGrid, MessageSquare, MessagesSquare, Redo2, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react'
-import { PAGE_PIN_BOARD, type ArtifactVersion, type HubArtifact } from '@shared/api/hub'
+import { PAGE_PIN_BOARD, WHITEBOARD_PIN_BOARD, type ArtifactVersion, type HubArtifact } from '@shared/api/hub'
 import { ArtifactDetail, CurrentPreview, OldPreview } from '../components/hub/ArtifactDetail'
 import { ArtifactThumbnail } from '../components/hub/ArtifactThumbnail'
 import { downloadMenuEntry } from '../components/hub/downloadMenu'
@@ -19,6 +19,7 @@ import { toast } from '../lib/toast'
 import { HeaderLead } from '../components/HeaderLead'
 import { ShareButton } from '../components/share/ShareDialog'
 import { ArtifactRightsButton } from '../components/share/ArtifactRights'
+import { isPdfPath } from '../components/hub/FilePreviews'
 import { INBOX_PROJECT_ID } from '@shared/types'
 
 export function ArtifactPage({
@@ -247,7 +248,8 @@ export function ArtifactPage({
         <span className="flex-1" />
         {/* Teilen gilt dem ganzen Projekt des Artefakts; aus dem Thread, in dem es entstand, auch „Als Kopie teilen“ */}
         {project && project.id !== INBOX_PROJECT_ID && <ShareButton projectId={project.id} threadId={artifact.threadId} />}
-        {project && project.id !== INBOX_PROJECT_ID && artifact.isDesign && <ArtifactRightsButton projectId={project.id} artifact={`design:${artifact.id}`} title={artifact.title} />}
+        {/* Rechte je Artefakt: alles, was gemeinsam abgeglichen wird – Designs, Whiteboards und einfache Seiten (HTML, Markdown, PDF) */}
+        {project && project.id !== INBOX_PROJECT_ID && (artifact.isDesign || artifact.kind === 'html' || artifact.kind === 'markdown' || (artifact.kind === 'file' && isPdfPath(artifact.path))) && <ArtifactRightsButton projectId={project.id} artifact={`design:${artifact.id}`} title={artifact.title} />}
         <button
           type="button"
           aria-pressed={commentsOpen}
@@ -335,7 +337,7 @@ function CommentsAside({ artifact, threadTitle, onClose, onChanged }: { artifact
   const comments = useApi('hub.artifacts.comments', [artifact.id], (e) => e.type === 'project.updated')
   const [onlyOpen, setOnlyOpen] = useState(false)
   const design = useApi('hub.design.get', artifact.isDesign ? [artifact.id] : null)
-  const boardName = (id: string) => (id === PAGE_PIN_BOARD ? 'Seite' : (design.data?.manifest.boards.find((b) => b.id === id)?.name ?? `${id} (entfernt)`))
+  const boardName = (id: string) => (id === PAGE_PIN_BOARD ? 'Seite' : id === WHITEBOARD_PIN_BOARD ? 'Whiteboard' : (design.data?.manifest.boards.find((b) => b.id === id)?.name ?? `${id} (entfernt)`))
   const [busyId, setBusyId] = useState<string | null>(null)
   const runFor = async (id: string, fn: () => Promise<unknown>) => {
     if (busyId) return

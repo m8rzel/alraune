@@ -6,6 +6,7 @@
 import { randomBytes } from 'node:crypto'
 import { mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { checkTestDiskFull } from '../disk'
 
 export interface StoreEntry {
   /** Datei- oder Ordnername (Ordner enden auf „/“) */
@@ -85,14 +86,16 @@ export function folderBackend(root: string): StoreBackend {
       const tmp = join(dirname(target), `.tmp-${randomBytes(8).toString('hex')}`)
       const fh = await open(tmp, 'w', 0o600)
       try {
-        await fh.writeFile(data)
-        await fh.sync()
-      } finally {
-        await fh.close()
-      }
-      try {
+        try {
+          checkTestDiskFull(target)
+          await fh.writeFile(data)
+          await fh.sync()
+        } finally {
+          await fh.close()
+        }
         await rename(tmp, target)
       } catch (e) {
+        // Platte voll o. Ä.: keine halbe Temp-Datei im (geteilten) Ordner zurücklassen
         await rm(tmp, { force: true })
         throw e
       }
