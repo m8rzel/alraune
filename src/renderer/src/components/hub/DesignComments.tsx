@@ -54,7 +54,8 @@ export async function sendPinComment(artifactId: string, text: string, pin: Comm
 }
 
 /** Nummerierter Pin in fester Bildschirmgröße */
-export function PinDot({ n, resolved, active, onClick, label, draft = false }: { n: number; resolved: boolean; active: boolean; onClick: (e: React.MouseEvent) => void; label: string; draft?: boolean }) {
+/** dimmed: das Element, an dem der Pin hing, gibt es nicht mehr – Pin steht an der letzten bekannten Stelle */
+export function PinDot({ n, resolved, active, onClick, label, draft = false, dimmed = false }: { n: number; resolved: boolean; active: boolean; onClick: (e: React.MouseEvent) => void; label: string; draft?: boolean; dimmed?: boolean }) {
   return (
     <button
       type="button"
@@ -66,7 +67,8 @@ export function PinDot({ n, resolved, active, onClick, label, draft = false }: {
       onClick={onClick}
       className={`flex h-6 min-w-6 -translate-x-1/2 -translate-y-full items-center justify-center rounded-full rounded-bl-none px-1.5 text-[11.5px] font-semibold tabular-nums shadow-[0_1px_4px_rgba(0,0,0,0.25)] ${
         resolved ? 'bg-raised2 text-muted' : draft ? 'border border-dashed border-accent bg-pop text-accent' : 'bg-accent text-accent-fg'
-      } ${active ? 'ring-2 ring-info' : ''}`}
+      } ${active ? 'ring-2 ring-info' : ''} ${dimmed ? 'opacity-50' : ''}`}
+      data-pin-detached={dimmed ? '' : undefined}
     >
       {resolved ? <Check size={12} /> : n}
     </button>

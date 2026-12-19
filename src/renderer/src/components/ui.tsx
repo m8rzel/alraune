@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import type { HarnessId, ThreadStatus } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
 import { cx, initials, projectTint } from '../lib/format'
-import { FOCUSABLE, trapTarget } from '../lib/focusTrap'
+import { escapeCloses, FOCUSABLE, trapTarget } from '../lib/focusTrap'
 import { usePref } from '../lib/prefs'
 import { HarnessLogo } from './HarnessLogo'
 import { PROJECT_SYMBOLS } from './project-symbols'
@@ -154,17 +154,20 @@ export function Modal({
   width = 480,
   height,
   bare,
-  footer
+  footer,
+  confirm
 }: {
   title: ReactNode
   onClose: () => void
   children: ReactNode
   width?: number
-  /** Feste Höhe (gedeckelt auf das Fenster), z. B. für Einstellungsdialoge mit Navigation. */
-  height?: number
+  /** Feste Höhe (gedeckelt auf das Fenster), z. B. für Einstellungsdialoge mit Navigation; Zahl in px oder CSS-Länge. */
+  height?: number | string
   /** Ohne Kopfzeile und Innenabstand: der Inhalt baut sein eigenes Layout (Titel bleibt für Screenreader). */
   bare?: boolean
   footer?: ReactNode
+  /** Bestätigungsdialog (controls.tsx): hat bei Escape Vorrang; die Markierung sitzt am Dialog selbst, weil er im Portal liegt */
+  confirm?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   // Fokus: kommt der Inhalt erst später (Laden), steht der Fokus auf dem Dialog selbst – nicht hinter ihm.
@@ -193,13 +196,16 @@ export function Modal({
         return
       }
       if (e.key === 'Escape') {
-        // Ein offener Bestätigungsdialog (controls.tsx) hat Vorrang vor dem Dialog darunter
-        if (document.querySelector('[data-confirm]') && !ref.current?.closest('[data-confirm]')) return
-        // Offene Auswahlliste/Popover (eigener Portal-Layer) schließt zuerst – nicht gleich den ganzen Dialog
-        if (Array.from(document.querySelectorAll('[data-popover-layer]')).some((l) => !ref.current?.contains(l))) return
-        // Nur der oberste Dialog schließt (z. B. Arbeitsort-Dialog über den Projekteinstellungen)
+        // Ein offener Bestätigungsdialog (controls.tsx) hat Vorrang vor dem Dialog darunter; eine offene Auswahlliste bzw.
+        // ein Popover (eigener Portal-Layer) schließt zuerst; sonst nur der oberste Dialog (z. B. Bestätigung über den Einstellungen)
         const dialogs = document.querySelectorAll('[role="dialog"]')
-        if (dialogs.length > 1 && dialogs[dialogs.length - 1] !== ref.current) return
+        const closes = escapeCloses({
+          isTopmost: dialogs[dialogs.length - 1] === ref.current,
+          confirmOpen: !!document.querySelector('[data-confirm]'),
+          selfIsConfirm: !!ref.current?.closest('[data-confirm]'),
+          foreignPopover: Array.from(document.querySelectorAll('[data-popover-layer]')).some((l) => !ref.current?.contains(l))
+        })
+        if (!closes) return
         e.stopPropagation()
         onClose()
       }
@@ -216,6 +222,7 @@ export function Modal({
         ref={ref}
         role="dialog"
         aria-modal="true"
+        data-confirm={confirm ? '' : undefined}
         tabIndex={-1}
         aria-label={typeof title === 'string' ? title : undefined}
         className={cx('flex flex-col overflow-hidden outline-none rounded-2xl border border-line2 bg-pop shadow-[0_24px_60px_rgba(0,0,0,0.22)] animate-pop-in', height ? 'max-h-[calc(100vh-48px)]' : 'max-h-[76vh]')}

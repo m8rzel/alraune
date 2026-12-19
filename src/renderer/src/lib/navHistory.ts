@@ -1,5 +1,5 @@
 // Zurück/Vor der App (Titelleiste, ⌘[ ⌘], Wischgeste): Verlauf der Orte – Ansicht, Projekt, Thread, geöffnetes
-// Artefakt bzw. Doc, Einstellungsbereich. Ohne React, damit testbar.
+// Artefakt bzw. Doc. Ohne React, damit testbar. Die Einstellungen sind ein Dialog und kein Ort im Verlauf.
 
 export interface NavPlace {
   view: string
@@ -7,7 +7,6 @@ export interface NavPlace {
   threadId: string | null
   /** z. B. „artifact:<id>“ oder „doc:<id>“ */
   focus: string | null
-  section: string | null
 }
 
 export interface NavHistory {
@@ -20,7 +19,7 @@ const MAX = 100
 export const emptyHistory = (): NavHistory => ({ entries: [], index: -1 })
 
 export function samePlace(a: NavPlace, b: NavPlace): boolean {
-  return a.view === b.view && a.projectId === b.projectId && a.threadId === b.threadId && a.focus === b.focus && a.section === b.section
+  return a.view === b.view && a.projectId === b.projectId && a.threadId === b.threadId && a.focus === b.focus
 }
 
 /** Neuer Ort: hinter der aktuellen Stelle abschneiden (wie im Browser), gleiche Orte nicht doppelt. */

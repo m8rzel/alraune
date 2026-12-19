@@ -188,7 +188,7 @@ export interface TierLimits {
   orgs: boolean
   /** Plätze je Organisation (team/enterprise) */
   seats: number | null
-  /** größte einzelne Datei (Anhang) in Byte; null = nur die Server-Grenze BLOB_MAX_BYTES. Ältere Server: fehlt */
+  /** größte einzelne Datei (Anhang) in Byte; null = keine Grenze der Stufe (nur BLOB_MAX_BYTES, falls der Betreiber eine setzt). Ältere Server: fehlt */
   fileBytes?: number | null
 }
 /**

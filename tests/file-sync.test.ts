@@ -45,7 +45,7 @@ describe('Verweise aus fremder Hand', () => {
       { ...good, b: '../../../etc/passwd/xx' },
       { ...good, k: 'zu-kurz' },
       { ...good, s: -1 },
-      { ...good, s: 31 * 1024 * 1024 },
+      { ...good, s: 10_001 * 64 * 1024, p: 64 * 1024 }, // mehr Teile, als ein Server annimmt
       { ...good, h: 'xyz' },
       { ...good, p: 10 },
       { ...good, n: 5 },
@@ -53,6 +53,10 @@ describe('Verweise aus fremder Hand', () => {
       'text'
     ])
       expect(cleanFileRefs([bad])).toEqual([])
+    // keine feste Größengrenze: 250 MB und 40 GB (genau 10 000 Teile) gehen durch
+    expect(cleanFileRefs([{ ...good, s: 250 * 1024 * 1024 }])).toHaveLength(1)
+    expect(cleanFileRefs([{ ...good, s: 10_000 * 4 * 1024 * 1024 }])).toHaveLength(1)
+    expect(cleanFileRefs([{ ...good, s: 10_000 * 4 * 1024 * 1024 + 1 }])).toEqual([])
     expect(cleanFileRefs([good, good])).toHaveLength(1) // doppelt
     expect(cleanFileRefs('nein')).toEqual([])
     expect(cleanFileRefs(Array.from({ length: 30 }, (_, i) => ({ ...good, b: `${BLOB}${String(i).padStart(2, '0')}` })))).toHaveLength(20)

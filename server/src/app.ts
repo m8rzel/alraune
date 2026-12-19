@@ -667,24 +667,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return r
   })
 
-  app.get<{ Params: { id: string }; Querystring: { after?: string; limit?: string } }>('/v1/objects/:id/log', { preHandler: requireAuth }, async (req) => {
+  // count=1: Gesamtzahl nur, wenn es mehr als eine Seite gibt (sonst ist sie die Seitenlänge – kein zweiter Zugriff)
+  app.get<{ Params: { id: string }; Querystring: { after?: string; limit?: string; count?: string } }>('/v1/objects/:id/log', { preHandler: requireAuth }, async (req) => {
     const { o } = await objectFor(id(req.params.id, 'Objekt-ID'), ctx(req).accountId)
     const after = intParam(req.query.after, 0, 0, Number.MAX_SAFE_INTEGER)
     const limit = intParam(req.query.limit, FEED_DEFAULT, 1, FEED_MAX)
     const rows = await store.readLog(o.id, after, limit + 1)
     const more = rows.length > limit
     const entries = rows.slice(0, limit).map(logWire)
-    return { entries, last: entries.length ? entries[entries.length - 1].seq : after, more }
+    const total = req.query.count === '1' ? (more ? await store.countLog(o.id, after) : entries.length) : undefined
+    return { entries, last: entries.length ? entries[entries.length - 1].seq : after, more, ...(total !== undefined ? { total } : {}) }
   })
 
-  app.get<{ Querystring: { after?: string; limit?: string } }>('/v1/feed', { preHandler: requireAuth }, async (req) => {
+  app.get<{ Querystring: { after?: string; limit?: string; count?: string } }>('/v1/feed', { preHandler: requireAuth }, async (req) => {
     const after = intParam(req.query.after, 0, 0, Number.MAX_SAFE_INTEGER)
     const limit = intParam(req.query.limit, FEED_DEFAULT, 1, FEED_MAX)
     const rows = await store.feed(ctx(req).accountId, after, limit + 1)
     const more = rows.length > limit
     const entries = rows.slice(0, limit).map(logWire)
     const objects = (await store.getObjects([...new Set(entries.map((e) => e.object))])).map(objectWire)
-    return { entries, objects, last: entries.length ? entries[entries.length - 1].seq : after, more } satisfies FeedPage
+    const total = req.query.count === '1' ? (more ? await store.countFeed(ctx(req).accountId, after) : entries.length) : undefined
+    return { entries, objects, last: entries.length ? entries[entries.length - 1].seq : after, more, ...(total !== undefined ? { total } : {}) } satisfies FeedPage
   })
 
   await registerBillingRoutes(app, { config, store, limits, hub, now, requireAuth, stripeHttp: deps.stripeHttp })

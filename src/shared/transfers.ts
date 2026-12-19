@@ -2,7 +2,7 @@
 // welche Zeilen/Platzhalter an einer Nachricht stehen. Reine Logik, getestet in tests/transfers-view.test.ts.
 import type { MessageAttachment } from './attachments'
 import type { SyncTransfer } from './api/sync'
-import { cleanFileRefs, localFiles, SYNCED_FILE_MAX_BYTES } from './synced-files'
+import { cleanFileRefs, localFiles } from './synced-files'
 
 export type TransferTone = 'muted' | 'active' | 'ok' | 'danger'
 
@@ -17,9 +17,6 @@ export interface TransferStatus {
   canCancel: boolean
   canRetry: boolean
 }
-
-/** Größte abgleichbare Datei in Worten (die Grenze ist in MiB gesetzt, daher nicht über bytesText) */
-export const SYNC_FILE_LIMIT_TEXT = `${Math.round(SYNCED_FILE_MAX_BYTES / 1024 / 1024)} MB`
 
 /** Größe in Byte für Menschen: 1000er-Stufen wie auf der Abo-Seite, deutsches Komma */
 export function bytesText(n: number): string {
@@ -45,11 +42,20 @@ export function transferPercent(t: Pick<SyncTransfer, 'done' | 'size' | 'state'>
 export function transferReason(error: string | null | undefined): string {
   const e = (error ?? '').trim()
   if (!e) return 'Unbekannter Fehler'
-  if (/kontingent|erlaubt .*speicher|speicher.*erschöpft/i.test(e)) return 'Passt nicht mehr in den Speicher deiner Stufe – mehr Platz unter Einstellungen → Abo.'
+  // gehostet nennt der Server die Stufe („Free erlaubt …“) – dort hilft das Abo; ein eigener Server hat kein Abo, nur ein Kontingent
+  if (/erlaubt .*speicher|upgrade/i.test(e) && !/je datei|dateien bis/i.test(e)) return 'Passt nicht mehr in den Speicher deiner Stufe – mehr Platz unter Einstellungen → Abo.'
+  if (/kontingent|speicher.*erschöpft/i.test(e)) return 'Der Speicher beim Server ist voll – wer den Server betreibt, kann das Kontingent erhöhen.'
   if (/nicht erreichbar|fetch failed|network|ECONN|ETIMEDOUT|ENOTFOUND|timeout/i.test(e)) return 'Keine Verbindung zum Server.'
   if (/prüfsumme|entschlüsseln|falsche länge|passt nicht zum verweis/i.test(e)) return 'Die Datei kam beschädigt oder verändert an und wurde nicht übernommen.'
   if (/fehlt oder hat sich geändert|während des hochladens geändert/i.test(e)) return 'Die Datei wurde auf diesem Gerät verschoben, gelöscht oder verändert.'
-  if (/zu groß/i.test(e)) return `Die Datei ist zu groß für den Abgleich (höchstens ${SYNC_FILE_LIMIT_TEXT}).`
+  // Grenze der Stufe beim gehosteten Dienst („Free erlaubt Dateien bis 100 MB – Upgrade unter Abo“)
+  const tier = /erlaubt Dateien bis ([\d.,]+ ?[KMGT]?B)/i.exec(e)
+  if (tier) return `Die Datei ist größer, als das Abo erlaubt (bis ${tier[1]} je Datei). Größere Dateien gibt es unter Einstellungen → Abo.`
+  if (/zu groß/i.test(e)) {
+    // eigener Server mit gesetzter Grenze („höchstens 500 MB“) bzw. mehr Teile, als ein Server annimmt („über 40 GB“)
+    const n = /(höchstens|über) ([\d.,]+ ?[KMGT]?B)/i.exec(e)
+    return n ? `Die Datei ist zu groß für den Abgleich (${n[1].toLowerCase()} ${n[2]}).` : 'Die Datei ist zu groß für den Abgleich.'
+  }
   if (/nicht angemeldet|auth|401/i.test(e)) return 'Die Anmeldung beim Server ist abgelaufen – bitte unter Einstellungen → Speicherort & Schlüssel neu anmelden.'
   if (/not.?found|404|gibt es nicht/i.test(e)) return 'Die Datei liegt nicht mehr beim Server.'
   return e.length > 160 ? `${e.slice(0, 157)}…` : e

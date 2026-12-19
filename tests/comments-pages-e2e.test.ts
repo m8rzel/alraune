@@ -19,6 +19,8 @@ import { OrgService } from '../src/main/sync/orgs'
 import { ShareService } from '../src/main/sync/share'
 import { setVaultCipher, testVaultCipher } from '../src/main/sync/vault'
 import { makeDevice, tempRoot, type Device } from './handoff-fixture'
+import { noteRectLookup, whiteboardPinPosition } from '../src/shared/whiteboard'
+import type { DesignNote } from '../src/shared/api/hub'
 
 const SERVER = join(__dirname, '..', 'server', 'dist', 'server.js')
 const PORT = 53000 + Math.floor(Math.random() * 1000)
@@ -170,6 +172,34 @@ describe.skipIf(!existsSync(SERVER))('Whiteboard-Kommentare und einfache Seiten 
     const blocked = pin(b, 'art_wb01', 'Darf nicht hinaus', { board: '_wb', x: 0, y: 0 })
     await settle(b, a)
     expect(get(a, blocked)).toBeNull()
+  }, 180_000)
+
+  it('Whiteboard: Pin am Element wandert auf beiden Geräten mit, ohne neuen Kommentar-Datensatz; ältere Pins bleiben', async () => {
+    const WB: DocKey = 'design:art_wb02'
+    const board = (x: number, y: number, width: number, height: number): DesignContent => ({
+      kind: 'design', title: 'Wandern', mode: 'whiteboard', boards: [], html: {},
+      notes: [{ id: 'zettel', kind: 'note', text: 'Zettel', x, y, width, height, group: null }]
+    })
+    expect(writeLocal(a.d.repo, a.d.dataDir, WB, projectId, board(0, 0, 200, 100), { author: 'Du' })).toBe(true)
+    const moving = pin(a, 'art_wb02', 'Wandert mit', { board: '_wb', x: 50, y: 25, anchor: 'zettel@2500,2500', target: 'Zettel' })
+    const legacy = pin(a, 'art_wb02', 'Alter Pin', { board: '_wb', x: 10, y: 10, anchor: 'zettel', target: 'Zettel' })
+    await settle(a, b)
+    const onBob = get(b, moving)
+    expect(onBob).toMatchObject({ anchor: 'zettel@2500,2500', x: 50, y: 25, author_account: aliceAcc })
+
+    // Bob verschiebt und vergrößert den Zettel; bei Alice kommt nur das Whiteboard neu an, der Kommentar bleibt gleich
+    expect(writeLocal(b.d.repo, b.d.dataDir, WB, projectId, board(400, -100, 400, 200), { author: 'Du' })).toBe(true)
+    await settle(b, a)
+    const notes = (read(a, WB, projectId) as DesignContent).notes
+    expect(notes[0]).toMatchObject({ x: 400, y: -100, width: 400 })
+    const onAlice = get(a, moving)!
+    expect(onAlice).toMatchObject({ anchor: 'zettel@2500,2500', x: 50, y: 25, author_account: aliceAcc, edited_at: null })
+    expect(whiteboardPinPosition({ x: onAlice.x, y: onAlice.y, anchor: onAlice.anchor }, noteRectLookup(notes as unknown as DesignNote[]))).toEqual({ x: 500, y: -50, state: 'attached' })
+    const onBob2 = get(b, moving)!
+    expect(whiteboardPinPosition({ x: onBob2.x, y: onBob2.y, anchor: onBob2.anchor }, noteRectLookup((read(b, WB, projectId) as DesignContent).notes as unknown as DesignNote[]))).toEqual({ x: 500, y: -50, state: 'attached' })
+    // Älterer Pin (nur Element-ID) bleibt, wo er war
+    const old = get(a, legacy)!
+    expect(whiteboardPinPosition({ x: old.x, y: old.y, anchor: old.anchor }, noteRectLookup(notes as unknown as DesignNote[]))).toEqual({ x: 10, y: 10, state: 'free' })
   }, 180_000)
 
   it('Markdown, HTML-Seite und PDF gehen samt Pins mit; Änderungen zurück; „Nur lesen“ hält Bobs Änderung zurück', async () => {

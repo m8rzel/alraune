@@ -5,11 +5,11 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { checkCompatibility, compareVersions } from '@alraune/protocol'
+import { BLOB_PART_OVERHEAD, checkCompatibility, compareVersions } from '@alraune/protocol'
 import { dirBlobStore, type BlobStore } from '../src/blob'
 import { BLOB_PART_MAX } from '../src/blob-routes'
 import { EMAIL_ADDR_PER_DAY } from '../src/app'
-import { parseMinAppVersion } from '../src/config'
+import { parseBlobMaxBytes, parseMinAppVersion } from '../src/config'
 import { REDACTED, logOptions, safeUrl, scrubText } from '../src/log'
 import { RateLimiter } from '../src/ratelimit'
 import { LINK_MISS_MAX, LINK_MISS_WINDOW_MS } from '../src/share-routes'
@@ -154,24 +154,56 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       const req = requester(() => h!)
       const anna = await person(h, 'anna@example.invalid')
       const { object } = await sharedSpace(req, anna)
-      const parts = (size: number) => Math.ceil(size / (8 * MB))
-      const big = 100 * MB + 1
-      const r = await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: big, parts: parts(big) })
+      // wie die App: 4 MB Klartext je Teil, Chiffrat = Klartext + 40 Byte je Teil
+      const announce = (plain: number) => {
+        const parts = Math.ceil(plain / (4 * MB))
+        return { id: rid(), size: plain + parts * BLOB_PART_OVERHEAD, parts }
+      }
+      const r = await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, announce(100 * MB + 1))
       expect(r.statusCode).toBe(402)
       expect(r.json()).toMatchObject({ code: 'limit' })
-      expect(r.json().error).toContain('100 MB')
-      const ok = 100 * MB
-      expect((await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: ok, parts: parts(ok) })).statusCode).toBe(201)
+      expect(r.json().error).toBe('Free erlaubt Dateien bis 100 MB – Upgrade unter Abo')
+      expect((await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, announce(250 * MB))).statusCode).toBe(402)
+      // genau 100 MB Datei: die Stufe zählt die Datei selbst, nicht die Verschlüsselung obendrauf
+      expect((await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, announce(100 * MB))).statusCode).toBe(201)
     })
 
-    it('selbst gehostet: keine Stufen-Grenze, nur BLOB_MAX_BYTES', async () => {
+    it('gehostet: Stufe ohne fileBytes hat keine Grenze je Datei (kein versteckter Standard)', async () => {
       dir = await mkdtemp(join(tmpdir(), 'alraune-ops-'))
-      h = await harness(kind, {}, { blobs: dirBlobStore(dir) })
+      const tiers = [{ tier: 'free', name: 'Free', priceMonthly: 0, currency: 'EUR', limits: { devices: null, storageBytes: null, shareMembers: null, links: null, orgs: false, seats: null } }]
+      h = await harness(kind, { ...HOSTED, TIERS_JSON: JSON.stringify(tiers) }, { blobs: dirBlobStore(dir) })
       const req = requester(() => h!)
       const anna = await person(h, 'anna@example.invalid')
       const { object } = await sharedSpace(req, anna)
-      const size = 200 * MB
-      expect((await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size, parts: 25 })).statusCode).toBe(201)
+      const size = 2 * 1024 * MB
+      expect((await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size, parts: 512 })).statusCode).toBe(201)
+    })
+
+    it('selbst gehostet: ohne BLOB_MAX_BYTES keine Grenze, mit BLOB_MAX_BYTES die gesetzte', async () => {
+      dir = await mkdtemp(join(tmpdir(), 'alraune-ops-'))
+      // Speicher je Konto (QUOTA_BYTES, Standard keine Grenze) ist eine eigene Grenze – hier abgeschaltet, geprüft wird nur die Datei
+      h = await harness(kind, { QUOTA_BYTES: '0' }, { blobs: dirBlobStore(dir) })
+      const req = requester(() => h!)
+      const anna = await person(h, 'anna@example.invalid')
+      const { object } = await sharedSpace(req, anna)
+      // 30 GB angekündigt (früher Standard 256 MB): angenommen
+      const huge = 30 * 1024 * MB
+      expect((await req(anna.s, 'POST', `/v1/objects/${object}/blobs`, { id: rid(), size: huge, parts: Math.ceil(huge / (4 * MB)) })).statusCode).toBe(201)
+      await h.close()
+      h = await harness(kind, { QUOTA_BYTES: '0', BLOB_MAX_BYTES: String(500 * MB) }, { blobs: dirBlobStore(dir) })
+      const req2 = requester(() => h!)
+      const ben = await person(h, 'ben@example.invalid')
+      const s2 = await sharedSpace(req2, ben)
+      const over = await req2(ben.s, 'POST', `/v1/objects/${s2.object}/blobs`, { id: rid(), size: 500 * MB + 1, parts: 126 })
+      expect(over.statusCode).toBe(413)
+      expect(over.json().error).toBe('Datei ist zu groß (höchstens 500 MB)')
+      expect((await req2(ben.s, 'POST', `/v1/objects/${s2.object}/blobs`, { id: rid(), size: 500 * MB, parts: 125 })).statusCode).toBe(201)
+    })
+
+    it('BLOB_MAX_BYTES: leer, none, keine, 0 = keine Grenze; Zahl in Byte; sonst Fehler beim Start', () => {
+      for (const v of [undefined, '', 'none', 'NONE', 'keine', '0']) expect(parseBlobMaxBytes(v)).toBeNull()
+      expect(parseBlobMaxBytes(String(500 * MB))).toBe(500 * MB)
+      for (const v of ['-1', '12MB', '1.5', 'viel']) expect(() => parseBlobMaxBytes(v)).toThrow(/BLOB_MAX_BYTES/)
     })
   })
 

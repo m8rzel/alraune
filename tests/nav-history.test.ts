@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { canBack, canForward, emptyHistory, prune, step, visit, type NavPlace } from '../src/renderer/src/lib/navHistory'
 
-const at = (view: string, projectId: string | null = null, threadId: string | null = null): NavPlace => ({ view, projectId, threadId, focus: null, section: null })
+const at = (view: string, projectId: string | null = null, threadId: string | null = null): NavPlace => ({ view, projectId, threadId, focus: null })
 
 describe('Navigationsverlauf', () => {
   it('zurück und vor, gleiche Orte nicht doppelt', () => {

@@ -1,6 +1,8 @@
 // Gemeinsame Domänentypen für Hauptprozess und Oberfläche.
 // Zeitstempel sind immer ISO-Strings (UTC), IDs sind kurze Zufalls-Strings.
 
+import type { SyncProgress } from './api/sync'
+
 export const HARNESS_IDS = ['claude-code', 'codex', 'gemini', 'opencode', 'grok'] as const
 
 /** Eingebautes Projekt für Chats ohne Projekt: nie in Projektlisten, jeder Thread arbeitet in einem eigenen Scratch-Ordner. */
@@ -348,6 +350,8 @@ export type UiEvent =
   /** ⌘W aus dem App-Menü: aktiven Inhalts-Tab schließen (sonst das Fenster). */
   | { type: 'app.closeTab' }
   | { type: 'app.about' }
+  /** „Einstellungen…“ (⌘,) aus dem App-Menü: Einstellungsdialog öffnen */
+  | { type: 'app.settings' }
   /** Fenster im Vollbild (Titelleiste ohne Ampel rückt nach links) – nur an das betroffene Fenster */
   | { type: 'window.fullscreen'; on: boolean }
   /** Wischgeste bzw. Maustasten Zurück/Vor – nur an das betroffene Fenster */
@@ -359,6 +363,8 @@ export type UiEvent =
   | { type: 'sync.updated' }
   /** Fortschritt oder Zustand einer Anhang-Übertragung geändert (gedrosselt, src/main/sync/files.ts) */
   | { type: 'sync.transfers' }
+  /** Abgleich vieler Einträge: sichtbare Läufe (gedrosselt, höchstens vier je Sekunde; leer: fertig) */
+  | { type: 'sync.progress'; items: SyncProgress[] }
   /** Teilen, Links, Abo oder Organisation geändert (src/main/sync/) */
   | { type: 'share.updated' }
   /** Über das App-Schema (alraune://link/…) kam eine Link-Adresse; abholen mit share.takeIncomingLink */

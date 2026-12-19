@@ -26,6 +26,7 @@ import {
 } from './pairing'
 import { isAbsolute, normalize } from 'node:path'
 import { statSync } from 'node:fs'
+import type { SyncProgressTracker } from '../progress'
 
 const STATE_KEY = 'sync.store'
 /** Einträge, deren Projekt/Thread noch fehlt (anderes Gerät noch nicht gelesen): später erneut anwenden */
@@ -97,6 +98,9 @@ export interface StoreHost {
   /** Zeitpunkt für eine neue eigene Fassung (nie vor der hier bekannten, siehe clock.ts) */
   stampAt(objectId: string, r: AnyRecord): string
   uploadFiles(objectId: string, projectId: string): Promise<void>
+  /** Fortschritt vieler Einträge (Anzeige ab einer Schwelle, siehe progress.ts) */
+  progress?: SyncProgressTracker
+  projectOf?(objectId: string): string | null
 }
 
 const fresh = (target: StoreTarget | null = null, intervalSec = DEFAULT_INTERVAL_SEC): StoreState => ({
@@ -111,6 +115,20 @@ export function peerLabel(p: Peer, peers: Peer[]): string {
 export function describeTarget(t: StoreTarget | null): string | null {
   if (!t) return null
   return t.kind === 'folder' ? t.path : `${t.bucket}${t.prefix ? '/' + t.prefix : ''} (${new URL(t.endpoint).host})`
+}
+
+/**
+ * Meldung, wenn ein Speicher beim Verbinden die Probe (schreiben, lesen, löschen) nicht besteht: S3 liefert schon
+ * Klartext (s3ErrorText); Rohtexte des Dateisystems (EACCES, ENOSPC …) gehen nur ins Log.
+ */
+export function storeConnectError(kind: StoreTarget['kind'], e: unknown): string {
+  const code = typeof (e as { code?: unknown })?.code === 'string' ? (e as { code: string }).code : ''
+  if (code === 'ENOSPC') return 'Im Speicher ist kein Platz mehr – Platz freigeben und erneut verbinden'
+  if (code) return kind === 'folder' ? `In diesen Ordner kann ${PRODUCT_NAME} nicht schreiben – Schreibrechte des Ordners prüfen` : `Verbinden mit dem Speicher klappt nicht – Einstellungen prüfen`
+  const msg = e instanceof Error ? e.message : ''
+  if (msg === 'nicht lesbar') return 'Der Speicher nimmt Dateien an, gibt sie aber nicht zurück – Leserechte prüfen'
+  if (kind === 's3' && msg) return msg
+  return `In diesen Speicher kann ${PRODUCT_NAME} nicht schreiben – Ort und Rechte prüfen`
 }
 
 /** Ordner-Ziel prüfen: absoluter Pfad, existiert, ist ein Ordner */
@@ -238,7 +256,8 @@ export class StoreSync {
       if (!(await b.get(probe))) throw new Error('nicht lesbar')
       await b.delete(probe)
     } catch (e) {
-      throw new Error(`In diesen Speicher kann ${PRODUCT_NAME} nicht schreiben: ${e instanceof Error ? e.message : String(e)}`)
+      console.warn('[sync] Speicher beim Verbinden nicht nutzbar:', e instanceof Error ? e.message : e)
+      throw new Error(storeConnectError(target.kind, e))
     }
     const info = await DeviceStore.info(b)
     const prev = this.state()
@@ -436,27 +455,39 @@ export class StoreSync {
     const parked = this.parked()
     const apply = async (dev: string, e: StoreEntryWire, touched: Touched): Promise<boolean> =>
       (await this.host.applyEntry({ seq: 0, object: e.object, id: e.id, body: e.body, device: dev, size: 0, at: '', keyVersion: typeof e.keyVersion === 'number' ? e.keyVersion : 1 }, c.me.id, touched)) !== 'orphan'
+    const progress = this.host.progress
     for (const p of peers) {
       if (p.dev === c.me.id) continue
       const touched: Touched = new Map()
       const pos = this.state().read[p.dev] ?? START
-      const res = await c.store.pull<StorePayload>(
-        p,
-        pos,
-        async (payload) => {
-          if (!payload || !Array.isArray(payload.objects) || !Array.isArray(payload.entries)) return
-          for (const ob of payload.objects) await this.host.adoptObject(ob).catch(() => false)
-          for (const e of payload.entries) {
-            if (!e || typeof e.object !== 'string' || typeof e.id !== 'string' || typeof e.body !== 'string') continue
-            if (!(await apply(p.dev, e, touched))) parked.push({ dev: p.dev, object: e.object, id: e.id, body: e.body, keyVersion: e.keyVersion })
+      // Fortschritt: die Zahl der Einträge steht erst in den Segmenten – angezeigt wird, wie viele schon übernommen sind
+      const pkey = `down:store:${p.dev}`
+      const objects = new Set<string>()
+      progress?.begin(pkey, null, 'down', null)
+      const res = await c.store
+        .pull<StorePayload>(
+          p,
+          pos,
+          async (payload) => {
+            if (!payload || !Array.isArray(payload.objects) || !Array.isArray(payload.entries)) return
+            for (const ob of payload.objects) await this.host.adoptObject(ob).catch(() => false)
+            for (const e of payload.entries) {
+              if (!e || typeof e.object !== 'string' || typeof e.id !== 'string' || typeof e.body !== 'string') continue
+              if (!(await apply(p.dev, e, touched))) parked.push({ dev: p.dev, object: e.object, id: e.id, body: e.body, keyVersion: e.keyVersion })
+              objects.add(e.object)
+            }
+            if (progress) {
+              progress.setProject(pkey, objects.size === 1 ? (this.host.projectOf?.([...objects][0]) ?? null) : null)
+              progress.step(pkey, payload.entries.length)
+            }
+          },
+          (np) => {
+            const s = this.state()
+            s.read[p.dev] = np
+            this.save(s)
           }
-        },
-        (np) => {
-          const s = this.state()
-          s.read[p.dev] = np
-          this.save(s)
-        }
-      )
+        )
+        .finally(() => progress?.end(pkey))
       await this.host.materializeCrdt(touched)
       this.host.emitTouched(touched)
       const w = this.warning(p, res.status, peers)
@@ -549,36 +580,54 @@ export class StoreSync {
       after = []
       chars = 0
     }
+    // Fortschritt je Projekt: gezählt wird, was in einem geschriebenen Segment steht
+    const progress = this.host.progress
+    const runs: string[] = []
     const add = async (e: StoreEntryWire, done: (seq: number) => void): Promise<void> => {
       entries.push(e)
       after.push(done)
       chars += e.body.length
       if (chars >= SEG_MAX_CHARS || entries.length >= SEG_MAX_ENTRIES) await flush()
     }
-    for (const o of this.activeRows(priv)) {
-      await this.host.uploadFiles(o.object_id, o.local_id).catch((e) => console.warn('[sync] Anhänge nicht abgelegt:', e instanceof Error ? e.message : e))
-      if (!this.state().announced.includes(o.object_id)) objects.push(await this.announce(o))
-      const known = new Map((db.prepare('SELECT record_id, hash FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash]))
-      const records = this.host.collectRecords(o.local_id).filter((r) => known.get(recordId(r)) !== recordHash(r))
-      const { key, version } = await this.host.currentContentKey(o)
-      for (const r of records) {
-        r.at = this.host.stampAt(o.object_id, r)
-        const s = await this.host.sealRecord(o, r, key)
-        await add({ object: o.object_id, id: s.id, body: s.body, keyVersion: version }, () => this.host.markKnown(o.object_id, r))
-      }
-      this.host.collab.ingestProject(o.object_id, o.local_id)
-      for (const p of this.host.collab.outbox(o.object_id)) {
-        if (p.update.length > MAX_UPDATE_BYTES) {
-          console.warn(`[sync] Änderung an ${p.doc} ist zu groß für einen Eintrag (${p.update.length} Byte) – nicht abgelegt`)
-          this.host.collab.drop(p.rowid)
-          continue
+    try {
+      for (const o of this.activeRows(priv)) {
+        await this.host.uploadFiles(o.object_id, o.local_id).catch((e) => console.warn('[sync] Anhänge nicht abgelegt:', e instanceof Error ? e.message : e))
+        if (!this.state().announced.includes(o.object_id)) objects.push(await this.announce(o))
+        const known = new Map((db.prepare('SELECT record_id, hash FROM sync_pushed WHERE object_id = ?').all(o.object_id) as { record_id: string; hash: string }[]).map((r) => [r.record_id, r.hash]))
+        const records = this.host.collectRecords(o.local_id).filter((r) => known.get(recordId(r)) !== recordHash(r))
+        const { key, version } = await this.host.currentContentKey(o)
+        const pkey = `up:store:${o.object_id}`
+        progress?.begin(pkey, o.local_id, 'up', records.length)
+        runs.push(pkey)
+        for (const r of records) {
+          r.at = this.host.stampAt(o.object_id, r)
+          const s = await this.host.sealRecord(o, r, key)
+          await add({ object: o.object_id, id: s.id, body: s.body, keyVersion: version }, () => {
+            this.host.markKnown(o.object_id, r)
+            progress?.step(pkey)
+          })
         }
-        const rec: CrdtRecord = { t: 'crdt', v: { project_id: o.local_id, doc: p.doc, u: b64(p.update) } }
-        const s = await this.host.sealCrdt(o, rec, p.update, key)
-        await add({ object: o.object_id, id: s.id, body: s.body, keyVersion: version }, (seq) => this.host.collab.sent(o.object_id, [{ rowid: p.rowid, doc: p.doc, entryId: s.id, seq }]))
+        this.host.collab.ingestProject(o.object_id, o.local_id)
+        const outbox = this.host.collab.outbox(o.object_id)
+        progress?.grow(pkey, outbox.length)
+        for (const p of outbox) {
+          if (p.update.length > MAX_UPDATE_BYTES) {
+            console.warn(`[sync] Änderung an ${p.doc} ist zu groß für einen Eintrag (${p.update.length} Byte) – nicht abgelegt`)
+            this.host.collab.drop(p.rowid)
+            continue
+          }
+          const rec: CrdtRecord = { t: 'crdt', v: { project_id: o.local_id, doc: p.doc, u: b64(p.update) } }
+          const s = await this.host.sealCrdt(o, rec, p.update, key)
+          await add({ object: o.object_id, id: s.id, body: s.body, keyVersion: version }, (seq) => {
+            this.host.collab.sent(o.object_id, [{ rowid: p.rowid, doc: p.doc, entryId: s.id, seq }])
+            progress?.step(pkey)
+          })
+        }
       }
+      await flush()
+    } finally {
+      for (const k of runs) progress?.end(k)
     }
-    await flush()
     return wrote
   }
 

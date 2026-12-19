@@ -345,6 +345,21 @@ export class SqlStore implements Store {
   readLog(objectId: string, after: number, limit: number): Promise<LogRow[]> {
     return this.sql.all<LogRow>(`SELECT ${LOG_COLS} FROM log l WHERE l.object_id = ? AND l.seq > ? ORDER BY l.seq LIMIT ?`, [objectId, after, limit])
   }
+  async countLog(objectId: string, after: number): Promise<number> {
+    return Number((await one<{ n: number }>(this.sql, 'SELECT COUNT(*) AS n FROM log WHERE object_id = ? AND seq > ?', [objectId, after]))?.n ?? 0)
+  }
+  async countFeed(accountId: string, after: number): Promise<number> {
+    return Number(
+      (await one<{ n: number }>(
+        this.sql,
+        `SELECT COUNT(*) AS n FROM log l
+         JOIN objects o ON o.id = l.object_id
+         JOIN space_members m ON m.space_id = o.space_id
+         WHERE m.account_id = ? AND l.seq > ?`,
+        [accountId, after],
+      ))?.n ?? 0,
+    )
+  }
   feed(accountId: string, after: number, limit: number): Promise<LogRow[]> {
     return this.sql.all<LogRow>(
       `SELECT ${LOG_COLS} FROM log l

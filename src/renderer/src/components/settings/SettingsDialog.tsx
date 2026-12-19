@@ -1,33 +1,36 @@
-// Einstellungen wie claude.ai: links Bereiche, rechts Inhalt. Darstellung (System/Hell/Dunkel), Rechte, Konto,
-// Nutzung (Kontingente), Tastaturkürzel, Daten (Datenordner, archivierte Projekte).
-import { useState, type ReactNode } from 'react'
-import { ArchiveRestore, Building2, CreditCard, FolderOpen, Gauge, Keyboard, KeyRound, Database, Monitor, Moon, Settings2, ShieldCheck, Sun, User } from 'lucide-react'
+// Einstellungen als Dialog wie claude.ai und die Projekteinstellungen: links Bereiche, rechts Inhalt mit Kopf und
+// Schließen. Darstellung (System/Hell/Dunkel), Koordinator, Rechte, Konto, Speicherort & Schlüssel, Abo, Organisation,
+// Nutzung (Kontingente), Tastaturkürzel, Daten (Datenordner, archivierte Projekte). Öffnen mit ⌘, bzw. „Einstellungen…“
+// im App-Menü oder per Sprung mit Bereich (store.openSettings); Bereichsliste in lib/settingsSections.ts.
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArchiveRestore, Building2, CreditCard, FolderOpen, Gauge, Keyboard, KeyRound, Database, Monitor, Moon, Settings2, ShieldCheck, Sun, User, X } from 'lucide-react'
 import type { ThemeSource } from '@shared/api/ui'
-import { ShortcutList } from '../components/ShortcutList'
-import { HarnessModelEffortFields, type HarnessModelEffortValue } from '../components/HarnessModelEffortFields'
-import { GlobalPermissionsPanel } from '../components/phase2/GlobalPermissions'
-import { QuotaPanel } from '../components/phase2/QuotaPanel'
-import { SyncSettings } from '../components/sync/SyncSettings'
-import { BillingSettings } from '../components/share/BillingSettings'
-import { OrgSettings } from '../components/share/OrgSettings'
-import { Button, ProjectIcon } from '../components/ui'
-import { act, invoke, useApi } from '../lib/api'
-import { cx } from '../lib/format'
-import { useStore, type SettingsSection } from '../lib/store'
-import { useTheme } from '../lib/theme'
-import { toast } from '../lib/toast'
+import { ShortcutList } from '../ShortcutList'
+import { HarnessModelEffortFields, type HarnessModelEffortValue } from '../HarnessModelEffortFields'
+import { GlobalPermissionsPanel } from '../phase2/GlobalPermissions'
+import { QuotaPanel } from '../phase2/QuotaPanel'
+import { SyncSettings } from '../sync/SyncSettings'
+import { BillingSettings } from '../share/BillingSettings'
+import { OrgSettings } from '../share/OrgSettings'
+import { Button, IconButton, Modal, ProjectIcon } from '../ui'
+import { act, invoke, useApi } from '../../lib/api'
+import { cx } from '../../lib/format'
+import { SETTINGS_SECTIONS, settingsLabel, type SettingsSection } from '../../lib/settingsSections'
+import { useStore } from '../../lib/store'
+import { useTheme } from '../../lib/theme'
+import { toast } from '../../lib/toast'
 
-const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode }[] = [
-  { id: 'general', label: 'Allgemein', icon: <Settings2 size={16} /> },
-  { id: 'permissions', label: 'Rechte', icon: <ShieldCheck size={16} /> },
-  { id: 'account', label: 'Konto', icon: <User size={16} /> },
-  { id: 'sync', label: 'Speicherort & Schlüssel', icon: <KeyRound size={16} /> },
-  { id: 'billing', label: 'Abo', icon: <CreditCard size={16} /> },
-  { id: 'org', label: 'Organisation', icon: <Building2 size={16} /> },
-  { id: 'usage', label: 'Nutzung', icon: <Gauge size={16} /> },
-  { id: 'shortcuts', label: 'Tastaturkürzel', icon: <Keyboard size={16} /> },
-  { id: 'data', label: 'Daten', icon: <Database size={16} /> }
-]
+const ICONS: Record<SettingsSection, ReactNode> = {
+  general: <Settings2 size={16} />,
+  permissions: <ShieldCheck size={16} />,
+  account: <User size={16} />,
+  sync: <KeyRound size={16} />,
+  billing: <CreditCard size={16} />,
+  org: <Building2 size={16} />,
+  usage: <Gauge size={16} />,
+  shortcuts: <Keyboard size={16} />,
+  data: <Database size={16} />
+}
 
 function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -197,46 +200,65 @@ function Data() {
   )
 }
 
-export function SettingsView() {
+/** Einstellungsdialog; bis 1100 px × 80 % der Fensterhöhe. Unter 860 px Fensterbreite wird die Navigation zur Leiste über dem Inhalt. */
+export function SettingsDialog() {
   const s = useStore()
-  const sec = s.settingsSection
+  const sec = s.settings
+  const nav = useRef<HTMLElement>(null)
+  // Als Leiste (schmales Fenster bzw. Zoom): gewählten Bereich ins Bild holen, auch nach einem Sprung von außen
+  useEffect(() => {
+    nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [sec])
+  if (!sec) return null
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
-      <div className="drag h-12 flex-none" />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[920px] flex-col gap-6 px-8 pb-12">
-          <h1 className="title-28">Einstellungen</h1>
-          <div className="flex gap-8">
-            <nav aria-label="Einstellungsbereiche" className="flex w-[180px] flex-none flex-col gap-px">
-              {SECTIONS.map((x) => (
-                <button
-                  key={x.id}
-                  onClick={() => s.openSettings(x.id)}
-                  className={cx('flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-[14px]', sec === x.id ? 'bg-active font-medium text-ink' : 'text-text2 hover:bg-hover hover:text-ink')}
-                >
-                  <span className="text-muted">{x.icon}</span>
-                  {x.label}
-                </button>
-              ))}
-            </nav>
-            <section className="min-w-0 flex-1">
-              {sec === 'general' && <General />}
-              {sec === 'permissions' && (
-                <Row label="Rechte" hint="Wie frei die Agenten arbeiten dürfen – für alle Projekte und Chats ohne Projekt.">
-                  <GlobalPermissionsPanel />
-                </Row>
+    <Modal title="Einstellungen" onClose={s.closeSettings} width={1100} height="80vh" bare>
+      <div className="flex min-h-0 flex-1 max-[860px]:flex-col">
+        <nav
+          ref={nav}
+          aria-label="Einstellungsbereiche"
+          className="flex w-[212px] flex-none flex-col gap-px overflow-y-auto border-r border-line-soft bg-raised px-2.5 py-3.5 max-[860px]:w-auto max-[860px]:flex-row max-[860px]:items-center max-[860px]:overflow-x-auto max-[860px]:overflow-y-hidden max-[860px]:border-r-0 max-[860px]:border-b max-[860px]:py-2"
+        >
+          <div className="truncate px-2.5 pb-2.5 text-[13px] text-muted max-[860px]:hidden">Einstellungen</div>
+          {SETTINGS_SECTIONS.map((x) => (
+            <button
+              key={x.id}
+              aria-current={sec === x.id ? 'page' : undefined}
+              onClick={() => s.openSettings(x.id)}
+              className={cx(
+                'flex flex-none items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-[7px] text-left text-[14px]',
+                sec === x.id ? 'bg-active font-medium text-ink' : 'text-text2 hover:bg-hover hover:text-ink'
               )}
-              {sec === 'account' && <Account />}
-              {sec === 'sync' && <SyncSettings />}
-              {sec === 'billing' && <BillingSettings />}
-              {sec === 'org' && <OrgSettings />}
-              {sec === 'usage' && <QuotaPanel />}
-              {sec === 'shortcuts' && <ShortcutList />}
-              {sec === 'data' && <Data />}
-            </section>
+            >
+              <span className="text-muted">{ICONS[x.id]}</span>
+              {x.label}
+            </button>
+          ))}
+        </nav>
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header className="flex flex-none items-center px-6 pt-4 pb-1">
+            <h2 className="m-0 text-[17px] font-medium">{settingsLabel(sec)}</h2>
+            <IconButton label="Schließen" className="ml-auto -mr-2 h-7 w-7" onClick={s.closeSettings}>
+              <X size={15} />
+            </IconButton>
+          </header>
+          {/* Breite Bereiche (Abo, Organisation, Speicherort) scrollen im Inhalt; die Navigation bleibt stehen */}
+          <div key={sec} className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
+            {sec === 'general' && <General />}
+            {sec === 'permissions' && (
+              <Row label="Stufe" hint="Wie frei die Agenten arbeiten dürfen – für alle Projekte und Chats ohne Projekt.">
+                <GlobalPermissionsPanel />
+              </Row>
+            )}
+            {sec === 'account' && <Account />}
+            {sec === 'sync' && <SyncSettings />}
+            {sec === 'billing' && <BillingSettings />}
+            {sec === 'org' && <OrgSettings />}
+            {sec === 'usage' && <QuotaPanel />}
+            {sec === 'shortcuts' && <ShortcutList />}
+            {sec === 'data' && <Data />}
           </div>
-        </div>
+        </section>
       </div>
-    </main>
+    </Modal>
   )
 }

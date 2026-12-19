@@ -70,7 +70,9 @@ describe('Whiteboard (Design ohne Boards)', () => {
     const { notes } = applyWhiteboardOps([], { add: [{ id: 'idee', kind: 'note', text: 'Erste Idee' }] })
     const art = createDesignForTool({ projectId, threadId: null }, { title: 'Pinnwand', boards: [], mode: 'whiteboard', notes })
     const c = await addDesignComment(art.id, 'Genauer?', { board: WHITEBOARD_PIN_BOARD, x: -120.4, y: 9_999_999, anchor: 'idee', target: 'Erste   Idee' }, { draft: true })
-    expect(c.pin).toEqual({ board: WHITEBOARD_PIN_BOARD, x: -120, y: 200_000, anchor: 'idee', target: 'Erste Idee' })
+    // Anker = Element-ID und Versatz zum Element (wandert mit, tests/whiteboard-pins.test.ts)
+    expect(c.pin).toMatchObject({ board: WHITEBOARD_PIN_BOARD, x: -120, y: 200_000, target: 'Erste Idee' })
+    expect(c.pin!.anchor).toMatch(/^idee@-?\d+,20000$/)
     // unbekanntes Element: kein Anker, die Stelle bleibt
     const d = await addDesignComment(art.id, 'Hier frei', { board: WHITEBOARD_PIN_BOARD, x: 10, y: 20, anchor: 'gibtsnicht' }, { draft: true })
     expect(d.pin).toMatchObject({ x: 10, y: 20, anchor: null })

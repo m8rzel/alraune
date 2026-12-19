@@ -223,6 +223,9 @@ export interface Store {
   readLog(objectId: string, after: number, limit: number): Promise<LogRow[]>
   /** Einträge aus allen Bereichen, in denen das Konto Mitglied ist */
   feed(accountId: string, after: number, limit: number): Promise<LogRow[]>
+  /** Wie viele Einträge nach `after` anstehen (Fortschrittsanzeige der App; nur auf Nachfrage für die erste Seite) */
+  countLog(objectId: string, after: number): Promise<number>
+  countFeed(accountId: string, after: number): Promise<number>
 
   // Kopplung
   createPairing(p: { id: string; accountId: string; createdAt: number; expiresAt: number }): Promise<boolean>

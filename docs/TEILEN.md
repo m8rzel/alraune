@@ -51,7 +51,8 @@ Ordner. Begründung im Prüfbericht (GEPRUEFT.md).
 3. **Schlüssel erzeugen**: 24 Wörter. Aufschreiben oder als PDF sichern, dann drei davon zur Kontrolle eingeben.
    Danach liegen die Wörter nirgends mehr – weder in der App noch auf dem Server.
 4. Projekte einzeln einschalten. Mit geht: Projekt, Chats, Nachrichten, Docs, Designs, Whiteboards und Dateien, die ausdrücklich an eine eigene
-   Nachricht gehängt wurden (verschlüsselt, bis 30 MB je Datei). Nie dabei: Dateien aus den Ordnern, Logins,
+   Nachricht gehängt wurden (verschlüsselt, in Teilen zu 4 MB, ohne feste Größengrenze der App; gehostet gilt die Grenze
+   der Stufe, z. B. Free 100 MB je Datei, beim eigenen Server nur ein gesetztes `BLOB_MAX_BYTES`). Nie dabei: Dateien aus den Ordnern, Logins,
    Schlüssel, lokale Pfade.
 5. Weiteres Gerät: anmelden, dann **koppeln** (QR oder Text vom neuen Gerät auf dem alten einfügen, sechsstelligen Code
    vergleichen, bestätigen) oder mit den 24 Wörtern wiederherstellen.
@@ -84,6 +85,13 @@ Größe der Einträge und angehängten Dateien, Zeitpunkte. Keine Titel, keine I
   es einmal neu, sonst sagt die Meldung, dass die Uhr des Geräts falsch geht.
 - Robustheit (Abbruch, Server-Neustart, volle Platte, sehr große Projekte): docs/GEPRUEFT.md, Abschnitt Robustheit.
 - Der Laufstatus eines Threads bleibt auf dem Gerät, auf dem er läuft.
+- Anhänge haben keine feste Größengrenze; sie gehen verschlüsselt in Teilen zu 4 MB. Grenzen gibt es nur: beim gehosteten
+  Dienst je Stufe (Free 100 MB je Datei), technisch 10 000 Teile je Datei (gut 40 GB), beim Server höchstens 3000
+  hochgeladene Teile je Konto und 10 Minuten (rund 12 GB – bremst nur Missbrauch, mit `RATE_LIMITS=false` aus). Keine
+  Anhänge, sondern Anzeige- bzw. Werkzeuggrenzen, weil diese Dinge ganz im Arbeitsspeicher liegen: Bildvorschau bis
+  12 MB (größere Bilder öffnen ohne Vorschau), Seitenzahl nur bei PDFs bis 50 MB, Bilder aus Werkzeug-Ergebnissen der
+  Harness bis 10 MB (kommen als Base64 im Ausgabestrom), Dateien der Bibliothek bis 50 MB, Bilder in Designs bis 30 MB
+  je Datei (200 Dateien, 200 MB je Design), mitgenommene Nebendateien einer HTML-Seite bis 50 MB je Version.
 - Bei jedem Abgleich wird jeder Datensatz eines Projekts geprüft; gemessen bei 300 Threads und 20 003 Nachrichten: 0,15 s
   (SQLite) bzw. 0,3 s (Postgres) für einen Abgleich ohne Änderung (siehe GEPRUEFT.md, Robustheit).
 
@@ -221,7 +229,12 @@ Leser kommentieren nicht. Technik: [KRYPTO.md](KRYPTO.md) „Kommentare an Docs 
 
 **Whiteboards** haben dasselbe Kommentar-Werkzeug wie der Design-Editor (Taste C, Klick auf eine Stelle oder ein
 Element): der Pin steht an der Stelle auf der Leinwand, auf einem Element merkt er sich dessen ID und Text (für die
-Harness). Verschiebt jemand das Element danach, bleibt der Pin an seiner Stelle. Datenhaltung, Abgleich und Rechte
+Harness) und die Stelle relativ zum Element. Verschiebt oder vergrößert jemand das Element danach – auch auf einem
+anderen Gerät –, wandert der Pin mit (gleiche relative Stelle); der Kommentar selbst ändert sich dabei nicht. Wird das
+Element gelöscht, bleibt der Pin gedämpft an der zuletzt gesehenen Stelle (nach Neustart: Stelle beim Setzen). Pins
+auf leerer Fläche und ältere Pins ohne Versatz bleiben, wo sie sind. Auf Designs hängen Pins am Board: sie wandern mit
+dem Board und behalten bei einer Größenänderung ihren Abstand zur oberen linken Ecke (HTML fließt um, skaliert nicht);
+einzelne Elemente im Board (`data-ls-id`) verfolgt der Pin nicht. Datenhaltung, Abgleich und Rechte
 („Nur kommentieren“/„Nur lesen“ am Whiteboard) wie bei Design-Pins.
 
 **Einfache Seiten (HTML, Markdown, PDF) gehen jetzt selbst mit – und damit ihre Pins.** Vorher glich der Abgleich nur
@@ -266,6 +279,20 @@ Die Kryptografie ist **noch nicht extern geprüft**.
 
 ## Bedienung: was beim Durchklicken aufgefallen und geändert ist
 
+- Abgleich vieler Einträge (erster Empfang eines großen geteilten Projekts, erstes Hochladen): kleiner Kreis an der
+  Projektzeile der Seitenleiste mit Tooltip „Wird abgeglichen – 1 200 von 3 000 Einträgen“ bzw. „Wird hochgeladen – …“,
+  dazu eine Zeile unter Einstellungen → Speicherort & Schlüssel → Abgleich. Erst ab mehr als 200 Einträgen oder wenn ein
+  Durchgang länger als 2 s läuft, höchstens vier Meldungen je Sekunde (Ereignis `sync.progress` mit Inhalt, kein
+  Nachfragen), ein kleiner Abgleich meldet gar nichts (`src/main/sync/progress.ts`). Gesamtzahl beim Holen vom Server
+  (`count=1`); „Nur Speicher“ kennt sie beim Lesen nicht, dort steht „… Einträge übernommen“. Kam die Geschichte eines
+  neu übernommenen Projekts schon über den Feed, liest das Nachladen sie still gegen, statt einen zweiten Lauf bei null
+  zu beginnen. Messung (300 Fäden, 20 003 Nachrichten, vier Läufe abwechselnd alt/neu, SQLite): kein messbarer
+  Unterschied, die Streuung der Läufe ist größer (Empfang alt 10,4–13,2 s, neu 5,6–12,2 s).
+- S3-Formular („Nur Speicher“): Fehler beim Verbinden stehen jetzt unter dem Formular und bleiben stehen (vorher ein
+  Toast, der die Felder verdeckte und nach Sekunden weg war); die Texte nutzen die Wörter des Formulars („Adresse“,
+  „Zugangs-Kennung“ statt „Endpunkt“, „Schlüssel-ID“) und haben keinen widersprüchlichen Vorspann mehr („… kann nicht
+  schreiben: Speicher nicht erreichbar“). Rohtexte des Dateisystems beim Verbinden eines Ordners gehen nur ins Log.
+
 - Einladung vor dem Annehmen: Der Name der Organisation ist verschlossen; die Zeile heißt „Einladung von …“ und sagt,
   dass der Name nach dem Annehmen erscheint. Nach dem Annehmen erklärt „Noch kein Zugriff“, mit wem der
   Sicherheitscode zu vergleichen ist.
@@ -274,6 +301,13 @@ Die Kryptografie ist **noch nicht extern geprüft**.
 - Teilen-Dialog eines Organisations-Projekts: Mitglieder der Organisation sind dort nur sichtbar (verwaltet unter
   Einstellungen → Organisation); die Notfall-Identität erscheint nicht als Person.
 - Übernommene Links mit schon vorhandenem Projektnamen heißen „… (Kopie)“.
+- Geteilte Projekte tragen in „Projekte“, „Angepinnt“ und „Letzte Elemente“ ein kleines, gedämpftes Symbol (Personen;
+  Gebäude bei Organisationsprojekten) mit Tooltip „Geteilt mit …“ (zwei bis drei Adressen, dann „und N weiteren“),
+  „Geteilt von …“ bzw. „Organisation „…““. Quelle ist ein einziger Aufruf `share.badges` für alle Zeilen
+  (`src/main/sync/share-badges.ts`): Bereiche höchstens alle 30 s neu, Mitglieder je Bereich zwischengespeichert, bis sich
+  Mitgliederzahl oder Schlüsselversion ändern (spätestens 5 min); eigene Änderungen am Teilen leeren den Speicher. Ohne
+  Konto, „Nur lokal“ oder ohne Netz: keine Symbole. Offen: Änderungen anderer Personen erscheinen erst nach dem nächsten
+  Bereichs-Abruf (bis 30 s nach dem nächsten Neuladen der Liste).
 - Entfernt aus einem geteilten Projekt oder einer Organisation: Die lokale Kopie bleibt. Oben im Projekt steht ruhig
   „Nicht mehr geteilt – deine Kopie bleibt auf diesem Gerät, wird aber nicht mehr abgeglichen.“ Erkannt wird das beim
   Abgleich (Bereich fehlt in `/v1/spaces`, oder 404 beim Senden und der Bereich ist danach wirklich weg); die Kennzeichnung

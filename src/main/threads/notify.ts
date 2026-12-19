@@ -9,6 +9,7 @@ import { onThreadAttention } from './events'
 import { fireDueReminders } from './reminders'
 import { PRODUCT_NAME } from '@shared/brand'
 import { getNotifyPrefs } from '../projects/notify-prefs'
+import { plainInline, plainTitle } from '@shared/notice-text'
 
 function focusApp(): void {
   const w = BrowserWindow.getAllWindows()[0]
@@ -35,21 +36,24 @@ registerStarter('notify', () => {
     const repo = getRepo()
     const t = d.threadId ? repo.getThread(d.threadId) : null
     const p = repo.getProject(d.projectId)
-    const title = t ? `${t.title} braucht dich` : `${p?.name ?? PRODUCT_NAME}: Entscheidung offen`
-    notify(title, d.question)
+    const title = t ? `„${plainTitle(t.title)}“ braucht dich` : `${p?.name ?? PRODUCT_NAME}: Entscheidung offen`
+    notify(title, plainInline(d.question))
   })
   onThreadAttention((a) => {
     const prefs = getNotifyPrefs(a.thread.projectId)
     if (!(a.kind === 'finished' ? prefs.finished : a.kind === 'failed' ? prefs.failed : prefs.decisions)) return
     const p = getRepo().getProject(a.thread.projectId)
     const who = `${HARNESS_LABELS[a.thread.harness]} · ${p?.name ?? ''}`.trim()
-    if (a.kind === 'finished') notify(`${a.thread.title} – Review bereit`, `${who}\n${a.text}`)
-    else if (a.kind === 'failed') notify(`${a.thread.title} – fehlgeschlagen`, `${who}\n${a.text}`)
-    else notify(`${a.thread.title} braucht dich`, a.text)
+    // Mitteilungen zeigen kein Markdown: Titel und erste Zeile als reiner Text
+    const title = plainTitle(a.thread.title)
+    const text = plainInline(a.text)
+    if (a.kind === 'finished') notify(`„${title}“ ist fertig`, `${who}\n${text}`)
+    else if (a.kind === 'failed') notify(`„${title}“ ist fehlgeschlagen`, `${who}\n${text}`)
+    else notify(`„${title}“ braucht dich`, text)
   })
   // Erinnerungen: jede halbe Minute fällige auslösen
   const tick = () => {
-    for (const t of fireDueReminders()) if (getNotifyPrefs(t.projectId).reminders) notify(`Erinnerung: ${t.title}`, t.stepText ?? 'Du wolltest dir diesen Thread noch einmal ansehen.')
+    for (const t of fireDueReminders()) if (getNotifyPrefs(t.projectId).reminders) notify(`Erinnerung: „${plainTitle(t.title)}“`, t.stepText ?? 'Du wolltest dir diesen Thread noch einmal ansehen.')
   }
   tick()
   setInterval(tick, 30_000).unref()

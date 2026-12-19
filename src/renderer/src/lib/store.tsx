@@ -6,6 +6,7 @@ import { INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { useApi } from './api'
 import { getPref, PREF, setPref } from './prefs'
 import { canBack, canForward, emptyHistory, prune, step, visit, type NavHistory, type NavPlace } from './navHistory'
+import { settingsAfterOpen, type SettingsSection } from './settingsSections'
 
 /** Lokales „als ungelesen markiert“ eines Projekts beim Öffnen zurücksetzen. */
 function clearProjectUnread(id: string): void {
@@ -17,10 +18,10 @@ function clearProjectUnread(id: string): void {
   }
 }
 
-export type View = 'home' | 'project' | 'projects' | 'shared' | 'library' | 'harness' | 'docs' | 'schedule' | 'connectors' | 'skills' | 'plugins' | 'settings'
+export type View = 'home' | 'project' | 'projects' | 'shared' | 'library' | 'harness' | 'docs' | 'schedule' | 'connectors' | 'skills' | 'plugins'
 /** Bereiche der Projekteinstellungen (components/project/ProjectSettingsDialog.tsx). */
 export type ProjectSettingsSection = 'general' | 'notifications' | 'memory' | 'routing' | 'environment' | 'tools' | 'usage' | 'advanced'
-export type SettingsSection = 'general' | 'permissions' | 'account' | 'sync' | 'billing' | 'org' | 'usage' | 'shortcuts' | 'data'
+export type { SettingsSection } from './settingsSections'
 export type RightTab = 'threads' | 'context'
 export type DialogState =
   | { kind: 'newProject'; path?: string }
@@ -52,8 +53,11 @@ interface Store {
   rightOpen: boolean
   sidebarCollapsed: boolean
   dialog: DialogState
-  settingsSection: SettingsSection
+  /** Offener Einstellungsdialog mit Bereich, sonst null. Eigener Platz neben dialog: Geräte, Suche oder Hilfe öffnen darüber. */
+  settings: SettingsSection | null
+  /** Ohne Bereich: offener Dialog bleibt, wo er ist, sonst „Allgemein“ (lib/settingsSections.ts). */
   openSettings: (section?: SettingsSection) => void
+  closeSettings: () => void
   recents: Recent[]
   projects: Project[]
   /** Eingebautes „Ohne Projekt“ für Chats (null, solange es noch keinen Chat gab). Nie Teil von projects. */
@@ -108,7 +112,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsed(localStorage))
   const [dialog, setDialog] = useState<DialogState>(null)
   const [recents, setRecents] = useState<Recent[]>(loadRecents)
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
+  const [settings, setSettings] = useState<SettingsSection | null>(null)
+  // stabil halten: Modal fokussiert neu, wenn sich onClose ändert – sonst spränge der Fokus bei jedem Hintergrund-Ereignis
+  const closeSettings = useCallback(() => setSettings(null), [])
   const [focus, setFocus] = useState<FocusTarget | null>(null)
   // Geöffnetes Artefakt/Doc für den Verlauf (focus selbst wird nach dem Öffnen geleert)
   const [navFocus, setNavFocus] = useState<FocusTarget | null>(null)
@@ -132,9 +138,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Jeder neue Ort kommt in den Verlauf; nach Zurück/Vor ist der Ort schon der aktuelle Eintrag (visit tut dann nichts)
   const focusKey = navFocus ? `${navFocus.kind}:${navFocus.id}` : null
   useEffect(() => {
-    const place: NavPlace = { view, projectId: view === 'project' || view === 'docs' ? projectId : null, threadId: view === 'project' ? threadId : null, focus: view === 'library' || view === 'docs' ? focusKey : null, section: view === 'settings' ? settingsSection : null }
+    const place: NavPlace = { view, projectId: view === 'project' || view === 'docs' ? projectId : null, threadId: view === 'project' ? threadId : null, focus: view === 'library' || view === 'docs' ? focusKey : null }
     setHistory((h) => visit(h, place))
-  }, [view, projectId, threadId, focusKey, settingsSection])
+  }, [view, projectId, threadId, focusKey])
   // Gelöschte Projekte aus dem Verlauf nehmen
   useEffect(() => {
     if (!projectsApi.data) return
@@ -154,12 +160,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setRightOpen(true)
         setRightTab('threads')
       }
-      if (p.section) setSettingsSection(p.section as SettingsSection)
       const [kind, ...rest] = p.focus?.split(':') ?? []
       const target: FocusTarget | null = kind === 'artifact' ? { kind: 'artifact', id: rest.join(':') } : kind === 'doc' && p.projectId ? { kind: 'doc', projectId: p.projectId, id: rest.join(':') } : null
       setNavFocus(target)
       setFocus(target)
       setDialog(null)
+      setSettings(null)
     },
     [history]
   )
@@ -173,13 +179,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       rightOpen,
       sidebarCollapsed,
       dialog,
-      settingsSection,
+      settings,
       openSettings: (section) => {
-        setSettingsSection(section ?? 'general')
-        setNavFocus(null)
-        setView('settings')
-        setDialog(null)
+        setSettings((cur) => settingsAfterOpen(cur, section))
+        // Die Suche schließt sich selbst; andere Dialoge (z. B. Teilen) bleiben darunter und sind nach dem Schließen wieder da
+        setDialog((d) => (d?.kind === 'search' ? null : d))
       },
+      closeSettings,
       recents,
       projects,
       inbox: inboxApi.data ?? null,
@@ -191,9 +197,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setView(v)
         setNavFocus(null)
         setDialog(null)
+        setSettings(null)
       },
       openProject: (id) => {
         setNavFocus(null)
+        setSettings(null)
         setProjectId(id)
         setView('project')
         setThreadId(null)
@@ -208,6 +216,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setRightTab('threads')
         setThreadId(tid)
         setNavFocus(null)
+        setSettings(null)
         if (title) remember({ type: 'thread', id: tid, projectId: pid, title })
       },
       closeThread: () => setThreadId(null),
@@ -230,12 +239,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setNavFocus({ kind: 'doc', projectId: pid, id })
         setView('docs')
         setDialog(null)
+        setSettings(null)
       },
       openArtifact: (id) => {
         setFocus({ kind: 'artifact', id })
         setNavFocus({ kind: 'artifact', id })
         setView('library')
         setDialog(null)
+        setSettings(null)
       },
       clearFocus: () => setFocus(null),
       openedFocus: navFocus,
@@ -245,7 +256,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       goBack: () => navigate(-1),
       goForward: () => navigate(1)
     }),
-    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settingsSection, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, remember, history, navigate, navFocus]
+    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settings, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, remember, history, navigate, navFocus, closeSettings]
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }

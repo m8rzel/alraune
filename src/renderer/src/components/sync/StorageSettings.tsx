@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { FolderOpen } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
 import type { StoreTargetInput, SyncStatus } from '@shared/api/sync'
-import { act } from '../../lib/api'
+import { act, friendlyError, invoke } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Select, confirmDialog } from '../controls'
@@ -29,6 +29,14 @@ export function StoreLimits() {
 
 type Kind = 'folder' | 's3'
 
+function ConnectError({ text }: { text: string }) {
+  return (
+    <span role="alert" data-testid="store-connect-error" className="rounded-md bg-warn-bg px-2.5 py-2 text-[13px] leading-snug text-warn">
+      {text}
+    </span>
+  )
+}
+
 /** Ordner oder Bucket wählen und verbinden */
 export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
   const cur = st.store?.target ?? null
@@ -42,14 +50,20 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
   const [secret, setSecret] = useState('')
   const [pathStyle, setPathStyle] = useState(cur?.kind === 's3' ? cur.pathStyle : true)
   const [busy, setBusy] = useState(false)
+  // Fehler beim Verbinden bleibt am Formular stehen (ein Toast verdeckte die Felder und war nach Sekunden weg)
+  const [error, setError] = useState<string | null>(null)
 
   const connect = async (t: StoreTargetInput) => {
     setBusy(true)
-    const r = await act('sync.storeConnect', t)
-    setBusy(false)
-    if (r) {
+    setError(null)
+    try {
+      await invoke('sync.storeConnect', t)
       setSecret('')
       onChange()
+    } catch (e) {
+      setError(friendlyError(e))
+    } finally {
+      setBusy(false)
     }
   }
   const choose = async () => {
@@ -68,7 +82,10 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
         <Select<Kind>
           label="Art des Speichers"
           value={kind}
-          onChange={setKind}
+          onChange={(k) => {
+            setKind(k)
+            setError(null)
+          }}
           size="sm"
           options={[
             { value: 'folder', label: 'Ordner', description: 'Lokal, iCloud Drive, Dropbox, OneDrive, Netzlaufwerk' },
@@ -98,6 +115,7 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
             Am besten ein Ordner, den dein Cloud-Dienst auf alle Geräte bringt. {PRODUCT_NAME} legt darin den Unterordner „alraune-store-v1“ an – nur verschlüsselte Dateien mit
             Zufallsnamen.
           </span>
+          {error && <ConnectError text={error} />}
         </form>
       ) : (
         <form
@@ -139,6 +157,7 @@ export function StoreTargetForm({ st, onChange }: { st: SyncStatus; onChange: ()
               {busy ? <Spinner /> : null} Verbinden
             </Button>
           </div>
+          {error && <ConnectError text={error} />}
           <span className="text-xs text-muted">Der Schlüssel braucht nur Lesen, Schreiben, Auflisten und Löschen in diesem Bucket bzw. Ordner.</span>
         </form>
       )}

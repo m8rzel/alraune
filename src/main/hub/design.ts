@@ -6,7 +6,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, re
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID, NOTE_COLORS, PAGE_PIN_BOARD, WHITEBOARD_PIN_BOARD, designGroups, type ArtifactComment, type CommentPin, type DesignBoard, type DesignBoardInput, type DesignChange, type DesignManifest, type DesignMode, type DesignNote, type ArtifactVersion, type DesignView, type DesignMergeInfo } from '@shared/api/hub'
 import type { Artifact } from '@shared/types'
-import { FRAME_DEFAULT, whiteboardHtml } from '@shared/whiteboard'
+import { FRAME_DEFAULT, parsePinAnchor, pinAnchorFor, pinAnchorId, whiteboardHtml } from '@shared/whiteboard'
 import { READ_MAX_ITEMS, whiteboardReadText } from '@shared/whiteboard-ops'
 import { getCtx, getRepo } from '../context'
 import { mergeDesign, mergeText, type DesignContent, type DesignItem, type MergeConflict } from '../sync/collab-model'
@@ -731,7 +731,7 @@ function openCommentLines(v: Pick<DesignView, 'artifactId'> & { manifest: { boar
             ? ` · PDF Seite ${PDF_PAGE_ANCHOR.exec(c.pin.anchor ?? '')![1]} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)} pt`
             : ` · Seite · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}`
           : c.pin.board === WHITEBOARD_PIN_BOARD
-            ? ` · Whiteboard · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · Element ${c.pin.anchor}` : ''}`
+            ? ` · Whiteboard · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · Element ${pinAnchorId(c.pin.anchor)}` : ''}`
             : ` · Board ${c.pin.board}${names.has(c.pin.board) ? ` („${names.get(c.pin.board)}“)` : ' (entfernt)'} · x ${Math.round(c.pin.x)} / y ${Math.round(c.pin.y)}${c.pin.target ? ` · ${c.pin.target}` : ''}${c.pin.anchor ? ` · data-ls-id="${c.pin.anchor}"` : ''}`
         : ''
       const state = c.resolvedAt ? ` · erledigt${c.resolution ? `: ${c.resolution.replace(/\s+/g, ' ').slice(0, 200)}` : ''}` : ''
@@ -786,10 +786,16 @@ export async function addDesignComment(artifactId: string, body: string, pin: Co
 function addWhiteboardComment(artifactId: string, v: DesignView, body: string, pin: CommentPin, opts?: { draft?: boolean }): Promise<ArtifactComment> {
   if (v.manifest.mode !== 'whiteboard') throw new Error('Whiteboard-Pins gibt es nur auf Whiteboards')
   if (!finite(pin.x) || !finite(pin.y)) throw new Error('Stelle des Kommentars fehlt')
-  const anchor = typeof pin.anchor === 'string' && (v.manifest.notes ?? []).some((n) => n.id === pin.anchor) ? pin.anchor : null
   const target = typeof pin.target === 'string' ? pin.target.replace(/\s+/g, ' ').trim().slice(0, MAX_TARGET) || null : null
   const clamp = (n: number) => Math.round(Math.max(-COORD, Math.min(COORD, n)))
-  const clean: CommentPin = { board: WHITEBOARD_PIN_BOARD, x: clamp(pin.x), y: clamp(pin.y), anchor, target }
+  const x = clamp(pin.x)
+  const y = clamp(pin.y)
+  // Element nur, wenn es das im Whiteboard gibt; der Versatz relativ zum Element wird hier aus seiner aktuellen Lage
+  // berechnet (nicht vom Aufrufer übernommen), damit der Pin beim Verschieben/Vergrößern mitwandert
+  const id = parsePinAnchor(pin.anchor)?.id
+  const note = id ? (v.manifest.notes ?? []).find((n) => n.id === id) : undefined
+  const anchor = note ? pinAnchorFor(note, x, y) : null
+  const clean: CommentPin = { board: WHITEBOARD_PIN_BOARD, x, y, anchor, target }
   return addComment(artifactId, body, { pin: clean, boardName: 'Whiteboard' }, opts)
 }
 

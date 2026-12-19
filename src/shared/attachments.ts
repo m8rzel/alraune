@@ -7,8 +7,10 @@ import { splitTags } from './tags'
 export const ATTACHMENTS_HEADER = 'Anhänge (lokale Pfade):'
 const IMAGE_MARK = ' (Bild)'
 const CONTEXT_RE = /\n\n---\nKontext aus „([^“\n]*)“:\n\n/
-/** Größte Datei, die beim Anhängen kopiert wird. */
-export const ATTACHMENT_MAX_BYTES = 30 * 1024 * 1024
+// Anhänge haben keine feste Größengrenze: Kopieren, Abgleich und Übergabe an die Harness laufen über Pfade bzw. in
+// Teilen (src/main/ipc/attachments.ts, src/main/sync/files.ts). Grenzen setzt nur der gehostete Dienst je Stufe.
+/** Stückgröße, in der Daten ohne Pfad (Einfügen, Ziehen aus dem Browser) in den Hauptprozess gehen */
+export const ATTACHMENT_DATA_CHUNK = 4 * 1024 * 1024
 /** Kontext-Dokumente werden so weit gekürzt mitgeschickt. */
 export const CONTEXT_LIMIT = 12_000
 

@@ -4,7 +4,7 @@ import { rmSync } from 'node:fs'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { SyncTransfer } from '@shared/api/sync'
 import type { MessageAttachment } from '@shared/attachments'
-import { bytesText, DONE_VISIBLE_MS, messageFileView, SYNC_FILE_LIMIT_TEXT, transferPercent, transferReason, transfersBusy, transferStatus } from '@shared/transfers'
+import { bytesText, DONE_VISIBLE_MS, messageFileView, transferPercent, transferReason, transfersBusy, transferStatus } from '@shared/transfers'
 import { FileSync } from '../src/main/sync/files'
 import { storageSplit } from '../src/renderer/src/components/share/shareModel'
 import { makeDevice, tempRoot } from './handoff-fixture'
@@ -42,7 +42,6 @@ describe('Zustand, Prozent, Größen', () => {
     expect(bytesText(12 * MB)).toBe('12 MB')
     expect(bytesText(3.25 * MB)).toBe('3,3 MB')
     expect(bytesText(-5)).toBe('0 Byte')
-    expect(SYNC_FILE_LIMIT_TEXT).toBe('30 MB')
   })
 
   it('jeder Zustand: Text, Balken und erlaubte Knöpfe', () => {
@@ -60,13 +59,25 @@ describe('Zustand, Prozent, Größen', () => {
       canRetry: true,
       detail: 'Die Datei kam beschädigt oder verändert an und wurde nicht übernommen.'
     })
-    expect(transferStatus(t({ state: 'skipped', error: 'Zu groß für den Abgleich' }))).toMatchObject({ canCancel: false, canRetry: false, detail: 'Die Datei ist zu groß für den Abgleich (höchstens 30 MB).' })
+    expect(transferStatus(t({ state: 'skipped', error: 'Zu groß für den Abgleich (über 41 GB)' }))).toMatchObject({ canCancel: false, canRetry: false, detail: 'Die Datei ist zu groß für den Abgleich (über 41 GB).' })
+    // keine feste Grenze der App mehr: nirgends „30 MB“
+    expect(transferStatus(t({ state: 'skipped', error: 'Zu groß für den Abgleich' })).detail).toBe('Die Datei ist zu groß für den Abgleich.')
     expect(transfersBusy([t({ state: 'failed' }), t({ state: 'done' })])).toBe(false)
     expect(transfersBusy([t({ state: 'failed' }), t({ state: 'running' })])).toBe(true)
   })
 
+  it('Grenze der Stufe (gehostet): verständlich, ohne Fachwörter, mit dem Weg zum Abo', () => {
+    const r = transferReason('Free erlaubt Dateien bis 100 MB – Upgrade unter Abo')
+    expect(r).toBe('Die Datei ist größer, als das Abo erlaubt (bis 100 MB je Datei). Größere Dateien gibt es unter Einstellungen → Abo.')
+    expect(r).not.toMatch(/blob|chiffrat|413|402|limit|upload/i)
+    expect(transferReason('Team erlaubt Dateien bis 1.5 GB – Upgrade unter Abo')).toMatch(/bis 1.5 GB je Datei/)
+    // eigener Server mit gesetzter Grenze (BLOB_MAX_BYTES)
+    expect(transferReason('Datei ist zu groß (höchstens 500 MB)')).toBe('Die Datei ist zu groß für den Abgleich (höchstens 500 MB).')
+  })
+
   it('Gründe für Nicht-Techniker statt Rohtext', () => {
-    expect(transferReason('Speicherkontingent ist erschöpft – die Datei passt nicht mehr hinein')).toMatch(/Passt nicht mehr in den Speicher deiner Stufe/)
+    expect(transferReason('Speicherkontingent ist erschöpft – die Datei passt nicht mehr hinein')).toMatch(/Speicher beim Server ist voll/)
+    expect(transferReason('Speicherkontingent ist erschöpft – der Bereich kann nicht weiter wachsen')).not.toMatch(/Abo/)
     expect(transferReason('Free erlaubt 1 GB Speicher – Upgrade unter Abo')).toMatch(/Passt nicht mehr/)
     expect(transferReason('Server nicht erreichbar')).toBe('Keine Verbindung zum Server.')
     expect(transferReason('fetch failed')).toBe('Keine Verbindung zum Server.')

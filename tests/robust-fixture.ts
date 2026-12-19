@@ -114,8 +114,8 @@ export class TestServer {
   }
 }
 
-export function engineFor(d: Device, now?: () => number): SyncEngine {
-  return new SyncEngine({ repo: d.repo, dataDir: d.dataDir, deviceName: `Gerät ${d.name}`, emitStatus: () => undefined, emitApplied: () => undefined, now })
+export function engineFor(d: Device, now?: () => number, extra: Partial<ConstructorParameters<typeof SyncEngine>[0]> = {}): SyncEngine {
+  return new SyncEngine({ repo: d.repo, dataDir: d.dataDir, deviceName: `Gerät ${d.name}`, emitStatus: () => undefined, emitApplied: () => undefined, now, ...extra })
 }
 
 export async function signIn(e: SyncEngine, s: TestServer, email: string): Promise<void> {

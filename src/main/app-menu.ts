@@ -6,6 +6,8 @@ import { emitUi } from './bus'
 
 /** Hauptfenster: nur dort entscheidet die Oberfläche; andere Fenster (z. B. eingebauter Browser) schließen sich direkt. */
 export function installAppMenu(isMainWindow: (w: BrowserWindow) => boolean, showMainWindow: () => Promise<void>): void {
+  // Öffnet den Einstellungsdialog; ⌘, fängt die Oberfläche auch selbst ab – doppelt ausgelöst ändert nichts
+  const settings: MenuItemConstructorOptions = { label: 'Einstellungen…', accelerator: 'CmdOrCtrl+,', click: () => void showMainWindow().then(() => emitUi({ type: 'app.settings' })) }
   const file: MenuItemConstructorOptions = {
     label: 'Ablage',
     submenu: [
@@ -16,7 +18,9 @@ export function installAppMenu(isMainWindow: (w: BrowserWindow) => boolean, show
           else win.close()
         }
       },
-      { label: 'Fenster schließen', role: 'close', accelerator: 'Shift+CmdOrCtrl+W' }
+      { label: 'Fenster schließen', role: 'close', accelerator: 'Shift+CmdOrCtrl+W' },
+      // Ohne macOS-App-Menü stehen die Einstellungen hier
+      ...(process.platform === 'darwin' ? [] : [{ type: 'separator' as const }, settings])
     ]
   }
   const template: MenuItemConstructorOptions[] = [
@@ -27,6 +31,8 @@ export function installAppMenu(isMainWindow: (w: BrowserWindow) => boolean, show
             label: PRODUCT_NAME,
             submenu: [
               { label: `Über ${PRODUCT_NAME}`, click: () => void showMainWindow().then(() => emitUi({ type: 'app.about' })) },
+              { type: 'separator' as const },
+              settings,
               { type: 'separator' as const },
               { label: 'Dienste', role: 'services' as const },
               { type: 'separator' as const },

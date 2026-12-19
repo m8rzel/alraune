@@ -49,6 +49,9 @@ import { createTileEntries, TypeIcon } from './library/types'
 import { useStableOrder } from '../lib/stableOrder'
 import { PRODUCT_NAME } from '@shared/brand'
 import { onShareEvent, useSyncReady } from './share/shareApi'
+import { ShareMark, useShareBadges } from './share/ShareMark'
+import type { ShareBadge } from '@shared/api/share'
+import { ProjectSyncProgress } from './sync/SyncProgress'
 
 const row = 'group relative flex w-full items-center gap-2.5 rounded-lg px-2 py-[6px] text-left text-[14px] text-ink transition-colors hover:bg-hover'
 const rowActive = 'bg-active hover:bg-active'
@@ -99,7 +102,7 @@ function StatusDot({ p, a }: { p: Project; a: ProjectActivity }) {
   return null
 }
 
-function ProjectRow({ p, a, hotkey }: { p: Project; a: ProjectActivity; hotkey?: string }) {
+function ProjectRow({ p, a, hotkey, share }: { p: Project; a: ProjectActivity; hotkey?: string; share?: ShareBadge }) {
   const s = useStore()
   const [unreadPrefs] = usePref<Record<string, boolean>>(PREF.projectUnread, {})
   const unread = !!unreadPrefs[p.id] || a.unread
@@ -119,7 +122,12 @@ function ProjectRow({ p, a, hotkey }: { p: Project; a: ProjectActivity; hotkey?:
       onContextMenu={ctx.onContextMenu}
     >
       <ProjectIcon id={p.id} name={p.name} color={p.color} size={18} />
-      <span className={cx('min-w-0 flex-1 truncate', unread && 'font-semibold')}>{p.name}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className={cx('min-w-0 truncate', unread && 'font-semibold')}>{p.name}</span>
+        <ShareMark badge={share} />
+      </span>
+      {/* Abgleich-Fortschritt bleibt beim Überfahren stehen (sein Tooltip nennt die Zahlen) */}
+      <ProjectSyncProgress projectId={p.id} />
       <span className={cx('flex items-center', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
         {unread && !a.needsYou && !a.running ? <span title="Ungelesen" className="h-2 w-2 rounded-full bg-info" /> : <StatusDot p={p} a={a} />}
       </span>
@@ -363,6 +371,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
   const [width, setWidth] = usePref<number>(PREF.sidebarWidth, SIDEBAR_WIDTH.default)
   const [artPins] = usePins()
   const [artOpened] = useOpened()
+  const shares = useShareBadges()
 
   // Gleiche Reihenfolge wie ⌘1–⌘9 (lib/shortcuts)
   const pinnedIds = pinnedOrder(live)
@@ -439,7 +448,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         <ChatsGroup />
         <Group id="pinned" label="Angepinnt" count={pinned.length + pinnedArts.length}>
           {pinned.map((p, i) => (
-            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} />
+            <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} share={shares[p.id]} />
           ))}
           {pinnedArts.map((r) => (
             <ArtifactRow key={'a:' + r.key} r={r} pinned />
@@ -450,7 +459,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
             {recentStable.ordered.map((m) =>
               m.kind === 'project' ? (
                 <div key={m.item.id} ref={recentStable.itemRef('p:' + m.item.id)}>
-                  <ProjectRow p={m.item.p} a={activityOf(activity, m.item.id)} />
+                  <ProjectRow p={m.item.p} a={activityOf(activity, m.item.id)} share={shares[m.item.id]} />
                 </div>
               ) : (
                 <div key={'a:' + m.item.key} ref={recentStable.itemRef('a:' + m.item.key)}>

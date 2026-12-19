@@ -97,6 +97,11 @@ kommagetrennt: `ALLOWED_EMAILS=anna@example.org,@firma.de`. Leer = alle. Nicht z
 dieselbe Antwort wie zugelassene (niemand kann so erfragen, wer zugelassen ist), es wird aber nichts verschickt.
 Bereits bestehende Sitzungen bleiben gültig, wenn eine Adresse später aus der Liste fällt.
 
+**Achtung bei offener Anmeldung:** Im Selbstbetrieb gibt es standardmäßig keine Speichergrenze (`QUOTA_BYTES`,
+`BLOB_MAX_BYTES`). Ist der Server öffentlich erreichbar und `ALLOWED_EMAILS` leer, kann jeder mit einer E-Mail-Adresse
+ein Konto anlegen und den Speicher füllen – dann `ALLOWED_EMAILS` oder `QUOTA_BYTES` setzen. Der Server warnt beim
+Start, wenn beides fehlt und Anmeldecodes per Mail verschickt werden.
+
 Codes gelten 15 Minuten, nach 5 Fehlversuchen ist der Code verbraucht. Gespeichert wird nur ein Hash.
 Setze `AUTH_PEPPER` auf einen festen Zufallswert (`openssl rand -hex 32`), sonst verfallen offene Codes beim Neustart.
 
@@ -189,6 +194,11 @@ der Anfragen (nur im Speicher für Rate-Limits, nicht in der Datenbank).
 sind genauso verschlüsselt wie der Inhalt, ebenso Namen von Bereichen, Teams und Organisationen, Link-Momentaufnahmen sowie Namen, Inhalte und Schlüssel angehängter Dateien. Raum- und Objekt-Schlüssel liegen nur verschlossen vor.
 
 Logs enthalten keine Tokens, Codes oder Inhalte (Ausnahme: `MAIL_MODE=log` schreibt bewusst den Anmeldecode).
+
+**Fortschritt beim Abgleich:** `GET /v1/feed` und `GET /v1/objects/:id/log` nennen mit `count=1` zusätzlich `total` –
+wie viele Einträge nach `after` anstehen (nur gezählt, wenn es mehr als eine Seite gibt; ein `COUNT` über das Log des
+Kontos bzw. Objekts). Die App fragt das nur für die erste Seite eines Abgleichs und zeigt daraus „1 200 von 3 000
+Einträgen“. Ältere Server lassen `total` weg, die App zeigt dann nur die bisher übernommenen Einträge.
 
 **Gleichzeitiges Bearbeiten (Docs, Designs):** Änderungen kommen als verschlossene Yjs-Einträge mit Kennungs-Präfix
 `yjs-` ins Log des Projekts. Am Präfix sieht der Server, dass es Änderungen an einem Doc/Design sind.
@@ -343,8 +353,10 @@ Einzige Ausnahme: `MAIL_MODE=log` schreibt den Anmeldecode samt Adresse bewusst 
 | Uploads | 300 neue Dateien je 10 min je Konto · 3000 Teile je 10 min je Konto |
 | Personen suchen, Einladungen, Kopplung, OIDC | siehe die jeweiligen Abschnitte |
 
-Größen: `BODY_LIMIT` je Anfrage, `MAX_ENTRY_BYTES` je Feld, `BLOB_MAX_BYTES` je Datei; gehostet zusätzlich
-`limits.fileBytes` der Stufe (kleinste Grenze unter den Besitzern des Bereichs, darüber 402 `limit`). Passwort-Links:
+Größen: `BODY_LIMIT` je Anfrage, `MAX_ENTRY_BYTES` je Feld, `BLOB_MAX_BYTES` je Datei (Standard: keine Grenze – Dateien
+gehen in Teilen, der Server hält nie mehr als ein Teil im Speicher); gehostet zusätzlich `limits.fileBytes` der Stufe
+(Größe der Datei selbst, ohne die 40 Byte Verschlüsselung je Teil; kleinste Grenze unter den Besitzern des Bereichs,
+darüber 402 `limit` mit „… erlaubt Dateien bis …“, die App zeigt dazu den Weg zu Einstellungen → Abo). Passwort-Links:
 das Passwort prüft allein der Browser (Argon2id), der Server sieht es nie – Versuche lassen sich deshalb nur über den
 Abruf des Rumpfs bremsen; der Schutz ist die Stärke des Passworts plus der Fragment-Schlüssel.
 
@@ -361,7 +373,7 @@ Abruf des Rumpfs bremsen; der Schutz ist die Stärke des Passworts plus der Frag
 | `AUTH_PEPPER` | zufällig je Start | Geheimnis für Code-Hashes |
 | `MAX_ENTRY_BYTES` | 4 MB | Obergrenze je verschlüsseltem Feld |
 | `BODY_LIMIT` | 16 MB | Obergrenze je Anfrage |
-| `QUOTA_BYTES` | 1 GiB | Speicher je Konto: Summe der Einträge in Bereichen, die dem Konto gehören (auch was Mitglieder dort schreiben); `0` = unbegrenzt. Darüber → HTTP 413 |
+| `QUOTA_BYTES` | 0 (keine Grenze) | Speicher je Konto: Summe der Einträge in Bereichen, die dem Konto gehören (auch was Mitglieder dort schreiben); `0` = unbegrenzt. Darüber → HTTP 413 |
 | `TRUST_PROXY` | – (aus) | Zahl der Proxy-Stufen (hinter nginx: `1`) oder IP/CIDR-Liste des Proxys; `true` wird abgelehnt |
 | `LIVE_MAX_PENDING_PER_IP` | `50` | gleichzeitig offene, noch nicht angemeldete WebSockets je IP |
 | `LIVE_AUTH_TIMEOUT_MS` | `10000` | Frist für den Anmelde-Frame eines WebSockets |
@@ -370,7 +382,7 @@ Abruf des Rumpfs bremsen; der Schutz ist die Stärke des Passworts plus der Frag
 | `LOG_LEVEL` | `info` | `debug`, `warn`, … |
 | `BLOB_STORE` | `dir` | Speicher für große Dateien: `dir` (`BLOB_DIR`) oder `s3` (siehe unten) |
 | `BLOB_DIR` | `/data/blobs` | Ordner für große Dateien bei `BLOB_STORE=dir` |
-| `BLOB_MAX_BYTES` | 256 MB | größte Datei (Chiffrat) je Upload; die App selbst schickt höchstens 30 MB je Anhang |
+| `BLOB_MAX_BYTES` | keine | größte Datei (Chiffrat) je Upload in Byte; leer, `none` oder `0` = keine Grenze. Die App hat selbst keine Größengrenze für Anhänge (technisch höchstens 10 000 Teile zu 4 MB, gut 40 GB); gehostet gilt zusätzlich die Grenze der Stufe |
 | `BLOB_PART_MAX_BYTES` | 8 MB | größtes Teil je Anfrage (die App schickt 4 MB + 40 Byte) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, … | – (aus) | Anmeldung mit Firmenkonto, siehe unten |
 | `MIN_APP_VERSION` | – (jede) | älteste angenommene App-Version `x.y.z`; ältere Apps bekommen 426 `upgrade` |

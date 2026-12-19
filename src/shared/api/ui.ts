@@ -46,12 +46,18 @@ export interface UiApi {
   'ui.pickFiles': (kind: 'files' | 'images') => string[]
   /**
    * Kopiert Dateien in den Anhang-Ordner von Leitstand, damit sie nicht verschwinden, wenn das Original gelöscht wird.
-   * Zu große oder fehlende Dateien kommen mit error zurück.
+   * Keine Größengrenze; fehlende oder unlesbare Dateien (oder volle Platte) kommen mit error zurück.
    */
   /** projectId: Ablage je Projekt (zieht beim Gerätewechsel mit); ohne = gemeinsamer Ordner. */
   'attachments.import': (paths: string[], projectId?: string | null) => AttachmentImport[]
-  /** Speichert eingefügte oder gezogene Daten ohne Pfad (z. B. Screenshot aus der Zwischenablage). */
-  'attachments.saveData': (name: string, base64: string, projectId?: string | null) => AttachmentImport
+  /**
+   * Eingefügte oder gezogene Daten ohne Pfad (z. B. Screenshot aus der Zwischenablage) in Stücken speichern:
+   * dataStart → dataAppend (je höchstens ATTACHMENT_DATA_CHUNK Byte, der Reihe nach) → dataFinish; bei Fehlern dataAbort.
+   */
+  'attachments.dataStart': (name: string, projectId?: string | null) => { id: string } | { error: string }
+  'attachments.dataAppend': (id: string, chunk: Uint8Array) => boolean
+  'attachments.dataFinish': (id: string) => AttachmentImport
+  'attachments.dataAbort': (id: string) => void
   /** Größe, Typ, Seitenzahl (PDF) und ob die Datei noch da ist. */
   'attachments.info': (paths: string[]) => AttachmentInfo[]
   /** Vorschau: Bild als data-URL, Text als Auszug; sonst null (dann öffnen). */

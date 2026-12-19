@@ -41,8 +41,8 @@ export interface Config {
   liveAuthTimeoutMs: number
   /** Speicher für große Dateien: Ordner (BLOB_DIR) oder S3 (BLOB_S3_*) */
   blob: BlobConfig
-  /** größte Datei (Chiffrat) je Blob in Byte (BLOB_MAX_BYTES) */
-  blobMaxBytes: number
+  /** größte Datei (Chiffrat) je Blob in Byte (BLOB_MAX_BYTES); null = keine Grenze (Standard) */
+  blobMaxBytes: number | null
   /** größtes Teilstück je Anfrage in Byte (BLOB_PART_MAX_BYTES) */
   blobPartMaxBytes: number
   /** Anmeldung über den Firmen-Identitätsanbieter (OpenID Connect); null = aus */
@@ -70,12 +70,25 @@ export interface OidcConfig {
   trustUnverifiedEmail: boolean
 }
 
-export const DEFAULT_QUOTA_BYTES = 1024 * 1024 * 1024
+/** Speicher je Konto im Selbstbetrieb: standardmäßig keine Grenze (0) – der eigene Server soll nichts künstlich begrenzen;
+ *  wer mehrere Konten auf einem Server hat, setzt QUOTA_BYTES selbst. Gehostet gilt ohnehin die Stufe. */
+export const DEFAULT_QUOTA_BYTES = 0
 
 const bool = (v: string | undefined, d: boolean): boolean => (v === undefined || v === '' ? d : /^(1|true|yes|ja)$/i.test(v))
 const int = (v: string | undefined, d: number): number => {
   const n = v ? Number.parseInt(v, 10) : NaN
   return Number.isFinite(n) && n > 0 ? n : d
+}
+
+/**
+ * BLOB_MAX_BYTES: größte Datei je Upload in Byte. Leer, „none“, „keine“ oder 0 = keine Grenze (Standard) – die Datei geht in
+ * Teilen und liegt nie ganz im Speicher. Gehostet setzen die Stufen ihre eigene Grenze (limits.fileBytes) zusätzlich.
+ */
+export function parseBlobMaxBytes(raw: string | undefined): number | null {
+  const v = raw?.trim().toLowerCase() ?? ''
+  if (!v || v === 'none' || v === 'keine' || v === '0') return null
+  if (!/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) throw new Error('BLOB_MAX_BYTES muss eine ganze Zahl in Byte sein (oder „none“ für keine Grenze)')
+  return Number(v)
 }
 
 export const DEFAULT_ACCOUNT_DELETE_GRACE_DAYS = 14
@@ -221,7 +234,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     liveMaxPendingPerIp: int(env.LIVE_MAX_PENDING_PER_IP, 50),
     liveAuthTimeoutMs: int(env.LIVE_AUTH_TIMEOUT_MS, 10_000),
     blob: parseBlobConfig(env),
-    blobMaxBytes: int(env.BLOB_MAX_BYTES, 256 * 1024 * 1024),
+    blobMaxBytes: parseBlobMaxBytes(env.BLOB_MAX_BYTES),
     blobPartMaxBytes: int(env.BLOB_PART_MAX_BYTES, 8 * 1024 * 1024),
     oidc: parseOidcConfig(env, billing.publicUrl),
     billing,

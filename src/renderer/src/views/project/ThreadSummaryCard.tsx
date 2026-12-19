@@ -12,12 +12,13 @@ import { relTime } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { useProjectData } from './ProjectData'
 import { requestThreadTab } from './ThreadChanges'
+import { plainTitle, stripFinishedHead } from '@shared/notice-text'
 
 const SUMMARY_MAX = 420
 
 /** Kurzfazit: Text der Fertig-Meldung ohne die Kopfzeile, auf ein paar Sätze gekürzt. */
 export function shortSummary(content: string): string {
-  const body = content.replace(/^\*\*[^*\n]+\*\* ist fertig\.\s*/, '').trim()
+  const body = stripFinishedHead(content)
   if (body.length <= SUMMARY_MAX) return body
   const cut = body.slice(0, SUMMARY_MAX)
   const at = Math.max(cut.lastIndexOf('\n\n'), cut.lastIndexOf('. '))
@@ -36,7 +37,7 @@ export function ThreadSummaryCard({ m }: { m: Message }) {
   const [full, setFull] = useState(false)
   const title = t?.title ?? (typeof m.meta.threadTitle === 'string' ? m.meta.threadTitle : 'Thread')
   const summary = shortSummary(m.content)
-  const fullBody = m.content.replace(/^\*\*[^*\n]+\*\* ist fertig\.\s*/, '').trim()
+  const fullBody = stripFinishedHead(m.content)
   const d = diff.data
   const outcome = d?.outcome
   const running = t?.status === 'running' || t?.status === 'queued'
@@ -51,7 +52,7 @@ export function ThreadSummaryCard({ m }: { m: Message }) {
     <div className="flex max-w-[600px] flex-col gap-3 rounded-xl border border-line bg-raised p-3.5" data-testid="thread-summary-card">
       <div className="flex items-center gap-2">
         <CircleCheck size={16} className="flex-none text-ok" />
-        <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{title} ist fertig</span>
+        <span className="min-w-0 flex-1 truncate text-[14px] font-medium">„{plainTitle(title)}“ ist fertig</span>
         {t && <HarnessBadge harness={t.harness} />}
       </div>
       {summary && (

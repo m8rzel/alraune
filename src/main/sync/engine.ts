@@ -16,7 +16,8 @@ import {
 import { PRODUCT_NAME } from '@shared/brand'
 import { sharedContent } from '@shared/attachments'
 import type { Repo } from '../db/repo'
-import type { StorageMode, StorageSetting, StoreTargetInput, SyncDevice, SyncPhase, SyncStatus, SyncTransfer } from '@shared/api/sync'
+import type { StorageMode, StorageSetting, StoreTargetInput, SyncDevice, SyncPhase, SyncProgress, SyncStatus, SyncTransfer } from '@shared/api/sync'
+import { SyncProgressTracker } from './progress'
 import { SERVER_UNREACHABLE, SyncClient, SyncHttpError, normalizeServerUrl } from './client'
 import { authorSigner, verifyAuthorSig, type AuthorSigner } from './author-sig'
 import { acceptGrant, canWrite, unwrapContentKey } from './keyring'
@@ -57,6 +58,8 @@ export interface SyncEngineDeps {
   emitStatus(): void
   /** Fortschritt von Anhang-Übertragungen (häufig, eigenes Ereignis); fehlt es, geht es über emitStatus */
   emitTransfers?(): void
+  /** Abgleich vieler Einträge (über der Schwelle, gedrosselt, siehe progress.ts); leer: fertig */
+  emitProgress?(items: SyncProgress[]): void
   /** Daten eines Projekts kamen an */
   /** chat: Nachrichten des Projekt-Chats (ohne Thread) sind dabei */
   emitApplied(projectId: string, threadIds: string[], newProject: boolean, chat?: boolean): void
@@ -137,6 +140,8 @@ export class SyncEngine {
 
   /** „Nur Speicher“: Abgleich der eigenen Geräte über Ordner oder Bucket, ohne Server */
   readonly store: StoreSync
+  /** Fortschritt beim Abgleich vieler Datensätze (Anzeige an der Projektzeile und im Sync-Status) */
+  readonly progress: SyncProgressTracker
   private lastFocusSync = 0
   /** Uhr des Abgleichs (siehe clock.ts) */
   readonly now: Clock
@@ -149,6 +154,7 @@ export class SyncEngine {
 
   constructor(private deps: SyncEngineDeps) {
     this.now = deps.now ?? defaultClock()
+    this.progress = new SyncProgressTracker((items) => deps.emitProgress?.(items))
     this.collab = new CollabSync({ repo: deps.repo, dataDir: deps.dataDir, overview: deps.designOverview })
     this.files = new FileSync({
       repo: deps.repo,
@@ -177,6 +183,8 @@ export class SyncEngine {
       materializeCrdt: (touched) => this.materializeCrdt(touched),
       emitTouched: (touched) => this.emitTouched(touched),
       markKnown: (objectId, r) => this.markKnown(objectId, r),
+      progress: this.progress,
+      projectOf: (objectId) => this.projectOf(objectId),
       stampAt: (objectId, r) => this.stampAt(objectId, r),
       // Anhänge und Dateien von Designs – vor den Yjs-Einträgen, damit deren Verweise beim Lesen schon da sind
       uploadFiles: async (objectId, projectId) => {
@@ -1206,7 +1214,8 @@ export class SyncEngine {
         } else if (e instanceof SyncHttpError) this.error = e.status === 401 ? `Anmeldung abgelaufen – bitte neu anmelden${clockHint(this.clockSkew())}` : e.message
         else if (this.storeMode()) {
           console.warn('[sync] Abgleich über den Speicher fehlgeschlagen:', e instanceof Error ? e.message : e)
-          this.error = `Abgleich fehlgeschlagen – der Speicher ist gerade nicht erreichbar${e instanceof Error && /Zugriff|Bucket|Zugangsdaten|Ordner|Uhr/.test(e.message) ? ` (${e.message})` : ''}`
+          // Eigene Klartext-Meldungen des Speichers (Zugangsdaten, Bucket, Rechte, Uhr) zeigen, sonst der allgemeine Fall
+          this.error = e instanceof Error && /Zugriff|Bucket|Zugangsdaten|Ordner|Uhr/.test(e.message) ? `Abgleich fehlgeschlagen – ${e.message}` : 'Abgleich fehlgeschlagen – der Speicher ist gerade nicht erreichbar'
         } else {
           console.warn('[sync] Abgleich fehlgeschlagen:', e instanceof Error ? e.message : e)
           this.error = 'Abgleich fehlgeschlagen – der Server ist nicht erreichbar oder die Daten passen nicht'
@@ -1323,11 +1332,14 @@ export class SyncEngine {
       // Fassung, die hier schon bekannt ist (Uhr geht nach: die eigene Änderung darf nicht als älter verworfen werden)
       const now = this.now()
       for (const r of records) r.at = stampAfter(now, known.get(recordId(r))?.at)
+      const pkey = `up:${o.object_id}`
+      this.progress.begin(pkey, o.local_id, 'up', records.length)
       try {
         for (let i = 0; i < records.length; i += PUSH_CHUNK) {
           const part = records.slice(i, i + PUSH_CHUNK)
           await this.appendLog(o, part)
           for (const r of part) this.markKnown(o.object_id, r)
+          this.progress.step(pkey, part.length)
         }
         // Dateien der Designs erfassen und hochladen: erst danach kennt der Yjs-Inhalt ihre Verweise (holt ein anderes Gerät
         // früher, wartet es auf den Abschluss beim Server)
@@ -1340,12 +1352,14 @@ export class SyncEngine {
           })
         // Docs und Designs: neue lokale Änderungen als Yjs-Updates, danach ggf. verdichten
         this.collab.ingestProject(o.object_id, o.local_id, false, this.lockedDocs(o.local_id))
-        await this.pushCrdt(o, a?.email ?? null)
+        await this.pushCrdt(o, a?.email ?? null, pkey)
         await this.compactCrdt(o)
       } catch (e) {
         // Seit dem Holen der Bereiche entfernt: dieses Projekt nicht mehr abgleichen, die übrigen weiter
         if (o.space_id !== priv && (await this.lostDuringSync(o, e))) continue
         throw e
+      } finally {
+        this.progress.end(pkey)
       }
     }
   }
@@ -1387,7 +1401,7 @@ export class SyncEngine {
   }
 
   /** Ausgang der Yjs-Änderungen hochladen (in Teilen nach Größe) */
-  private async pushCrdt(o: ObjectRow, by: string | null): Promise<void> {
+  private async pushCrdt(o: ObjectRow, by: string | null, pkey?: string): Promise<void> {
     const items: PendingUpdate[] = []
     const locked = this.lockedDocs(o.local_id)
     for (const p of this.collab.outbox(o.object_id)) {
@@ -1399,6 +1413,7 @@ export class SyncEngine {
         this.collab.drop(p.rowid)
       }
     }
+    if (pkey) this.progress.grow(pkey, items.length)
     while (items.length) {
       const part: PendingUpdate[] = []
       let size = 0
@@ -1411,6 +1426,7 @@ export class SyncEngine {
         Promise.all(part.map((p) => this.sealCrdt(o, { t: 'crdt', v: { project_id: o.local_id, doc: p.doc, u: b64(p.update), ...(by ? { by } : {}) } }, p.update, key)))
       )
       this.collab.sent(o.object_id, part.map((p, i) => ({ rowid: p.rowid, doc: p.doc, entryId: res.entries[i].id, seq: res.seqs[i] })))
+      if (pkey) this.progress.step(pkey, part.length)
     }
   }
 
@@ -1524,18 +1540,40 @@ export class SyncEngine {
     // dann mit ihnen zusammengeführt statt sie beim Schreiben der neuen Version zu überdecken
     const active = this.deps.repo.db.prepare("SELECT * FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as ObjectRow[]
     for (const o of active) this.collab.ingestProject(o.object_id, o.local_id, true, this.lockedDocs(o.local_id))
-    for (let guard = 0; guard < 1000; guard++) {
-      const after = this.deps.repo.getSetting<number>(CURSOR_KEY, 0)
-      const page = await this.api().req<FeedPage>('GET', `/v1/feed?after=${after}&limit=500`)
-      for (const ob of page.objects) if (await this.adoptObject(ob)) backfill.add(ob.id)
-      const touched: Touched = new Map()
-      for (const e of page.entries) await this.applyEntry(e, own, touched)
-      await this.materializeCrdt(touched)
-      this.deps.repo.setSetting(CURSOR_KEY, page.last)
-      this.emitTouched(touched)
-      if (!page.more) break
+    // Fortschritt: Gesamtzahl nennt der Server auf Nachfrage mit der ersten Seite; gehört alles Geholte zu einem Projekt,
+    // zeigt die Seitenleiste es an dessen Zeile
+    const pkey = 'down:feed'
+    const objects = new Set<string>()
+    try {
+      for (let guard = 0; guard < 1000; guard++) {
+        const after = this.deps.repo.getSetting<number>(CURSOR_KEY, 0)
+        const page = await this.api().req<FeedPage>('GET', `/v1/feed?after=${after}&limit=500${guard === 0 ? '&count=1' : ''}`)
+        for (const ob of page.objects) if (await this.adoptObject(ob)) backfill.add(ob.id)
+        // eigene Einträge (gerade selbst gesendet) bestimmen nicht, an welchem Projekt die Anzeige hängt
+        for (const e of page.entries) if (!own || e.device !== own) objects.add(e.object)
+        const pid = objects.size === 1 ? this.projectOf([...objects][0]) : null
+        if (guard === 0) this.progress.begin(pkey, pid, 'down', typeof page.total === 'number' ? page.total : null)
+        else this.progress.setProject(pkey, pid)
+        const touched: Touched = new Map()
+        for (const e of page.entries) await this.applyEntry(e, own, touched)
+        await this.materializeCrdt(touched)
+        this.deps.repo.setSetting(CURSOR_KEY, page.last)
+        this.emitTouched(touched)
+        this.progress.step(pkey, page.entries.length)
+        if (!page.more) break
+      }
+      // Nachladen: kam die Geschichte eines Objekts schon über den Feed (neues Konto), liest das Nachladen sie nur noch
+      // einmal gegen – dann läuft die Anzeige des Feeds weiter, statt mit einem zweiten Lauf von vorn zu beginnen
+      for (const id of backfill) await this.backfillObject(id, own, objects.has(id))
+    } finally {
+      this.progress.end(pkey)
     }
-    for (const id of backfill) await this.backfillObject(id, own)
+  }
+
+  /** Lokales Projekt zu einem abgeglichenen Objekt (null: unbekannt oder kein Projekt) */
+  private projectOf(objectId: string): string | null {
+    const r = this.deps.repo.db.prepare("SELECT local_id FROM sync_objects WHERE object_id = ? AND local_kind = 'project'").get(objectId) as { local_id: string } | undefined
+    return r?.local_id ?? null
   }
 
   /** Eingetroffene Yjs-Stände lokal als neue Version schreiben (auch nachgeholt, wenn das Projekt erst jetzt da ist) */
@@ -1549,18 +1587,28 @@ export class SyncEngine {
   }
 
   /** Ganze Geschichte eines Objekts nachladen (bekannte Fassungen überspringt applyEntry) */
-  private async backfillObject(objectId: string, own: string | null): Promise<void> {
+  private async backfillObject(objectId: string, own: string | null, quiet = false): Promise<void> {
     let after = 0
-    for (let guard = 0; guard < 1000; guard++) {
-      const page = await this.api().req<{ entries: FeedPage['entries']; last: number; more: boolean }>(
-        'GET', `/v1/objects/${encodeURIComponent(objectId)}/log?after=${after}&limit=500`
-      )
-      const touched: Touched = new Map()
-      for (const e of page.entries) await this.applyEntry(e, own, touched)
-      await this.materializeCrdt(touched)
-      this.emitTouched(touched)
-      after = page.last
-      if (!page.more) break
+    // quiet: kein eigener Fortschritts-Lauf (der Schlüssel bleibt unbekannt, Schritte gehen ins Leere)
+    const pkey = quiet ? `down:quiet:${objectId}` : `down:${objectId}`
+    try {
+      for (let guard = 0; guard < 1000; guard++) {
+        const page = await this.api().req<{ entries: FeedPage['entries']; last: number; more: boolean; total?: number }>(
+          'GET', `/v1/objects/${encodeURIComponent(objectId)}/log?after=${after}&limit=500${guard === 0 && !quiet ? '&count=1' : ''}`
+        )
+        if (guard === 0 && !quiet) this.progress.begin(pkey, this.projectOf(objectId), 'down', typeof page.total === 'number' ? page.total : null)
+        const touched: Touched = new Map()
+        for (const e of page.entries) await this.applyEntry(e, own, touched)
+        await this.materializeCrdt(touched)
+        this.emitTouched(touched)
+        // Das Projekt entsteht oft erst mit den ersten Einträgen
+        this.progress.setProject(pkey, this.projectOf(objectId))
+        this.progress.step(pkey, page.entries.length)
+        after = page.last
+        if (!page.more) break
+      }
+    } finally {
+      this.progress.end(pkey)
     }
   }
 

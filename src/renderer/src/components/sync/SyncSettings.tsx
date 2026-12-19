@@ -5,7 +5,6 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Cloud, Copy, ExternalLink, FileDown, FolderSync, HardDrive, KeyRound, Laptop, Link2, RefreshCw, Server, Trash2 } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
 import type { StorageMode, SyncStatus } from '@shared/api/sync'
-import { SYNC_FILE_LIMIT_TEXT } from '@shared/transfers'
 import { act, friendlyError, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { useStore } from '../../lib/store'
@@ -13,6 +12,7 @@ import { toast } from '../../lib/toast'
 import { confirmDialog } from '../controls'
 import { Button, ProjectIcon, Spinner, Switch, inputCls } from '../ui'
 import { WordCheck, WordGrid, WordsInput, cleanWords, wordsReady } from './RecoveryWords'
+import { SyncProgressLine } from './SyncProgress'
 import { TransfersOverview } from './Transfers'
 import { MigrationNotice, StoreAccount, StoreTargetForm } from './StorageSettings'
 
@@ -703,6 +703,7 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
               <RefreshCw size={13} className={busy ? 'animate-spin' : undefined} /> Jetzt abgleichen
             </Button>
           </div>
+          <SyncProgressLine />
           <div className="flex flex-col">
             {projects.map((p) => (
               <div key={p.id} className="flex items-center gap-2.5 border-b border-line-soft py-1.5 last:border-0">
@@ -726,7 +727,7 @@ function Ready({ st, onChange }: { st: SyncStatus; onChange: () => void }) {
           <span className="text-[12px] text-muted">Mit geht: Projekt, Chats und Nachrichten. Nie dabei: Dateien aus deinen Ordnern, Logins und Schlüssel. Teilst du ein Projekt mit anderen, fallen dort auch lokale Pfade und Befehlszeilen weg.</span>
         </div>
       </Row>
-      <Row label="Übertragungen" hint={`Angehängte Dateien abgeglichener und geteilter Projekte – verschlüsselt, bis ${SYNC_FILE_LIMIT_TEXT} je Datei.`}>
+      <Row label="Übertragungen" hint="Angehängte Dateien abgeglichener und geteilter Projekte – verschlüsselt und in Teilen, ohne feste Größengrenze. Beim gehosteten Dienst gilt die Grenze deines Abos.">
         <TransfersOverview />
       </Row>
     </>

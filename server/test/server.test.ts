@@ -287,6 +287,27 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(s, 'GET', `/v1/spaces/${space}/objects`)).json()).toHaveLength(1)
   })
 
+  it('nennt mit count=1 die Gesamtzahl anstehender Einträge (Fortschritt), nur aus eigenen Bereichen', async () => {
+    const { s } = await setup('zaehl@example.org')
+    const { object } = await spaceWithObject(s)
+    await req(s, 'POST', `/v1/objects/${object}/log`, { entries: [1, 2, 3, 4, 5].map((n) => ({ id: `e${n}`, body: `a1.${n}` })) })
+    // fremdes Konto mit eigenem Log: zählt bei diesem Konto nicht mit
+    const other = await setup('fremd@example.org')
+    const o2 = await spaceWithObject(other.s)
+    await req(other.s, 'POST', `/v1/objects/${o2.object}/log`, { entries: [{ id: 'x1', body: 'a1.x' }, { id: 'x2', body: 'a1.y' }] })
+    const p1 = (await req(s, 'GET', '/v1/feed?after=0&limit=2&count=1')).json()
+    expect(p1).toMatchObject({ more: true, total: 5 })
+    const p2 = (await req(s, 'GET', `/v1/feed?after=${p1.last}&limit=2&count=1`)).json()
+    expect(p2.total).toBe(3)
+    // ohne count: kein Feld (keine Mehrarbeit für den Server)
+    expect((await req(s, 'GET', '/v1/feed?after=0&limit=2')).json().total).toBeUndefined()
+    // letzte Seite: Gesamtzahl ist die Seitenlänge
+    expect((await req(s, 'GET', '/v1/feed?after=0&count=1')).json()).toMatchObject({ more: false, total: 5 })
+    const l1 = (await req(s, 'GET', `/v1/objects/${object}/log?after=0&limit=2&count=1`)).json()
+    expect(l1).toMatchObject({ more: true, total: 5 })
+    expect((await req(s, 'GET', `/v1/objects/${object}/log?after=${l1.last}&count=1`)).json()).toMatchObject({ more: false, total: 3 })
+  })
+
   it('zeigt einem zweiten Konto nichts aus fremden Bereichen', async () => {
     const a = await setup('ida@example.org')
     const { space, object } = await spaceWithObject(a.s)
@@ -753,7 +774,7 @@ describe('Konfiguration', () => {
     expect(isEmailAllowed(['@firma.de'], 'x@firma.de')).toBe(true)
     expect(isEmailAllowed(['@firma.de'], 'x@nichtfirma.de')).toBe(false)
     expect(isEmailAllowed(['a@b.de'], 'A@B.de')).toBe(true)
-    expect(loadConfig({}).quotaBytes).toBe(1024 * 1024 * 1024)
+    expect(loadConfig({}).quotaBytes).toBe(0) // Selbstbetrieb: standardmäßig keine Grenze
     expect(loadConfig({ QUOTA_BYTES: '0' }).quotaBytes).toBe(0)
     expect(() => loadConfig({ QUOTA_BYTES: '-1' })).toThrow(/QUOTA_BYTES/)
   })

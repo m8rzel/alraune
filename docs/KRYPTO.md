@@ -255,6 +255,13 @@ unterscheiden, und Autor, Signatur und „zuletzt gewinnt“ gibt es für Datens
   - `comment-del` von jemandem, der weder Autor noch owner/admin des Bereichs ist (Rolle laut Mitgliederliste).
   Whiteboard-Pins stehen unter der Board-Kennung `_wb` (x/y auf der Leinwand, Element-ID als Anker), Seiten-Pins unter
   `_page` – beides am Schlüssel `design:<artefakt-id>`, Prüfungen wie oben.
+  Pins, die mit ihrem Element wandern, tragen den Versatz im ohnehin signierten Feld `anchor`: `<element-id>@<rx>,<ry>`
+  (Zehntausendstel von Breite/Höhe des Elements beim Setzen, berechnet im Hauptprozess aus der echten Lage, nicht vom
+  Aufrufer übernommen; `src/shared/whiteboard.ts`). Kanonische Form, Signatur-Präfix `alraune-comment-v1` und Formprüfung
+  bleiben unverändert – es gibt kein neues Feld und keine neue Version; ältere Geräte speichern den Anker als Text und
+  zeigen den Pin an x/y (Stelle beim Setzen). Die angezeigte Lage wird aus Element + Versatz abgeleitet; Verschieben oder
+  Vergrößern eines Elements erzeugt daher keinen neuen Kommentar-Datensatz. Ein Mitglied kann über den Anker nur die
+  Anzeige seines eigenen (signierten) Pins beeinflussen.
   Fehlt das Doc/Design/die Seite noch (es kommt per Yjs später im selben Abgleich), wartet der Eintrag (`sync.pendingComments`,
   höchstens 2000) und wird nach dem nächsten Übernehmen erneut angewendet.
 - **Eigenes Gerät**: Kommentieren, Antworten, Erledigen sperrt der Hauptprozess bei „Nur lesen“ (`assertCanComment`);
@@ -307,8 +314,8 @@ App beim Einrichten und im Kit. Die Daten auf den Geräten selbst bleiben davon 
 ## Angehängte Dateien
 
 Was mitgeht: nur Dateien, die ausdrücklich an eine **eigene Nachricht** (Rolle Nutzer) gehängt wurden und als Kopie im
-Anhang-Ordner der App liegen (`<Datenordner>/attachments/…`, so legt „Anhängen“ sie ab), höchstens 30 MB und 20 je
-Nachricht, und nur in Projekten, die abgeglichen oder geteilt werden. Nie: Projektordner, Ergebnis-Dateien, Dateien
+Anhang-Ordner der App liegen (`<Datenordner>/attachments/…`, so legt „Anhängen“ sie ab), höchstens 20 je Nachricht
+(keine feste Größengrenze, siehe unten), und nur in Projekten, die abgeglichen oder geteilt werden. Nie: Projektordner, Ergebnis-Dateien, Dateien
 außerhalb des Anhang-Ordners (auch nicht über symbolische Links: maßgeblich ist der echte Pfad), Anhänge von Agent-
 oder Koordinator-Nachrichten. Ältere Nachrichten, die noch auf das Original statt auf eine Kopie verweisen, bleiben lokal.
 
@@ -346,6 +353,14 @@ Grenzen:
   Server den Abruf; ein Schlüsselwechsel des Bereichs verschlüsselt alte Dateien nicht neu.
 - Der Schlüssel jeder Datei liegt auf den Geräten in der lokalen Datenbank (wie die Datei selbst im Klartext daneben).
 - Ein abgebrochener Anhang geht nicht mit; die Nachricht trägt dann nur die übrigen Dateien.
+- Größe: keine feste Grenze der App. Senden und Holen lesen bzw. schreiben Teil für Teil (ein Lesepuffer, je Teil ein
+  Chiffrat), Prüfsummen laufen als Strom; im Speicher liegt nie die ganze Datei. Technische Grenze: 10 000 Teile je Datei
+  (Server, `BLOB_MAX_PARTS`), bei 4 MB gut 40 GB – darüber „Bleibt auf diesem Gerät“; ein Verweis mit mehr Teilen wird
+  beim Empfang verworfen. Der Server setzt Grenzen nur, wenn sie gewollt sind: gehostet je Stufe (`limits.fileBytes`,
+  verglichen mit dem Klartext = Chiffrat − 40 Byte je Teil; Free 100 MB), selbst betrieben nur `BLOB_MAX_BYTES`
+  (Standard: keine). Das Kontingent je Konto (`QUOTA_BYTES` bzw. Speicher der Stufe) gilt unabhängig davon.
+  Bei der Stufen-Grenze kann ein Uploader durch übertrieben viele Teile höchstens 40 Byte je Teil (bei 10 000 Teilen
+  rund 400 KB) über die Grenze schmuggeln; das Kontingent zählt die echte Größe.
 
 ## Dateien von Designs
 
@@ -373,7 +388,7 @@ Hochladen, Holen, Wiederaufnahme und Kontingent genau wie bei angehängten Datei
   Versionsordner. Bis dahin liefert die Vorschau (`leitstand-artifact://`) für erwartete Bilder einen Platzhalter
   („Bild wird übertragen …“) statt 404. Neue Versionen (lokal bearbeitet oder aus dem Abgleich) nehmen die Dateien
   der bisherigen Version mit.
-- Grenzen: 30 MB je Datei, 200 Dateien und 200 MB je Design (beim Senden wie beim Empfang, in fester Reihenfolge nach
+- Grenzen: 30 MB je Datei (eigene Grenze der Designs, nicht die der Anhänge), 200 Dateien und 200 MB je Design (beim Senden wie beim Empfang, in fester Reihenfolge nach
   Pfad). Größeres bleibt auf dem Gerät und steht als „Bleibt auf diesem Gerät“ in der Übersicht der Übertragungen.
 - Lokal: Prüfsummen und Verweise samt Datei-Schlüssel in `sync_design_assets` (wie `sync_files`); nicht in der
   Übergabe an ein neues Gerät, nicht im Versionsordner (ein ZIP-Export enthält keine Schlüssel).

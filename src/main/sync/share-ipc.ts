@@ -16,15 +16,30 @@ import { OrgService } from './orgs'
 import { SHARE_COUNT, SHARE_THRESHOLD } from './org-shares'
 import { orgKitHtml, saveKitPdf } from './recovery-kit'
 import { ShareService } from './share'
+import { ShareBadges } from './share-badges'
 
 export function registerShareIpc(e: SyncEngine): void {
   const repo = getRepo()
-  const emit = (): void => emitUi({ type: 'share.updated' })
+  // Eigene Änderungen am Teilen: Teilen-Symbole beim nächsten Abruf frisch bauen
+  let badges: ShareBadges | null = null
+  const emit = (): void => {
+    badges?.forget()
+    emitUi({ type: 'share.updated' })
+  }
   const share = new ShareService(e, { repo, emit })
   const links = new LinkService(e, repo, emit, getCtx().dataDir)
   share.links = links
   const orgs = new OrgService(e, share, repo, emit)
   const billing = new BillingService(e, (url) => openExternal(url))
+  badges = new ShareBadges({
+    ready: () => e.phase() === 'ready',
+    spaceList: () => e.spaceList(),
+    refreshSpaces: () => e.refreshSpaces(),
+    projectIdsIn: (spaceId) => e.objectRowsIn(spaceId).filter((r) => r.active && r.local_kind === 'project').map((r) => r.local_id),
+    members: (spaceId) => share.members(spaceId),
+    me: () => e.me(),
+    orgNames: async () => Object.fromEntries((await orgs.list()).map((o) => [o.id, o.locked ? null : o.name]))
+  })
   // Live-Meldung zum Abo: Oberfläche holt neu (Bereiche und Organisationen stößt ShareService an)
   e.onLive((m) => {
     if (m.type === 'billing') emit()
@@ -38,6 +53,8 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('share.verify', async (account, shownCode) => share.verify(account, shownCode))
   handle('share.leave', async (projectId) => share.leave(projectId))
   handle('share.withMe', async () => share.withMe())
+  // Ohne Netz oder bei „Nur Speicher“ einfach keine Symbole statt Fehler-Toasts
+  handle('share.badges', async () => badges!.get().catch(() => ({})))
   handle('share.waiting', async () => orgs.waiting())
   handle('share.localFiles', async (projectId, threadId) => countLocalFiles(repo, projectId, threadId ?? null))
   handle('share.blockedHarnesses', async (projectId) => blockedHarnesses(repo, projectId))

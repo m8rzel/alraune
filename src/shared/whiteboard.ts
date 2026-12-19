@@ -302,3 +302,69 @@ export function whiteboardHtml(title: string, notes: DesignNote[]): string {
 <body><svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" preserveAspectRatio="xMidYMid meet"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6b75"/></marker></defs>${parts.join('')}</svg></body></html>
 `
 }
+
+// ---------- Kommentar-Pins an Elementen ----------
+// Ein Pin auf einem Element merkt sich im (signierten) Feld anchor die Element-ID und die Stelle relativ zum Rahmen des
+// Elements: `<id>@<rx>,<ry>` mit rx/ry in Zehntausendsteln der Breite/Höhe (0 = links/oben, 10000 = rechts/unten).
+// x/y des Pins bleiben die Stelle beim Setzen (absolut) – für ältere Geräte, die Harness und als Rückfall, wenn das
+// Element fehlt. Angezeigt wird der Pin an „aktuelle Lage des Elements + Versatz“, skaliert mit seiner Größe; das
+// Verschieben eines Elements ändert den Kommentar also nicht. Anker ohne `@…` (ältere Pins) bleiben absolut.
+
+/** Teile eines Element-Ankers; rx/ry fehlen bei älteren Pins (nur ID) */
+export interface PinAnchor {
+  id: string
+  rx: number | null
+  ry: number | null
+}
+
+const PIN_ANCHOR_RE = /^([A-Za-z0-9_-]{1,64})(?:@(-?\d{1,5}),(-?\d{1,5}))?$/
+/** Spielraum außerhalb des Rahmens (Text-Notizen können höher sein als ihr gespeicherter Rahmen) */
+const REL_MIN = -10000
+const REL_MAX = 20000
+
+export function parsePinAnchor(anchor: string | null | undefined): PinAnchor | null {
+  const m = typeof anchor === 'string' ? PIN_ANCHOR_RE.exec(anchor) : null
+  if (!m) return null
+  if (m[2] === undefined) return { id: m[1], rx: null, ry: null }
+  const rx = Number(m[2])
+  const ry = Number(m[3])
+  if (rx < REL_MIN || rx > REL_MAX || ry < REL_MIN || ry > REL_MAX) return { id: m[1], rx: null, ry: null }
+  return { id: m[1], rx, ry }
+}
+
+/** Nur die Element-ID eines Ankers (für Texte an die Harness); sonst der Anker unverändert */
+export const pinAnchorId = (anchor: string | null | undefined): string | null => parsePinAnchor(anchor)?.id ?? anchor ?? null
+
+/** Anker für einen Pin an Stelle (x, y) auf einem Element; ohne Rahmen (Verbinder) nur die ID */
+export function pinAnchorFor(n: DesignNote, x: number, y: number): string {
+  const r = noteRect(n)
+  if (!r || !(r.w > 0) || !(r.h > 0)) return n.id
+  const rel = (v: number, o: number, size: number) => Math.round(Math.max(REL_MIN, Math.min(REL_MAX, ((v - o) / size) * 10000)))
+  return `${n.id}@${rel(x, r.x, r.w)},${rel(y, r.y, r.h)}`
+}
+
+/**
+ * Wo ein Whiteboard-Pin steht: attached = am Element (wandert mit), detached = Element fehlt (letzte bekannte Stelle,
+ * gedämpft anzeigen), free = auf der leeren Fläche oder älterer Pin ohne Versatz (absolut).
+ */
+export function whiteboardPinPosition(
+  pin: { x: number; y: number; anchor?: string | null },
+  /** Aktueller Rahmen eines Elements; undefined = gibt es nicht (mehr), null = ohne Rahmen (Verbinder) */
+  rectOf: (id: string) => Rect | null | undefined
+): { x: number; y: number; state: 'attached' | 'detached' | 'free' } {
+  const a = parsePinAnchor(pin.anchor)
+  if (!a) return { x: pin.x, y: pin.y, state: 'free' }
+  const r = rectOf(a.id)
+  if (r === undefined) return { x: pin.x, y: pin.y, state: 'detached' }
+  if (!r || a.rx === null || a.ry === null) return { x: pin.x, y: pin.y, state: 'free' }
+  return { x: r.x + (a.rx / 10000) * r.w, y: r.y + (a.ry / 10000) * r.h, state: 'attached' }
+}
+
+/** Rahmen-Suche für whiteboardPinPosition aus einer Liste von Elementen */
+export function noteRectLookup(notes: DesignNote[]): (id: string) => Rect | null | undefined {
+  const byId = new Map(notes.map((n) => [n.id, n]))
+  return (id) => {
+    const n = byId.get(id)
+    return n ? noteRect(n) : undefined
+  }
+}

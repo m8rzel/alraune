@@ -34,8 +34,11 @@ export const SHA256_RE = /^[0-9a-f]{64}$/
 /** Grenzen für die Teilgröße, die ein Empfänger annimmt */
 export const PART_MIN = 64 * 1024
 export const PART_MAX = 8 * 1024 * 1024
-/** Größte Datei, die ein Empfänger holt (wie beim Anhängen) */
-export const SYNCED_FILE_MAX_BYTES = 30 * 1024 * 1024
+/**
+ * Höchstens so viele Teile je Datei – technische Grenze des Servers (MAX_PARTS in server/src/blob-routes.ts). Eine feste
+ * Größengrenze gibt es nicht; bei 4 MB je Teil ergibt das gut 40 GB je Datei.
+ */
+export const BLOB_MAX_PARTS = 10_000
 
 /** Dateiname ohne Pfadanteile, Steuerzeichen und führende Punkte – nie ein Weg aus dem Zielordner */
 export function safeFileName(raw: string): string {
@@ -58,9 +61,11 @@ export function cleanFileRefs(v: unknown): SyncedFileRef[] {
     if (typeof r.b !== 'string' || !BLOB_ID_RE.test(r.b) || seen.has(r.b)) continue
     if (typeof r.k !== 'string' || !FILE_KEY_RE.test(r.k)) continue
     if (typeof r.n !== 'string' || !r.n) continue
-    if (!Number.isSafeInteger(r.s) || (r.s as number) < 0 || (r.s as number) > SYNCED_FILE_MAX_BYTES) continue
+    if (!Number.isSafeInteger(r.s) || (r.s as number) < 0) continue
     if (typeof r.h !== 'string' || !SHA256_RE.test(r.h)) continue
     if (!Number.isSafeInteger(r.p) || (r.p as number) < PART_MIN || (r.p as number) > PART_MAX) continue
+    // keine feste Größengrenze, aber nie mehr Teile, als ein Server annimmt (sonst wartet der Empfänger ewig)
+    if (partsOf(r.s as number, r.p as number) > BLOB_MAX_PARTS) continue
     seen.add(r.b)
     out.push({ b: r.b, k: r.k, n: safeFileName(r.n), s: r.s as number, h: r.h, p: r.p as number })
   }

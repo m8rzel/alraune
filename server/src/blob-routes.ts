@@ -4,7 +4,7 @@
 // Rechte wie bei den Objekt-Routen: Lesen darf jedes Mitglied des Bereichs, dem das Objekt gehört; Anlegen darf, wer dort
 // schreiben darf (owner/admin/editor); Teile hochladen und abschließen nur das Konto, das den Blob angelegt hat.
 import type { FastifyInstance } from 'fastify'
-import type { BlobWire, SpaceRole } from '@alraune/protocol'
+import { BLOB_PART_OVERHEAD, type BlobWire, type SpaceRole } from '@alraune/protocol'
 import type { BlobStore } from './blob'
 import { HttpError, bodyOf, conflict, forbidden, id, invalid, isoReq, notFound, type RouteContext } from './http'
 import type { BlobRow } from './store/types'
@@ -16,7 +16,8 @@ const BLOB_ID = /^[A-Za-z0-9_-]{16,64}$/
 const MAX_PARTS = 10_000
 /** nicht abgeschlossene Uploads gelten nach so langer Zeit als aufgegeben und werden entfernt */
 export const BLOB_STALE_MS = 24 * 60 * 60_000
-/** hochgeladene Teile je Konto und 10 Minuten (bei 8 MB je Teil gut 23 GB – bremst nur Missbrauch) */
+/** hochgeladene Teile je Konto und 10 Minuten (die App schickt 4 MB je Teil: rund 12 GB – bremst nur Missbrauch;
+ *  gilt mit RATE_LIMITS auch im Selbstbetrieb, siehe docs/TEILEN.md „Grenzen“) */
 export const BLOB_PART_MAX = 3000
 
 /** Schlüssel im Blob-Speicher: Kennung und Teilnummer (die Nummer hinter dem letzten „_“ macht ihn eindeutig) */
@@ -36,7 +37,7 @@ export interface BlobDeps {
   blobs: BlobStore
   /** Speichergrenze für einen Bereich (wie beim Anhängen ans Log): bytes 0 = unbegrenzt, error = Meldung der Stufe */
   storageQuota(spaceId: string): Promise<{ bytes: number; error: Error | null }>
-  /** größte Datei je Stufe der Besitzer des Bereichs (null = nur BLOB_MAX_BYTES); error = Meldung der Stufe */
+  /** größte Datei (Klartext) je Stufe der Besitzer des Bereichs (null = keine Stufen-Grenze); error = Meldung der Stufe */
   fileMax?(spaceId: string): Promise<{ bytes: number | null; error: Error | null }>
 }
 
@@ -89,10 +90,15 @@ export function registerBlobRoutes(app: FastifyInstance, rc: RouteContext, deps:
     const parts = b.parts
     if (!Number.isSafeInteger(size) || (size as number) < 1) throw invalid('„size“ muss eine positive ganze Zahl sein')
     if (!Number.isSafeInteger(parts) || (parts as number) < 1 || (parts as number) > MAX_PARTS) throw invalid(`„parts“ muss zwischen 1 und ${MAX_PARTS} liegen`)
-    if ((size as number) > config.blobMaxBytes) throw new HttpError(413, 'limit', `Datei ist zu groß (höchstens ${Math.floor(config.blobMaxBytes / 1024 / 1024)} MB)`)
-    // Grenze der Stufe (gehostet): kleinste Grenze unter den Besitzern des Bereichs, wie beim Speicher
+    // Grenze des Betreibers (BLOB_MAX_BYTES, Standard: keine)
+    if (config.blobMaxBytes !== null && (size as number) > config.blobMaxBytes)
+      throw new HttpError(413, 'limit', `Datei ist zu groß (höchstens ${Math.floor(config.blobMaxBytes / 1024 / 1024)} MB)`)
+    // Grenze der Stufe (gehostet): kleinste Grenze unter den Besitzern des Bereichs, wie beim Speicher. Die Stufe nennt die
+    // Größe der Datei selbst – verglichen wird daher der Klartext (Chiffrat ohne Nonce und Prüfwert je Teil), sonst fiele
+    // eine Datei von genau 100 MB bei „bis 100 MB“ durch
     const tierMax = deps.fileMax ? await deps.fileMax(o.space_id) : { bytes: null, error: null }
-    if (tierMax.bytes !== null && (size as number) > tierMax.bytes) throw tierMax.error ?? new HttpError(413, 'limit', 'Datei ist zu groß für diese Stufe')
+    const plain = (size as number) - (parts as number) * BLOB_PART_OVERHEAD
+    if (tierMax.bytes !== null && plain > tierMax.bytes) throw tierMax.error ?? new HttpError(413, 'limit', 'Datei ist zu groß für diese Stufe')
     if ((parts as number) * partMax < (size as number)) throw invalid('Zu wenige Teile für diese Größe')
     if ((parts as number) > (size as number)) throw invalid('Mehr Teile als Bytes')
     const quota = await storageQuota(o.space_id)

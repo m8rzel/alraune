@@ -80,6 +80,7 @@ export function registerSyncIpc(): void {
     },
     emitStatus: () => emitUi({ type: 'sync.updated' }),
     emitTransfers: () => emitUi({ type: 'sync.transfers' }),
+    emitProgress: (items) => emitUi({ type: 'sync.progress', items }),
     emitApplied: (projectId, threadIds, newProject, chat) => {
       if (newProject) emitUi({ type: 'projects.changed' })
       emitUi({ type: 'project.updated', projectId })
@@ -149,6 +150,7 @@ export function registerSyncIpc(): void {
   handle('sync.removeDevice', async (id) => e.removeDevice(id))
   handle('sync.setProject', async (id, on) => e.setProject(id, on))
   handle('sync.now', async () => e.syncNow())
+  handle('sync.progress', async () => e.progress.list())
   handle('sync.transfers', async (opts) => {
     const o = opts && typeof opts === 'object' ? opts : {}
     return e.transfers({ projectId: typeof o.projectId === 'string' ? o.projectId : undefined, recent: o.recent === true })

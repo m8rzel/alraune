@@ -2,7 +2,7 @@ import { keyBelongsElsewhere } from '../../lib/keys'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowUpRight, Circle, Frame, Hand, Lock, Heading, Maximize2, MessageSquarePlus, MousePointer2, Pencil, Search, Spline, Square, SquareDashed, StickyNote, ChevronDown, Group, Trash2, Ungroup, X } from 'lucide-react'
 import { NOTE_COLORS, WHITEBOARD_PIN_BOARD, type ArtifactComment, type DesignBoard, type DesignNote, type DesignShape, type NoteColor } from '@shared/api/hub'
-import { FRAME_DEFAULT, NOTE_PALETTE, connectorLine, cullNotes, insideFrame, noteRect, searchNotes, type Rect } from '@shared/whiteboard'
+import { FRAME_DEFAULT, NOTE_PALETTE, connectorLine, cullNotes, insideFrame, noteRect, searchNotes, whiteboardPinPosition, type Rect } from '@shared/whiteboard'
 import { CommentCard, CommentComposer, PinDot } from './DesignComments'
 import { MenuButton, useContextMenu, type MenuEntry } from '../Menu'
 
@@ -125,6 +125,8 @@ export function DesignCanvas({
   const [connectFrom, setConnectFrom] = useState<string | null>(null)
   /** Bereich wird gerade an der Ecke aufgezogen */
   const [resize, setResize] = useState<{ id: string; w: number; h: number } | null>(null)
+  /** Whiteboard: zuletzt gesehene Lage je Pin an einem Element (Rückfall, wenn das Element gelöscht wird) */
+  const pinSeen = useRef(new Map<string, { x: number; y: number }>())
   /** Suche (⌘F): Text und Stelle des aktuellen Treffers (-1 = noch keiner angesprungen) */
   const [find, setFind] = useState<{ q: string; at: number } | null>(null)
   const findInput = useRef<HTMLInputElement>(null)
@@ -1166,24 +1168,35 @@ export function DesignCanvas({
             ) : null
           )}
           {/* Whiteboard: Kommentar-Pins auf der Leinwand, in fester Bildschirmgröße */}
+          {/* Pins an einem Element wandern mit (Lage + Versatz, auch beim Ziehen und Aufziehen); fehlt das Element, steht der
+              Pin gedämpft an der zuletzt hier gesehenen Stelle, sonst an der beim Setzen */}
           {whiteboard &&
-            comments.map((c) =>
-              c.pin?.board === WHITEBOARD_PIN_BOARD && !c.parentId && (showResolved || !c.resolvedAt) ? (
-                <div key={c.id} className="absolute z-10" style={{ left: c.pin.x, top: c.pin.y, transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
+            comments.map((c) => {
+              if (c.pin?.board !== WHITEBOARD_PIN_BOARD || c.parentId || (!showResolved && c.resolvedAt)) return null
+              const p = whiteboardPinPosition(c.pin, (id) => {
+                const n = byId.get(id)
+                return n ? liveRect(n) : undefined
+              })
+              const seen = pinSeen.current.get(c.id)
+              if (p.state === 'attached') pinSeen.current.set(c.id, { x: p.x, y: p.y })
+              const at = p.state === 'detached' && seen ? seen : p
+              return (
+                <div key={c.id} className="absolute z-10" data-pin-id={c.id} style={{ left: at.x, top: at.y, transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
                   <PinDot
                     n={numbers.get(c.id) ?? 0}
                     resolved={!!c.resolvedAt}
                     draft={c.draft}
+                    dimmed={p.state === 'detached'}
                     active={card?.id === c.id}
-                    label={`Kommentar ${numbers.get(c.id) ?? ''}: ${c.body.slice(0, 60)}`}
+                    label={`Kommentar ${numbers.get(c.id) ?? ''}: ${c.body.slice(0, 60)}${p.state === 'detached' ? ' (Element entfernt)' : ''}`}
                     onClick={(e) => {
                       setComposer(null)
                       setCard(card?.id === c.id ? null : { id: c.id, sx: e.clientX, sy: e.clientY })
                     }}
                   />
                 </div>
-              ) : null
-            )}
+              )
+            })}
           {whiteboard && composer?.board === WHITEBOARD_PIN_BOARD && (
             <div className="pointer-events-none absolute z-10" style={{ left: composer.x, top: composer.y, transform: `scale(${1 / cam.z})`, transformOrigin: '0 0' }}>
               <PinDot n={nextNumber} resolved={false} active label="Neuer Kommentar" onClick={() => undefined} />

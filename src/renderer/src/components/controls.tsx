@@ -510,11 +510,12 @@ export function ConfirmHost() {
     requestAnimationFrame(() => back.current?.focus?.())
   }
   return (
-    <div data-confirm>
+    <>
       <Modal
         title={req.title ?? 'Bitte bestätigen'}
         onClose={() => done(false)}
         width={420}
+        confirm
         footer={
           <>
             <Button onClick={() => done(false)}>Abbrechen</Button>
@@ -526,7 +527,7 @@ export function ConfirmHost() {
       >
         <div className="text-[14px] leading-normal text-ink2">{req.text}</div>
       </Modal>
-    </div>
+    </>
   )
 }
 

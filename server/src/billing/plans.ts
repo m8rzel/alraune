@@ -136,7 +136,7 @@ export function parsePlans(raw: string | undefined, discountPercent = DEFAULT_YE
         links: nullableCount(l.links, `[${i}].limits.links`),
         orgs: l.orgs,
         seats: nullableCount(l.seats, `[${i}].limits.seats`),
-        // optional: fehlt = nur die Server-Grenze BLOB_MAX_BYTES
+        // optional: fehlt = keine Grenze der Stufe (nur BLOB_MAX_BYTES, falls gesetzt)
         fileBytes: l.fileBytes === undefined ? null : nullableCount(l.fileBytes, `[${i}].limits.fileBytes`),
       },
       stripePriceMonthly: optString(o.stripePriceMonthly, `[${i}].stripePriceMonthly`),

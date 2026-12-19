@@ -92,6 +92,20 @@ export interface SyncTransfer {
   updatedAt: string
 }
 
+/**
+ * Fortschritt beim Abgleich vieler Datensätze (Nachrichten, Fäden, Änderungen an Docs/Designs) – nur gemeldet ab einer
+ * Schwelle (viele Einträge oder ein Durchgang dauert länger), gedrosselt (src/main/sync/progress.ts)
+ */
+export interface SyncProgress {
+  key: string
+  /** Projekt, um das es geht; null: mehrere bzw. noch unbekannt (Anzeige nur im Sync-Status) */
+  projectId: string | null
+  direction: 'up' | 'down'
+  done: number
+  /** null: Gesamtzahl unbekannt (älterer Server, „Nur Speicher“ beim Lesen) */
+  total: number | null
+}
+
 export interface SyncDevice {
   id: string
   name: string
@@ -167,6 +181,8 @@ export interface SyncApi {
    * (Übersicht); projectId: alle dieses Projekts, auch erledigte (Anzeige am Verlauf).
    */
   'sync.transfers': (opts?: { projectId?: string; recent?: boolean }) => SyncTransfer[]
+  /** Laufender Abgleich vieler Einträge (über der Schwelle); live über das Ereignis 'sync.progress' */
+  'sync.progress': () => SyncProgress[]
   /** Übertragung abbrechen (bleibt liegen, bis sie wiederholt wird) */
   'sync.cancelTransfer': (id: string) => boolean
   /** Abgebrochene oder fehlgeschlagene Übertragung beim nächsten Abgleich neu versuchen */

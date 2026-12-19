@@ -100,6 +100,22 @@ export interface SharedWithMe {
   waiting?: ShareWaiting | null
 }
 
+/**
+ * Teilen-Symbol an einer Projektzeile. mine = ich teile mit anderen, from = jemand hat es mir geteilt,
+ * org = liegt in einer Organisation (bzw. einem ihrer Teams). Projekte ohne Freigabe fehlen in der Liste.
+ */
+export interface ShareBadge {
+  kind: 'mine' | 'from' | 'org'
+  /** Andere Personen (E-Mail), höchstens ein paar; ich selbst und die von from nie */
+  names: string[]
+  /** Alle anderen Personen (bei org: Mitglieder des Bereichs) */
+  total: number
+  /** Wer mir das Projekt geteilt hat (kind from) */
+  from?: string | null
+  /** Name der Organisation (kind org; null = Schlüssel fehlt noch) */
+  orgName?: string | null
+}
+
 export type Tier = 'free' | 'pro' | 'team' | 'enterprise'
 export interface PlanLimits { devices: number | null; storageBytes: number | null; shareMembers: number | null; links: number | null; orgs: boolean; seats: number | null }
 export interface BillingInfo {
@@ -226,6 +242,8 @@ export interface ShareApi {
   /** Ein geteiltes Projekt verlassen (bleibt lokal als Kopie, wird nicht mehr abgeglichen) */
   'share.leave': (projectId: string) => boolean
   'share.withMe': () => SharedWithMe[]
+  /** Teilen-Symbole aller abgeglichenen Projekte (Projekt-ID → Art); ohne Konto leer. Zwischengespeichert, kein Abruf je Zeile */
+  'share.badges': () => Record<string, ShareBadge>
   /** Organisationen, deren Schlüssel noch fehlt (Beitritt wartet auf Freigabe durch ein Admin-Gerät) */
   'share.waiting': () => PendingOrg[]
   /** Wie viele Dateien auf diesem Rechner beim Teilen nicht mitgehen (threadId: nur dieser Thread) */

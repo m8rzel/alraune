@@ -2,6 +2,7 @@
 import { splitAttachments } from '@shared/attachments'
 import { withSyncedFiles } from '@shared/synced-files'
 import { splitTags, type MessageTag } from '@shared/tags'
+import { calmNotice } from '@shared/notice-text'
 import { MessageFiles } from '../../components/sync/Transfers'
 import { MessageTags } from '../../components/composer/Tags'
 import { useState } from 'react'
@@ -89,6 +90,8 @@ export function ChatMessage({
     )
   }
 
+  // Fertig-/Fehler-Meldung eines Threads im Projekt-Chat
+  const notice = m.role === 'thread' && m.kind === 'text' && m.threadId === null && !!str(m.meta.threadId)
   let body: React.ReactNode
   switch (m.kind) {
     case 'thread_card':
@@ -137,7 +140,8 @@ export function ChatMessage({
       )
       break
     default:
-      body = <Markdown text={m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} />
+      // Fertig-/Fehler-Hinweise älterer Läufe hatten den Titel fett mitten im Satz – ruhig anzeigen
+      body = <Markdown text={notice ? calmNotice(m.content) : m.content} className={streaming ? 'caret' : undefined} linkTitles={m.role !== 'user' && !streaming} />
   }
   // Fertig-Meldung eines Threads (Review bereit) als Zusammenfassungskarte
   if (m.role === 'thread' && m.kind === 'text' && m.threadId === null && str(m.meta.threadId) && m.meta.status === 'review') body = <ThreadSummaryCard m={m} />

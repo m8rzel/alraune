@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { ArrowUp, BookOpen, BookText, Image as ImageIcon, Mic, Paperclip, Plug, Plus, Puzzle, Sparkles } from 'lucide-react'
 import type { DictationAvailability, DictationEvent } from '@shared/api/dictation'
 import { IDLE, begin, cancel, commit, display, isActive, joinDictated, onPartial, onReady, pushLevel, requestStop, type DictationState } from '../lib/dictation'
-import { ATTACHMENT_MAX_BYTES, isImagePath, joinAttachments, type MessageAttachment } from '@shared/attachments'
+import { ATTACHMENT_DATA_CHUNK, isImagePath, joinAttachments, type MessageAttachment } from '@shared/attachments'
 import { joinTags, type MessageTag } from '@shared/tags'
 import { act, friendlyError, invoke, onUiEvent, pathForFile } from '../lib/api'
 import { chatKey, onChatContext, takeChatContext } from '../lib/chatContext'
@@ -484,20 +484,33 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
     await importPaths(paths)
   }
 
+  /** Daten ohne Pfad in Stücken an den Hauptprozess (keine Größengrenze, nie die ganze Datei auf einmal im Speicher) */
+  const saveData = async (f: File, name: string): Promise<{ name: string; error?: string; path?: string; size?: number }> => {
+    const start = await invoke('attachments.dataStart', name, projectId ?? null)
+    if ('error' in start) return { name, error: start.error }
+    try {
+      for (let at = 0; at < f.size; at += ATTACHMENT_DATA_CHUNK) {
+        const chunk = new Uint8Array(await f.slice(at, at + ATTACHMENT_DATA_CHUNK).arrayBuffer())
+        if (!(await invoke('attachments.dataAppend', start.id, chunk))) return { name, error: 'nicht gespeichert' }
+      }
+      return await invoke('attachments.dataFinish', start.id)
+    } catch (e) {
+      await invoke('attachments.dataAbort', start.id).catch(() => undefined)
+      throw e
+    }
+  }
+
   /** Gezogene oder eingefügte Dateien: mit Pfad kopieren, ohne Pfad (Screenshot aus der Zwischenablage) als Daten speichern. */
   const addDropped = async (files: File[]) => {
     const withPath: string[] = []
     for (const f of files) {
       const p = pathForFile(f)
       if (p) withPath.push(p)
-      else if (f.size > ATTACHMENT_MAX_BYTES) toast.error(`${f.name || 'Datei'}: Zu groß (höchstens ${Math.round(ATTACHMENT_MAX_BYTES / 1024 / 1024)} MB)`)
       else {
-        const buf = new Uint8Array(await f.arrayBuffer())
-        let bin = ''
-        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
         const ext = f.type === 'image/jpeg' ? 'jpg' : (f.type.split('/')[1] ?? 'png')
-        const r = await invoke('attachments.saveData', f.name || `Bild-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`, btoa(bin), projectId ?? null).catch((e) => ({ name: f.name, error: friendlyError(e), path: undefined, size: undefined }))
-        if (r.error || !r.path) toast.error(`${r.name}: ${r.error ?? 'nicht gespeichert'}`)
+        const name = f.name || `Bild-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`
+        const r = await saveData(f, name).catch((e) => ({ name, error: friendlyError(e), path: undefined, size: undefined }))
+        if (r.error || !r.path) toast.error(`${r.name || name}: ${r.error ?? 'nicht gespeichert'}`)
         else setAttachments((a) => [...a, { id: r.path!, kind: f.type.startsWith('image/') ? 'image' : 'file', path: r.path!, name: r.name, size: r.size }])
       }
     }

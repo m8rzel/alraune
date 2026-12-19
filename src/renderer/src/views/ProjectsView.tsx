@@ -11,6 +11,8 @@ import { cx } from '../lib/format'
 import { PREF, usePref, type ProjectSort } from '../lib/prefs'
 import { useStore } from '../lib/store'
 import type { RecentRepo } from '@shared/api/ui'
+import type { ShareBadge } from '@shared/api/share'
+import { ShareMark, useShareBadges } from '../components/share/ShareMark'
 
 function ago(iso: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
@@ -31,7 +33,7 @@ function typeOf(p: Project): string {
   return 'Auf diesem Mac'
 }
 
-function ProjectCard({ p }: { p: Project }) {
+function ProjectCard({ p, share }: { p: Project; share?: ShareBadge }) {
   const s = useStore()
   const items = () => projectMenuItems(p, { setDialog: s.setDialog, reloadProjects: s.reloadProjects })
   const ctx = useContextMenu(items, 250)
@@ -48,7 +50,10 @@ function ProjectCard({ p }: { p: Project }) {
       <span className="flex items-start gap-3">
         <ProjectIcon id={p.id} name={p.name} color={p.color} size={32} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-[15px] font-medium">{p.name}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[15px] font-medium">{p.name}</span>
+            <ShareMark badge={share} size={14} />
+          </span>
           <span className="truncate text-[13px] text-muted">{p.lockedByDevice ? `Läuft auf ${p.lockedByDevice}` : `Aktualisiert ${ago(p.updatedAt)}`}</span>
         </span>
         <span className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
@@ -126,6 +131,7 @@ function NewProjectSplit() {
 
 export function ProjectsView() {
   const s = useStore()
+  const shares = useShareBadges()
   const [q, setQ] = useState('')
   const [sort, setSort] = usePref<ProjectSort>(PREF.projectSort, 'updated')
   const [byType, setByType] = usePref<boolean>(PREF.projectGroupByType, false)
@@ -183,7 +189,7 @@ export function ProjectsView() {
               {g.key && <span className="text-[13px] font-medium text-muted">{g.key}</span>}
               <div className="grid grid-cols-2 gap-3">
                 {g.items.map((p) => (
-                  <ProjectCard key={p.id} p={p} />
+                  <ProjectCard key={p.id} p={p} share={shares[p.id]} />
                 ))}
               </div>
             </div>

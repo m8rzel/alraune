@@ -26,7 +26,7 @@ import { ProjectView } from './views/project/ProjectView'
 import { ProjectsView } from './views/ProjectsView'
 import { SharedView } from './views/SharedView'
 import { ScheduleView } from './views/ScheduleView'
-import { SettingsView } from './views/SettingsView'
+import { SettingsDialog } from './components/settings/SettingsDialog'
 
 function Shortcuts() {
   const s = useStore()
@@ -42,7 +42,7 @@ function Shortcuts() {
       switch (hit.id) {
         case 'escape': {
           // Dialoge und Popover schließen sich selbst; sonst Thread bzw. Kontext schließen
-          if (s.dialog || document.querySelector('[data-popover-layer]') || document.querySelector('[data-testid="onboarding"]')) return
+          if (s.dialog || s.settings || document.querySelector('[data-popover-layer]') || document.querySelector('[data-testid="onboarding"]')) return
           if (s.threadId) s.closeThread()
           else if (s.view === 'project' && s.rightTab === 'context') s.setRightTab('threads')
           return
@@ -77,8 +77,9 @@ function Shortcuts() {
           }
           return
         case 'settings':
+          // Öffnet den Einstellungsdialog (ein offener bleibt im aktuellen Bereich); kommt auch als Menü-Befehl
           e.preventDefault()
-          s.openSettings('general')
+          s.openSettings()
           return
         case 'help':
           e.preventDefault()
@@ -101,6 +102,8 @@ function Shortcuts() {
   }, [s])
   // „Über Alraune“ aus dem App-Menü
   useEffect(() => onUiEvent((e) => e.type === 'app.about' && s.setDialog({ kind: 'about' })), [s])
+  // „Einstellungen…“ (⌘,) aus dem App-Menü
+  useEffect(() => onUiEvent((e) => e.type === 'app.settings' && s.openSettings()), [s])
   // alraune://link/… (Web-Ansicht „In Alraune öffnen“): Adresse abholen, „Mit mir geteilt“ zeigen und vorausfüllen –
   // auch beim Kaltstart, wenn das Ereignis vor dem Laden kam. Übernommen wird erst mit „Übernehmen“.
   useEffect(() => {
@@ -122,7 +125,7 @@ function Shortcuts() {
     () =>
       onUiEvent((e) => {
         if (e.type !== 'app.closeTab') return
-        if (s.dialog || document.querySelector('[role="dialog"], [data-popover-layer]')) {
+        if (s.dialog || s.settings || document.querySelector('[role="dialog"], [data-popover-layer]')) {
           document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
           return
         }
@@ -221,7 +224,6 @@ function Shell() {
         {s.view === 'connectors' && <ConnectorsView />}
         {s.view === 'skills' && <SkillsView />}
         {s.view === 'plugins' && <PluginsView />}
-        {s.view === 'settings' && <SettingsView />}
       </ErrorBoundary>
       {/* Fest positionierte Leisten NACH den Ansichten: Chromium sammelt die Ziehbereiche (app-region) in DOM-Reihenfolge,
           spätere gewinnen. Stünden sie davor, verschluckte der Ziehbereich der Kopfzeile darunter Hover und Klick am
@@ -247,6 +249,10 @@ function Shell() {
       </ErrorBoundary>
       <ErrorBoundary label="Die Titelleiste">
         <TitleBar onPeek={(o, now) => peek.request(o, now)} />
+      </ErrorBoundary>
+      {/* Einstellungen vor den übrigen Dialogen: Geräte, Suche oder Hilfe öffnen darüber */}
+      <ErrorBoundary label="Die Einstellungen">
+        <SettingsDialog />
       </ErrorBoundary>
       <ErrorBoundary label="Der Dialog">
         <Dialogs />

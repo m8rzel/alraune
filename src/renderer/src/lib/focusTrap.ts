@@ -15,3 +15,13 @@ export function trapTarget(count: number, index: number, shift: boolean): number
   if (!shift && index === count - 1) return 0
   return null
 }
+
+/**
+ * Schließt Escape diesen Dialog? Nur den obersten (z. B. Bestätigung über den Einstellungen), nie einen Dialog unter
+ * einer offenen Bestätigung (data-confirm am Dialog selbst) oder unter einer fremden Auswahlliste/einem Popover.
+ */
+export function escapeCloses(o: { isTopmost: boolean; confirmOpen: boolean; selfIsConfirm: boolean; foreignPopover: boolean }): boolean {
+  if (o.confirmOpen && !o.selfIsConfirm) return false
+  if (o.foreignPopover) return false
+  return o.isTopmost
+}

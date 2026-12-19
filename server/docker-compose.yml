@@ -25,7 +25,7 @@ services:
       AUTH_PEPPER: ${AUTH_PEPPER:-}
       # nur diese Adressen dürfen sich anmelden (name@domain oder @domain, kommagetrennt); leer = alle
       ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
-      # Speicher je Konto in Byte (Standard 1 GiB, 0 = unbegrenzt)
+      # Speicher je Konto in Byte (Standard: keine Grenze; öffentlich erreichbar mit offener Anmeldung bitte setzen)
       QUOTA_BYTES: ${QUOTA_BYTES:-}
       # leer = SQLite im Volume; für Postgres: postgres://alraune:<POSTGRES_PASSWORD>@postgres:5432/alraune
       DATABASE_URL: ${DATABASE_URL:-}

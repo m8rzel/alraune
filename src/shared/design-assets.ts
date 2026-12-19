@@ -1,7 +1,7 @@
 // Dateien eines Designs (Bilder, Schriften, Stile …), die beim gemeinsamen Bearbeiten mitgehen: Pfadregeln, Grenzen und
 // die Prüfung fremder Verweise. Reine Logik; Ablage, Abgleich und Übertragung: src/main/sync/design-assets.ts.
 // Im Yjs-Inhalt eines Designs stehen nur Verweise (Pfad → Blob, Schlüssel, Größe, Prüfsumme), nie der Inhalt selbst.
-import { BLOB_ID_RE, FILE_KEY_RE, PART_MAX, PART_MIN, SHA256_RE, SYNCED_FILE_MAX_BYTES } from './synced-files'
+import { BLOB_ID_RE, FILE_KEY_RE, PART_MAX, PART_MIN, SHA256_RE } from './synced-files'
 
 /** Verweis auf eine verschlüsselte Datei beim Server (wie SyncedFileRef, der Name ist der Pfad im Versionsordner) */
 export interface DesignAssetRef {
@@ -17,8 +17,12 @@ export interface DesignAssetRef {
   p: number
 }
 
-/** Größte einzelne Datei (wie bei Anhängen) */
-export const DESIGN_ASSET_MAX_BYTES = SYNCED_FILE_MAX_BYTES
+/**
+ * Größte einzelne Datei eines Designs. Eigene Grenze der Designs (zusammen mit Anzahl und Summe je Design): Ein Design
+ * wird bei jeder Fassung vollständig abgeglichen, Bilder darin sind Teil der Seite – keine Anhänge, für die es keine
+ * feste Grenze mehr gibt.
+ */
+export const DESIGN_ASSET_MAX_BYTES = 30 * 1024 * 1024
 /** Höchstens so viele Dateien je Design */
 export const DESIGN_ASSETS_MAX_FILES = 200
 /** Höchstens so viele Byte je Design (Summe) */

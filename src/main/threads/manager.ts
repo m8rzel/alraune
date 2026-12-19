@@ -38,6 +38,7 @@ import { recordHarnessSwitch, recordRoutingDecision, resolveRouting } from '../r
 import { cancelOpenThreadDecisions, onDecisionAnswered } from '../services/decisions'
 import { buildProjectContext } from '../services/memory'
 import { emitThreadAttention } from './events'
+import { failedHead, finishedHead, plainInline } from '@shared/notice-text'
 import { rmdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isInbox, scratchDirIn } from './inbox'
@@ -847,7 +848,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     threadId: null,
     role: 'thread',
     kind: 'text',
-    content: failed ? `**${t.title}** ist fehlgeschlagen: ${clip(summary, 600)}` : `**${t.title}** ist fertig.\n\n${clip(summary, 1500)}`,
+    // Ruhiger Satz: Titel als reiner Text in Anführungszeichen, kein Fettdruck mitten im Satz (shared/notice-text.ts)
+    content: failed ? `${failedHead(t.title)} ${clip(summary, 600)}` : `${finishedHead(t.title)}\n\n${clip(summary, 1500)}`,
     meta: { threadId: t.id, threadTitle: t.title, status: done.status, harness: t.harness }
   })
   emitThreadAttention({ kind: failed ? 'failed' : 'finished', thread: done, text: firstLine(stripArtifactLinks(summary)) || (failed ? 'Fehlgeschlagen' : 'Fertig') })
@@ -1039,7 +1041,8 @@ export async function startThread(opts: StartThreadOptions): Promise<Thread> {
     ...(reuse ? { id: pend!.id } : {}),
     projectId: opts.projectId,
     // Titel aus dem sichtbaren Text, nie aus dem Anhang-Block mit Pfaden
-    title: opts.title.trim() || clip(splitTags(splitAttachments(opts.prompt).text).text.trim(), 60) || 'Neuer Thread',
+    // Titel als reiner Text: Markdown (z. B. **fett** aus einem Koordinator-Vorschlag) stünde sonst roh in Listen und Karten
+    title: plainInline(opts.title).trim() || clip(splitTags(splitAttachments(opts.prompt).text).text.trim(), 60) || 'Neuer Thread',
     harness: routing.harness,
     model: routing.model ?? opts.model ?? null,
     // Ausdrücklich gewählter Aufwand vor dem der Routing-Regel, sofern die Harness ihn kennt

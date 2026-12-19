@@ -113,8 +113,12 @@ export const COMPACTABLE_PREFIX = 'yjs-'
 export const COMPACT_MAX_REMOVE = 5000
 export interface LogCompact { entry: { id: string; body: string }; remove: string[]; keyVersion?: number }
 
-/** GET /v1/feed?after=<seq>&limit=<n> – alle neuen Einträge aus allen erreichbaren Objekten, aufsteigend nach seq */
-export interface FeedPage { entries: LogEntryWire[]; objects: ObjectWire[]; last: number; more: boolean }
+/**
+ * GET /v1/feed?after=<seq>&limit=<n>[&count=1] – alle neuen Einträge aus allen erreichbaren Objekten, aufsteigend nach seq.
+ * Mit count=1 (nur für die erste Seite gedacht) nennt `total`, wie viele Einträge nach `after` insgesamt anstehen –
+ * für die Fortschrittsanzeige; ältere Server lassen es weg. Ebenso GET /v1/objects/:id/log.
+ */
+export interface FeedPage { entries: LogEntryWire[]; objects: ObjectWire[]; last: number; more: boolean; total?: number }
 
 /** WebSocket /v1/live (Token im ersten Frame {type:'auth', token}): Server meldet {type:'feed', last} */
 export type LiveMessage = { type: 'feed'; last: number } | { type: 'hello'; account: string }
@@ -151,6 +155,8 @@ export interface ErrorWire {
 // DELETE /v1/blobs/:id                  → 204 (hochladendes Konto, owner oder admin)
 // Schreiben wie beim Log: owner/admin/editor des Bereichs, dem das Objekt gehört; Lesen: jedes Mitglied.
 // Der Server sieht nur Chiffrat: Schlüssel, Name und Prüfsumme der Datei stehen verschlossen in der Nachricht.
+/** Mehrbytes je Teil im Format der App (Nonce 24 + Prüfwert 16): Klartext ≈ size − parts × BLOB_PART_OVERHEAD */
+export const BLOB_PART_OVERHEAD = 40
 export interface BlobWire {
   id: string
   object: string

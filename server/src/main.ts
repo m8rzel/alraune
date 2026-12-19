@@ -18,6 +18,8 @@ async function main(): Promise<void> {
 
   app.log.info(`Speicher: ${store.kind === 'postgres' ? 'Postgres' : `SQLite (${config.sqlitePath})`}, Mail: ${config.mailMode}, gehostet: ${config.hosted}`)
   if (config.pepperIsRandom) app.log.warn('AUTH_PEPPER fehlt – zufälliger Wert für diesen Start; offene Anmeldecodes verfallen beim Neustart')
+  if (!config.hosted && config.mailMode === 'smtp' && config.allowedEmails.length === 0 && config.quotaBytes === 0)
+    app.log.warn('Offene Anmeldung ohne Speichergrenze: jede E-Mail-Adresse kann ein Konto anlegen und den Speicher füllen – ist der Server öffentlich erreichbar, ALLOWED_EMAILS oder QUOTA_BYTES setzen')
   if (config.mailMode === 'log') app.log.warn('MAIL_MODE=log – Anmeldecodes stehen im Server-Log. Nur für Entwicklung oder Einzelbetrieb.')
   if (config.mailMode === 'off' && config.mailModeDefaulted)
     app.log.warn(

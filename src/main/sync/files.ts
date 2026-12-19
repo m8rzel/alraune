@@ -1,6 +1,8 @@
 // Anhänge abgeglichener Projekte: verschlüsselt in Teilen zum Sync-Server und auf dem anderen Gerät zurück.
 // Was mitgeht: nur Dateien, die ausdrücklich an eine eigene Nachricht gehängt wurden und als Kopie im Anhang-Ordner
-// (<dataDir>/attachments) liegen – nie Projektordner, nie Pfade außerhalb dieses Ordners, nichts über 30 MB.
+// (<dataDir>/attachments) liegen – nie Projektordner, nie Pfade außerhalb dieses Ordners. Keine feste Größengrenze: jede
+// Datei geht Teil für Teil (4 MB) und wird nie ganz in den Speicher gelesen; Prüfsummen laufen als Strom. Grenzen setzt nur
+// der Server (gehostet je Stufe, selbst betrieben BLOB_MAX_BYTES, sonst keine) und die Teilzahl (BLOB_MAX_PARTS).
 // Krypto (docs/KRYPTO.md): je Datei ein frischer Schlüssel; jedes Teil einzeln mit XChaCha20-Poly1305, Zusatzdaten
 // binden Blob, Teilnummer und Teilzahl (kein Vertauschen, Kürzen, Umhängen). Der Verweis samt Schlüssel steht in
 // meta.files der Nachricht und geht damit verschlossen mit dem Inhalts-Schlüssel des Projekts. Der Server sieht nur Chiffrat.
@@ -9,9 +11,9 @@ import { createReadStream, existsSync, realpathSync } from 'node:fs'
 import { mkdir, open, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { b64, newKey, sodium, unb64, type BlobWire } from '@protocol'
-import { ATTACHMENT_MAX_BYTES, splitAttachments } from '@shared/attachments'
+import { splitAttachments } from '@shared/attachments'
 import { checkTestDiskFull, isNoSpace } from './disk'
-import { BLOB_ID_RE, cleanFileRefs, localFiles, partsOf, safeFileName, SYNCED_FILES_MAX, type SyncedFileLocal, type SyncedFileRef } from '@shared/synced-files'
+import { BLOB_ID_RE, BLOB_MAX_PARTS, cleanFileRefs, localFiles, partsOf, safeFileName, SYNCED_FILES_MAX, type SyncedFileLocal, type SyncedFileRef } from '@shared/synced-files'
 import type { SyncTransfer } from '@shared/api/sync'
 import type { Repo } from '../db/repo'
 import { SyncHttpError, type SyncClient } from './client'
@@ -192,6 +194,8 @@ export class FileSync {
     if (!st?.isFile()) return null
     const name = safeFileName(path)
     const blobId = randomBytes(16).toString('base64url')
+    // einzige Grenze der App: mehr Teile, als ein Server annimmt (bei 4 MB je Teil gut 40 GB)
+    const tooBig = partsOf(st.size, PART_PLAIN) > BLOB_MAX_PARTS
     const row: FileRow = {
       blob_id: blobId,
       direction: 'up',
@@ -200,13 +204,13 @@ export class FileSync {
       path,
       name,
       size: st.size,
-      sha256: st.size > ATTACHMENT_MAX_BYTES ? '' : await sha256File(path),
+      sha256: tooBig ? '' : await sha256File(path),
       file_key: b64(await newKey()),
       part_size: PART_PLAIN,
       parts: partsOf(st.size, PART_PLAIN),
       done_parts: 0,
-      state: st.size > ATTACHMENT_MAX_BYTES ? 'skipped' : 'pending',
-      error: st.size > ATTACHMENT_MAX_BYTES ? 'Zu groß für den Abgleich' : null,
+      state: tooBig ? 'skipped' : 'pending',
+      error: tooBig ? `Zu groß für den Abgleich (über ${Math.floor((BLOB_MAX_PARTS * PART_PLAIN) / 1e9)} GB)` : null,
       updated_at: nowIso()
     }
     this.db
@@ -230,14 +234,15 @@ export class FileSync {
     const have = new Set(info.uploaded)
     const key = unb64(row.file_key)
     const fh = await open(row.path, 'r')
+    // ein Lesepuffer für alle Teile: im Speicher liegt nie mehr als ein Teil (Klartext + Chiffrat), egal wie groß die Datei ist
+    const buf = Buffer.allocUnsafe(row.part_size)
     try {
       for (let i = 0; i < row.parts; i++) {
         if (ctl.signal.aborted) throw new Cancelled()
         if (!info.complete && !have.has(i)) {
-          const len = Math.min(row.part_size, row.size - i * row.part_size)
-          const buf = Buffer.alloc(Math.max(0, len))
+          const len = Math.max(0, Math.min(row.part_size, row.size - i * row.part_size))
           if (len > 0) await fh.read(buf, 0, len, i * row.part_size)
-          const sealed = await sealPart(key, row.blob_id, i, row.parts, buf)
+          const sealed = await sealPart(key, row.blob_id, i, row.parts, buf.subarray(0, len))
           try {
             await api.putBytes(`/v1/blobs/${row.blob_id}/parts/${i}`, sealed, ctl.signal)
           } catch (e) {

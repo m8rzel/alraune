@@ -1,6 +1,6 @@
 // Tab-Falle der Dialoge: Tab und Umschalt+Tab bleiben im Dialog, auch wenn der Fokus noch auf dem Dialog selbst liegt.
 import { describe, expect, it } from 'vitest'
-import { trapTarget } from '../src/renderer/src/lib/focusTrap'
+import { escapeCloses, trapTarget } from '../src/renderer/src/lib/focusTrap'
 
 describe('trapTarget', () => {
   it('Fokus auf dem Dialog selbst (Inhalt kam später): Tab geht zum ersten, Umschalt+Tab zum letzten Element', () => {
@@ -17,5 +17,21 @@ describe('trapTarget', () => {
   })
   it('nichts Erreichbares: Tab bleibt stehen statt hinter den Dialog zu springen', () => {
     expect(trapTarget(0, -1, false)).toBe('none')
+  })
+})
+
+describe('escapeCloses', () => {
+  const base = { isTopmost: true, confirmOpen: false, selfIsConfirm: false, foreignPopover: false }
+  it('nur der oberste Dialog schließt (Geräte über den Einstellungen)', () => {
+    expect(escapeCloses(base)).toBe(true)
+    expect(escapeCloses({ ...base, isTopmost: false })).toBe(false)
+  })
+  it('offene Bestätigung über den Einstellungen: sie selbst schließt, die Einstellungen darunter nicht', () => {
+    expect(escapeCloses({ ...base, confirmOpen: true, selfIsConfirm: true })).toBe(true)
+    expect(escapeCloses({ ...base, isTopmost: false, confirmOpen: true })).toBe(false)
+    expect(escapeCloses({ ...base, confirmOpen: true })).toBe(false)
+  })
+  it('eine fremde Auswahlliste schließt zuerst', () => {
+    expect(escapeCloses({ ...base, foreignPopover: true })).toBe(false)
   })
 })

@@ -1,7 +1,8 @@
 // Anhänge (Format und Trennen für die Kacheln), vorgewärmter Claude-Prozess und Checkliste je Durchgang.
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { imagePathsOf, joinAttachments, splitAttachments } from '@shared/attachments'
 import { buildClaudeArgs, ClaudeCodeAdapter, claudeStreamJsonPrompt } from '../src/main/harness/claude-code'
@@ -173,5 +174,54 @@ describe('Anhang-Pfade', () => {
     expect(isKnownAttachment('/x/.env.local')).toBe(true)
     expect(pdfPagesFrom('<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>')).toBe(2)
     expect(pdfPagesFrom('kein pdf')).toBeNull()
+  })
+})
+
+describe('Anhänge ohne feste Größengrenze', () => {
+  const MB = 1024 * 1024
+  it('Datei über 30 MB wird angehängt (Kopie in der Ablage, gleiche Prüfsumme)', async () => {
+    const { initContext } = await import('../src/main/context')
+    const { importOne } = await import('../src/main/ipc/attachments')
+    const dataDir = mkdtempSync(join(tmpdir(), 'leitstand-att-gross-'))
+    initContext({ dataDir, deviceName: 'test' })
+    const src = join(mkdtempSync(join(tmpdir(), 'leitstand-att-src-')), 'video.mov')
+    const data = randomBytes(40 * MB)
+    writeFileSync(src, data)
+    const r = await importOne(src, 'proj_gross')
+    expect(r.error).toBeUndefined()
+    expect(r.size).toBe(40 * MB)
+    expect(r.path!.startsWith(join(dataDir, 'attachments', 'proj_gross') + '/')).toBe(true)
+    expect(createHash('sha256').update(readFileSync(r.path!)).digest('hex')).toBe(createHash('sha256').update(data).digest('hex'))
+    rmSync(dataDir, { recursive: true, force: true })
+    rmSync(dirname(src), { recursive: true, force: true })
+  })
+
+  it('Daten ohne Pfad (Einfügen/Ziehen) kommen in Stücken an; zu große Stücke und Abbruch lassen nichts liegen', async () => {
+    const { initContext } = await import('../src/main/context')
+    const { dataStart, dataAppend, dataFinish, dataAbort } = await import('../src/main/ipc/attachments')
+    const { ATTACHMENT_DATA_CHUNK } = await import('@shared/attachments')
+    const dataDir = mkdtempSync(join(tmpdir(), 'leitstand-att-daten-'))
+    initContext({ dataDir, deviceName: 'test' })
+    const data = randomBytes(35 * MB + 123)
+    const s = await dataStart('eingefuegt.bin', null)
+    if (!('id' in s)) throw new Error(s.error)
+    for (let at = 0; at < data.length; at += ATTACHMENT_DATA_CHUNK) expect(await dataAppend(s.id, data.subarray(at, at + ATTACHMENT_DATA_CHUNK))).toBe(true)
+    const r = await dataFinish(s.id)
+    expect(r).toMatchObject({ name: 'eingefuegt.bin', size: data.length })
+    expect(Buffer.compare(readFileSync(r.path!), data)).toBe(0)
+    expect(await dataAppend(s.id, data.subarray(0, 10))).toBe(false) // abgeschlossen
+    // Stück über der Stückgröße: abgelehnt, angefangene Datei wieder weg
+    const s2 = await dataStart('zu-gross.bin', null)
+    if (!('id' in s2)) throw new Error(s2.error)
+    expect(await dataAppend(s2.id, new Uint8Array(ATTACHMENT_DATA_CHUNK + 1))).toBe(false)
+    expect((await dataFinish(s2.id)).error).toBe('Übertragung nicht gefunden')
+    // Abbruch räumt auf
+    const s3 = await dataStart('abbruch.bin', null)
+    if (!('id' in s3)) throw new Error(s3.error)
+    await dataAppend(s3.id, data.subarray(0, 1000))
+    await dataAbort(s3.id)
+    const files = readdirSync(join(dataDir, 'attachments'), { recursive: true }).map(String).filter((f) => /\.bin$/.test(f))
+    expect(files.map((f) => f.split('/').pop())).toEqual(['eingefuegt.bin'])
+    rmSync(dataDir, { recursive: true, force: true })
   })
 })

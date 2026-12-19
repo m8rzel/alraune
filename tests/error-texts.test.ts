@@ -1,7 +1,8 @@
 // Fehlermeldungen, die in der Oberfläche landen: ohne Statuscodes und Fachcodes, mit einem Hinweis, was zu tun ist.
 import { describe, expect, it } from 'vitest'
 import { SERVER_UNREACHABLE, SyncClient, serverErrorText } from '../src/main/sync/client'
-import { s3Backend, s3ErrorText } from '../src/main/sync/storage/s3'
+import { S3_UNREACHABLE, s3Backend, s3ErrorText } from '../src/main/sync/storage/s3'
+import { storeConnectError } from '../src/main/sync/storage/sync'
 
 const JARGON = /\b\d{3}\b|HTTP|SignatureDoesNotMatch|InvalidAccessKeyId|NoSuchBucket|ECONN|fetch failed|InternalError/
 
@@ -42,7 +43,7 @@ describe('S3-Fehler', () => {
     const b = s3Backend(target, 'geheim', { fetch: fake })
     const err = await b.list('').catch((e: Error) => e)
     expect((err as Error).message).not.toMatch(JARGON)
-    expect((err as Error).message).toMatch(/Zugangsdaten prüfen/)
+    expect((err as Error).message).toMatch(/Zugangsdaten beim Anbieter/)
   })
   it('nicht erreichbar: ohne die technische Ursache', async () => {
     const fake = (async () => {
@@ -51,6 +52,27 @@ describe('S3-Fehler', () => {
     const err = await s3Backend(target, 'geheim', { fetch: fake }).list('').catch((e: Error) => e)
     expect((err as Error).message).not.toMatch(JARGON)
     expect((err as Error).message).toMatch(/prüfen/)
+  })
+  it('mit den Wörtern des Formulars (Zugangs-Kennung, Adresse) statt Fachwörtern', () => {
+    // im Formular heißen die Felder „Adresse“ und „Zugangs-Kennung“ – nicht „Endpunkt“ oder „Schlüssel-ID“
+    for (const [status, code] of [[403, 'SignatureDoesNotMatch'], [403, 'InvalidAccessKeyId'], [404, ''], [403, '']] as const) {
+      const t = s3ErrorText('Lesen', status, code)
+      expect(t, `${status} ${code}`).not.toMatch(/Endpunkt|Schlüssel-ID|Access Key/)
+    }
+    expect(s3ErrorText('Lesen', 403, 'SignatureDoesNotMatch')).toMatch(/Zugangs-Kennung/)
+    expect(S3_UNREACHABLE).not.toMatch(/Endpunkt/)
+    expect(S3_UNREACHABLE).toMatch(/Adresse/)
+  })
+  it('Verbinden: Meldung des Speichers ohne widersprüchlichen Vorspann, Rohtexte des Dateisystems nie', () => {
+    // vorher: „In diesen Speicher kann … nicht schreiben: Speicher nicht erreichbar …“
+    expect(storeConnectError('s3', new Error(S3_UNREACHABLE))).toBe(S3_UNREACHABLE)
+    expect(storeConnectError('s3', new Error(S3_UNREACHABLE))).not.toMatch(/nicht schreiben/)
+    const eacces = Object.assign(new Error("EACCES: permission denied, open '/Users/test/x'"), { code: 'EACCES' })
+    const t = storeConnectError('folder', eacces)
+    expect(t).not.toMatch(/EACCES|permission|\/Users/)
+    expect(t).toMatch(/Schreibrechte/)
+    expect(storeConnectError('folder', Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' }))).toMatch(/kein Platz/)
+    expect(storeConnectError('s3', new Error('nicht lesbar'))).toMatch(/Leserechte/)
   })
   it('alle Fälle ohne Codes', () => {
     for (const [status, code] of [[403, ''], [404, 'NoSuchBucket'], [404, ''], [500, 'InternalError'], [400, 'InvalidArgument'], [403, 'RequestTimeTooSkewed']] as const)

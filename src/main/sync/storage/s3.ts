@@ -82,13 +82,16 @@ export function normalizeS3Target(t: S3Target): S3Target {
 export function s3ErrorText(op: string, status: number, code: string): string {
   if (code === 'NoSuchBucket') return 'Diesen Bucket gibt es nicht – Namen prüfen oder den Bucket beim Anbieter anlegen'
   if (code === 'SignatureDoesNotMatch' || code === 'InvalidAccessKeyId' || code === 'InvalidSecretAccessKey')
-    return 'Schlüssel-ID oder geheimer Schlüssel stimmt nicht – Zugangsdaten prüfen'
+    return 'Zugangs-Kennung oder geheimer Schlüssel stimmt nicht – Zugangsdaten beim Anbieter nachsehen und neu eintragen'
   if (code === 'RequestTimeTooSkewed') return 'Die Uhrzeit dieses Geräts weicht zu stark ab – Uhrzeit automatisch stellen lassen'
-  if (status === 401 || status === 403) return 'Zugriff auf den Bucket verweigert – Zugangsdaten und Rechte des Schlüssels prüfen'
-  if (status === 404) return 'Bucket oder Adresse nicht gefunden – Endpunkt und Bucket-Namen prüfen'
+  if (status === 401 || status === 403) return 'Zugriff auf den Bucket verweigert – Zugangsdaten und Rechte des Schlüssels prüfen (Lesen, Schreiben, Auflisten, Löschen)'
+  if (status === 404) return 'Bucket oder Adresse nicht gefunden – Adresse und Bucket-Namen prüfen'
   if (status >= 500) return `Der Speicher hat gerade ein Problem (${op}) – bitte später noch einmal versuchen`
   return `Der Speicher hat das ${op} abgelehnt – Einstellungen prüfen`
 }
+
+/** Speicher antwortet gar nicht (Adresse falsch, Dienst aus, kein Netz) – Wörter wie im Formular („Adresse“) */
+export const S3_UNREACHABLE = 'Speicher nicht erreichbar – Adresse und Internetverbindung prüfen'
 
 /** Abweichung der Geräte-Uhr zum Speicher je Adresse (ms): S3 lehnt Signaturen mit mehr als 15 min Abstand ab
  *  (RequestTimeTooSkewed); einmal gelernt, gilt sie für alle weiteren Anfragen an diesen Speicher */
@@ -135,7 +138,7 @@ export function s3Backend(cfg: S3Target, secretAccessKey: string, opts: { fetch?
       return await doFetch(url, { method, headers: reqHeaders, body: body ? Buffer.from(body) : undefined, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) })
     } catch (e) {
       console.warn(`[s3] ${method} nicht erreichbar:`, (e as Error).message)
-      throw new Error('Speicher nicht erreichbar – Adresse (Endpunkt) und Internetverbindung prüfen')
+      throw new Error(S3_UNREACHABLE)
     }
   }
   /** Fehlertext ohne Geheimnisse und ohne Fachcodes; Status und S3-Fehlercode nur ins Log */
