@@ -5,6 +5,7 @@
 import type { LibraryPin, LibraryPrefs } from '@shared/api/hub'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
+import { displayTitle } from '@shared/notice-text'
 
 type Row = Record<string, any>
 const db = () => getRepo().db
@@ -45,7 +46,7 @@ export function getLibraryPrefs(): LibraryPrefs {
       const t = targetOf(key)
       const v = parse(r.value) as { type?: unknown; at?: unknown } | null
       if (!t || !v) continue
-      pins.push({ key, title: t.title, projectId: t.projectId, type: typeof v.type === 'string' ? v.type : 'other', at: typeof v.at === 'string' ? v.at : '' })
+      pins.push({ key, title: displayTitle(t.title), projectId: t.projectId, type: typeof v.type === 'string' ? v.type : 'other', at: typeof v.at === 'string' ? v.at : '' })
     } else {
       const key = k.slice(LIBRARY_FOLDER_PREFIX.length)
       const name = parse(r.value)

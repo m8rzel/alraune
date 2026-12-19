@@ -3,6 +3,7 @@
 import type { SearchHit, SearchHitKind } from '@shared/api/search'
 import { INBOX_PROJECT_ID } from '@shared/types'
 import { getRepo } from '../context'
+import { displayTitle } from '@shared/notice-text'
 
 const KIND_ORDER: Record<SearchHitKind, number> = { project: 0, thread: 1, doc: 2, artifact: 3 }
 const MAX_LIMIT = 200
@@ -78,7 +79,7 @@ export function searchAll(query: string, opts?: { limit?: number }): SearchHit[]
   const ascii = terms.filter((t) => /^[\x00-\x7f]+$/.test(t))
   const docFilter = ascii.map(() => " AND instr(lower(d.title || ' ' || d.content), ?) > 0").join('')
   const threads = repo.db.prepare('SELECT t.id, t.project_id, t.title, t.updated_at FROM threads t JOIN projects p ON p.id = t.project_id AND p.archived = 0').all() as Row[]
-  for (const t of threads) push('thread', t, scoreTitle(t.title, terms))
+  for (const t of threads) push('thread', { ...t, title: displayTitle(String(t.title)) }, scoreTitle(t.title, terms))
 
   const docs = repo.db
     .prepare(`SELECT d.id, d.project_id, d.title, d.content, d.updated_at FROM hub_docs d JOIN projects p ON p.id = d.project_id AND p.archived = 0 WHERE 1 = 1${docFilter}`)

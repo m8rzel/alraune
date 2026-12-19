@@ -2,7 +2,7 @@
 import { splitAttachments } from '@shared/attachments'
 import { withSyncedFiles } from '@shared/synced-files'
 import { splitTags, type MessageTag } from '@shared/tags'
-import { calmNotice } from '@shared/notice-text'
+import { calmNotice, displayTitle } from '@shared/notice-text'
 import { MessageFiles } from '../../components/sync/Transfers'
 import { MessageTags } from '../../components/composer/Tags'
 import { useState } from 'react'
@@ -66,8 +66,9 @@ export function ChatMessage({
   const { threads, decisions, project } = useProjectData()
   const store = useStore()
   const decisionThreadId = m.kind === 'decision_card' ? decisions.find((d) => d.id === str(m.meta.decisionId))?.threadId : undefined
-  const threadTitle =
+  const rawThreadTitle =
     str(m.meta.threadTitle) ?? (m.role === 'thread' || m.kind === 'decision_card' ? threads.find((t) => t.id === (str(m.meta.threadId) ?? decisionThreadId))?.title : undefined)
+  const threadTitle = rawThreadTitle === undefined ? undefined : displayTitle(rawThreadTitle)
   const thread = threads.find((t) => t.id === (str(m.meta.threadId) ?? decisionThreadId ?? m.threadId))
 
   if (m.role === 'user' && m.kind === 'text') {
@@ -178,7 +179,7 @@ function ThreadCard({ m }: { m: Message }) {
   const s = useStore()
   const tid = str(m.meta.threadId)
   const t = threads.find((x) => x.id === tid)
-  const title = t?.title ?? str(m.meta.title) ?? m.content
+  const title = displayTitle(t?.title ?? str(m.meta.title) ?? m.content)
   const step = num(m.meta.step)
   const total = num(m.meta.total)
   const progress = step && total ? step / total : t?.status === 'done' || t?.status === 'review' ? 1 : t?.status === 'queued' ? 0.04 : 0.25
@@ -186,7 +187,7 @@ function ThreadCard({ m }: { m: Message }) {
   const sub = stepText ? (step && total ? `Schritt ${step} von ${total}: ${stepText}` : stepText) : t ? undefined : 'Thread wird vorbereitet'
   return (
     <>
-      {m.content && t && m.content !== title && <Markdown text={m.content} />}
+      {m.content && t && displayTitle(m.content) !== title && <Markdown text={m.content} />}
       <button
         disabled={!tid}
         onClick={() => {

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { calmNotice, failedHead, finishedHead, plainInline, plainTitle, stripFinishedHead } from '../src/shared/notice-text'
+import { calmNotice, displayTitle, failedHead, finishedHead, plainInline, plainTitle, stripFinishedHead } from '../src/shared/notice-text'
 
 describe('Fertig-Hinweis', () => {
   it('entfernt Markdown aus dem Titel', () => {
@@ -41,5 +41,18 @@ describe('Thread-Titel beim Anlegen', () => {
     const src = readFileSync(join(__dirname, '../src/main/threads/manager.ts'), 'utf8')
     expect(src).toMatch(/title: plainInline\(opts\.title\)\.trim\(\)/)
     expect(plainInline('**Startseite** **überarbeiten**')).toBe('Startseite überarbeiten')
+  })
+})
+
+describe('alte Thread-Titel in der Anzeige', () => {
+  it('displayTitle entfernt Sternchen, lässt leere Ergebnisse beim Original', () => {
+    expect(displayTitle('**Startseite** **überarbeiten**')).toBe('Startseite überarbeiten')
+    expect(displayTitle('Normaler Titel')).toBe('Normaler Titel')
+    expect(displayTitle('**')).toBe('**')
+  })
+  it('threads.list und threads.get geben den gesäuberten Titel aus (Datenbank unverändert)', () => {
+    const src = readFileSync(join(__dirname, '../src/main/threads/ipc.ts'), 'utf8')
+    expect(src).toMatch(/listThreads\(projectId\)\.map\(shown\)/)
+    expect(src).toMatch(/thread: shown\(thread\)/)
   })
 })

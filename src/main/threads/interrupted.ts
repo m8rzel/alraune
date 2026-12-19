@@ -6,6 +6,7 @@ import type { InterruptedNotice } from '@shared/api/interrupted'
 import { getRepo } from '../context'
 import { nowIso } from '../db/db'
 import { isThreadActive, recoverCrashedThreads, resumeThread, threadsPausedForHandoff } from './manager'
+import { displayTitle } from '@shared/notice-text'
 
 const QUIT_KEY = 'threads.runningAtQuit'
 const NOTICE_KEY = 'threads.interruptedNotice'
@@ -56,7 +57,7 @@ export function interruptedNotice(): InterruptedNotice | null {
   const threads = stored.ids
     .map((id) => repo.getThread(id))
     .filter((t): t is NonNullable<typeof t> => !!t && t.status === 'stopped' && !handoff.has(t.id) && !isThreadActive(t.id))
-    .map((t) => ({ threadId: t.id, projectId: t.projectId, projectName: repo.getProject(t.projectId)?.name ?? '', title: t.title }))
+    .map((t) => ({ threadId: t.id, projectId: t.projectId, projectName: repo.getProject(t.projectId)?.name ?? '', title: displayTitle(t.title) }))
     .filter((t) => !!t.projectName)
   if (!threads.length) {
     repo.setSetting(NOTICE_KEY, null)

@@ -16,6 +16,7 @@ import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { childPathEnv } from '../harness/util'
 import { git } from '../review/git'
+import { displayTitle } from '@shared/notice-text'
 
 const real = (p: string): string => {
   try {
@@ -79,7 +80,7 @@ export async function inspectWorktree(dir: string, threads: Thread[], projectPat
   const realDir = real(dir)
   const owner = threads.find((t) => t.worktreePath && inside(real(t.worktreePath), realDir)) ?? null
   const byId = threads.find((t) => t.id === name) ?? null
-  const base = { path: dir, name, threadId: (owner ?? byId)?.id ?? null, threadTitle: (owner ?? byId)?.title ?? null }
+  const base = { path: dir, name, threadId: (owner ?? byId)?.id ?? null, threadTitle: (owner ?? byId) ? displayTitle((owner ?? byId)!.title) : null }
   if (owner) return { ...base, inUse: true, branch: owner.branch, removable: false, reason: 'Wird vom Thread genutzt.' }
   const no = (reason: string, branch: string | null = null) => ({ ...base, inUse: false, branch, removable: false, reason })
   if (!existsSync(join(dir, '.git'))) return no('Kein Git-Worktree – wird nicht angefasst.')

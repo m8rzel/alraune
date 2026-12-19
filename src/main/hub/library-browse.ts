@@ -11,6 +11,7 @@ import { newId } from '../db/db'
 import { assertArtifactWritable } from '../sync/artifact-guard'
 import { DESIGN_FILE, designDirOf, getHubArtifact, listHubArtifacts, listVersions } from './library'
 import { forgetLibraryKeys } from './library-prefs'
+import { displayTitle } from '@shared/notice-text'
 
 type Row = Record<string, any>
 const db = () => getRepo().db
@@ -129,7 +130,7 @@ function toItem(a: HubArtifact, projectNames: Map<string, string>): LibraryItem 
   return {
     ...a,
     projectName: projectNames.get(a.projectId) ?? '',
-    threadTitle: t?.title ?? null,
+    threadTitle: t ? displayTitle(t.title) : null,
     threadHarness: t?.harness ?? null,
     fileName: f ? basename(f) : null,
     excerpt,

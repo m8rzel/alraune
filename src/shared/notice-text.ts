@@ -23,6 +23,11 @@ export function plainTitle(title: string): string {
   return t || 'Thread'
 }
 
+/** Titel nur für die Anzeige säubern (alte Titel mit **Markdown** bleiben gespeichert, wie sie sind) */
+export function displayTitle(title: string): string {
+  return plainInline(title).trim() || title
+}
+
 /** Kopfzeile der Fertig-Meldung: „Startseite überarbeiten“ ist fertig. */
 export function finishedHead(title: string): string {
   return `„${plainTitle(title)}“ ist fertig.`

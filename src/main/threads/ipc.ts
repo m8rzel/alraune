@@ -1,6 +1,7 @@
 // IPC des Thread-Moduls: threads.*, pty.*, harness.*
 import type { ThreadDetail } from '@shared/ipc'
-import { HARNESS_IDS } from '@shared/types'
+import { displayTitle } from '@shared/notice-text'
+import { HARNESS_IDS, type Thread } from '@shared/types'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { listHarnesses, refreshHarnesses } from '../harness/registry'
@@ -10,14 +11,17 @@ import { dismissInterrupted, interruptedNotice, resumeInterrupted } from './inte
 import { prewarmNewChat, prewarmThread, resumeThread, sendToThread, startThread, stopThread } from './manager'
 import { closePty, openPty, resizePty, writePty } from './pty'
 
+/** Titel nur zur Anzeige ohne Markdown – ältere Threads tragen ihn noch so in der Datenbank, die bleibt unverändert */
+const shown = (t: Thread): Thread => ({ ...t, title: displayTitle(t.title) })
+
 export function registerThreadIpc(): void {
-  handle('threads.list', (projectId) => getRepo().listThreads(projectId))
+  handle('threads.list', (projectId) => getRepo().listThreads(projectId).map(shown))
   handle('threads.get', (threadId): ThreadDetail => {
     const repo = getRepo()
     const thread = repo.getThread(threadId)
     if (!thread) throw new Error('Thread nicht gefunden')
     return {
-      thread,
+      thread: shown(thread),
       messages: repo.listMessages(thread.projectId, threadId, 5000),
       checklist: repo.getChecklist(threadId),
       decisions: repo.listThreadDecisions(threadId),
