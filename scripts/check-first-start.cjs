@@ -59,7 +59,20 @@ async function uiAudit(app, w, data) {
   const folder = mkdtempSync(join(data, 'projekt-'))
   await w.evaluate((f) => window.leitstand.invoke('projects.create', { name: 'Prüfprojekt', path: f }), folder)
   await sleep(800)
-  const VIEWS = ['Projekte', 'Deine Bibliothek', 'Harnesses & Abos', 'Connectors', 'Skills', 'Plugins', 'Prüfprojekt']
+  const VIEWS = ['Projekte', 'Deine Bibliothek', 'Prüfprojekt']
+  // Harnesses, Connectors, Skills, Plugins und Geräte liegen seit 961409e in den Einstellungen statt in der Seitenleiste
+  const SETTINGS = ['Harnesses', 'Routing', 'Connectors', 'Skills', 'Plugins', 'Geräte']
+  const inSettings = async (name, state) => {
+    const nav = w.locator('nav[aria-label="Einstellungsbereiche"]')
+    if (!(await nav.count())) {
+      await w.keyboard.press('Meta+Comma')
+      await sleep(600)
+      check((await nav.count()) > 0, `Einstellungen öffnen sich mit ⌘, (${state})`)
+    }
+    await nav.getByText(name, { exact: true }).first().click()
+    await sleep(700)
+    await run(`${state}, Einstellungen → ${name}`)
+  }
   for (const [wd, h, tag] of [[1440, 900, 'breit'], [760, 700, 'schmal']]) {
     await size(wd, h)
     await sleep(600)
@@ -70,6 +83,9 @@ async function uiAudit(app, w, data) {
         await run(`${tag}, Seitenleiste ${c ? 'zu' : 'offen'}, ${v}`)
       }
     }
+    for (const n of SETTINGS) await inSettings(n, tag)
+    await w.keyboard.press('Escape')
+    await sleep(400)
     await w.mouse.move(3, Math.round(h / 2))
     await sleep(900)
     await run(`${tag}, Seitenleiste aufgleitend`)
