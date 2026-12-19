@@ -1,0 +1,35 @@
+# Abhängigkeiten
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native (Continuous Native Generation, wird von EAS/Prebuild erzeugt)
+ios/
+android/
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# Metro
+.metro-health-check*
+
+# Logs
+npm-debug.*
+
+# macOS
+.DS_Store
+
+# lokale Umgebungsdateien
+.env*.local
+
+# TypeScript
+*.tsbuildinfo

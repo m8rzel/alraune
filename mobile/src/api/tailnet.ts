@@ -1,0 +1,90 @@
+// Direkter Weg im Tailnet: http zum Peer-Server von Alraune auf dem Mac (WireGuard verschlüsselt den Weg).
+// Ohne Origin-Header, mit x-leitstand: 1 – so erkennt der Mac die App; wer zugreifen darf, prüft er per tailscale whois.
+import { DEFAULT_PEER_PORT, type EventsResponse, type Hello, type RemoteChannel } from './contract'
+import { ABORTED, RemoteCallError, UnreachableError, type Args, type PollOptions, type Result, type Transport } from './transport'
+
+const CALL_TIMEOUT_MS = 15_000
+const HELLO_TIMEOUT_MS = 6_000
+
+/** Adresse wie „100.84.12.7“, „mac-mini.tail1234.ts.net“ oder „mac-mini:47821“ in eine Basis-URL wandeln. */
+export function baseUrlFor(address: string): string {
+  let a = address.trim().replace(/\/+$/, '')
+  if (!/^https?:\/\//i.test(a)) a = `http://${a}`
+  const hostPort = a.replace(/^https?:\/\//i, '').split('/')[0]
+  return /:\d+$/.test(hostPort) ? a : `${a}:${DEFAULT_PEER_PORT}`
+}
+
+/** Fehlermeldung des Macs je HTTP-Status in einen Satz für die App übersetzen. */
+function statusMessage(status: number, serverError: string | null): string {
+  if (status === 403)
+    return `Mac lehnt ab${serverError ? `: ${serverError}` : ''}. Gleich erneut versuchen – ein frisch verbundenes iPhone wird bis zu 60 s lang noch nicht erkannt. Sonst prüfen, ob iPhone und Mac im selben Tailscale-Konto sind.`
+  if (status === 503) return serverError ?? 'Der Mac ist noch nicht bereit. Gleich erneut versuchen.'
+  return serverError ?? `Der Mac meldet Fehler ${status}.`
+}
+
+export class TailnetTransport implements Transport {
+  readonly kind = 'tailnet' as const
+  readonly baseUrl: string
+
+  constructor(address: string) {
+    this.baseUrl = baseUrlFor(address)
+  }
+
+  private async request(path: string, init: RequestInit, timeoutMs: number, outer?: AbortSignal): Promise<unknown> {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+    const onOuter = () => ctrl.abort()
+    outer?.addEventListener('abort', onOuter)
+    let res: Response
+    try {
+      // Bewusst kein Origin-Header: React Native setzt keinen, und der Mac lehnt Anfragen mit Origin ab.
+      res = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers: { 'x-leitstand': '1', accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}) },
+        signal: ctrl.signal,
+      })
+    } catch {
+      if (outer?.aborted) throw new UnreachableError(ABORTED)
+      if (ctrl.signal.aborted) throw new UnreachableError('Zeitüberschreitung – der Mac antwortet nicht. Ist er wach und Alraune geöffnet?')
+      throw new UnreachableError('Mac nicht erreichbar. Läuft Tailscale auf dem iPhone (gleiches Konto) und Alraune auf dem Mac?')
+    } finally {
+      clearTimeout(timer)
+      outer?.removeEventListener('abort', onOuter)
+    }
+    let body: unknown = null
+    try {
+      body = await res.json()
+    } catch {
+      body = null
+    }
+    const serverError = body && typeof body === 'object' && 'error' in body ? String((body as { error: unknown }).error) : null
+    if (res.status !== 200) {
+      if (res.status === 404 && !serverError) throw new UnreachableError('Unter dieser Adresse läuft kein Alraune mit Fernsteuerung.')
+      throw new RemoteCallError(statusMessage(res.status, serverError), res.status)
+    }
+    if (serverError) throw new RemoteCallError(serverError, 400)
+    return body
+  }
+
+  async hello(): Promise<Hello> {
+    const body = (await this.request('/leitstand/hello', { method: 'GET' }, HELLO_TIMEOUT_MS)) as Hello | null
+    if (!body || body.app !== 'leitstand') throw new UnreachableError('Unter dieser Adresse antwortet kein Alraune.')
+    return body
+  }
+
+  async call<C extends RemoteChannel>(channel: C, ...args: Args<C>): Promise<Result<C>> {
+    const body = (await this.request('/leitstand/remote/call', { method: 'POST', body: JSON.stringify({ channel, args }) }, CALL_TIMEOUT_MS)) as {
+      result?: unknown
+    } | null
+    return (body?.result ?? null) as Result<C>
+  }
+
+  async poll(after: number, wait: number, opts?: PollOptions): Promise<EventsResponse> {
+    const w = Math.max(0, Math.min(25, Math.round(wait)))
+    const boot = opts?.boot ? `&boot=${encodeURIComponent(opts.boot)}` : ''
+    const body = (await this.request(`/leitstand/remote/events?after=${after}${boot}&wait=${w}`, { method: 'GET' }, (w + 10) * 1000, opts?.signal)) as
+      | EventsResponse
+      | null
+    return { bootId: body?.bootId ?? '', seq: body?.seq ?? after, events: body?.events ?? [], reset: !!body?.reset }
+  }
+}
