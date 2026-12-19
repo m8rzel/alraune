@@ -4,14 +4,17 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { startPeerServer, type PeerServer } from '../src/main/handoff/peer-server'
 import { createRemoteBridge, sanitizeArgs, type RemoteBridge, type RemoteStatus } from '../src/main/handoff/remote'
 import type { PeerVerifier } from '../src/main/handoff/types'
-import type { UiEvent } from '../src/shared/types'
+import { THREAD_STATUS_LABELS, type HarnessId, type ThreadStatus, type UiEvent } from '../src/shared/types'
+import { DEFAULT_PEER_PORT } from '../src/main/handoff/types'
+import type { RemoteChannel } from '../src/main/handoff/remote'
+import * as mobile from '../mobile/src/api/contract'
 import { makeDevice, tempRoot } from './handoff-fixture'
 
 const status: RemoteStatus = { deviceName: 'Mac mini', appVersion: '0.1.0', platform: 'darwin', cpuPercent: 12, memUsedGb: 8, memTotalGb: 32, runningThreads: 0, activeThreads: [] }
 
 const who = { loginName: 'test@example.com', nodeId: 'n1', nodeName: 'iphone' }
 
-function setup(handlers: Record<string, (...a: unknown[]) => unknown> = {}, bufferSize?: number) {
+function setup(handlers: Record<string, (...a: unknown[]) => unknown> = {}, bufferSize?: number, enabled?: () => boolean) {
   const audited: string[] = []
   const sinks = new Set<(e: UiEvent) => void>()
   const calls: { channel: string; args: unknown[] }[] = []
@@ -31,6 +34,7 @@ function setup(handlers: Record<string, (...a: unknown[]) => unknown> = {}, buff
     },
     status: () => status,
     audit: (channel, w) => audited.push(`${channel}@${w.nodeName}`),
+    enabled,
     bufferSize
   })
   const emit = (e: UiEvent) => sinks.forEach((s) => s(e))
@@ -163,6 +167,46 @@ describe('Fernsteuerung (remote.ts)', () => {
     expect(t.sinks.size).toBe(1)
     t.bridge.close()
     expect(t.sinks.size).toBe(0)
+  })
+})
+
+describe('Vertrag App ↔ Mac (mobile/src/api/contract.ts)', () => {
+  type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+  // Schlägt schon im Typecheck fehl, wenn eine Seite einen Kanal, eine Harness oder einen Status mehr kennt
+  const channels: Same<keyof mobile.RemoteApi, RemoteChannel> = true
+  const harnesses: Same<mobile.HarnessId, HarnessId> = true
+  const statuses: Same<mobile.ThreadStatus, ThreadStatus> = true
+  const events: mobile.RemoteEvent['type'] extends UiEvent['type'] ? true : false = true
+
+  it('stimmt mit den Typen und Werten des Desktops überein', () => {
+    expect([channels, harnesses, statuses, events]).toEqual([true, true, true, true])
+    expect(mobile.THREAD_STATUS_LABELS).toEqual(THREAD_STATUS_LABELS)
+    expect(mobile.DEFAULT_PEER_PORT).toBe(DEFAULT_PEER_PORT)
+  })
+})
+
+describe('Schalter und Fehlerbilder', () => {
+  it('weist alles ab, wenn die Fernsteuerung ausgeschaltet ist', async () => {
+    let on = false
+    const t = setup({ 'projects.list': () => [] }, undefined, () => on)
+    bridges.push(t.bridge)
+    const off = await t.call('projects.list')
+    expect(off.status).toBe(404)
+    expect((off.body as { error: string }).error).toContain('ausgeschaltet')
+    expect((await t.poll(0)).status).toBe(404)
+    expect(t.calls).toEqual([])
+    on = true
+    expect((await t.call('projects.list')).status).toBe(200)
+  })
+
+  it('übernimmt den Status von Fehlern, die einen mitbringen', async () => {
+    const t = setup()
+    bridges.push(t.bridge)
+    const tooBig = Object.assign(new Error('Anfrage zu groß'), { status: 413 })
+    const r = await t.bridge.handle('POST', '/leitstand/remote/call', new URLSearchParams(), async () => {
+      throw tooBig
+    }, who)
+    expect(r).toEqual({ status: 413, body: { error: 'Anfrage zu groß' } })
   })
 })
 

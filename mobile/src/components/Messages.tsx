@@ -1,6 +1,6 @@
 // Nachrichten im Koordinator-Chat und im Thread: Blasen, Antworten, Thread-/Artefakt-Karten, Entscheidungen, Aktivität.
 import { useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import { ChevronRight, FileText, Wrench } from 'lucide-react-native'
 import type { Decision, Message, Thread } from '@/api/contract'
@@ -182,13 +182,15 @@ export function MessageList({
   )
 }
 
-/** Entscheidungskarte (Project.dc.html): Frage, Optionen als Radio, Übernehmen (mit Face ID) / Später. */
+/** Entscheidungskarte (Project.dc.html): Frage, Optionen als Radio oder eigene Antwort, Übernehmen (mit Face ID) / Später. */
 export function DecisionCard({ decision, transport, threads, onDecided }: { decision: Decision; transport: Transport; threads?: Thread[]; onDecided?: () => void }) {
   const { c } = useTheme()
   const act = useAction()
   const recommended = decision.recommendation ?? decision.options.find((o) => o.recommended)?.id ?? null
   const [choice, setChoice] = useState<string | null>(recommended)
   const [later, setLater] = useState(false)
+  /** null = keine eigene Antwort; sonst Freitext statt Option (wie DecisionCard.tsx im Desktop). */
+  const [free, setFree] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const from = decision.threadId ? threads?.find((t) => t.id === decision.threadId)?.title : null
   const open = decision.status === 'open'
@@ -225,10 +227,11 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
     )
   }
 
+  const answer = free !== null ? free.trim() : choice
   const submit = async () => {
-    if (!choice) return
+    if (!answer) return
     setBusy(true)
-    const ok = await act(() => transport.call('decisions.answer', decision.id, choice), { confirm: 'Entscheidung übernehmen' })
+    const ok = await act(() => transport.call('decisions.answer', decision.id, answer), { confirm: 'Entscheidung übernehmen' })
     setBusy(false)
     if (ok) onDecided?.()
   }
@@ -250,15 +253,36 @@ export function DecisionCard({ decision, transport, threads, onDecided }: { deci
         {decision.options.map((o) => (
           <OptionCard
             key={o.id}
-            on={choice === o.id}
-            onPress={() => setChoice(o.id)}
+            on={free === null && choice === o.id}
+            onPress={() => {
+              setFree(null)
+              setChoice(o.id)
+            }}
             title={o.id === recommended ? `${o.label} · empfohlen` : o.label}
             subtitle={o.description}
           />
         ))}
       </View>
+      {free === null ? (
+        <Pressable onPress={() => setFree('')} accessibilityRole="button" accessibilityLabel="Eigene Antwort schreiben" style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+          <Txt size={13.5} color={c.link}>
+            Eigene Antwort
+          </Txt>
+        </Pressable>
+      ) : (
+        <TextInput
+          autoFocus
+          value={free}
+          onChangeText={setFree}
+          placeholder="Antwort in eigenen Worten"
+          placeholderTextColor={c.muted}
+          accessibilityLabel="Eigene Antwort"
+          multiline
+          style={{ minHeight: 44, borderWidth: 1, borderColor: c.line2, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, fontFamily: fonts.regular, color: c.ink, backgroundColor: c.bg }}
+        />
+      )}
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Button title="Übernehmen" onPress={() => void submit()} busy={busy} disabled={!choice} style={{ flex: 1 }} />
+        <Button title="Übernehmen" onPress={() => void submit()} busy={busy} disabled={!answer} style={{ flex: 1 }} />
         <Button title="Später" variant="sec" onPress={() => setLater(true)} />
       </View>
     </Card>

@@ -27,7 +27,8 @@ src/main/threads/          manager.ts (Vertrag: startThread/sendToThread/stopThr
 src/main/mcp/              endpoint.ts (Vertrag: getMcpEndpoint, Werkzeugnamen), Server
 src/main/routing/          service.ts (Vertrag: resolveRouting/recordRoutingDecision/recordHarnessSwitch), Router
 src/main/coordinator/      Koordinator (Agent SDK), ipc.ts (chat.*, routing.*)
-src/main/handoff/          service.ts (Vertrag), Gerätewechsel per Tailscale, ipc.ts (devices.*, handoff.*)
+src/main/handoff/          service.ts (Vertrag), Gerätewechsel per Tailscale, ipc.ts (devices.*, handoff.*, remote.*),
+                           remote.ts (Fernsteuerung durch die iPhone-App am Peer-Server)
 src/main/permissions/      Rechte je Projekt (rules.ts Abgleich, store.ts, harness-args.ts Abbildung auf die CLIs), ipc.ts (Phase 2)
 src/main/quota/            Kontingente aus Stream-Events und CLI-Dateien (nur lesend), Ollama-Erkennung
 src/main/browser/          eingebautes Browser-Fenster, MCP-Werkzeuge browser_*, Website-Rechte, Aktivitätskarten
@@ -47,6 +48,8 @@ src/main/hub/              Bibliothek (Artefakt-Versionen, Kommentare), Docs, ge
                            und GET-Rückkanal), download.ts (Export je Artefakt und Projekt-ZIP), design-pdf.ts (PDF, capturePng)
 src/renderer/              Oberfläche
 tests/                     vitest (läuft unter Electron-Node: `npm test`)
+mobile/                    iPhone-App (Expo, expo-router), eigenes package.json, nicht im Desktop-Build;
+                           Vertrag mobile/src/api/contract.ts, README dort
 ```
 
 ## Regeln
@@ -362,6 +365,28 @@ Projektzugehörigkeit und Sperre (Projekt und Thread, Gerätewechsel).
 - PDFs rendert `pdfjs-dist` (devDependency, wird gebündelt). Seiten zeichnen erst in Sichtnähe und geben die Leinwand fern
   wieder frei. CMaps, Standardschriften, wasm und ICC-Profile kopiert das Vite-Plugin `pdfjsAssets()` in
   `electron.vite.config.ts` nach `out/renderer/pdfjs/`; die Daten kommen über `hub.artifacts.pdfData` (nur .pdf, ≤ 64 MB).
+
+## Fernsteuerung durch die iPhone-App (src/main/handoff/remote.ts)
+
+Die App unter `mobile/` ist eine Fernbedienung: Auf dem iPhone läuft keine Harness. Sie spricht direkt im Tailnet mit dem
+Peer-Server des Gerätewechsels (eigene Tailscale-IP, Port 47821, `x-leitstand: 1`, kein `Origin`).
+
+- `POST /leitstand/remote/call {channel, args}` → `{result}` bzw. Status ≠ 200 mit `{error}`. Nur Kanäle aus `REMOTE_CHANNELS`;
+  `sanitizeArgs` prüft je Kanal und schneidet ab, was die App nicht setzen darf (Harness-Wechsel bei `threads.send`,
+  `threadIds` bei `handoff.start`, alles außer Titel/Prompt/Harness/Modell/Aufwand bei `threads.start`; Modell und Aufwand
+  nur als schlichte Namen, nie wie ein CLI-Schalter). Die Handler sind dieselben wie für die Oberfläche (`localHandler` aus
+  `ipc/handle.ts`); Sperren (`lockedByDevice`) prüfen sie selbst.
+- `GET /leitstand/remote/events?after&boot&wait` – Long-Poll (≤ 25 s) über einen Ringpuffer der UiEvents (nur die
+  `FORWARDED_EVENTS`). `bootId` wechselt mit jedem Start; Überlauf, fremde bootId oder kleinerer Zähler → `reset: true`,
+  die App lädt alles neu. Text-Deltas werden an den letzten, noch nicht abgeholten Delta derselben Nachricht angehängt.
+- `remote.status` (CPU aus loadavg, Speicher, aktive Threads) beantwortet die Brücke selbst, ohne IPC-Kanal.
+- Schreibende Aufrufe landen als Ereignis `remote.call` (Kanal, Gerätename) im Protokoll.
+- **Vertrauensmodell (Entscheidung 2026-12-19):** Jedes Gerät mit demselben Tailscale-Login darf steuern, also Threads
+  starten (= Code ausführen) und Freigabe-Karten beantworten. Das ist dieselbe Grenze wie beim Gerätewechsel, der schon
+  Projekte einspielen und Threads fortsetzen lässt. Abschalten: Einstellungen → Geräte → „Steuerung vom iPhone“
+  (`remote.enabled`, Standard an; aus → alle `/leitstand/remote/…` mit 404). Kopplung je Gerät kommt später.
+- Der Vertrag der App (`mobile/src/api/contract.ts`) spiegelt Typen aus `src/shared`; `tests/remote-bridge.test.ts`
+  prüft Kanäle, Harnesses, Status, Labels und Port gegen den Desktop. Sync-Rückfall und Push sind noch nicht gebaut.
 
 ## Offene Aufräumpunkte
 

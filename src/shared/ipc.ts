@@ -154,6 +154,9 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubAp
 
   'devices.list': () => Device[]
   'devices.refresh': () => Device[]
+  /** Fernsteuerung durch die iPhone-App (src/main/handoff/remote.ts); Standard an. */
+  'remote.enabled': () => boolean
+  'remote.setEnabled': (on: boolean) => boolean
   /** opts.threadIds: Chats ohne Projekt, die umziehen (bei einem Projekt zusätzlich, „Alles mitnehmen“). */
   'handoff.start': (projectId: string, deviceId: string, opts?: { threadIds?: string[] }) => void
   'handoff.status': (projectId: string) => HandoffStatus

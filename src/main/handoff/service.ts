@@ -157,6 +157,18 @@ export function getDevicesHint(): string | null {
   return devicesHint
 }
 
+const REMOTE_ENABLED_KEY = 'remote.enabled'
+
+/** Darf die iPhone-App diesen Mac steuern? Standard an; abschaltbar unter Einstellungen → Geräte. */
+export function isRemoteEnabled(): boolean {
+  return getCtx().repo.getSetting<boolean>(REMOTE_ENABLED_KEY, true) !== false
+}
+
+export function setRemoteEnabled(on: boolean): boolean {
+  getCtx().repo.setSetting(REMOTE_ENABLED_KEY, on)
+  return on
+}
+
 const GB = 1024 ** 3
 const ACTIVE: ReadonlySet<string> = new Set(['queued', 'running', 'needs_you', 'review'])
 
@@ -191,6 +203,7 @@ export async function startHandoffServices(): Promise<void> {
         handler: localHandler,
         subscribe: addUiSink,
         status: remoteStatus,
+        enabled: isRemoteEnabled,
         audit: (channel, who) => repo.addEvent('remote.call', { channel, node: who.nodeName ?? who.nodeId ?? null })
       })
       server = await startPeerServer({

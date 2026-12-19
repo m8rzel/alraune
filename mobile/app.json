@@ -8,8 +8,7 @@
     "scheme": "alraune",
     "userInterfaceStyle": "automatic",
     "platforms": [
-      "ios",
-      "android"
+      "ios"
     ],
     "ios": {
       "bundleIdentifier": "io.spacelane.alraune",
@@ -27,10 +26,6 @@
         },
         "ITSAppUsesNonExemptEncryption": false
       }
-    },
-    "android": {
-      "package": "io.spacelane.alraune",
-      "predictiveBackGestureEnabled": false
     },
     "plugins": [
       "expo-router",

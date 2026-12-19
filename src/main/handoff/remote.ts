@@ -30,7 +30,7 @@ export const REMOTE_CHANNELS = [
   'handoff.start'
 ] as const satisfies readonly (ApiChannel | 'remote.status')[]
 
-/** Kanäle, die etwas verändern: landen im Ereignisprotokoll des Macs (remote.call). */
+/** Relevante Änderungen (nicht „gelesen“ oder Geräteliste auffrischen): landen im Ereignisprotokoll des Macs (remote.call). */
 const WRITE_CHANNELS = new Set<RemoteChannel>(['chat.send', 'chat.stop', 'threads.start', 'threads.send', 'threads.stop', 'decisions.answer', 'handoff.start'])
 export type RemoteChannel = (typeof REMOTE_CHANNELS)[number]
 
@@ -75,6 +75,8 @@ export interface RemoteDeps {
   /** UiEvents abonnieren (addUiSink aus bus.ts); liefert die Abmeldung. */
   subscribe: (sink: (e: UiEvent) => void) => () => void
   status: () => RemoteStatus
+  /** Schalter in den Einstellungen; false = alles unter /leitstand/remote/ wird abgewiesen. Ohne: an. */
+  enabled?: () => boolean
   /** Schreibende Aufrufe protokollieren (wer, was). */
   audit?: (channel: string, who: PeerIdentity) => void
   /** Größe des Ringpuffers; Standard 1000. */
@@ -232,6 +234,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   return {
     async handle(method, path, query, readJson, who) {
       try {
+        if (deps.enabled && !deps.enabled()) throw new RemoteError(404, 'Die Fernsteuerung ist auf diesem Mac ausgeschaltet (Einstellungen → Geräte).')
         if (method === 'POST' && path === '/leitstand/remote/call') {
           const body = (await readJson()) as { channel?: unknown; args?: unknown }
           if (typeof body?.channel !== 'string') throw new RemoteError(400, 'channel fehlt')
@@ -248,7 +251,10 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
         return { status: 404, body: { error: 'Unbekannter Endpunkt' } }
       } catch (err) {
         if (err instanceof RemoteError) return { status: err.status, body: { error: err.message } }
-        return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } }
+        // Fehler der Handler (Sperre, Validierung) als 400; Fehler mit eigenem Status (z. B. 413 vom Server) behalten
+        const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : 400
+        console.error(`[remote] ${method} ${path}:`, err)
+        return { status, body: { error: err instanceof Error ? err.message : String(err) } }
       }
     },
     close() {
