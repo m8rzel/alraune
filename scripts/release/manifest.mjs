@@ -44,6 +44,8 @@ const entry = {
   size: statSync(dmgPath).size,
   sha256: createHash('sha256').update(readFileSync(dmgPath)).digest('hex'),
   platform: 'macos-arm64',
+  // SIGNED=1 setzt die CI, wenn die App signiert und notarisiert ist
+  signed: process.env.SIGNED === '1',
   changes,
 }
 const next = [entry, ...releases.filter((r) => r.version !== version)].slice(0, KEEP)
