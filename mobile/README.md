@@ -101,10 +101,11 @@ src/
   state/      settings, remote (Macs + Long-Poll), data (Laden/Neuladen), live (Deltas), drawer, aggregate
   theme/      Tokens hell/dunkel aus dem Screen-Design, useTheme()
   components/ ui.tsx (Bausteine), Screen (Header), TabBar, Composer, Drawer, Sheet, Messages, BrandMark,
-              ArtifactThumb, FormSheet, SettingsPage (Bausteine der Einstellungs-Seiten), ThreadSheets (Modell, Verschieben)
+              ArtifactThumb, FormSheet, SettingsPage (Bausteine der Einstellungs-Seiten), ThreadSheets (Modell, Verschieben),
+              ThreadList (Threads aller Macs für Seitenleiste und „Alle Threads“)
   app/        (tabs)/ mit _layout, index (Start), projects, devices, library;
               darüber im Stack: project/[id], thread/[id], device/[mac], artifact/[id] (Vollbild-Modal),
-              new-thread (Sheet), settings mit settings/ (connectors, skills, plugins, routing, usage, permissions,
+              new-thread (Sheet), threads (Alle Threads), settings mit settings/ (connectors, skills, plugins, routing, usage, permissions,
               notifications), add-mac (Sheet)
   lib/        brand (Zeichen K1, Kopie aus src/shared/brand.ts), attachments (Kopie aus src/shared/attachments.ts),
               upload (gestückelt), speech (Diktat), thumbs (Miniaturen-Cache), notifications (lokal), afterSheet,

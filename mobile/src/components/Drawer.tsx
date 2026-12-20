@@ -1,20 +1,18 @@
-// Seitenleiste wie in der Claude-iOS-App, schlank: Suche, darunter die letzten Threads über alle Projekte und Macs
-// (Titel, Projekt klein darunter, Status-Punkt), unten die Profilzeile mit Einstellungen. Navigation macht die
-// Tab-Leiste. Eigenes Overlay-Panel von links über dem Stack; Wischen nach links oder Tippen daneben schließt.
+// Seitenleiste wie in der Claude-iOS-App: Suche, angepinnte Projekte, die letzten Threads über alle Projekte und
+// Macs mit „Alle Threads“ dahinter, unten Links (Connectors, Plugins, Skills, Kontingente) und die Profilzeile.
+// Eigenes Overlay-Panel von links über dem Stack; Wischen nach links oder Tippen daneben schließt.
 import { useEffect, useState } from 'react'
 import { Animated, BackHandler, Easing, PanResponder, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
 import { router, usePathname } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Search, Settings, SquarePen } from 'lucide-react-native'
-import type { Thread } from '@/api/contract'
-import { relTime, statusDot } from '@/lib/format'
-import { useMacsData } from '@/state/data'
+import { ChevronRight, Gauge, Pin, Plug, Puzzle, Search, Settings, Sparkles, SquarePen } from 'lucide-react-native'
 import { useDrawer } from '@/state/drawer'
 import { useRemote } from '@/state/remote'
 import { useSettings } from '@/state/settings'
 import { fonts, useTheme } from '@/theme'
 import { BrandMark } from './BrandMark'
-import { Display, Dot, IconButton, Label, Txt } from './ui'
+import { matchesThread, ThreadRow, useAllThreads } from './ThreadList'
+import { Display, IconButton, Label, Txt } from './ui'
 export function DrawerOverlay() {
   const { open, setOpen } = useDrawer()
   const { width } = useWindowDimensions()
@@ -71,14 +69,16 @@ function ScrimLayer({ opacity, onPress }: { opacity: Animated.AnimatedInterpolat
   )
 }
 
-interface RecentThread {
-  thread: Thread
-  project: string
-  macId: string
-  deviceName: string
-}
+/** So viele Threads zeigt die Leiste; der Rest steht unter „Alle Threads“. Bei Suche mehr. */
+const RECENT_MAX = 8
+const SEARCH_MAX = 40
 
-const RECENT_MAX = 40
+const LINKS = [
+  { href: '/settings/connectors', label: 'Connectors', Icon: Plug },
+  { href: '/settings/plugins', label: 'Plugins', Icon: Puzzle },
+  { href: '/settings/skills', label: 'Skills', Icon: Sparkles },
+  { href: '/settings/usage', label: 'Kontingente', Icon: Gauge },
+] as const
 
 function DrawerPanel({ close }: { close: () => void }) {
   const { c } = useTheme()
@@ -88,23 +88,12 @@ function DrawerPanel({ close }: { close: () => void }) {
   const { settings } = useSettings()
   const [q, setQ] = useState('')
 
-  // Threads aller freien Projekte je Mac; gesperrte Projekte laufen auf einem anderen Mac und kommen von dort
-  const recent = useMacsData<RecentThread[]>(
-    'drawer-threads',
-    async (t, conn) => {
-      const ps = (await t.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
-      const lists = await Promise.all(ps.map(async (p) => (await t.call('threads.list', p.id)).map((thread) => ({ thread, project: p.name, macId: conn.mac.id, deviceName: conn.mac.name }))))
-      return lists.flat()
-    },
-    (e) => e.type === 'thread.updated' || e.type === 'projects.changed'
-  )
-
+  const all = useAllThreads('drawer-threads')
   const needle = q.trim().toLowerCase()
-  const list = recent.results
-    .flatMap((r) => r.data ?? [])
-    .filter((x) => !needle || x.thread.title.toLowerCase().includes(needle) || x.project.toLowerCase().includes(needle))
-    .sort((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt))
-    .slice(0, RECENT_MAX)
+  const matches = all.threads.filter((x) => matchesThread(x, needle))
+  const list = matches.slice(0, needle ? SEARCH_MAX : RECENT_MAX)
+  // Ohne Suche immer der Weg zur ganzen Liste (mit angepinnten Projekten), bei Suche nur, wenn Treffer fehlen
+  const showAll = all.threads.length > 0 && (!needle || matches.length > list.length)
 
   const go = (href: Parameters<typeof router.navigate>[0]) => {
     close()
@@ -138,46 +127,72 @@ function DrawerPanel({ close }: { close: () => void }) {
           />
         </View>
       </View>
-      <Label style={{ paddingTop: 12, paddingHorizontal: 22, paddingBottom: 4 }}>Zuletzt</Label>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
-        {list.map((x) => {
-          const active = pathname === `/thread/${x.thread.id}`
-          return (
-            <Pressable
-              key={`${x.macId}:${x.thread.id}`}
-              onPress={() => go({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })}
-              accessibilityRole="button"
-              accessibilityLabel={`${x.thread.title}, ${x.project}`}
-              accessibilityState={{ selected: active }}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 10,
-                minHeight: 52,
-                paddingVertical: 7,
-                paddingHorizontal: 14,
-                borderRadius: 14,
-                backgroundColor: active ? c.raised2 : pressed ? c.hover : 'transparent',
-              })}
-            >
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Txt size={15} weight={x.thread.unread ? 'semibold' : 'regular'} lines={1}>
-                  {x.thread.title}
+        {!needle && all.pinned.length ? (
+          <>
+            <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>Angepinnt</Label>
+            {all.pinned.map((p) => (
+              <Pressable
+                key={`${p.macId}:${p.project.id}`}
+                onPress={() => go({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })}
+                accessibilityRole="button"
+                accessibilityLabel={`Projekt ${p.project.name}`}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? c.hover : 'transparent' })}
+              >
+                <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: p.project.color }} />
+                <Txt size={15} lines={1} style={{ flex: 1 }}>
+                  {p.project.name}
                 </Txt>
-                <Txt size={12.5} color={c.muted} lines={1}>
-                  {[x.project, conns.length > 1 ? x.deviceName : null, relTime(x.thread.updatedAt)].filter(Boolean).join(' · ')}
-                </Txt>
-              </View>
-              <Dot kind={statusDot(x.thread.status)} size={7} />
-            </Pressable>
-          )
-        })}
-        {!list.length && !recent.loading ? (
+                <Pin size={14} color={c.muted} strokeWidth={1.8} />
+              </Pressable>
+            ))}
+          </>
+        ) : null}
+        <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>{needle ? 'Treffer' : 'Zuletzt'}</Label>
+        {list.map((x) => (
+          <ThreadRow
+            key={`${x.macId}:${x.thread.id}`}
+            x={x}
+            active={pathname === `/thread/${x.thread.id}`}
+            showDevice={conns.length > 1}
+            onPress={() => go({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })}
+          />
+        ))}
+        {!list.length && !all.loading ? (
           <Txt size={13.5} color={c.muted} style={{ paddingHorizontal: 14, paddingTop: 8 }}>
-            {needle ? 'Kein Thread gefunden.' : (recent.results.find((r) => r.error)?.error ?? 'Noch keine Threads.')}
+            {needle ? 'Kein Thread gefunden.' : (all.error ?? 'Noch keine Threads.')}
           </Txt>
         ) : null}
+        {showAll ? (
+          <Pressable
+            onPress={() => go('/threads')}
+            accessibilityRole="button"
+            accessibilityLabel="Alle Threads anzeigen"
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? c.hover : 'transparent' })}
+          >
+            <Txt size={14.5} color={c.text2} style={{ flex: 1 }}>
+              {`Alle Threads (${all.threads.length})`}
+            </Txt>
+            <ChevronRight size={16} color={c.muted} strokeWidth={1.8} />
+          </Pressable>
+        ) : null}
       </ScrollView>
+      <View style={{ borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 6, paddingHorizontal: 8, flexDirection: 'row' }}>
+        {LINKS.map(({ href, label, Icon }) => (
+          <Pressable
+            key={href}
+            onPress={() => go(href)}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            style={({ pressed }) => ({ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 54, borderRadius: 12, backgroundColor: pressed ? c.hover : 'transparent' })}
+          >
+            <Icon size={18} color={c.text2} strokeWidth={1.8} />
+            <Txt size={11.5} color={c.text2} lines={1}>
+              {label}
+            </Txt>
+          </Pressable>
+        ))}
+      </View>
       <Pressable
         onPress={() => go('/settings')}
         accessibilityRole="button"
