@@ -26,14 +26,26 @@ const STATUS_LABELS: Record<string, string> = {
   timeout: 'keine Antwort',
   tool_error: 'Fehler im Werkzeug',
   unavailable: 'nicht erreichbar',
-  cancelled: 'abgebrochen'
+  cancelled: 'abgebrochen',
+  not_granted: 'nicht verfügbar',
+  invalid_request: 'ungültige Anfrage'
 }
 
 /** Fähigkeiten, die die Seite nach dem Manifest nutzen darf */
 function capsOf(i: RuntimeInfo | null): string[] {
   if (!i) return []
-  return [...(i.servers.length ? ['mcp'] : []), ...(i.store ? ['store'] : []), ...(i.downloads ? ['downloads'] : [])]
+  return [
+    ...(i.servers.length ? ['mcp'] : []),
+    ...(i.store ? ['store'] : []),
+    ...(i.downloads ? ['downloads'] : []),
+    ...(i.room ? ['room'] : []),
+    // ohne passende Harness (oder von der Organisation gesperrt) gibt es ask nicht: use('ask') → null
+    ...(i.ask?.harness ? ['ask'] : [])
+  ]
 }
+
+/** Anfragen, die eine Seiten-Instanz brauchen (Raum, Antworten): die Oberfläche setzt sie, nie die Seite */
+const INSTANCE_OPS = new Set(['room.join', 'room.leave', 'room.emit', 'room.presence', 'ask', 'ask.cancel'])
 
 const toolKey = (server: string, tool: string) => `${server}/${tool}`
 
@@ -49,6 +61,8 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
   const decide = useRef<((ok: boolean) => void) | null>(null)
   const waiting = useRef<Promise<boolean> | null>(null)
   const ports = useRef<MessagePort[]>([])
+  /** Seiten-Instanz des aktuellen Kanals (je Seitenaufruf neu) */
+  const instance = useRef<string | null>(null)
   const key = useRef(artifact)
   key.current = artifact
 
@@ -123,18 +137,22 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
       if (!d || typeof d !== 'object' || d.__ls !== 1 || d.type !== 'runtime' || 'cmd' in d) return
       const port = e.ports?.[0]
       if (!port) return
-      // Neuer Seitenaufruf: alte Kanäle gelten nicht mehr
+      // Neuer Seitenaufruf: alte Kanäle gelten nicht mehr (Räume verlassen, laufende Antworten abbrechen)
       for (const p of ports.current) p.close()
+      if (instance.current) void invoke('hub.runtime.closeInstance', instance.current).catch(() => undefined)
       ports.current = [port]
+      const inst = crypto.randomUUID()
+      instance.current = inst
       void loadInfo().then((i) => {
         const caps = capsOf(i)
-        port.postMessage({ type: 'hello', capabilities: caps, ...(i?.store ? { userId: i.userId } : {}) })
+        port.postMessage({ type: 'hello', capabilities: caps, ...(i?.store || i?.room ? { userId: i.userId } : {}) })
         if (!caps.length) return port.close()
         port.onmessage = (ev) => {
           const m = ev.data as { type?: unknown; id?: unknown; body?: unknown } | null
           if (!m || m.type !== 'request' || typeof m.id !== 'number') return
           const reqId = m.id
-          void call(m.body).then((reply) => {
+          const body = m.body && typeof m.body === 'object' && INSTANCE_OPS.has(String((m.body as { op?: unknown }).op)) ? { ...(m.body as object), instance: inst } : m.body
+          void call(body).then((reply) => {
             if (ports.current.includes(port)) port.postMessage({ type: 'reply', id: reqId, reply })
           })
         }
@@ -145,6 +163,8 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
       window.removeEventListener('message', onMsg)
       for (const p of ports.current) p.close()
       ports.current = []
+      if (instance.current) void invoke('hub.runtime.closeInstance', instance.current).catch(() => undefined)
+      instance.current = null
     }
   }, [frame, call, loadInfo])
 
@@ -152,6 +172,10 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
   useEffect(
     () =>
       onUiEvent((e) => {
+        if (e.type === 'artifact.push') {
+          if (e.instance === instance.current) for (const p of ports.current) p.postMessage({ type: 'push', push: e.push })
+          return
+        }
         if (e.type !== 'artifact.store' || e.artifactId !== key.current.id) return
         for (const p of ports.current) p.postMessage({ type: 'event', topic: 'store' })
       }),
@@ -164,11 +188,11 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
         <ConsentDialog
           info={asking}
           title={artifact.title}
-          onDecide={async (allow, tools) => {
-            await invoke('hub.runtime.consent', asking.artifactId, asking.version, { allow, tools }).catch(() => null)
+          onDecide={async (allow, tools, ask) => {
+            await invoke('hub.runtime.consent', asking.artifactId, asking.version, { allow, tools, ask }).catch(() => null)
             setAsking(null)
             await loadInfo()
-            decide.current?.(allow && tools.length > 0)
+            decide.current?.(allow && (tools.length > 0 || ask))
             decide.current = null
           }}
         />
@@ -190,7 +214,7 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
   return { info, overlay, badge }
 }
 
-function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: string; onDecide: (allow: boolean, tools: string[]) => Promise<void> }) {
+function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: string; onDecide: (allow: boolean, tools: string[], ask: boolean) => Promise<void> }) {
   // Lesende Werkzeuge vorausgewählt, schreibende nur ausdrücklich
   const all = info.servers.flatMap((s) => s.tools.map((t) => toolKey(s.server, t)))
   const [picked, setPicked] = useState<Set<string>>(() => new Set(all))
@@ -205,10 +229,15 @@ function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: st
   const writeTo = new Set(info.servers.filter((s) => s.write.length).map((s) => s.connector ?? s.server))
   const crossing = [...writeTo].some((w) => [...readFrom].some((r) => r !== w))
   const [busy, setBusy] = useState(false)
+  const canAsk = !!info.ask?.harness
+  // Antworten kosten Kontingent: nur auf ausdrückliches Häkchen
+  const [ask, setAsk] = useState(false)
   const done = async (allow: boolean) => {
     setBusy(true)
-    await onDecide(allow, allow ? [...picked] : [])
+    await onDecide(allow, allow ? [...picked] : [], allow && canAsk && ask)
   }
+  const nothing = picked.size === 0 && !(canAsk && ask)
+  const harnessName = info.ask?.harness === 'claude-code' ? 'Claude Code' : (info.ask?.harness ?? '')
   return (
     <Modal
       title="Live-Daten erlauben?"
@@ -219,17 +248,31 @@ function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: st
           <Button disabled={busy} onClick={() => void done(false)}>
             Ablehnen
           </Button>
-          <Button variant="primary" disabled={busy || picked.size === 0} onClick={() => void done(true)} data-autofocus>
+          <Button variant="primary" disabled={busy || nothing} onClick={() => void done(true)} data-autofocus>
             Erlauben
           </Button>
         </div>
       }
     >
       <div className="flex flex-col gap-4 text-[13px]">
-        <p className="text-muted">
-          „{title}“ möchte über deine Connectors Daten lesen{writeTo.size ? ' und ändern' : ''}. Die Seite bekommt nur die Antworten, nie deine Zugangsdaten.
-          {writeTo.size ? ' Jede Änderung zeigt dir vorher, was geschickt wird.' : ' Sie kann nichts ändern.'}
-        </p>
+        {info.servers.length > 0 && (
+          <p className="text-muted">
+            „{title}“ möchte über deine Connectors Daten lesen{writeTo.size ? ' und ändern' : ''}. Die Seite bekommt nur die Antworten, nie deine Zugangsdaten.
+            {writeTo.size ? ' Jede Änderung zeigt dir vorher, was geschickt wird.' : ' Sie kann nichts ändern.'}
+          </p>
+        )}
+        {canAsk && (
+          <label className="flex items-start gap-2 rounded-lg border border-line2 p-3">
+            <Checkbox checked={ask} label="Antworten erzeugen erlauben" onChange={setAsk} />
+            <span className="flex min-w-0 flex-col">
+              <span className="text-ink">Kurze Antworten mit {harnessName} erzeugen</span>
+              <span className="text-[12px] text-muted">
+                Die Seite schickt Text an {harnessName} auf diesem Mac und bekommt die Antwort – ohne Werkzeuge, ohne Zugriff auf deine Dateien, ohne Gedächtnis. Es läuft über dein eigenes Konto und zählt zu deinem
+                Kontingent (höchstens 6 pro Minute, 60 am Tag).
+              </span>
+            </span>
+          </label>
+        )}
         {crossing && (
           <p className="rounded-lg bg-hover px-3 py-2 text-ink">
             Achtung: Die Seite liest aus {[...readFrom].join(', ')} und schreibt in {[...writeTo].join(', ')}. So können Daten von einem Dienst in einen anderen gelangen.
@@ -402,7 +445,7 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
                   {log.slice(0, 30).map((e, i) => (
                     <li key={i} className="flex justify-between gap-3">
                       <span className="truncate text-ink">
-                        {e.server === 'downloads' ? 'Datei' : e.server} · {e.tool}
+                        {e.server === 'downloads' ? `Datei · ${e.tool}` : e.server === 'ask' ? `Antwort · ${e.tool === 'claude-code' ? 'Claude Code' : e.tool}` : `${e.server} · ${e.tool}`}
                       </span>
                       <span className="flex-none text-muted">
                         {STATUS_LABELS[e.status] ?? e.status} · {agoShort(e.at)}

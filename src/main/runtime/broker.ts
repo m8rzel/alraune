@@ -5,14 +5,17 @@
 // aus der Datenbank.
 import { join } from 'node:path'
 import { connectorPolicy } from '@shared/connector-policy'
-import type { RuntimeConsent, RuntimeErrorCode, RuntimeInfo, RuntimeLogEntry, RuntimeManifest, RuntimeMcpServer, RuntimeReply, RuntimeRequest } from '@shared/api/runtime'
+import type { RuntimeConsent, RuntimeErrorCode, RuntimeInfo, RuntimeLogEntry, RuntimeManifest, RuntimeMcpServer, RuntimePush, RuntimeReply, RuntimeRequest } from '@shared/api/runtime'
+import { emitUi } from '../bus'
+import { askAvailability, cancelAsk, cancelAsksOf, cleanAskMessages, runAsk, ASK_LIMITS } from './ask'
+import { emitRoom, joinRoom, leaveAllRooms, leaveRoom, RoomError, setPresence, startRoomTicker } from './room'
 import { getCtx, getRepo } from '../context'
 import { commentAuthority } from '../sync/artifact-guard'
 import { connectorDisabledTools, connectorUpstream, listConnectors } from '../hub/connectors'
 import { effectivePermissions } from '../permissions/store'
 import { callRemoteTool, listRemoteTools, TimeoutError, type RemoteTool } from './client'
 import { manifestChecksum, readManifestFor } from './manifest'
-import { storeAdd, storeDelete, storeGet, storeQuery, storeSet, storeUserId, type StoreCtx } from './datastore'
+import { storeAdd, storeDelete, storeGet, storeLevel, storeQuery, storeSet, storeUserId, type StoreCtx } from './datastore'
 import { StoreError } from './store-model'
 import { appendLog, cacheKey, getConsent, readCache, revokeConsent, setConsent, writeCache } from './store'
 
@@ -209,6 +212,21 @@ export function cleanRequest(raw: unknown): RuntimeRequest | null {
   if (raw.op === 'store.set')
     return str(raw.path) && isPlainObject(raw.data) ? { op: 'store.set', path: raw.path, data: raw.data, merge: raw.merge === true } : null
   if (raw.op === 'store.add') return str(raw.collection) && isPlainObject(raw.data) ? { op: 'store.add', collection: raw.collection, data: raw.data } : null
+  // Raum und Antworten: instance setzt die Oberfläche (nie die Seite)
+  const inst = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(v)
+  if (raw.op === 'room.join' || raw.op === 'room.leave')
+    return inst(raw.instance) && str(raw.room, 64) ? { op: raw.op, instance: raw.instance, room: raw.room } : null
+  if (raw.op === 'room.emit') return inst(raw.instance) && str(raw.room, 64) && str(raw.event, 64) ? { op: 'room.emit', instance: raw.instance, room: raw.room, event: raw.event, data: raw.data } : null
+  if (raw.op === 'room.presence')
+    return inst(raw.instance) && str(raw.room, 64) && isPlainObject(raw.state) ? { op: 'room.presence', instance: raw.instance, room: raw.room, state: raw.state } : null
+  if (raw.op === 'ask') {
+    const messages = cleanAskMessages(raw.messages)
+    if (!inst(raw.instance) || !str(raw.askId, 64) || !messages) return null
+    if (raw.system !== undefined && !str(raw.system, ASK_LIMITS.inputChars)) return null
+    return { op: 'ask', instance: raw.instance, askId: raw.askId, messages, ...(typeof raw.system === 'string' ? { system: raw.system } : {}) }
+  }
+  if (raw.op === 'ask.cancel') return inst(raw.instance) && str(raw.askId, 64) ? { op: 'ask.cancel', instance: raw.instance, askId: raw.askId } : null
+  if (raw.op === 'ask.limits') return { op: 'ask.limits' }
   if (raw.op === 'download') {
     if (!str(raw.filename, 120) || !(typeof raw.data === 'string' || raw.data instanceof Uint8Array)) return null
     if (raw.mimeType !== undefined && !str(raw.mimeType, 100)) return null
@@ -255,12 +273,14 @@ export function runtimeInfo(artifactId: string, version: number): RuntimeInfo | 
     fromTeam: c.origin !== 'local',
     store: c.manifest.capabilities.store ? { rules: c.manifest.capabilities.store.rules ?? {} } : null,
     downloads: !!c.manifest.capabilities.downloads,
+    room: c.manifest.capabilities.room ? { topics: c.manifest.capabilities.room.topics ?? {} } : null,
+    ask: c.manifest.capabilities.ask ? askAvailability(c.projectId) : null,
     userId: storeUserId(c.projectId)
   }
 }
 
 /** Zustimmung zum Manifest der Version speichern; nur erklärte, lesende Werkzeuge lassen sich erlauben. */
-export function saveRuntimeConsent(artifactId: string, version: number, decision: { allow: boolean; tools: string[] }): RuntimeInfo | null {
+export function saveRuntimeConsent(artifactId: string, version: number, decision: { allow: boolean; tools: string[]; ask?: boolean }): RuntimeInfo | null {
   const c = versionCtx(artifactId, version)
   if (!c) return null
   const declared = new Set((c.manifest.capabilities.mcp?.servers ?? []).flatMap((s) => [...s.tools, ...(s.write ?? [])].map((t) => `${s.server}/${t}`)))
@@ -268,9 +288,11 @@ export function saveRuntimeConsent(artifactId: string, version: number, decision
   // Herkunft dazu: frühere Bestätigungen derselben Prüfsumme bleiben (z. B. eigene Fassung und die von Anna)
   const prev = getConsent(artifactId, c.checksum)
   const origins = [...new Set([...(prev?.origins ?? []), c.origin])]
+  const ask = !!decision.allow && decision.ask === true && !!c.manifest.capabilities.ask
   setConsent(artifactId, c.checksum, {
-    allow: !!decision.allow && tools.length > 0,
+    allow: !!decision.allow && (tools.length > 0 || ask),
     tools,
+    ...(ask ? { ask: true } : {}),
     at: new Date().toISOString(),
     origins,
     connectors: resolvedConnectors(c),
@@ -289,6 +311,8 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   const c = versionCtx(artifactId, version)
   if (!c) return err('no_manifest', 'Diese Seite hat keine erklärten Fähigkeiten')
   if (req.op.startsWith('store.') || req.op === 'download') return pageOp(c, req, deps)
+  if (req.op.startsWith('room.')) return roomOp(c, req as RoomRequest, deps)
+  if (req.op === 'ask' || req.op === 'ask.cancel' || req.op === 'ask.limits') return askOp(c, req as AskRequest, deps)
   const servers = c.manifest.capabilities.mcp?.servers ?? []
   const { consent } = consentFor(c)
 
@@ -439,6 +463,64 @@ async function pageOp(c: VersionCtx, req: RuntimeRequest, deps: RuntimeDeps): Pr
     if (e instanceof StoreError) return err(e.code, e.message)
     throw e
   }
+}
+
+type RoomRequest = Extract<RuntimeRequest, { op: `room.${string}` }>
+type AskRequest = Extract<RuntimeRequest, { op: 'ask' | 'ask.cancel' | 'ask.limits' }>
+
+const pushTo = (instance: string) => (push: RuntimePush) => emitUi({ type: 'artifact.push', instance, push })
+
+/** Raum: wer die Seite sieht, ist dabei (Anwesenheit); Ereignisse senden nur Bearbeitende (Themen laut Manifest) */
+function roomOp(c: VersionCtx, req: RoomRequest, deps: RuntimeDeps): RuntimeReply {
+  const cap = c.manifest.capabilities.room
+  if (!cap) return err('not_declared', 'Räume sind im Manifest nicht erklärt')
+  const a = { projectId: c.projectId, artifactId: c.artifactId, room: req.room }
+  try {
+    if (req.op === 'room.join') {
+      startRoomTicker()
+      joinRoom({ ...a, instance: req.instance, user: storeUserId(c.projectId), level: storeLevel(c.projectId, c.artifactId), topics: cap.topics ?? {}, push: pushTo(req.instance) })
+    } else if (req.op === 'room.leave') leaveRoom(a, req.instance)
+    else if (req.op === 'room.emit') emitRoom(a, req.instance, req.event, req.data, deps.now())
+    else setPresence(a, req.instance, req.state, deps.now())
+    return { ok: true, result: null }
+  } catch (e) {
+    if (e instanceof RoomError) return err(e.code, e.message)
+    throw e
+  }
+}
+
+/** Kurze Antwort: eigene Zustimmung (Häkchen „Antworten erzeugen“), Grenzen in ask.ts */
+async function askOp(c: VersionCtx, req: AskRequest, deps: RuntimeDeps): Promise<RuntimeReply> {
+  if (!c.manifest.capabilities.ask) return err('not_declared', 'Antworten sind im Manifest nicht erklärt')
+  if (req.op === 'ask.limits') {
+    const a = askAvailability(c.projectId)
+    return { ok: true, result: { available: !!a.harness, images: false, webSearch: false, maxInputChars: ASK_LIMITS.inputChars, maxOutputChars: ASK_LIMITS.outputChars } }
+  }
+  if (req.op === 'ask.cancel') {
+    cancelAsk(c.artifactId, `${req.instance}:${req.askId}`)
+    return { ok: true, result: null }
+  }
+  const avail = askAvailability(c.projectId)
+  if (!avail.harness) return err('not_granted', avail.reason ?? 'Nicht verfügbar')
+  const { consent } = consentFor(c)
+  if (!consent) return err('consent_required', 'Zustimmung fehlt')
+  if (!consent.allow || !consent.ask) return err('not_granted', 'Antworten für diese Seite wurden nicht erlaubt')
+  const started = deps.now()
+  const r = await runAsk(
+    { artifactId: c.artifactId, projectId: c.projectId, key: `${req.instance}:${req.askId}`, askId: req.askId, messages: req.messages, system: req.system, now: started },
+    pushTo(req.instance)
+  )
+  const text = r.ok ? r.text : (r.text ?? '')
+  appendLog(c.artifactId, { at: new Date(started).toISOString(), server: 'ask', tool: avail.harness, status: r.ok ? 'ok' : r.code === 'cancelled' ? 'cancelled' : r.code, ms: deps.now() - started, bytes: Buffer.byteLength(text) })
+  if (r.ok) return { ok: true, result: { text: r.text, truncated: r.truncated } }
+  return { ok: false, code: r.code, message: r.message, ...(r.text ? { text: r.text } : {}) } as RuntimeReply
+}
+
+/** Seiten-Instanz zu (Kanal weg, neue Seite geladen): Räume verlassen, laufende Antworten abbrechen */
+export function closeRuntimeInstance(instance: unknown): void {
+  if (typeof instance !== 'string') return
+  leaveAllRooms(instance)
+  cancelAsksOf(instance)
 }
 
 export function resetDownloadLimits(): void {

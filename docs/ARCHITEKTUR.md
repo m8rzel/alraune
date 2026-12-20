@@ -408,6 +408,34 @@ Beide brauchen keinen Zustimmungsdialog: Der Speicher enthält nur, was die Seit
   Serverseitig (Rechte an `store:`-Marken für Lesende/Kommentierende, `yjs-s` nur für Admins) und die Org-Richtlinie
   „Artefakt-Connectors“ liegen in einem eigenen, noch nicht ausgerollten Paket.
 
+## Live-Artefakte (Stufe 4): Raum, Antworten, Claude-Seiten
+
+- **Raum** (`runtime/room.ts`, Fähigkeit `room: { topics? }`): Anwesenheit und kurze Ereignisse zwischen offenen Seiten,
+  nichts gespeichert. Jede offene Seite ist eine Instanz (`ArtifactRuntime` vergibt sie je Kanal, `closeInstance` beim
+  Schließen); `runtime/ipc.ts` merkt sich die Instanzen je Fenster und räumt sie auch auf, wenn das Fenster zugeht,
+  neu lädt oder abstürzt. Räume sind `<artifact>/<name>` (Standard `''`). Auf einem Gerät reicht der Hub direkt weiter. Grenzen:
+  Ereignis 16 KB, presence 4 KB, 20/s (Eimer 40), 10 Räume je Seite, 200 Teilnehmer; Herzschlag 15 s, weg nach 45 s.
+  Stufen: `view` sendet nur presence, `interact` Ereignisse, Themen mit `admin` nur Besitzer/Admins – geprüft beim
+  Absender **und** beim Empfänger (`roomIncoming` mit der Rolle des Absenders aus der Mitgliederliste).
+- **Raum über Geräte** (`sync/room-relay.ts`): nur wenn der Server im Live-`hello` `features: ['room-relay']` meldet,
+  sonst bleibt alles lokal. Marke = `artifactTag(objekt, 'room:<artifact>/<raum>')`, Inhalt mit dem Inhalts-Schlüssel
+  des Objekts verschlossen (aad `alraune-room-v1\n<objekt>\n<marke>`). Der Server (`server/src/live-rooms.ts`) reicht an
+  die anderen Verbindungen im selben Raum weiter, stempelt `from: {account, conn}` und meldet `room.left`, wenn eine
+  Verbindung geht; betreten dürfen Mitglieder des Bereichs außer Gästen. Der Server verarbeitet je Verbindung der Reihe
+  nach, prüft Sendende nach 60 s und alle Zuhörer alle 30 s neu (wer länger als 3 Minuten ungeprüft ist, bekommt nichts).
+  Empfangen läuft in der App in einer eigenen, begrenzten Kette (500), getrennt vom Senden.
+- **Antworten** (`runtime/ask.ts`, Fähigkeit `ask`): kurze Läufe über `HarnessAdapter.sample` – bisher nur Claude Code
+  (`claude -p` mit `--tools ""`, `--strict-mcp-config`, `--setting-sources project`, `--no-session-persistence`,
+  `--max-turns 1`, eigene Systemanweisung, Wegwerf-Ordner). Zustimmung im Dialog (eigenes Häkchen), gesperrt, wenn die
+  Organisation die Harness nicht zulässt. Grenzen: 32 000 Zeichen rein und raus (`truncated`), eine je Seite zugleich,
+  6/min und 60/Tag je Seite, 200/Tag je Gerät (Verlauf in `runtime.askHistory`), 120 s; Abbruch über `signal` und beim
+  Schließen der Seite. Zwischenstände kommen als Push `ask.text`.
+- **Claude-kompatibel:** `window.claude.use('db'|'room'|'sample'|'user'|…)` (sofern die Seite `window.claude` nicht selbst
+  belegt). `db` ist der Speicher mit Momentaufnahmen (`exists`, `data()`), Claudes private Pfade `data/users/<id>/…`
+  liegen unter `users/<id>/data/…`. `artifact_declare` nimmt `claude_capabilities` und bildet sie ab
+  (`runtime/claude-import.ts`): db-Regeln (`{x}` → `*`, `self` → `owner`), room, sample → ask, mcp (Werkzeuge nach
+  lesend/schreibend des eigenen Connectors), downloads; was nicht passt, steht als Hinweis in der Antwort.
+
 ## Koordinator meldet sich von selbst (`src/main/coordinator/auto-reply.ts`)
 
 Ist ein Thread fertig (`review`/`done`), scheitert (`failed`) oder hat eine Frage (`needs_you` bzw. `decision_request` eines

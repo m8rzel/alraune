@@ -776,6 +776,21 @@ Das S3-Geheimnis und der Geräteschlüssel liegen im Tresor (`safeStorage`, Schl
 - Private Daten (`users/<ich>/…`) verlassen das Gerät nicht.
 
 
+## Live-Artefakte (Stufe 4): Raum
+
+- Raum-Nachrichten zwischen Geräten sind mit dem Inhalts-Schlüssel des Projekt-Objekts verschlossen
+  (`sealJson`, aad `alraune-room-v1\n<objekt>\n<marke>`, `kv` = Schlüsselversion). Der Server sieht Objekt-ID, eine
+  Marke (`artifactTag(objekt, 'room:<artifact>/<raum>')`, ohne Schlüssel nicht umkehrbar, aber für denselben Raum gleich)
+  sowie Größe, Zeitpunkt und Konto der Nachricht. Er speichert nichts.
+- Wer welches Ereignis senden darf (Lesende nur presence, Admin-Themen), prüft jede App beim Empfang gegen die Rolle des
+  Absenders in der Mitgliederliste; den Absender (Konto) setzt der Server. Ein Mitglied mit veränderter App kann also
+  Ereignisse senden, die andere Apps verwerfen – sie kommen bei ehrlichen Apps nicht an. Mitglieder lesen alle
+  Nachrichten ihres Raums; Gäste und Fremde kommen nicht hinein.
+- Nachrichten sind nicht signiert: Innerhalb eines Kontos kann jede Verbindung als jede Instanz dieses Kontos auftreten,
+  und ein unehrlicher Server kann das Absender-Konto frei setzen – also Ereignisse eines Admins vortäuschen (Admin-Themen
+  sind gegen den Server nicht geschützt). Lesen kann er die Inhalte nicht. Wer aus dem Bereich entfernt wird, hört
+  höchstens noch bis zur nächsten Prüfung (≤ 3 Minuten) mit; neue Schlüssel nach dem Entfernen schließen ihn ohnehin aus.
+
 ## Tests
 
 - `tests/store-format.test.ts`: Segmentformat und Manipulation (Signatur, Stelle, Kette, Zwilling, Rücksetzung, fremdes

@@ -122,6 +122,10 @@ export class SyncEngine {
   /** Bereiche, deren Mitgliederliste beim letzten Laden unvollständig war (Speicher: unbekannte Signierer warten nur dann) */
   private incompleteDirs = new Set<string>()
   private liveListeners: ((m: LiveShareMessage) => void)[] = []
+  /** Räume von Live-Seiten (sync/room-relay.ts): hello, room.* und room.reset (Kanal zu) */
+  private roomListeners: ((m: Record<string, unknown>) => void)[] = []
+  /** Fähigkeiten des Live-Kanals laut hello (ältere Server: keine) */
+  private liveFeatures: string[] = []
   private syncListeners: (() => Promise<void>)[] = []
   private error: string | null = null
   /** Konto zum Löschen vorgemerkt (Server 403 deletion_pending / Live 4403): seit wann – kein Live-Kanal, seltener Abgleich */
@@ -1107,6 +1111,53 @@ export class SyncEngine {
     this.liveListeners.push(fn)
   }
 
+  /** Raum-Nachrichten des Live-Kanals (und hello/room.reset für Neuverbinden bzw. Abbruch) */
+  onLiveRoom(fn: (m: Record<string, unknown>) => void): void {
+    this.roomListeners.push(fn)
+  }
+
+  /** Kann der Live-Kanal das gerade (offen und vom Server gemeldet)? */
+  liveHas(feature: string): boolean {
+    return !!this.socket && this.socket.readyState === 1 && this.liveFeatures.includes(feature)
+  }
+
+  /** Nachricht über den Live-Kanal; false = nicht verbunden */
+  liveSend(m: object): boolean {
+    const ws = this.socket
+    if (!ws || ws.readyState !== 1) return false
+    ws.send(JSON.stringify(m))
+    return true
+  }
+
+  /** Objekt und aktueller Inhalts-Schlüssel eines abgeglichenen Projekts (null: nicht abgeglichen) */
+  async roomContext(projectId: string): Promise<{ objectId: string; key: Uint8Array; version: number } | null> {
+    const row = this.objectRow(projectId)
+    if (!row?.active) return null
+    const { key, version } = await this.currentContentKey(row)
+    return { objectId: row.object_id, key, version }
+  }
+
+  /** Inhalts-Schlüssel einer bestimmten Version (Empfang) */
+  async roomKey(objectId: string, version: number): Promise<Uint8Array | null> {
+    const row = this.deps.repo.db.prepare('SELECT * FROM sync_objects WHERE object_id = ?').get(objectId) as ObjectRow | undefined
+    if (!row) return null
+    return (await this.contentKeys(row, version).catch(() => new Map<number, Uint8Array>())).get(version) ?? null
+  }
+
+  /** Stufe eines Kontos an einer Seite: Rolle im Bereich, gesenkt durch Einschränkungen am Artefakt (view/interact/admin) */
+  async roomLevelOf(objectId: string, account: string, designDoc: DocKey): Promise<'view' | 'interact' | 'admin'> {
+    const row = this.deps.repo.db.prepare('SELECT * FROM sync_objects WHERE object_id = ?').get(objectId) as ObjectRow | undefined
+    if (!row) return 'view'
+    const role = (await this.memberDir(row.space_id).catch(() => new Map<string, { role: string }>())).get(account)?.role
+    // privater Bereich: nur eigene Geräte
+    if (!role) return account === this.account()?.id ? 'admin' : 'view'
+    if (role === 'owner' || role === 'admin') return 'admin'
+    if (role !== 'editor') return 'view'
+    const tag = await this.tagFor(objectId, designDoc)
+    const restricted = (this.rights.get(objectId) ?? []).some((r) => r.tag === tag && (r.account === account || r.account === ARTIFACT_ALL))
+    return restricted ? 'view' : 'interact'
+  }
+
   /** Nach jedem erfolgreichen Abgleich (z. B. Schlüsselwechsel, Freigaben an wartende Mitglieder) */
   onSynced(fn: () => Promise<void>): void {
     this.syncListeners.push(fn)
@@ -2044,6 +2095,11 @@ export class SyncEngine {
       } catch {
         return
       }
+      const raw = m as unknown as Record<string, unknown>
+      if (m.type === 'hello' || (typeof raw.type === 'string' && raw.type.startsWith('room.'))) {
+        if (m.type === 'hello') this.liveFeatures = Array.isArray(raw.features) ? raw.features.filter((f): f is string => typeof f === 'string') : []
+        for (const fn of this.roomListeners) fn(raw)
+      }
       if (m.type === 'hello') {
         this.liveFails = 0
         // Wieder verbunden (Server neu gestartet, Netz zurück): was in der Zwischenzeit kam, gleich holen
@@ -2059,6 +2115,8 @@ export class SyncEngine {
     }
     ws.onclose = (ev) => {
       if (this.socket === ws) this.socket = null
+      this.liveFeatures = []
+      for (const fn of this.roomListeners) fn({ type: 'room.reset' })
       // Konto zum Löschen vorgemerkt: nicht neu verbinden; ein Abgleich holt die Meldung mit Datum vom Server
       if (ev?.code === LIVE_CLOSE_DELETION_PENDING) {
         if (this.deletionPendingAt === null) {
