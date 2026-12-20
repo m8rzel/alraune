@@ -48,5 +48,21 @@ mac:
     NSMicrophoneUsageDescription: Alraune nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.
     NSSpeechRecognitionUsageDescription: Alraune wandelt dein Diktat mit der Spracherkennung von macOS in Text um.
   notarize: false
+# Installationsfenster der DMG: Hintergrund im Stil der Website (Quelle build/dmg/background.html), Retina-TIFF.
+dmg:
+  title: Alraune ${version}
+  background: build/dmg/background.tiff
+  iconSize: 112
+  window:
+    width: 660
+    # 420 Inhalt + Titelleiste des Finder-Fensters
+    height: 448
+  contents:
+    - x: 165
+      y: 215
+    - x: 495
+      y: 215
+      type: link
+      path: /Applications
 # Auto-Update: Ziel vorbereitet, solange kein Feed existiert, wird nichts veröffentlicht.
 publish: null

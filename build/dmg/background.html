@@ -1,0 +1,25 @@
+<!-- Quelle des DMG-Hintergrunds (build/dmg/background.tiff). Bilder aus alraune-website/public/l (sky, front, o1, o3 als PNG), Schriften aus @fontsource. Neu erzeugen: Chrome headless mit 660x420 in 1x und 2x rendern, dann tiffutil -cathidpicheck background.png background@2x.png -out background.tiff -->
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:SG;src:url(sg.woff2)}@font-face{font-family:SM;src:url(sm.woff2)}
+html,body{margin:0;width:660px;height:420px;overflow:hidden}
+.c{position:relative;width:660px;height:420px;background:url(sky.png) center top/cover;overflow:hidden}
+.front{position:absolute;left:-40px;right:-40px;bottom:-14px;height:420px;background:url(front.png) center bottom/cover;opacity:.95}
+.glow{position:absolute;left:50%;top:205px;width:520px;height:200px;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(255,255,255,.75),rgba(255,255,255,0));}
+.torus{position:absolute;right:26px;top:22px;width:92px;filter:drop-shadow(0 16px 22px rgba(62,99,255,.28));transform:rotate(-12deg)}
+.chrome{position:absolute;left:34px;top:268px;width:40px;filter:drop-shadow(0 8px 10px rgba(18,19,38,.18))}
+.top{position:absolute;left:0;right:0;top:38px;text-align:center;color:#15172e}
+.top h1{margin:0;font:500 30px/1 SG;letter-spacing:-.045em}
+.top p{margin:10px 0 0;font:11px SM;color:#5d6290;letter-spacing:.02em}
+svg.arr{position:absolute;left:255px;top:186px}
+.foot{position:absolute;left:0;right:0;bottom:16px;text-align:center;font:10px SM;color:#6b6d80;letter-spacing:.04em}
+</style></head><body><div class="c">
+<div class="front"></div><div class="glow"></div>
+<img class="torus" src="o3.png"><img class="chrome" src="o1.png">
+<div class="top"><h1>Alraune</h1><p>Zieh die App in deinen Programme-Ordner</p></div>
+<svg class="arr" width="150" height="50" viewBox="0 0 150 50" fill="none">
+ <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#7B93FF" stop-opacity=".25"/><stop offset="1" stop-color="#3E63FF"/></linearGradient></defs>
+ <path d="M8 30 C 50 6, 100 6, 138 26" stroke="url(#g)" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="1 7"/>
+ <path d="M127 17 L139 27 L124 31" stroke="#3E63FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+<div class="foot">alraune.work</div>
+</div></body></html>
