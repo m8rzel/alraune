@@ -25,21 +25,24 @@ import { ArtifactCard } from './ArtifactCard'
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 
-function ThreadLabel({ title, done, onOpen }: { title: string; done?: boolean; onOpen?: () => void }) {
+function ThreadLabel({ title, done, onOpen, className = '', arc = true }: { title: string; done?: boolean; onOpen?: () => void; className?: string; arc?: boolean }) {
   return (
     <button
       type="button"
       disabled={!onOpen}
       onClick={onOpen}
       title={onOpen ? 'Thread öffnen' : undefined}
-      className="flex w-fit items-center gap-1.5 rounded text-xs text-faint enabled:hover:text-ink"
+      className={`flex w-fit items-start gap-1.5 rounded text-xs text-faint enabled:hover:text-ink ${className}`}
     >
-      <svg width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="#C9C7C1" strokeWidth="1.4" aria-hidden>
-        <path d="M1 10V6a5 5 0 0 1 5-5h8" />
-      </svg>
+      {/* Bogen von der Textkante der Nachricht darunter hoch zum Titel: zeigt, dass die Nachricht zu diesem Thread gehört */}
+      {arc && (
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#C9C7C1" strokeWidth="1.4" className="mt-[7px] flex-none" aria-hidden>
+          <path d="M1 14V6a5 5 0 0 1 5-5h8" />
+        </svg>
+      )}
       {title}
       {done && (
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8985" strokeWidth="2" aria-hidden>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8985" strokeWidth="2" className="mt-0.5 flex-none" aria-hidden>
           <circle cx="12" cy="12" r="9" />
           <path d="M8 12l3 3 5-6" />
         </svg>
@@ -151,9 +154,10 @@ export function ChatMessage({
   if (m.content === '' && m.kind === 'text' && streaming) body = <span className="caret text-[15px] text-faint" />
   const inner = (
     <div className="flex flex-col gap-2.5 animate-fade-in">
-      {threadTitle && <ThreadLabel title={threadTitle} done={thread?.status === 'done' || thread?.status === 'review'} onOpen={thread ? () => store.openThread(project.id, thread.id, thread.title) : undefined} />}
-      {body}
+      {threadTitle && <ThreadLabel className="-mb-1.5" title={threadTitle} done={thread?.status === 'done' || thread?.status === 'review'} onOpen={thread ? () => store.openThread(project.id, thread.id, thread.title) : undefined} />}
+      {/* Wie bei Claude: der Verweis steht als Kopfzeile über der Nachricht, der Bogen führt in den Text darunter */}
       {m.role === 'coordinator' && Array.isArray(m.meta.threadIds) && <AutoThreadLinks m={m} />}
+      {body}
     </div>
   )
   if (m.kind === 'text' && !streaming && m.content)
@@ -220,11 +224,12 @@ function AutoThreadLinks({ m }: { m: Message }) {
   const titles = Array.isArray(m.meta.threadTitles) ? (m.meta.threadTitles as unknown[]) : []
   if (!ids.length) return null
   return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1">
+    <div className="-mb-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
       {ids.map((id, i) => {
         const t = threads.find((x) => x.id === id)
         const title = displayTitle(t?.title ?? (typeof titles[i] === 'string' ? (titles[i] as string) : 'Thread'))
-        return <ThreadLabel key={id} title={title} done={t?.status === 'done' || t?.status === 'review'} onOpen={t ? () => store.openThread(project.id, t.id, t.title) : undefined} />
+        // Nur der erste Verweis trägt den Bogen, sonst zeigen weitere Bögen mitten in den Text
+        return <ThreadLabel key={id} arc={i === 0} title={title} done={t?.status === 'done' || t?.status === 'review'} onOpen={t ? () => store.openThread(project.id, t.id, t.title) : undefined} />
       })}
     </div>
   )
