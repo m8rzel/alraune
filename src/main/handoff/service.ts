@@ -28,6 +28,12 @@ let server: PeerServer | null = null
 let remote: RemoteBridge | null = null
 let devicesHint: string | null = null
 let timer: NodeJS.Timeout | null = null
+let peerTimer: NodeJS.Timeout | null = null
+let ensuring = false
+/** Zuletzt gemeldeter Grund, warum der Peer-Server nicht startet (nur bei Änderung erneut ins Log). */
+let lastPeerWarning: string | null = null
+/** So oft wird geprüft, ob der Peer-Server zur aktuellen Tailscale-Adresse passt. */
+const PEER_RECHECK_MS = 20_000
 
 /** role: 'receive' = dieses Gerät empfängt (auch nach eigener Rückhol-Anfrage) – die Oberfläche meldet Ende/Fehler global. */
 function setStatus(s: HandoffStatus, role: 'send' | 'receive' = 'send'): void {
@@ -197,12 +203,27 @@ function remoteStatus(): RemoteStatus {
   }
 }
 
-/** Beim App-Start: Peer-Server auf der eigenen Tailscale-IPv4 und Geräteliste alle 60 s. */
-export async function startHandoffServices(): Promise<void> {
+/**
+ * Peer-Server auf der eigenen Tailscale-IPv4 starten, sobald Tailscale verbunden ist. Läuft beim Start und danach
+ * regelmäßig: Startet die App vor Tailscale (Anmeldung, Mac aufgeweckt) oder wechselt die IP, kommt der Server nach.
+ */
+async function ensurePeerServer(): Promise<void> {
+  if (ensuring) return
+  ensuring = true
   const { repo, dataDir, deviceName } = getCtx()
   try {
     const st = await readStatus()
-    if (st.backendState === 'Running' && st.self?.ipv4 && st.selfLogin) {
+    const ip = st.backendState === 'Running' && st.selfLogin ? st.self?.ipv4 : undefined
+    if (server && server.host === ip) return
+    if (server) {
+      console.log(`[handoff] Tailscale-Adresse geändert (${server.host} → ${ip ?? 'keine'}), Peer-Server neu`)
+      await server.close().catch(() => undefined)
+      server = null
+      remote?.close()
+      remote = null
+      void refreshDeviceList().catch(() => undefined)
+    }
+    if (ip && st.selfLogin) {
       remote = createRemoteBridge({
         handler: localHandler,
         subscribe: addUiSink,
@@ -214,7 +235,7 @@ export async function startHandoffServices(): Promise<void> {
       })
       server = await startPeerServer({
         remote,
-        host: st.self.ipv4,
+        host: ip,
         port: peerPort(),
         repo,
         dataDir,
@@ -258,23 +279,46 @@ export async function startHandoffServices(): Promise<void> {
         }
       })
       console.log(`[handoff] Peer-Server auf ${server.host}:${server.port}`)
+      // Hinweis und „läuft hier“ in der Geräteliste sofort auffrischen, nicht erst beim nächsten Minutenlauf
+      void refreshDeviceList().catch(() => undefined)
     } else {
       devicesHint = 'Tailscale ist nicht verbunden – Gerätewechsel nicht verfügbar.'
     }
   } catch (err) {
-    devicesHint = `Gerätewechsel nicht verfügbar: ${(err as Error).message}`
-    console.warn('[handoff]', devicesHint)
+    const hint = `Gerätewechsel nicht verfügbar: ${(err as Error).message}`
+    // Beim regelmäßigen Nachprüfen nur melden, wenn sich der Grund ändert
+    if (hint !== lastPeerWarning) console.warn('[handoff]', hint)
+    lastPeerWarning = hint
+    devicesHint = hint
+    // Start gescheitert (z. B. Adresse noch nicht gebunden): die Bridge nicht am UI-Bus hängen lassen
+    if (!server) {
+      remote?.close()
+      remote = null
+    }
+  } finally {
+    ensuring = false
   }
+}
+
+/** Beim App-Start: Peer-Server (wird alle 20 s nachgezogen) und Geräteliste alle 60 s. */
+export async function startHandoffServices(): Promise<void> {
+  await ensurePeerServer()
   await refreshDeviceList().catch(() => undefined)
   if (!timer) {
     timer = setInterval(() => void refreshDeviceList().catch(() => undefined), 60_000)
     timer.unref?.()
+  }
+  if (!peerTimer) {
+    peerTimer = setInterval(() => void ensurePeerServer(), PEER_RECHECK_MS)
+    peerTimer.unref?.()
   }
 }
 
 export async function stopHandoffServices(): Promise<void> {
   if (timer) clearInterval(timer)
   timer = null
+  if (peerTimer) clearInterval(peerTimer)
+  peerTimer = null
   await server?.close()
   server = null
   remote?.close()

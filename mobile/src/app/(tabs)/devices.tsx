@@ -9,6 +9,7 @@ import { BottomSheet, SheetList } from '@/components/Sheet'
 import { Button, Card, Display, Dot, IconTile, Tag, Txt } from '@/components/ui'
 import { errorText } from '@/api/transport'
 import { harnessMeta, needsYou, relTime, statusDot } from '@/lib/format'
+import { deviceMatches } from '@/state/aggregate'
 import { useMacsData } from '@/state/data'
 import { useRemote, type MacConn } from '@/state/remote'
 import { useTheme } from '@/theme'
@@ -16,11 +17,7 @@ import { useTheme } from '@/theme'
 const deviceIcon = (name: string, os?: string | null) => (os === 'linux' ? Server : /book|air/i.test(name) ? Laptop : Monitor)
 
 /** Ist dieses Tailnet-Gerät einer der eingetragenen Macs? */
-const isKnown = (d: Device, conns: MacConn[]) =>
-  conns.some((c) => {
-    const a = c.mac.address.toLowerCase().replace(/:\d+$/, '')
-    return (d.tailscaleIp && a === d.tailscaleIp) || a.startsWith(`${d.hostname.toLowerCase()}.`) || a === d.hostname.toLowerCase() || c.mac.name === d.name
-  })
+const isKnown = (d: Device, conns: MacConn[]) => conns.some((c) => deviceMatches(d, c.mac))
 
 export default function Devices() {
   const { c } = useTheme()

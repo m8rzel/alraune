@@ -2,7 +2,8 @@
 // Long-Poll-Schleife (nur im Vordergrund). Events gehen an Abonnenten, die daraufhin ihre Daten neu laden.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AppState } from 'react-native'
-import type { Hello, RemoteEvent } from '@/api/contract'
+import type { Device, Hello, RemoteEvent } from '@/api/contract'
+import { deviceMatches } from './aggregate'
 import { DEMO_MACS, DemoTransport } from '@/api/demo'
 import { transportForAddress } from '@/api/select'
 import { ABORTED, errorText, type Transport, type TransportKind } from '@/api/transport'
@@ -47,6 +48,18 @@ interface RemoteCtx {
 }
 
 const KEY = 'alraune.macs'
+/** Adressen, die der Nutzer entfernt hat: werden nicht wieder automatisch eingetragen. */
+const DISMISSED_KEY = 'alraune.macs.dismissed'
+/** Einmalig gesetzt, sobald die Macs aus der Build-Einstellung übernommen wurden. */
+const SEEDED_KEY = 'alraune.macs.seeded'
+/**
+ * Macs, mit denen die App beim ersten Start schon verbunden ist (Tailscale-Adressen, kommagetrennt). Kommt beim Bauen
+ * aus EXPO_PUBLIC_DEFAULT_MACS, z. B. in mobile/.env.local – so startet die eigene App direkt mit echten Daten.
+ */
+const DEFAULT_MACS = (process.env.EXPO_PUBLIC_DEFAULT_MACS ?? '')
+  .split(',')
+  .map((a) => a.trim())
+  .filter(Boolean)
 const Ctx = createContext<RemoteCtx | null>(null)
 
 const macIdFor = (address: string) => `mac-${address.trim().toLowerCase().replace(/[^a-z0-9.-]+/g, '-')}`
@@ -69,12 +82,35 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   const listeners = useRef(new Set<Listener>())
   const [active, setActive] = useState(AppState.currentState === 'active')
 
+  const [dismissed, setDismissed] = useState<string[]>([])
+  const seedPending = useRef(false)
   useEffect(() => {
-    void readList<SavedMac>(KEY).then((list) => {
+    void (async () => {
+      let list = await readList<SavedMac>(KEY)
+      const gone = await readList<string>(DISMISSED_KEY)
+      setDismissed(gone)
+      // Nur beim allerersten Start: die beim Bauen hinterlegten Macs eintragen (später entfernte bleiben weg)
+      const seeded = (await readList<string>(SEEDED_KEY)).length > 0
+      // Ohne hinterlegte Macs (z. B. Entwicklungsserver ohne .env.local) nichts markieren: ein späterer Build seedet noch
+      if (!seeded && DEFAULT_MACS.length > 0) {
+        void writeJson(SEEDED_KEY, ['1'])
+        const seed = DEFAULT_MACS.filter((a) => !gone.includes(a))
+        if (list.length === 0 && seed.length > 0) {
+          list = seed.map((a) => ({ id: macIdFor(a), address: a, name: a }))
+          void writeJson(KEY, list)
+          seedPending.current = true
+        }
+      }
       setSavedMacs(list)
       setLoaded(true)
-    })
+    })()
   }, [])
+  // Mit echten Macs aus der Build-Einstellung startet die App nicht im Demo-Modus
+  useEffect(() => {
+    if (!loaded || !settingsLoaded || !seedPending.current) return
+    seedPending.current = false
+    update({ demoMode: false })
+  }, [loaded, settingsLoaded, update])
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => setActive(s === 'active'))
@@ -123,6 +159,27 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  // Weitere eigene Macs mit laufendem Alraune aus der Geräteliste eines verbundenen Macs übernehmen
+  const dismissedRef = useRef(dismissed)
+  useEffect(() => {
+    dismissedRef.current = dismissed
+  })
+  const addDiscovered = useCallback((devices: Device[]) => {
+    const found = devices.filter(
+      (d) => !d.isSelf && d.online && d.leitstandRunning && d.tailscaleIp && !dismissedRef.current.some((address) => deviceMatches(d, { address, name: '' }))
+    )
+    if (found.length === 0) return
+    setSavedMacs((prev) => {
+      const fresh = found
+        .filter((d) => !prev.some((m) => deviceMatches(d, m)))
+        .map((d) => ({ id: macIdFor(d.tailscaleIp as string), address: d.tailscaleIp as string, name: d.name }))
+      if (fresh.length === 0) return prev
+      const next = [...prev, ...fresh]
+      void writeJson(KEY, next)
+      return next
+    })
+  }, [])
+
   // Je Mac eine Long-Poll-Schleife, nur solange die App im Vordergrund ist
   useEffect(() => {
     if (!active || !settingsLoaded || !loaded) return
@@ -154,6 +211,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
             // Beim ersten Kontakt den Anzeigenamen vom Mac übernehmen (er kann sich seit dem Eintragen geändert haben)
             if (!primed && !demo)
               void transport.call('remote.status').then((st) => !ctrl.signal.aborted && renameMac(mac.id, st.deviceName), () => {})
+            if (!primed && !demo) void transport.call('devices.list').then((d) => !ctrl.signal.aborted && addDiscovered(d), () => {})
             if (!primed || res.reset || wasOffline) {
               // Nach Wiederverbindung oder Neustart des Macs: alles neu laden
               if (primed || wasOffline) emit(mac.id, { type: 'reset' })
@@ -178,7 +236,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     // Zurück im Vordergrund: Daten können veraltet sein
     for (const { mac } of list) emit(mac.id, { type: 'reset' })
     return () => ctrl.abort()
-  }, [loopKey, active, settingsLoaded, loaded, emit, demo, renameMac])
+  }, [loopKey, active, settingsLoaded, loaded, emit, demo, renameMac, addDiscovered])
 
   const conns = useMemo<MacConn[]>(
     () =>
@@ -201,6 +259,12 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       if (!a) throw new Error('Bitte eine Adresse eingeben.')
       const hello: Hello = await transportForAddress(a).hello()
       const mac: SavedMac = { id: macIdFor(a), address: a, name: hello.deviceName || a }
+      setDismissed((prev) => {
+        if (!prev.includes(a)) return prev
+        const next = prev.filter((x) => x !== a)
+        void writeJson(DISMISSED_KEY, next)
+        return next
+      })
       setSavedMacs((prev) => {
         const next = [...prev.filter((m) => m.id !== mac.id), mac]
         void writeJson(KEY, next)
@@ -213,13 +277,25 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
     [update]
   )
 
-  const removeMac = useCallback((id: string) => {
-    setSavedMacs((prev) => {
-      const next = prev.filter((m) => m.id !== id)
-      void writeJson(KEY, next)
-      return next
-    })
-  }, [])
+  const removeMac = useCallback(
+    (id: string) => {
+      const gone = savedMacs.find((m) => m.id === id)
+      if (!gone) return
+      // Entfernte Macs nicht beim nächsten Verbinden wieder automatisch eintragen
+      setDismissed((d) => {
+        if (d.includes(gone.address)) return d
+        const next = [...d, gone.address]
+        void writeJson(DISMISSED_KEY, next)
+        return next
+      })
+      setSavedMacs((prev) => {
+        const next = prev.filter((m) => m.id !== id)
+        void writeJson(KEY, next)
+        return next
+      })
+    },
+    [savedMacs]
+  )
 
   const subscribe = useCallback((fn: Listener) => {
     listeners.current.add(fn)

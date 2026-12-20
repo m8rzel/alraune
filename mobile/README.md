@@ -44,6 +44,9 @@ Seitenleiste → Einstellungen → **Mac hinzufügen** (oder Geräte → „Mac 
   `47821` ergänzt.
 - Die App ruft `/leitstand/hello` auf und speichert den Mac mit seinem Gerätenamen im Schlüsselbund (SecureStore).
 - Danach fragt sie über `devices.list` dieses Macs weitere Geräte ab und schlägt die vor, auf denen Alraune läuft.
+  Beim Verbinden trägt sie solche Macs auch selbst ein; einen entfernten Mac trägt sie nicht wieder ein.
+- Eigene App mit echten Daten: In `mobile/.env.local` (nicht eingecheckt) `EXPO_PUBLIC_DEFAULT_MACS=100.x.y.z` setzen
+  (mehrere kommagetrennt). Ein Build mit dieser Einstellung startet beim ersten Öffnen mit diesen Macs und ohne Demo.
 - Die Startseite fasst die Threads aller eingetragenen Macs zusammen und zeigt je Thread den Gerätenamen.
 - Entfernen: in den Einstellungen auf den Mac tippen.
 

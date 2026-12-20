@@ -1,5 +1,5 @@
 // Daten über alle verbundenen Macs zusammenführen.
-import { INBOX_PROJECT_ID, type Project } from '@/api/contract'
+import { INBOX_PROJECT_ID, type Device, type Project } from '@/api/contract'
 import type { MacResult } from './data'
 
 export interface ProjectRef {
@@ -38,4 +38,11 @@ export function sameDeviceName(a: string, b: string): boolean {
 export function macIdByName(results: { conn: { mac: { id: string; name: string } } }[], name: string | null): string | undefined {
   if (!name) return undefined
   return results.find((r) => sameDeviceName(r.conn.mac.name, name))?.conn.mac.id
+}
+
+/** Ist dieses Tailnet-Gerät der eingetragene Mac (Adresse als IP, mit Port oder MagicDNS-Name, oder gleicher Name)? */
+export function deviceMatches(d: Device, mac: { address: string; name: string }): boolean {
+  const a = mac.address.toLowerCase().replace(/:\d+$/, '')
+  const host = d.hostname.toLowerCase()
+  return (!!d.tailscaleIp && a === d.tailscaleIp) || a === host || a.startsWith(`${host}.`) || (!!mac.name && mac.name === d.name)
 }
