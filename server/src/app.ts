@@ -14,6 +14,7 @@ import {
   LIVE_CLOSE_DELETION_PENDING,
   PROTOCOL_VERSION,
   SERVER_FEATURE_STORE_ADMIN,
+  SERVER_FEATURE_ROOM_RELAY,
   appOutdatedMessage,
   compareVersions,
   identityId,
@@ -72,6 +73,7 @@ import {
   type RouteContext,
 } from './http'
 import { LiveHub } from './live'
+import { ROOM_LIMITS, RoomHub, TAG_RE, type RoomConn } from './live-rooms'
 import { logOptions } from './log'
 import type { Mailer } from './mailer'
 import { registerOidcRoutes } from './oidc'
@@ -377,7 +379,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---------- Info ----------
   const authMethods: ServerInfo['auth'] = config.oidc ? ['email', 'oidc'] : ['email']
   app.get('/v1/info', async () =>
-    ({ name: config.name, protocol: PROTOCOL_VERSION, protocolMin, minApp: config.minAppVersion, hosted: config.hosted, auth: authMethods, features: [SERVER_FEATURE_STORE_ADMIN] }) satisfies ServerInfo,
+    ({ name: config.name, protocol: PROTOCOL_VERSION, protocolMin, minApp: config.minAppVersion, hosted: config.hosted, auth: authMethods, features: [SERVER_FEATURE_STORE_ADMIN, SERVER_FEATURE_ROOM_RELAY] }) satisfies ServerInfo,
   )
 
   // ---------- Anmeldung ----------
@@ -794,7 +796,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   })
 
   // ---------- Live ----------
-  await app.register(websocket, { options: { maxPayload: 4096 } })
+  // Raum-Nachrichten (verschlossen, höchstens ROOM_BODY_MAX) brauchen mehr als die Anmeldung
+  await app.register(websocket, { options: { maxPayload: 32 * 1024 } })
+  const roomHub = new RoomHub()
+  /** Darf das Konto den Raum dieses Objekts betreten? Mitglied im Bereich, kein Gast, Objekt nicht gelöscht */
+  const mayRoom = async (object: string, accountId: string): Promise<boolean> => {
+    const o = await store.getObject(object)
+    if (!o || o.deleted) return false
+    const m = await store.getMembership(o.space_id, accountId)
+    if (!m) return false
+    return (await withEffectiveRole(m, accountId)).role !== 'guest'
+  }
   /** noch nicht angemeldete Verbindungen je IP */
   const pendingLive = new Map<string, number>()
   const LIVE_FAIL_MAX = 30
@@ -821,12 +833,53 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     let detach: (() => void) | null = null
     let authing = false
+    let room: RoomConn | null = null
+    /** Nachrichten nach der Anmeldung: nur Räume; alles andere und Fehler still verwerfen */
+    const onRoom = async (raw: Buffer): Promise<void> => {
+      if (!room) return
+      let m: { type?: unknown; object?: unknown; tag?: unknown; kv?: unknown; body?: unknown }
+      try {
+        m = JSON.parse(raw.toString('utf8')) as typeof m
+      } catch {
+        return
+      }
+      if (typeof m.object !== 'string' || !ID.test(m.object) || typeof m.tag !== 'string' || !TAG_RE.test(m.tag)) return
+      const c = room
+      if (m.type === 'room.join') {
+        // join verweigert geschlossene Verbindungen (Socket während der Prüfung zu)
+        if (await mayRoom(m.object, c.accountId)) roomHub.join(c, m.object, m.tag)
+        return
+      }
+      if (m.type === 'room.leave') return roomHub.leave(c, m.object, m.tag)
+      if (m.type !== 'room.send' || typeof m.body !== 'string' || !Number.isSafeInteger(m.kv)) return
+      const recheck = roomHub.needsRecheck(c, m.object, m.tag)
+      if (recheck === null) return
+      if (recheck) {
+        // Mitgliedschaft entzogen: Raum verlassen statt weiterreichen
+        if (!(await mayRoom(m.object, c.accountId))) return roomHub.leave(c, m.object, m.tag)
+        roomHub.refresh(c, m.object, m.tag) // nie neu betreten: die regelmäßige Prüfung kann inzwischen entfernt haben
+      }
+      roomHub.send(c, m.object, m.tag, m.kv as number, m.body)
+    }
     const timer = setTimeout(() => {
       release()
       socket.close(4401, 'Keine Anmeldung')
     }, config.liveAuthTimeoutMs)
+    // der Reihe nach: ein hello direkt nach room.join darf nicht vor dem Betreten ankommen
+    let chain: Promise<void> = Promise.resolve()
+    let queued = 0
     socket.on('message', async (raw: Buffer) => {
-      if (detach || authing) return // nach (oder während) der Anmeldung erwartet der Server nichts mehr
+      if (detach) {
+        if (queued >= ROOM_LIMITS.queue) return
+        queued++
+        chain = chain.then(() => onRoom(raw)).catch(() => undefined).finally(() => void queued--)
+        return
+      }
+      if (authing) return // während der Anmeldung erwartet der Server nichts
+      if (raw.length > 4096) {
+        limiter.hit(`live-fail:${addr}`, LIVE_FAIL_MAX, LIVE_FAIL_WINDOW_MS)
+        return socket.close(4401, 'Anmeldung ungültig')
+      }
       authing = true
       try {
         const msg = JSON.parse(raw.toString('utf8')) as { type?: string; token?: string }
@@ -836,7 +889,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         release()
         if (socket.readyState !== 1) return
         detach = hub.add(socket, c.accountId, c.deviceId, c.tokenHash)
-        socket.send(JSON.stringify({ type: 'hello', account: c.accountId } satisfies LiveMessage))
+        room = roomHub.conn(socket, c.accountId)
+        socket.send(JSON.stringify({ type: 'hello', account: c.accountId, features: [SERVER_FEATURE_ROOM_RELAY] } satisfies LiveMessage))
       } catch (e) {
         clearTimeout(timer)
         release()
@@ -852,6 +906,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     socket.on('close', () => {
       clearTimeout(timer)
       release()
+      if (room) roomHub.drop(room)
+      room = null
       detach?.()
     })
   })
@@ -864,9 +920,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     blobRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Aufräumen der Uploads fehlgeschlagen'))
     accountRoutes.sweep().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Endgültiges Löschen vorgemerkter Konten fehlgeschlagen'))
   }, 60_000)
+  // Räume: Zuhörer regelmäßig neu prüfen – wer aus dem Bereich entfernt wurde, hört nicht weiter mit
+  const roomSweep = setInterval(() => void recheckRooms().catch((e: Error) => app.log.error({ err: { message: e.message } }, 'Prüfung der Räume fehlgeschlagen')), 30_000)
+  roomSweep.unref()
+  // nie zwei Läufe zugleich; ein Fehler bricht den Lauf ab – sicher, ungeprüfte Zuhörer werden nach deafMs taub
+  let rechecking = false
+  async function recheckRooms(): Promise<void> {
+    if (rechecking) return
+    rechecking = true
+    try {
+      const seen = new Map<string, boolean>()
+      for (const { conn, object, tag } of roomHub.stale()) {
+        const k = `${object}/${conn.accountId}`
+        let ok = seen.get(k)
+        if (ok === undefined) seen.set(k, (ok = await mayRoom(object, conn.accountId)))
+        if (ok) roomHub.refresh(conn, object, tag)
+        else roomHub.leave(conn, object, tag)
+      }
+    } finally {
+      rechecking = false
+    }
+  }
   sweep.unref()
   app.addHook('preClose', async () => hub.closeAll())
-  app.addHook('onClose', async () => clearInterval(sweep))
+  app.addHook('onClose', async () => {
+    clearInterval(sweep)
+    clearInterval(roomSweep)
+  })
 
   return app
 }

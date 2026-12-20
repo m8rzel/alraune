@@ -123,7 +123,25 @@ export interface LogCompact { entry: { id: string; body: string }; remove: strin
 export interface FeedPage { entries: LogEntryWire[]; objects: ObjectWire[]; last: number; more: boolean; total?: number }
 
 /** WebSocket /v1/live (Token im ersten Frame {type:'auth', token}): Server meldet {type:'feed', last} */
-export type LiveMessage = { type: 'feed'; last: number } | { type: 'hello'; account: string }
+/** hello.features: Fähigkeiten des Live-Kanals (z. B. SERVER_FEATURE_ROOM_RELAY); ältere Server: keine */
+export type LiveMessage = { type: 'feed'; last: number } | { type: 'hello'; account: string; features?: string[] }
+
+/**
+ * Räume von Live-Seiten über den Live-Kanal (nach der Anmeldung; nur wenn hello.features SERVER_FEATURE_ROOM_RELAY nennt).
+ * Der Server speichert nichts und sieht nur Objekt und Marke (artifactTag(objekt, 'room:<artifact>/<raum>')); body ist mit
+ * dem Inhalts-Schlüssel des Objekts verschlossen. Weitergereicht wird an alle anderen Verbindungen im selben Raum; den
+ * Absender (Konto, Verbindung) setzt der Server.
+ *  Client → Server: room.join / room.leave {object, tag}; room.send {object, tag, kv, body}
+ *  Server → Client: room.msg {object, tag, kv, body, from: {account, conn}}; room.left {conn} (Verbindung zu)
+ */
+export const SERVER_FEATURE_ROOM_RELAY = 'room-relay'
+export const ROOM_BODY_MAX = 24 * 1024
+export type RoomClientMessage =
+  | { type: 'room.join' | 'room.leave'; object: string; tag: string }
+  | { type: 'room.send'; object: string; tag: string; kv: number; body: string }
+export type RoomServerMessage =
+  | { type: 'room.msg'; object: string; tag: string; kv: number; body: string; from: { account: string; conn: string } }
+  | { type: 'room.left'; conn: string }
 /** Schließcode des Live-Kanals: Konto zum Löschen vorgemerkt – nicht neu verbinden, bis ein Abgleich wieder klappt */
 export const LIVE_CLOSE_DELETION_PENDING = 4403
 
