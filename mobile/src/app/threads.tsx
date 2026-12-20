@@ -1,10 +1,10 @@
 // Alle Threads über alle Macs: Suche oben, dann angepinnte Projekte, dann alle Threads nach letzter Änderung.
 import { useState } from 'react'
-import { Pressable, TextInput, View } from 'react-native'
+import { TextInput, View } from 'react-native'
 import { router } from 'expo-router'
-import { Pin, Search } from 'lucide-react-native'
+import { Search } from 'lucide-react-native'
 import { SettingsPage } from '@/components/SettingsPage'
-import { matchesThread, ThreadRow, useAllThreads } from '@/components/ThreadList'
+import { matchesThread, PinnedRow, ThreadRow, useAllThreads } from '@/components/ThreadList'
 import { Label, Loading, Txt } from '@/components/ui'
 import { useRemote } from '@/state/remote'
 import { fonts, useTheme } from '@/theme'
@@ -38,19 +38,7 @@ export default function AllThreadsScreen() {
         <View style={{ gap: 2 }}>
           <Label style={{ paddingHorizontal: 14, paddingBottom: 4 }}>Angepinnt</Label>
           {pinned.map((p) => (
-            <Pressable
-              key={`${p.macId}:${p.project.id}`}
-              onPress={() => router.push({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })}
-              accessibilityRole="button"
-              accessibilityLabel={`Projekt ${p.project.name}`}
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? c.hover : 'transparent' })}
-            >
-              <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: p.project.color }} />
-              <Txt size={15} lines={1} style={{ flex: 1 }}>
-                {p.project.name}
-              </Txt>
-              <Pin size={14} color={c.muted} strokeWidth={1.8} />
-            </Pressable>
+            <PinnedRow key={`${p.macId}:${p.project.id}`} p={p} onPress={() => router.push({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })} />
           ))}
         </View>
       ) : null}

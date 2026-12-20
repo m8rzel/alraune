@@ -1,8 +1,10 @@
 // Threads über alle Macs und Projekte, für Seitenleiste und die Seite „Alle Threads“: ein Ladevorgang je Mac,
 // dazu die angepinnten Projekte. Inbox-Chats heißen „Ohne Projekt“.
 import { Pressable, View } from 'react-native'
-import { INBOX_NAME, INBOX_PROJECT_ID, type Project, type Thread } from '@/api/contract'
+import { Pin } from 'lucide-react-native'
+import { INBOX_NAME, INBOX_PROJECT_ID, type Thread } from '@/api/contract'
 import { relTime, statusDot } from '@/lib/format'
+import type { ProjectRef } from '@/state/aggregate'
 import { useMacsData } from '@/state/data'
 import { useTheme } from '@/theme'
 import { Dot, Txt } from './ui'
@@ -14,11 +16,7 @@ export interface ThreadEntry {
   deviceName: string
 }
 
-export interface PinnedProject {
-  project: Project
-  macId: string
-  deviceName: string
-}
+export type PinnedProject = ProjectRef
 
 interface MacThreads {
   threads: ThreadEntry[]
@@ -47,7 +45,12 @@ export function useAllThreads(key: string) {
     (e) => e.type === 'thread.updated' || e.type === 'projects.changed' || e.type === 'project.updated'
   )
   const threads = r.results.flatMap((x) => x.data?.threads ?? []).sort((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt))
-  const pinned = r.results.flatMap((x) => x.data?.pinned ?? []).sort((a, b) => a.project.name.localeCompare(b.project.name, 'de'))
+  // Ein Projekt, das auf mehreren Macs frei liegt, nur einmal (wie mergeProjects)
+  const seen = new Set<string>()
+  const pinned = r.results
+    .flatMap((x) => x.data?.pinned ?? [])
+    .filter((p) => (seen.has(p.project.id) ? false : (seen.add(p.project.id), true)))
+    .sort((a, b) => a.project.name.localeCompare(b.project.name, 'de'))
   const error = r.results.find((x) => x.error)?.error ?? null
   return { threads, pinned, loading: r.loading, error }
 }
@@ -84,6 +87,24 @@ export function ThreadRow({ x, active, showDevice, onPress }: { x: ThreadEntry; 
         </Txt>
       </View>
       <Dot kind={statusDot(x.thread.status)} size={7} />
+    </Pressable>
+  )
+}
+
+export function PinnedRow({ p, onPress }: { p: PinnedProject; onPress: () => void }) {
+  const { c } = useTheme()
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Projekt ${p.project.name}`}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? c.hover : 'transparent' })}
+    >
+      <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: p.project.color }} />
+      <Txt size={15} lines={1} style={{ flex: 1 }}>
+        {p.project.name}
+      </Txt>
+      <Pin size={14} color={c.muted} strokeWidth={1.8} />
     </Pressable>
   )
 }

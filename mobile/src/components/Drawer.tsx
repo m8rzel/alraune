@@ -5,13 +5,13 @@ import { useEffect, useState } from 'react'
 import { Animated, BackHandler, Easing, PanResponder, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
 import { router, usePathname } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ChevronRight, Gauge, Pin, Plug, Puzzle, Search, Settings, Sparkles, SquarePen } from 'lucide-react-native'
+import { ChevronRight, Gauge, Plug, Puzzle, Search, Settings, Sparkles, SquarePen } from 'lucide-react-native'
 import { useDrawer } from '@/state/drawer'
 import { useRemote } from '@/state/remote'
 import { useSettings } from '@/state/settings'
 import { fonts, useTheme } from '@/theme'
 import { BrandMark } from './BrandMark'
-import { matchesThread, ThreadRow, useAllThreads } from './ThreadList'
+import { matchesThread, PinnedRow, ThreadRow, useAllThreads } from './ThreadList'
 import { Display, IconButton, Label, Txt } from './ui'
 export function DrawerOverlay() {
   const { open, setOpen } = useDrawer()
@@ -132,19 +132,7 @@ function DrawerPanel({ close }: { close: () => void }) {
           <>
             <Label style={{ paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4 }}>Angepinnt</Label>
             {all.pinned.map((p) => (
-              <Pressable
-                key={`${p.macId}:${p.project.id}`}
-                onPress={() => go({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })}
-                accessibilityRole="button"
-                accessibilityLabel={`Projekt ${p.project.name}`}
-                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: pressed ? c.hover : 'transparent' })}
-              >
-                <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: p.project.color }} />
-                <Txt size={15} lines={1} style={{ flex: 1 }}>
-                  {p.project.name}
-                </Txt>
-                <Pin size={14} color={c.muted} strokeWidth={1.8} />
-              </Pressable>
+              <PinnedRow key={`${p.macId}:${p.project.id}`} p={p} onPress={() => go({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })} />
             ))}
           </>
         ) : null}
