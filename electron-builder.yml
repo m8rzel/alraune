@@ -1,6 +1,5 @@
-# Paketierung als macOS-App (lokaler Gebrauch).
-# Signierung, Notarisierung und Auto-Update sind vorbereitet, aber aus:
-# dafür braucht es Marcels Apple-Developer-Konto (siehe docs/PAKETIERUNG.md).
+# Paketierung als macOS-App. Signieren und Notarisieren schaltet die CI mit den Apple-Secrets zu (release-mac.yml).
+# Auto-Update: ZIP + latest-mac.yml liegen unter updates/ im Hetzner-Bucket (publish unten, src/main/updater.ts).
 # Sichtbarer Name „Alraune“ (zuvor Konrad, Leitstand); Bundle-Kennung bleibt, damit erteilte macOS-Rechte (Mikrofon, Spracherkennung,
 # Bedienungshilfen) weiter gelten. Datenordner und Schlüsselbund hält src/main/index.ts beim alten Namen.
 appId: io.spacelane.leitstand
@@ -38,6 +37,9 @@ mac:
       arch: [arm64]
     - target: dmg
       arch: [arm64]
+    # die ZIP braucht das Auto-Update (Squirrel.Mac spielt nur ZIPs ein)
+    - target: zip
+      arch: [arm64]
   # Ohne Developer-ID-Zertifikat: nicht signieren (Ad-hoc-Signatur macht electron-builder auf Apple Silicon selbst).
   identity: null
   hardenedRuntime: true
@@ -64,5 +66,8 @@ dmg:
       y: 215
       type: link
       path: /Applications
-# Auto-Update: Ziel vorbereitet, solange kein Feed existiert, wird nichts veröffentlicht.
-publish: null
+# Update-Quelle: landet als app-update.yml in der App; die CI lädt latest-mac.yml und die ZIP dorthin hoch
+publish:
+  provider: generic
+  url: https://alraune.nbg1.your-objectstorage.com/updates
+  channel: latest

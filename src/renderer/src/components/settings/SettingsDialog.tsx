@@ -25,6 +25,7 @@ import { SETTINGS_SECTIONS, settingsLabel, type SettingsSection } from '../../li
 import { useStore } from '../../lib/store'
 import { useTheme } from '../../lib/theme'
 import { toast } from '../../lib/toast'
+import { UpdateSettings } from '../UpdateNotice'
 
 const ICONS: Record<SettingsSection, ReactNode> = {
   general: <Settings2 size={16} />,
@@ -125,6 +126,9 @@ function General() {
   const [theme, setTheme] = useTheme()
   return (
     <>
+      <Row label="Software-Update" hint="Neue Versionen werden nach dem Start und alle 30 Minuten gesucht und im Hintergrund geladen.">
+        <UpdateSettings />
+      </Row>
       <CoordinatorDefault />
       <Row label="Darstellung" hint="System folgt der macOS-Einstellung.">
         <div className="grid max-w-[460px] grid-cols-3 gap-3">

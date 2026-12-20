@@ -75,6 +75,17 @@ export interface HandoffStatus {
   detail: string | null
 }
 
+/** Stand der App-Updates (src/main/updater.ts) */
+export interface UpdateState {
+  /** unsupported: ungepackt/Test; none: aktuell; ready: geladen, wartet auf Neustart */
+  status: 'unsupported' | 'idle' | 'checking' | 'downloading' | 'ready' | 'none' | 'error'
+  current: string
+  version?: string
+  percent?: number
+  error?: string
+  checkedAt?: string
+}
+
 export interface AppInfo {
   version: string
   dataDir: string
@@ -84,6 +95,9 @@ export interface AppInfo {
 
 export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi {
   'app.info': () => AppInfo
+  'update.state': () => UpdateState
+  'update.check': () => UpdateState
+  'update.install': () => void
 
   'projects.list': () => Project[]
   'projects.get': (projectId: string) => Project | null

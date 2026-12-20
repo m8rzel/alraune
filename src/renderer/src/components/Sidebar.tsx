@@ -3,6 +3,7 @@
 // Docs und geplante Aufgaben stehen nicht mehr hier: beide sind Teil der Bibliothek.
 import { useRef, useState, type ReactNode } from 'react'
 import {
+  Download,
   ChevronDown,
   ChevronRight,
   CircleHelp,
@@ -24,6 +25,7 @@ import {
   Users,
   WifiOff
 } from 'lucide-react'
+import { UpdateNotice, useUpdateState } from './UpdateNotice'
 import { INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
 import { activityOf, useProjectActivity, type ProjectActivity } from '../lib/activity'
@@ -259,11 +261,23 @@ function AccountRow() {
   // Nichts angemeldet: Hinweis statt „0 Abos“, Klick führt zu Einstellungen → Harnesses (dort „Verbinden“)
   const none = !!harness.data && connected.length === 0
   const plan = none ? 'Kein Abo verbunden – verbinden' : connected.length === 1 ? (connected[0].plan ?? connected[0].label) : `${connected.length} Abos`
+  const update = useUpdateState()
   const items: MenuEntry[] = [
     { kind: 'label', label: account.data ? `${name} · ${s.info?.deviceName ?? ''}` : name },
     ...(none ? [{ label: 'Abos verbinden', description: 'Claude, Codex, Gemini … anmelden', icon: <Plug size={15} />, onSelect: () => s.openSettings('harness') } as MenuEntry] : []),
     { label: 'Einstellungen', icon: <Settings size={15} />, shortcut: keysOf('settings'), onSelect: () => s.openSettings('general') },
     { label: 'Nutzung', description: 'Abos und Füllstände', icon: <Gauge size={15} />, onSelect: () => s.openSettings('usage') },
+    update?.status === 'ready'
+      ? { label: `Neu starten für ${update.version}`, description: 'Update ist geladen', icon: <Download size={15} />, onSelect: () => void act('update.install') }
+      : {
+          label: 'Nach Updates suchen',
+          description: update ? `Version ${update.current}` : undefined,
+          icon: <Download size={15} />,
+          onSelect: () => {
+            s.openSettings('general')
+            void act('update.check')
+          }
+        },
     {
       label: 'Hilfe',
       icon: <CircleHelp size={15} />,
@@ -478,6 +492,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
         )}
       </div>
       <OfflineNotice />
+      <UpdateNotice />
       <SubscriptionsToday />
       <AccountRow />
     </nav>

@@ -339,6 +339,8 @@ export type UiEvent =
   /** Projekt-Chat ohne message.created geändert (Abgleich hat Nachrichten eingespielt, Anhänge geholt) */
   | { type: 'chat.changed'; projectId: string }
   | { type: 'projects.changed' }
+  /** Stand der App-Updates geändert (update.state neu lesen) */
+  | { type: 'update.changed' }
   | { type: 'message.created'; projectId: string; threadId: string | null; message: Message }
   | { type: 'message.delta'; projectId: string; threadId: string | null; messageId: string; text: string }
   | { type: 'thread.updated'; projectId: string; threadId: string }

@@ -3,6 +3,7 @@
 #   builds/Alraune-<version>-arm64.dmg   jede Version bleibt liegen
 #   latest/Alraune-arm64.dmg             immer der neueste Stand (fester Download-Link)
 #   releases.json                        Liste der Versionen mit Änderungen (liest die Website für den Changelog)
+#   updates/latest-mac.yml + ZIP         Auto-Update der installierten App (nur signierte Builds, src/main/updater.ts)
 # Secrets im Repo: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY
 name: macOS-Build
 
@@ -83,7 +84,7 @@ jobs:
             export CSC_IDENTITY_AUTO_DISCOVERY=false
             echo "::warning::Keine Signier-Secrets: DMG bleibt unsigniert"
           fi
-          npx electron-builder --mac dmg --arm64 --publish never \
+          npx electron-builder --mac dmg zip --arm64 --publish never \
             -c.extraMetadata.version=${{ steps.ver.outputs.version }} "${sign_args[@]}" 2>&1 | tee builder.log
           # unvollständige Pakete erkennen (siehe Paketierung: „cannot find path“ muss 0 sein)
           if grep -q "cannot find path" builder.log; then echo "::error::electron-builder fand Abhängigkeiten nicht"; exit 1; fi
@@ -134,5 +135,17 @@ jobs:
             --content-type application/x-apple-diskimage --cache-control "no-cache"
           s3 cp releases.json "s3://$S3_BUCKET/releases.json" --acl public-read \
             --content-type application/json --cache-control "max-age=60"
+          # Auto-Update: nur signierte Builds (macOS spielt unsignierte Updates nicht ein); latest-mac.yml zuletzt,
+          # damit keine App eine ZIP sucht, die noch nicht oben liegt
+          if [ "${{ steps.sign.outputs.signed }}" = "1" ]; then
+            zip=$(ls dist/*-mac.zip | head -1)
+            s3 cp "$zip" "s3://$S3_BUCKET/updates/$(basename "$zip")" --acl public-read --content-type application/zip
+            s3 cp "$zip.blockmap" "s3://$S3_BUCKET/updates/$(basename "$zip").blockmap" --acl public-read \
+              --content-type application/octet-stream
+            s3 cp dist/latest-mac.yml "s3://$S3_BUCKET/updates/latest-mac.yml" --acl public-read \
+              --content-type text/yaml --cache-control "no-cache"
+          else
+            echo "::warning::unsigniert: kein Auto-Update veröffentlicht"
+          fi
           echo "### Alraune $version" >> "$GITHUB_STEP_SUMMARY"
           echo "$(node -p "require('./releases.json').latest.url")" >> "$GITHUB_STEP_SUMMARY"

@@ -26,9 +26,13 @@ Vorbereitet in `electron-builder.yml` und `build/entitlements.mac.plist`, aber a
 3. Für die Notarisierung ein **App-spezifisches Passwort** (appleid.apple.com) oder einen **App Store Connect API-Key**
    und deine **Team-ID**. Die gehören in Umgebungsvariablen (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`)
    bzw. in die Secrets der CI, nie ins Repo. Danach `notarize: true`.
-4. **Auto-Update**: ein Ort für die Update-Dateien (`latest-mac.yml` + `.zip`), z. B. GitHub Releases des Repos
-   oder ein Ordner auf deinem VPS hinter nginx. Dann `publish:` setzen und `electron-updater` einbauen.
-   Auto-Update auf macOS funktioniert nur mit signierter App.
+4. **Auto-Update** (gebaut): Die CI lädt bei signierten Builds `updates/latest-mac.yml`, die ZIP und ihre Blockmap in den
+   Hetzner-Bucket (`publish` in `electron-builder.yml`, Upload in `release-mac.yml`, latest-mac.yml zuletzt). Die App
+   (`src/main/updater.ts`, electron-updater) prüft 5 s nach dem Start und alle 30 Minuten und lädt im Hintergrund. Ist
+   ein Update in den ersten 3 Minuten nach dem Start geladen und läuft kein Thread, startet sie sofort neu; sonst
+   zeigen Sidebar (unten links) und Einstellungen → Allgemein „Neu starten“, spätestens beim Beenden wird eingespielt.
+   Nur signierte Apps können sich aktualisieren: Versionen vor dem Updater (bis 0.1.5) einmal von Hand aus der DMG
+   installieren. Alte ZIPs unter `updates/` räumt noch niemand auf.
 
 ## Diktat (nativer Helfer)
 

@@ -17,6 +17,7 @@ import { registerCoordinatorIpc } from './coordinator/ipc'
 import { registerHandoffIpc } from './handoff/ipc'
 import { registerHubIpc } from './hub/ipc'
 import { registerSyncIpc } from './sync/ipc'
+import { initUpdater } from './updater'
 import { setSyncAppVersion } from './sync/client'
 import { registerHarnessLoginIpc } from './harness/login-ipc'
 import { stopScheduler } from './hub/scheduler'
@@ -205,6 +206,7 @@ app.whenReady().then(async () => {
   registerProjectToolsIpc()
   registerDictationIpc()
   registerSyncIpc()
+  void initUpdater({ enabled: !IS_TEST_INSTANCE })
   // Module mit Hintergrunddiensten hängen sich über startServices ein (siehe services/startup.ts)
   const { startServices } = await import('./services/startup')
   await startServices()
