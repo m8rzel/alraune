@@ -1,4 +1,5 @@
 # Sync-Server (Alraune Cloud): Image bauen → ghcr.io → per SSH auf crew ausrollen (docker compose pull/up).
+# Läuft auf dem eigenen Runner-Server „actions“ (netcup, Label netcup), nicht auf GitHub-Runnern.
 # Auf crew nimmt ein eingeschränkter Schlüssel nur den Image-Tag an (forced command /opt/alraune-cloud/deploy.sh).
 # Secrets im Repo: CREW_SSH_KEY (privater Deploy-Schlüssel), CREW_HOST, CREW_KNOWN_HOSTS (ssh-keyscan von crew, fest hinterlegt)
 # Geänderte Compose-/Caddy-Dateien unter server/deploy/ kommen nicht automatisch auf crew: von Hand nach /opt/alraune-cloud kopieren.
@@ -26,9 +27,12 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: netcup
     steps:
       - uses: actions/checkout@v5
+        # Eigener Runner: kein Git-Token im Arbeitsordner, der Build braucht keins
+        with:
+          persist-credentials: false
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -45,17 +49,23 @@ jobs:
             ${{ env.IMAGE }}:main-${{ github.sha }}
 
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: netcup
     needs: build
     permissions:
       contents: read
       packages: read
     steps:
+      # Eigener Runner: Schlüssel nur im ssh-agent dieses Schritts und known_hosts im Arbeitsordner, nie in ~/.ssh
       - name: Auf crew ausrollen
+        env:
+          CREW_SSH_KEY: ${{ secrets.CREW_SSH_KEY }}
+          CREW_KNOWN_HOSTS: ${{ secrets.CREW_KNOWN_HOSTS }}
         run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.CREW_SSH_KEY }}" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          echo "${{ secrets.CREW_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          set -euo pipefail
+          eval "$(ssh-agent -s)" >/dev/null
+          trap 'ssh-agent -k >/dev/null; rm -f "$RUNNER_TEMP/crew_known_hosts"' EXIT
+          printf '%s\n' "$CREW_SSH_KEY" | ssh-add - >/dev/null
+          printf '%s\n' "$CREW_KNOWN_HOSTS" > "$RUNNER_TEMP/crew_known_hosts"
           printf '%s\n%s\n' "${{ github.actor }}" "${{ secrets.GITHUB_TOKEN }}" \
-            | ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes root@${{ secrets.CREW_HOST }} "main-${{ github.sha }}"
+            | ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/crew_known_hosts" \
+              root@${{ secrets.CREW_HOST }} "main-${{ github.sha }}"
