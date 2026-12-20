@@ -1,0 +1,61 @@
+# Sync-Server (Alraune Cloud): Image bauen → ghcr.io → per SSH auf crew ausrollen (docker compose pull/up).
+# Auf crew nimmt ein eingeschränkter Schlüssel nur den Image-Tag an (forced command /opt/alraune-cloud/deploy.sh).
+# Secrets im Repo: CREW_SSH_KEY (privater Deploy-Schlüssel), CREW_HOST, CREW_KNOWN_HOSTS (ssh-keyscan von crew, fest hinterlegt)
+# Geänderte Compose-/Caddy-Dateien unter server/deploy/ kommen nicht automatisch auf crew: von Hand nach /opt/alraune-cloud kopieren.
+name: Sync-Server
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "packages/protocol/**"
+      - ".github/workflows/sync-deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/m8rzel/alraune-sync
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/Dockerfile
+          push: true
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:main-${{ github.sha }}
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Auf crew ausrollen
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.CREW_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo "${{ secrets.CREW_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          printf '%s\n%s\n' "${{ github.actor }}" "${{ secrets.GITHUB_TOKEN }}" \
+            | ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes root@${{ secrets.CREW_HOST }} "main-${{ github.sha }}"

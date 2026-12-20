@@ -1,0 +1,99 @@
+# Baut bei jedem Push auf main (App-Code) die macOS-App (arm64, unsigniert) und legt sie im Hetzner Object Storage ab.
+# Ablage im Bucket:
+#   builds/Alraune-<version>-arm64.dmg   jede Version bleibt liegen
+#   latest/Alraune-arm64.dmg             immer der neueste Stand (fester Download-Link)
+#   releases.json                        Liste der Versionen mit Änderungen (liest die Website für den Changelog)
+# Secrets im Repo: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY
+name: macOS-Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "mobile/**"
+      - "server/**"
+      - "**/*.md"
+      - ".github/workflows/sync-*.yml"
+  workflow_dispatch:
+
+# ein Lauf zur Zeit; ein neuer Push bricht den älteren Bau ab (spart macOS-Minuten)
+concurrency:
+  group: release-mac
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # ganze Historie: die Änderungen seit der letzten Version kommen aus git log
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Version festlegen
+        id: ver
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          echo "version=${base}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Abhängigkeiten
+        run: npm ci --no-audit --no-fund
+
+      - name: App bauen
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          npm run build:native
+          npx electron-vite build
+          npx electron-builder --mac dmg --arm64 --publish never \
+            -c.extraMetadata.version=${{ steps.ver.outputs.version }} 2>&1 | tee builder.log
+          # unvollständige Pakete erkennen (siehe Paketierung: „cannot find path“ muss 0 sein)
+          if grep -q "cannot find path" builder.log; then echo "::error::electron-builder fand Abhängigkeiten nicht"; exit 1; fi
+
+      - name: Hochladen und releases.json fortschreiben
+        shell: bash
+        # S3-Zugang nur in diesem Schritt (nicht bei npm ci und Build)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: nbg1
+          # S3-kompatible Anbieter lehnen die neuen CRC-Prüfsummen der AWS CLI teils ab
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          # Endpoint auch ohne Schema annehmen
+          case "$S3_ENDPOINT" in http*) ;; *) S3_ENDPOINT="https://$S3_ENDPOINT" ;; esac
+          version=${{ steps.ver.outputs.version }}
+          dmg=$(ls dist/*.dmg | head -1)
+          file="Alraune-${version}-arm64.dmg"
+          s3() { aws --endpoint-url "$S3_ENDPOINT" s3 "$@"; }
+          # bisherige Liste holen; leer nur, wenn es sie noch nicht gibt (sonst abbrechen statt Verlauf überschreiben)
+          if aws --endpoint-url "$S3_ENDPOINT" s3api head-object --bucket "$S3_BUCKET" --key releases.json >/dev/null 2>err.txt; then
+            s3 cp "s3://$S3_BUCKET/releases.json" releases.json
+          elif grep -qE "404|Not Found|NoSuchKey" err.txt; then
+            echo '{"releases":[]}' > releases.json
+          else
+            cat err.txt; exit 1
+          fi
+          node scripts/release/manifest.mjs releases.json "$dmg" "$version" "$file" "$S3_ENDPOINT" "$S3_BUCKET"
+          s3 cp "$dmg" "s3://$S3_BUCKET/builds/$file" --acl public-read --content-type application/x-apple-diskimage
+          s3 cp "$dmg" "s3://$S3_BUCKET/latest/Alraune-arm64.dmg" --acl public-read \
+            --content-type application/x-apple-diskimage --cache-control "no-cache"
+          s3 cp releases.json "s3://$S3_BUCKET/releases.json" --acl public-read \
+            --content-type application/json --cache-control "max-age=60"
+          echo "### Alraune $version" >> "$GITHUB_STEP_SUMMARY"
+          echo "$(node -p "require('./releases.json').latest.url")" >> "$GITHUB_STEP_SUMMARY"

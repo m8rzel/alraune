@@ -1,0 +1,13 @@
+# Caddy vor der Alraune Cloud auf crew: holt das Zertifikat für CLOUD_HOST selbst (Let's Encrypt).
+{
+	admin 127.0.0.1:2019
+}
+
+{$CLOUD_HOST} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy sync:8787
+}

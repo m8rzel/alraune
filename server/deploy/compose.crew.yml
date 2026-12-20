@@ -1,0 +1,24 @@
+# Betrieb der Alraune Cloud auf crew: ergänzt compose.cloud.yml (Image aus ghcr.io statt lokalem Bau, Caddy öffentlich
+# auf 80/443 mit echtem Zertifikat). Auf crew unter /opt/alraune-cloud:
+#   docker compose -f compose.cloud.yml -f compose.crew.yml --env-file .env.cloud up -d --wait
+# Ausrollen übernimmt .github/workflows/sync-deploy.yml über deploy-crew.sh.
+# STAGING: Bezahlen bleibt die Attrappe (BILLING_MOCK_UNSAFE aus compose.cloud.yml) und Mails gehen standardmäßig an
+# Mailpit (nur per SSH-Tunnel lesbar: ssh -L 8025:127.0.0.1:8025 crew). Damit kann sich nur anmelden, wer Mailpit liest.
+# Für echten Betrieb in .env.cloud SMTP_URL, MAIL_FROM sowie BILLING_PROVIDER=stripe mit Stripe-Schlüsseln setzen
+# und BILLING_MOCK_UNSAFE=false.
+services:
+  sync:
+    build: !reset null
+    image: ghcr.io/m8rzel/alraune-sync:${SYNC_TAG:-latest}
+    environment:
+      PUBLIC_URL: https://${CLOUD_HOST:?CLOUD_HOST fehlt}
+      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+
+  caddy:
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes: !override
+      - ./Caddyfile.crew:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
