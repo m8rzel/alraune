@@ -375,6 +375,8 @@ export type UiEvent =
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
   /** Speicher einer Live-Seite geändert (runtime/datastore.ts, auch durch den Abgleich) */
   | { type: 'artifact.store'; artifactId: string }
+  /** Nachricht an genau eine offene Live-Seite (Raum, Zwischenstand einer Antwort); die Oberfläche reicht sie weiter */
+  | { type: 'artifact.push'; instance: string; push: import('./api/runtime').RuntimePush }
   /** Angepinntes oder Ordner der Bibliothek geändert (hub/library-prefs.ts). */
   | { type: 'library.updated' }
   /** Marktplätze geändert oder im Hintergrund auf Änderungen geprüft (hub/plugins.ts). */

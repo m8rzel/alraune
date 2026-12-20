@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { RUNTIME_MANIFEST_FILE, type RuntimeManifest, type RuntimeMcpServer, type StoreRule } from '@shared/api/runtime'
+import { RUNTIME_MANIFEST_FILE, type RoomLevel, type RuntimeManifest, type RuntimeMcpServer, type StoreRule } from '@shared/api/runtime'
 
 export const MAX_MANIFEST_BYTES = 16 * 1024
 const MAX_SERVERS = 10
@@ -46,8 +46,8 @@ export function validateManifest(raw: unknown): RuntimeManifest {
   if (m.runtime !== 1) fail('runtime muss 1 sein')
   if (!isPlain(m.capabilities)) fail('capabilities fehlt')
   const caps = m.capabilities as Record<string, unknown>
-  onlyKeys(caps, ['mcp', 'store', 'downloads'], 'capabilities')
-  if (caps.mcp === undefined && caps.store === undefined && caps.downloads === undefined) fail('capabilities: mindestens eine Fähigkeit (mcp, store, downloads)')
+  onlyKeys(caps, ['mcp', 'store', 'downloads', 'room', 'ask'], 'capabilities')
+  if (Object.keys(caps).length === 0) fail('capabilities: mindestens eine Fähigkeit (mcp, store, downloads, room, ask)')
   const out: RuntimeManifest = { runtime: 1, capabilities: {} }
   if (caps.mcp !== undefined) out.capabilities.mcp = { servers: mcpServers(caps.mcp) }
   if (caps.store !== undefined) out.capabilities.store = storeCap(caps.store)
@@ -55,8 +55,33 @@ export function validateManifest(raw: unknown): RuntimeManifest {
     if (caps.downloads !== true && !(isPlain(caps.downloads) && Object.keys(caps.downloads).length === 0)) fail('capabilities.downloads: true oder {}')
     out.capabilities.downloads = {}
   }
+  if (caps.room !== undefined) out.capabilities.room = roomCap(caps.room)
+  if (caps.ask !== undefined) {
+    if (caps.ask !== true && !(isPlain(caps.ask) && Object.keys(caps.ask).length === 0)) fail('capabilities.ask: true oder {}')
+    out.capabilities.ask = {}
+  }
   if (Buffer.byteLength(JSON.stringify(out)) > MAX_MANIFEST_BYTES) fail('Manifest ist zu groß (höchstens 16 KB)')
   return out
+}
+
+const TOPIC_RE = /^[A-Za-z0-9_.:-]{1,64}$/
+
+function roomCap(v: unknown): { topics?: Record<string, RoomLevel> } {
+  if (v === true) return {}
+  if (!isPlain(v)) fail('capabilities.room: Objekt erwartet')
+  const o = v as Record<string, unknown>
+  onlyKeys(o, ['topics'], 'capabilities.room')
+  if (o.topics === undefined) return {}
+  if (!isPlain(o.topics)) fail('capabilities.room.topics: Objekt erwartet')
+  const entries = Object.entries(o.topics as Record<string, unknown>)
+  if (entries.length > 50) fail('capabilities.room.topics: höchstens 50 Themen')
+  const topics: Record<string, RoomLevel> = {}
+  for (const [k, l] of entries) {
+    if (!TOPIC_RE.test(k)) fail(`Thema „${k.slice(0, 40)}“: Buchstaben, Ziffern, _ . : -`)
+    if (l !== 'interact' && l !== 'admin') fail(`Thema „${k}“: interact oder admin (Lesende senden nie)`)
+    topics[k] = l as RoomLevel
+  }
+  return { topics }
 }
 
 const RULE_KEY_RE = /^(\*|[A-Za-z0-9_-]{1,64}(\/(\*|[A-Za-z0-9_-]{1,64})\/[A-Za-z0-9_-]{1,64}){0,3})$/

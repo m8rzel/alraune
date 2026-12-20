@@ -26,6 +26,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
         if (!m || typeof m !== 'object') return
         if (m.type === 'hello') { caps = Array.isArray(m.capabilities) ? m.capabilities.slice() : []; userId = typeof m.userId === 'string' ? m.userId : null; port = ch.port1; finish(true); return }
         if (m.type === 'event' && m.topic === 'store') { clearTimeout(storeTimer); storeTimer = setTimeout(refreshListeners, 80); return }
+        if (m.type === 'push' && m.push && typeof m.push === 'object') { onPush(m.push); return }
         if (m.type === 'reply' && typeof m.id === 'number' && pending[m.id]) { var p = pending[m.id]; delete pending[m.id]; p(m.reply) }
       }
       ch.port1.start()
@@ -148,9 +149,165 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
       })
     }
   })
-  var apis = { mcp: mcp, store: store, downloads: downloads }
+  // ---- Raum (room): Anwesenheit und kurze Ereignisse, nichts wird gespeichert ----
+  var rooms = {}
+  function safe(fn, a, b) { try { fn(a, b) } catch (e) { setTimeout(function () { throw e }) } }
+  // Raumnamen aus Buchstaben, Ziffern, _ . : - (höchstens 64); andere Namen werden zu einer festen Kurzform
+  function roomName(n) {
+    n = String(n)
+    if (/^[A-Za-z0-9_.:-]{1,64}$/.test(n)) return n
+    var h = 2166136261
+    for (var i = 0; i < n.length; i++) { h ^= n.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0 }
+    return 'h-' + h.toString(36) + '-' + n.length
+  }
+  function makeRoom(name) {
+    if (rooms[name]) return rooms[name].api
+    var r = { handlers: {}, peerFns: [], peers: [], state: {}, joined: null, left: false }
+    function ensure() {
+      if (r.left) return Promise.reject(toError({ code: 'invalid_request', message: 'Raum wurde verlassen' }))
+      if (!r.joined) r.joined = storeReq({ op: 'room.join', room: name }).catch(function (e) { r.joined = null; throw e })
+      return r.joined
+    }
+    r.api = Object.freeze({
+      emit: function (topic, data) { return ensure().then(function () { return storeReq({ op: 'room.emit', room: name, event: String(topic), data: data === undefined ? null : data }) }) },
+      on: function (topic, fn) {
+        var t = String(topic); (r.handlers[t] = r.handlers[t] || []).push(fn); ensure().catch(function () {})
+        return function off() { r.handlers[t] = (r.handlers[t] || []).filter(function (x) { return x !== fn }) }
+      },
+      presence: function (patch) {
+        var next = {}, k
+        for (k in r.state) next[k] = r.state[k]
+        patch = plain(patch)
+        for (k in patch) { if (patch[k] === undefined) delete next[k]; else next[k] = patch[k] }
+        r.state = next
+        return ensure().then(function () { return storeReq({ op: 'room.presence', room: name, state: next }) })
+      },
+      onPeers: function (fn) {
+        r.peerFns.push(fn); ensure().catch(function () {})
+        if (r.peers.length) safe(fn, r.peers.slice())
+        return function off() { r.peerFns = r.peerFns.filter(function (x) { return x !== fn }) }
+      },
+      join: function (n) { return makeRoom(roomName(n)) },
+      leave: function () {
+        if (r.left) return Promise.resolve(null)
+        r.left = true; delete rooms[name]
+        return storeReq({ op: 'room.leave', room: name })
+      },
+      canSendToClaudeSession: function () { return Promise.resolve('unavailable') },
+      sendToClaudeSession: function () { throw toError({ code: 'not_granted', message: 'Hier gibt es keine Claude-Sitzung' }) }
+    })
+    rooms[name] = r
+    return r.api
+  }
+  // ---- Antworten (ask / sample): kurze, gedächtnislose Läufe über die Harness des Betrachters ----
+  var asks = {}, askSeq = 0
+  function onPush(p) {
+    if (p.topic === 'room.event' || p.topic === 'room.peers') {
+      var r = rooms[p.room]
+      if (!r) return
+      if (p.topic === 'room.peers') { r.peers = Array.isArray(p.peers) ? p.peers : []; r.peerFns.slice().forEach(function (fn) { safe(fn, r.peers.slice()) }); return }
+      ;(r.handlers[p.event] || []).slice().forEach(function (fn) { safe(fn, p.data, p.from) })
+      return
+    }
+    if (p.topic === 'ask.text' && asks[p.askId] && typeof asks[p.askId] === 'function') safe(asks[p.askId], { text: p.text, delta: p.delta })
+  }
+  function sample(input, opts) {
+    opts = opts || {}
+    var messages = typeof input === 'string' ? input : Array.isArray(input) ? input.map(function (m) { return { role: m && m.role, content: m && m.content } }) : null
+    if (messages === null) return Promise.reject(toError({ code: 'invalid_request', message: 'input: Text oder [{role, content}]' }))
+    var signal = opts.signal
+    if (signal && signal.aborted) return Promise.reject(toError({ code: 'cancelled', message: 'Abgebrochen' }))
+    var askId = 'a' + (++askSeq) + '-' + Date.now().toString(36)
+    asks[askId] = typeof opts.onText === 'function' ? opts.onText : true
+    var onAbort = function () { request({ op: 'ask.cancel', askId: askId }) }
+    if (signal && signal.addEventListener) signal.addEventListener('abort', onAbort, { once: true })
+    var body = { op: 'ask', askId: askId, messages: messages }
+    if (typeof opts.system === 'string') body.system = opts.system
+    return request(body).then(function (r) {
+      delete asks[askId]
+      if (signal && signal.removeEventListener) signal.removeEventListener('abort', onAbort)
+      if (!r || !r.ok) { var e = toError(r); if (r && typeof r.text === 'string') e.text = r.text; throw e }
+      return r.result
+    })
+  }
+  function stripFence(t) {
+    var m = /^\s*\`\`\`[A-Za-z]*\s*\n([\s\S]*?)\n?\`\`\`\s*$/.exec(t)
+    return (m ? m[1] : t).trim()
+  }
+  sample.json = function (input, opts) {
+    var note = '\n\nAntworte ausschließlich mit gültigem JSON, ohne Erklärung und ohne Code-Zaun.'
+    var withNote = typeof input === 'string' ? input + note : Array.isArray(input) ? input.map(function (m, i) { return i === input.length - 1 && m ? { role: m.role, content: String(m.content) + note } : m }) : input
+    return sample(withNote, opts).then(function (r) {
+      try { return JSON.parse(stripFence(r.text)) } catch (e) { var err = toError({ code: 'invalid_json', message: 'Die Antwort war kein gültiges JSON' }); err.text = r.text; throw err }
+    })
+  }
+  sample.limits = function () { return storeReq({ op: 'ask.limits' }) }
+  Object.freeze(sample)
+  // ---- db: Claude-kompatible Sicht auf den Speicher (Momentaufnahmen mit exists/data()) ----
+  // Claudes private Pfade data/users/<id>/… liegen hier unter users/<id>/data/… (gleiche Gerade/Ungerade-Teilung)
+  function toStorePath(p) {
+    var s = String(p).split('/')
+    if (s[0] === 'data' && s[1] === 'users' && s.length >= 3) return ['users', s[2], 'data'].concat(s.slice(3)).join('/')
+    return String(p)
+  }
+  function fromStorePath(p) {
+    var s = String(p).split('/')
+    if (s[0] === 'users' && s[2] === 'data') return ['data', 'users', s[1]].concat(s.slice(3)).join('/')
+    return String(p)
+  }
+  function freeze(v) { if (v && typeof v === 'object') { Object.keys(v).forEach(function (k) { freeze(v[k]) }); Object.freeze(v) } return v }
+  var META = Object.freeze({ fromCache: false, hasPendingWrites: false })
+  function docSnap(path, d) {
+    var data = d ? freeze(JSON.parse(JSON.stringify(d.data))) : undefined
+    return Object.freeze({ id: path.slice(path.lastIndexOf('/') + 1), ref: dbDoc(path), exists: !!d, metadata: META, data: function () { return data }, get: function (f) { return data ? data[f] : undefined } })
+  }
+  function querySnap(list) {
+    var docs = list.map(function (d) { return docSnap(fromStorePath(d.path), d) })
+    return Object.freeze({ docs: docs, empty: !docs.length, size: docs.length, metadata: META, forEach: function (fn) { docs.forEach(fn) } })
+  }
+  function dbDoc(path) {
+    var ref = store.doc(toStorePath(path))
+    return Object.freeze({
+      id: path.slice(path.lastIndexOf('/') + 1),
+      path: path,
+      collection: function (n) { return dbCollection(path + '/' + seg(n), null) },
+      get: function () { return ref.get().then(function (d) { return docSnap(path, d) }) },
+      set: function (data, opts) { return ref.set(data, opts).then(function () {}) },
+      update: function (data) { return ref.update(data).then(function () {}) },
+      delete: function () { return ref.delete().then(function () {}) },
+      onSnapshot: function (cb, onError) { return ref.onSnapshot(function (d) { cb(docSnap(path, d)) }, onError) }
+    })
+  }
+  function dbCollection(path, q) {
+    var ref = q || store.collection(toStorePath(path))
+    function wrap(r) { return dbCollection(path, r) }
+    return Object.freeze({
+      id: path.slice(path.lastIndexOf('/') + 1),
+      path: path,
+      doc: function (id) { return dbDoc(path + '/' + seg(id)) },
+      add: function (data) { return ref.add(data).then(function (d) { return dbDoc(fromStorePath(d.path)) }) },
+      where: function (f, op, v) { return wrap(ref.where(f, op, v)) },
+      orderBy: function (f, dir) { return wrap(ref.orderBy(f, dir)) },
+      limit: function (k) { return wrap(ref.limit(k)) },
+      get: function () { return ref.get().then(querySnap) },
+      onSnapshot: function (cb, onError) { return ref.onSnapshot(function (list) { cb(querySnap(list)) }, onError) }
+    })
+  }
+  var db = Object.freeze({
+    collection: function (p) { return dbCollection(String(p), null) },
+    doc: function (p) { return dbDoc(String(p)) }
+  })
+  var user = Object.freeze({ id: function () { return Promise.resolve(userId) } })
+  var apis = { mcp: mcp, store: store, db: db, downloads: downloads, room: makeRoom(''), ask: sample, sample: sample, user: user }
+  // Name in der Seite → Fähigkeit im Manifest (db und sample sind Claudes Namen)
+  var CAP_OF = { db: 'store', sample: 'ask', user: '*' }
   function use(name) {
-    return connect().then(function () { return caps.indexOf(String(name)) >= 0 && apis[name] ? apis[name] : null })
+    name = String(name)
+    return connect().then(function () {
+      var cap = CAP_OF[name] || name
+      if (!Object.prototype.hasOwnProperty.call(apis, name)) return null
+      return cap === '*' ? (caps.length ? apis[name] : null) : caps.indexOf(cap) >= 0 ? apis[name] : null
+    })
   }
   var api = Object.freeze({ use: use, version: 1 })
   try { Object.defineProperty(window, 'alraune', { value: api, writable: false, configurable: false }) } catch (e) {}

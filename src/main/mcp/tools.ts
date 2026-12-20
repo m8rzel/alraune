@@ -22,6 +22,9 @@ import { artifactLink } from '@shared/artifact-links'
 import { PRODUCT_NAME } from '@shared/brand'
 import { RUNTIME_MANIFEST_FILE } from '@shared/api/runtime'
 import { ManifestError, manifestPathFor, readManifestFor, validateManifest } from '../runtime/manifest'
+import { manifestFromClaude } from '../runtime/claude-import'
+import { resolveConnector } from '../runtime/broker'
+import { listConnectors } from '../hub/connectors'
 
 export class ToolError extends Error {}
 
@@ -477,6 +480,15 @@ function currentManifestText(artifactId: string): string | null {
   return m && p && existsSync(p) ? readFileSync(p, 'utf8') : null
 }
 
+/** Lesend/ändernd je Werkzeug eines Connectors im Projekt (letzte Prüfung); null = Connector unbekannt */
+function toolKindsOf(projectId: string, server: string): Record<string, boolean> | null {
+  const conn = resolveConnector({ server, tools: [] }, projectId)
+  if (!conn) return null
+  const view = listConnectors().find((x) => x.id === conn.id)
+  if (!view?.toolInfo?.length) return null
+  return Object.fromEntries(view.toolInfo.map((t) => [t.name, !t.writes]))
+}
+
 /**
  * Live-Seite: neue Version mit Manifest (alraune.json) – erklärt, welche Connectors und Werkzeuge die Seite über
  * window.alraune.use('mcp') aufrufen darf. Ohne html bleibt der Inhalt der aktuellen Version. remove: true legt eine
@@ -485,7 +497,7 @@ function currentManifestText(artifactId: string): string | null {
 export function declareArtifactForTool(
   scope: { projectId: string; threadId: string | null },
   artifactId: string,
-  input: { capabilities?: unknown; html?: string; note?: string; remove?: boolean }
+  input: { capabilities?: unknown; claude_capabilities?: unknown; html?: string; note?: string; remove?: boolean }
 ): { artifact: Artifact; summary: string } {
   artifactOfProject(scope.projectId, artifactId)
   const a = getRepo().getArtifact(artifactId)!
@@ -493,13 +505,20 @@ export function declareArtifactForTool(
   if (a.kind !== 'html') throw new ToolError(`„${a.title}“ ist keine HTML-Seite – Live-Fähigkeiten gibt es nur für HTML.`)
   let manifestText: string | null = null
   let summary = 'Fähigkeiten entfernt'
+  let warnings: string[] = []
   if (!input.remove) {
     let m
+    if (input.claude_capabilities !== undefined && input.capabilities !== undefined) throw new ToolError('Entweder capabilities oder claude_capabilities angeben, nicht beides.')
     try {
       // downloads: false heißt „nicht erklärt“
+      if (input.claude_capabilities !== undefined) {
+        const r = manifestFromClaude(input.claude_capabilities, (server) => toolKindsOf(scope.projectId, server))
+        m = r.manifest
+        warnings = r.warnings
+      }
       const caps = input.capabilities && typeof input.capabilities === 'object' ? { ...(input.capabilities as Record<string, unknown>) } : input.capabilities
       if (caps && typeof caps === 'object' && (caps as Record<string, unknown>).downloads === false) delete (caps as Record<string, unknown>).downloads
-      m = validateManifest({ runtime: 1, capabilities: caps })
+      if (!m) m = validateManifest({ runtime: 1, capabilities: caps })
     } catch (e) {
       if (e instanceof ManifestError) throw new ToolError(`Manifest ungültig: ${e.message}`)
       throw e
@@ -508,8 +527,11 @@ export function declareArtifactForTool(
     summary = [
       ...(m.capabilities.mcp?.servers ?? []).map((x) => `${x.server}: ${x.tools.join(', ')}${x.write?.length ? ` (ändernd, mit Bestätigung: ${x.write.join(', ')})` : ''}`),
       ...(m.capabilities.store ? [`Speicher${Object.keys(m.capabilities.store.rules ?? {}).length ? ` mit Regeln für ${Object.keys(m.capabilities.store.rules ?? {}).join(', ')}` : ''}`] : []),
-      ...(m.capabilities.downloads ? ['Dateien speichern'] : [])
+      ...(m.capabilities.downloads ? ['Dateien speichern'] : []),
+      ...(m.capabilities.room ? ['Raum (Anwesenheit und Ereignisse)'] : []),
+      ...(m.capabilities.ask ? ['kurze Antworten über die Harness der Person'] : [])
     ].join('; ')
+    if (warnings.length) summary += `. Hinweise zur Übernahme: ${warnings.join(' · ')}`
   }
   let html = input.html
   if (!html) {

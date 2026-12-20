@@ -13,6 +13,7 @@ import { SyncEngine } from './engine'
 import { KNOWN_KEYS } from './share'
 import { recoveryKitHtml, saveKitPdf } from './recovery-kit'
 import { registerShareIpc } from './share-ipc'
+import { startRoomRelay } from './room-relay'
 import { overviewHtml, parseManifest } from '../hub/design'
 import { setVaultCipher, testVaultCipher } from './vault'
 
@@ -186,6 +187,8 @@ export function registerSyncIpc(): void {
   app.on('browser-window-focus', () => e.focused())
   // Teilen, Links, Abo, Organisationen (Phase 2–4)
   registerShareIpc(e)
+  // Räume von Live-Seiten über den Live-Kanal (nur wenn der Server sie weiterreicht)
+  startRoomRelay(e)
   // Nur wenn eingerichtet: bei „Nur lokal“ bleibt alles still
   // Gestartet wird mit den übrigen Hintergrunddiensten (sync/starter.ts); beim Beenden Takt und Live-Verbindung schließen
   app.once('before-quit', () => e.stop())

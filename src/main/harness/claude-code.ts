@@ -20,7 +20,7 @@ import { readClaudeUserSettings } from '../permissions/claude-user-settings'
 import { permissionsForRun } from '../permissions/store'
 import { parseClaudeRateLimitEvent } from '../quota/parse'
 import { reportQuota, reportUsage } from '../quota/sink'
-import { coordinatorExtraMcp, isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput } from './types'
+import { coordinatorExtraMcp, isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput, type SampleInput } from './types'
 import { AsyncQueue, changedFileOf, extractVersion, findBinary, type JsonlRun, runQuiet, spawnJsonlRun, summarizeToolUse, toolOutputImages, toolOutputText, withImages } from './util'
 
 /**
@@ -79,6 +79,20 @@ export function claudeSkillsDir(skills: HarnessRunInput['skills']): string | nul
   mkdirSync(target, { recursive: true })
   for (const s of skills) symlinkSync(s.dir, join(target, s.name), 'dir')
   return dir
+}
+
+/**
+ * Kurze Antwort für eine Live-Seite: keine eingebauten Werkzeuge (--tools ""), keine MCP-Server (--strict-mcp-config ohne
+ * Konfiguration), keine Einstellungen/Hooks des Nutzers (nur Projekt – der Ordner ist leer), eigene Systemanweisung statt
+ * der von Claude Code, nichts auf der Platte (--no-session-persistence). Der Auftrag kommt über stdin.
+ */
+export function buildClaudeSampleArgs(input: SampleInput): string[] {
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
+  // --setting-sources project im leeren Ordner: weder Nutzer-Einstellungen (Hooks, Plugins) noch ~/.claude/CLAUDE.md
+  args.push('--tools', '', '--strict-mcp-config', '--setting-sources', 'project', '--disable-slash-commands', '--no-session-persistence', '--max-turns', '1')
+  args.push('--system-prompt', input.system)
+  if (input.model) args.push('--model', input.model)
+  return args
 }
 
 export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath?: string, warm = false, skillsDir?: string | null): string[] {
@@ -680,6 +694,25 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       },
       unknownOption: () => unknownOption
     }
+  }
+
+  /** Kurze Antwort ohne Werkzeuge; läuft in einem leeren Temp-Ordner, der danach gelöscht wird */
+  sample(input: SampleInput): HarnessRun {
+    const parser = new ClaudeStreamParser()
+    const dir = mkdtempSync(join(tmpdir(), 'alraune-ask-'))
+    return spawnJsonlRun({
+      label: 'Claude Code',
+      cmd: this.bin() ?? 'claude',
+      args: buildClaudeSampleArgs(input),
+      cwd: dir,
+      location: { kind: 'local', cwd: dir },
+      stdin: input.prompt,
+      onJson: (o) => parser.parse(o),
+      onClose: () => {
+        rmSync(dir, { recursive: true, force: true })
+        return []
+      }
+    })
   }
 
   /** Koordinator-Lauf: Leitstand-MCP plus eingeschaltete Connectors (nur lesend über den Proxy), keine Projekt-Rechte. */

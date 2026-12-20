@@ -31,8 +31,31 @@ export interface RuntimeManifest {
     store?: { rules?: Record<string, StoreRule> }
     /** Dateien speichern (immer mit Speichern-Dialog) */
     downloads?: Record<string, never>
+    /** Wer die Seite gerade offen hat: Anwesenheit und kurze Ereignisse, nichts wird gespeichert (Stufe 4) */
+    room?: { topics?: Record<string, RoomLevel> }
+    /** Kurze, gedächtnislose Antworten über die Harness des Betrachters, ohne Werkzeuge (Stufe 4) */
+    ask?: Record<string, never>
   }
 }
+
+/** Wer ein Ereignis-Thema senden darf: interact = wer die Seite bearbeiten darf (Standard), admin = Besitzer/Admins */
+export type RoomLevel = 'interact' | 'admin'
+
+/** Raum-Teilnehmer, wie die Seite ihn sieht */
+export interface RoomPeer {
+  /** stabil für diese Sitzung der Seite */
+  id: string
+  /** Konto (user.id()) oder „local“ */
+  user: string
+  you: boolean
+  state: Record<string, unknown>
+}
+
+/** Ereignisse vom Hauptprozess an eine Seite (über die Oberfläche) */
+export type RuntimePush =
+  | { topic: 'room.event'; room: string; event: string; data: unknown; from: { id: string; user: string } }
+  | { topic: 'room.peers'; room: string; peers: RoomPeer[] }
+  | { topic: 'ask.text'; askId: string; text: string; delta: string }
 
 /** Datensatz im Speicher (so liegt er auch im Yjs-Dokument). */
 export interface StoreRecord {
@@ -81,6 +104,11 @@ export type RuntimeErrorCode =
   | 'forbidden'
   /** schreibendes Werkzeug: die Oberfläche fragt mit Vorschau der Eingabe und ruft dann erneut auf */
   | 'confirm_required'
+  /** Fähigkeit hier nicht verfügbar (keine passende Harness, Org-Richtlinie, Gast) – die Seite blendet die Funktion aus */
+  | 'not_granted'
+  | 'cancelled'
+  /** sample.json: die Antwort war kein gültiges JSON */
+  | 'invalid_json'
 
 export type RuntimeRequest =
   | { op: 'listTools'; server?: string }
@@ -93,6 +121,20 @@ export type RuntimeRequest =
   | { op: 'store.delete'; path: string }
   /** data: Text oder Bytes; höchstens 25 MB */
   | { op: 'download'; filename: string; data: string | Uint8Array; mimeType?: string }
+  /** Raum betreten (name '' = Raum der Seite); instance = diese Seiten-Instanz (die Oberfläche setzt sie) */
+  | { op: 'room.join'; instance: string; room: string }
+  | { op: 'room.leave'; instance: string; room: string }
+  | { op: 'room.emit'; instance: string; room: string; event: string; data: unknown }
+  | { op: 'room.presence'; instance: string; room: string; state: Record<string, unknown> }
+  /** Kurze Antwort; askId vergibt die Seite (für Abbruch und Zwischenstände) */
+  | { op: 'ask'; instance: string; askId: string; messages: AskMessage[]; system?: string }
+  | { op: 'ask.cancel'; instance: string; askId: string }
+  | { op: 'ask.limits' }
+
+export interface AskMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
 
 export interface RuntimeToolResult {
   content: unknown[]
@@ -102,7 +144,7 @@ export interface RuntimeToolResult {
 
 export type RuntimeReply =
   | { ok: true; result: unknown; cachedAt?: string }
-  | { ok: false; code: RuntimeErrorCode; message: string; server?: string; /** Connector ist da, aber in diesem Projekt aus */ inactive?: true }
+  | { ok: false; code: RuntimeErrorCode; message: string; server?: string; /** Connector ist da, aber in diesem Projekt aus */ inactive?: true; /** ask: Teilantwort bis zum Abbruch */ text?: string }
 
 export interface RuntimeServerInfo {
   server: string
@@ -119,6 +161,8 @@ export interface RuntimeConsent {
   allow: boolean
   /** Erlaubte Werkzeuge als „server/werkzeug“. */
   tools: string[]
+  /** Kurze Antworten über die eigene Harness erlaubt (Fähigkeit ask) */
+  ask?: boolean
   at: string
   /** Herkunft der Fassungen, für die zugestimmt wurde: 'local' (dieses Gerät, Harness, du) oder 'team:<Autor>'. */
   origins?: string[]
@@ -155,6 +199,9 @@ export interface RuntimeInfo {
   /** Speicher erklärt (Regeln je Sammlung) */
   store: { rules: Record<string, StoreRule> } | null
   downloads: boolean
+  room: { topics: Record<string, RoomLevel> } | null
+  /** ask erklärt; harness = womit geantwortet würde (null: hier keine passende Harness) */
+  ask: { harness: string | null; reason: string | null } | null
   /** user.id() in der Seite: Konto im Abgleich, sonst „local“ */
   userId: string
 }
@@ -174,7 +221,9 @@ export interface RuntimeApi {
   /** Aufruf der Seite (die Oberfläche ergänzt Artefakt und Version, der Hauptprozess das Projekt). */
   'hub.runtime.call': (artifactId: string, version: number, req: RuntimeRequest) => RuntimeReply
   /** Zustimmung speichern (je Artefakt und Manifest-Prüfsumme). */
-  'hub.runtime.consent': (artifactId: string, version: number, decision: { allow: boolean; tools: string[] }) => RuntimeInfo | null
+  'hub.runtime.consent': (artifactId: string, version: number, decision: { allow: boolean; tools: string[]; ask?: boolean }) => RuntimeInfo | null
+  /** Seiten-Instanz geschlossen (Kanal weg): Räume verlassen, laufende Antworten abbrechen */
+  'hub.runtime.closeInstance': (instance: string) => void
   /** Schreibenden Aufruf freigeben (einmal, oder „immer“ für dieses Artefakt); danach ruft die Oberfläche erneut auf. */
   'hub.runtime.confirmWrite': (artifactId: string, version: number, decision: RuntimeWriteDecision) => void
   /** Alle Zustimmungen eines Artefakts zurücknehmen und seinen Antwort-Speicher leeren. */

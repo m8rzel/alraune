@@ -104,8 +104,20 @@ export interface HarnessRun {
  */
 export type MidRunInput = 'stream' | 'after_step' | 'end'
 
+/** Kurze, gedächtnislose Antwort ohne Werkzeuge (Live-Seiten, Fähigkeit ask) – nur auf diesem Mac */
+export interface SampleInput {
+  prompt: string
+  system: string
+  model?: string | null
+}
+
 export interface HarnessAdapter {
   id: HarnessId
+  /**
+   * Optional: nur, wenn die CLI garantiert ohne Werkzeuge, ohne MCP und ohne gespeicherte Sitzung läuft. Liefert
+   * text- (partial = Zuwachs) und result-Events; die Antwort ist der Text des result-Events.
+   */
+  sample?(input: SampleInput): HarnessRun
   /** Zustellung während eines Laufs (siehe MidRunInput); fehlt = 'end'. Steht je Harness in docs/ARCHITEKTUR.md. */
   midRunInput?: MidRunInput
   /** Ist die CLI installiert und angemeldet? Darf nichts installieren oder einloggen. */
