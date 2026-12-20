@@ -1,7 +1,7 @@
 // Gemeinsame Werkzeug-Logik für den MCP-Server (Threads) und den Koordinator (In-Process-MCP).
 // Ohne Electron, ohne Transport – testbar.
 import type { DownloadFormat } from '@shared/download'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Artifact, ChecklistItem, ChecklistState, Decision, DecisionKind, DecisionOption, MemoryDoc } from '@shared/types'
 import { emitUi } from '../bus'
@@ -20,6 +20,8 @@ import type { DesignBoardInput, DesignChange, DesignMode, DesignNote } from '@sh
 import { HARNESS_LABELS, INBOX_PROJECT_ID } from '@shared/types'
 import { artifactLink } from '@shared/artifact-links'
 import { PRODUCT_NAME } from '@shared/brand'
+import { RUNTIME_MANIFEST_FILE } from '@shared/api/runtime'
+import { ManifestError, manifestPathFor, readManifestFor, validateManifest } from '../runtime/manifest'
 
 export class ToolError extends Error {}
 
@@ -457,10 +459,63 @@ export function updateArtifactForTool(
 ): Artifact {
   artifactOfProject(scope.projectId, artifactId)
   if (!input.html && !input.markdown) throw new ToolError('html oder markdown angeben.')
-  const a = addVersionFromText(artifactId, input, input.note, authorOf(scope))
+  // Live-Seite: neues HTML behält die erklärten Fähigkeiten (gleiches Manifest, die Zustimmung gilt weiter)
+  const live = input.html ? currentManifestText(artifactId) : null
+  const a = addVersionFromText(artifactId, input, input.note, authorOf(scope), live ? { [RUNTIME_MANIFEST_FILE]: live } : {})
   // Karte wie bei artifact_publish: Rolle und Thread vom Aufrufer, nicht vom Ersteller des Artefakts
   artifactCard(scope, a, `${a.title} · Version ${a.version}`)
   return a
+}
+
+/** Manifest der aktuellen Version als Text (nur gültige), sonst null. */
+function currentManifestText(artifactId: string): string | null {
+  const a = getRepo().getArtifact(artifactId)
+  if (!a || a.kind !== 'html') return null
+  const main = join(getCtx().dataDir, 'artifacts', a.path)
+  const m = readManifestFor(main)
+  const p = manifestPathFor(main)
+  return m && p && existsSync(p) ? readFileSync(p, 'utf8') : null
+}
+
+/**
+ * Live-Seite: neue Version mit Manifest (alraune.json) – erklärt, welche Connectors und Werkzeuge die Seite über
+ * window.alraune.use('mcp') aufrufen darf. Ohne html bleibt der Inhalt der aktuellen Version. remove: true legt eine
+ * Version ohne Manifest an (artifact_update behält das Manifest bei).
+ */
+export function declareArtifactForTool(
+  scope: { projectId: string; threadId: string | null },
+  artifactId: string,
+  input: { capabilities?: unknown; html?: string; note?: string; remove?: boolean }
+): { artifact: Artifact; summary: string } {
+  artifactOfProject(scope.projectId, artifactId)
+  const a = getRepo().getArtifact(artifactId)!
+  if (designDirOf(a.kind, a.path)) throw new ToolError(`„${a.title}“ ist ein Design mit mehreren Boards – Live-Fähigkeiten gibt es nur für einzelne HTML-Seiten.`)
+  if (a.kind !== 'html') throw new ToolError(`„${a.title}“ ist keine HTML-Seite – Live-Fähigkeiten gibt es nur für HTML.`)
+  let manifestText: string | null = null
+  let summary = 'Fähigkeiten entfernt'
+  if (!input.remove) {
+    let m
+    try {
+      m = validateManifest({ runtime: 1, capabilities: input.capabilities })
+    } catch (e) {
+      if (e instanceof ManifestError) throw new ToolError(`Manifest ungültig: ${e.message}`)
+      throw e
+    }
+    manifestText = JSON.stringify(m, null, 2)
+    summary = (m.capabilities.mcp?.servers ?? []).map((x) => `${x.server}: ${x.tools.join(', ')}${x.write?.length ? ` (schreibend, noch gesperrt: ${x.write.join(', ')})` : ''}`).join('; ')
+  }
+  let html = input.html
+  if (!html) {
+    const t = readArtifactText(artifactId)
+    if (t.format !== 'html') throw new ToolError('Die aktuelle Version ist kein HTML – html mitgeben.')
+    if (t.truncated) throw new ToolError('Die aktuelle Version ist größer als 1 MB – html vollständig mitgeben.')
+    html = t.text
+  }
+  const art = asTool(() =>
+    addVersionFromText(artifactId, { html }, input.note ?? (manifestText ? 'Live-Fähigkeiten erklärt' : 'Live-Fähigkeiten entfernt'), authorOf(scope), manifestText ? { [RUNTIME_MANIFEST_FILE]: manifestText } : {})
+  )
+  artifactCard(scope, art, `${art.title} · Version ${art.version}`)
+  return { artifact: art, summary }
 }
 
 // ---------- Designs (mehrseitig: Boards wie Startseite, Login, Unterseiten) ----------

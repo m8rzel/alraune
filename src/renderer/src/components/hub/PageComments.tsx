@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { LayoutGrid, MessageSquarePlus } from 'lucide-react'
 import { DRAFT_BOARD_ID, PAGE_PIN_BOARD, type HubArtifact } from '@shared/api/hub'
 import { CommentCard, CommentComposer, DraftsBar, sendPinComment, useDesignComments } from './DesignComments'
+import { useArtifactRuntime } from './ArtifactRuntime'
 
 type PageMsg =
   | { type: 'ready' }
@@ -45,6 +46,8 @@ export function PageWithPins({
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const comments = useDesignComments(artifact.id)
+  // Live-Seite (Manifest): Brücke zum Vermittler, Zustimmung, Anzeige „Live“
+  const runtime = useArtifactRuntime(frame, artifact)
   const [on, setOn] = useState(false)
   const [composer, setComposer] = useState<{ x: number; y: number; sx: number; sy: number; target: string | null } | null>(null)
   const [card, setCard] = useState<{ id: string; sx: number; sy: number } | null>(null)
@@ -99,6 +102,7 @@ export function PageWithPins({
         className="h-full w-full flex-1 border-0 bg-white"
       />
       <div className="absolute top-3 right-3 flex gap-2">
+      {runtime.badge}
       {onCanvas && (
         <button
           type="button"
@@ -129,6 +133,7 @@ export function PageWithPins({
       </button>
       )}
       </div>
+      {runtime.overlay}
       {comments.drafts > 0 && (
         <div className="pointer-events-none absolute inset-x-0 bottom-16 z-30 flex justify-center">
           <DraftsBar artifactId={artifact.id} count={comments.drafts} sendTo={sendTo} onSent={comments.reload} />

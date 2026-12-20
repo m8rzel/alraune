@@ -4,7 +4,8 @@ import { DesignViewer } from './DesignViewer'
 import { CurrentMarkdown, PdfWithPins } from './DocPins'
 import { CsvTable, PdfFrame, isCsvPath, isPdfPath } from './FilePreviews'
 import { Markdown } from '../Markdown'
-import { useEffect, useState } from 'react'
+import { useArtifactRuntime } from './ArtifactRuntime'
+import { useEffect, useRef, useState } from 'react'
 import { Columns2, ExternalLink, RotateCcw, Send, Upload, Wand2 } from 'lucide-react'
 import type { HarnessId } from '@shared/types'
 import { HARNESS_LABELS } from '@shared/types'
@@ -60,6 +61,8 @@ export function CurrentPreview({ artifact, onChanged }: { artifact: HubArtifact;
 function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
   const [url, setUrl] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const frame = useRef<HTMLIFrameElement>(null)
+  const runtime = useArtifactRuntime(frame, artifact)
   useEffect(() => {
     setUrl(null)
     setErr(null)
@@ -82,7 +85,13 @@ function CurrentFramePreview({ artifact }: { artifact: HubArtifact }) {
       </a>
     )
   // Version im Query-Teil, damit das iframe nach einer neuen Version wirklich neu lädt
-  return <iframe key={artifact.version} title={artifact.title} src={`${url}?v=${artifact.version}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <iframe ref={frame} key={artifact.version} title={artifact.title} src={`${url}?v=${artifact.version}`} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />
+      {runtime.badge && <div className="absolute top-3 right-3 flex gap-2">{runtime.badge}</div>}
+      {runtime.overlay}
+    </div>
+  )
 }
 
 export function OldPreview({ artifactId, version }: { artifactId: string; version: number }) {

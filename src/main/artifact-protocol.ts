@@ -13,6 +13,8 @@ import { parseManifest } from './hub/design'
 import { designDirOf } from './hub/library'
 import { assetPlaceholder, expectedAsset } from './sync/design-assets'
 import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID } from '@shared/api/hub'
+import { readManifestFor } from './runtime/manifest'
+import { withRuntime } from './runtime/page-script'
 
 export const ARTIFACT_SCHEME = 'leitstand-artifact'
 
@@ -103,6 +105,23 @@ function lookupArtifact(id: string, version?: number): { path: string; draft?: b
 }
 
 /**
+ * Hat die Version hinter dieser Adresse ein gültiges Live-Manifest (alraune.json im Versionsordner)? Nur dann setzt das
+ * Protokoll das Laufzeit-Skript ein und sperrt Navigation aus der Seite heraus (runtime/page-script.ts).
+ */
+export function urlHasRuntimeManifest(url: string): boolean {
+  let u: URL
+  try {
+    u = new URL(url)
+  } catch {
+    return false
+  }
+  if (u.protocol !== `${ARTIFACT_SCHEME}:`) return false
+  const ver = /^\/@v(\d{1,6})(?:\/|$)/.exec(u.pathname)
+  const art = lookupArtifact(u.hostname, ver ? Number(ver[1]) : undefined)
+  return !!art && !!readManifestFor(join(getCtx().dataDir, 'artifacts', art.path))
+}
+
+/**
  * Datei eines Artefakts für die Vorschau in der iPhone-App (remote.ts): dieselbe Auflösung und CSP wie das eigene
  * Schema, ohne Editor-, Abspiel- und Druck-Zusätze. rel: Pfad im Artefakt, leer = Hauptdatei; @v<n>/… für ältere Stände.
  */
@@ -142,6 +161,9 @@ export function handleArtifactProtocol(): void {
       body = printPageHtml(parseManifest(readFileSync(join(dirname(file), 'design.json'), 'utf8')))
     // Kommentar-Pins auf einfachen HTML-Seiten (nicht in Design-Ordnern)
     else if (u.searchParams.get('ls-pins') === '1' && /\.html?$/i.test(file) && !isEditableBoard(u.pathname, file) && !existsSync(join(dirname(file), 'design.json'))) body = withPagePins(body.toString('utf8'))
+    // Live-Artefakt: Brücke zur Oberfläche (nicht im Board-Editor und nicht auf der Druckseite)
+    const editing = u.searchParams.get('ls-edit') === '1' || u.searchParams.get('ls-print') === '1'
+    if (!editing && /\.html?$/i.test(file) && urlHasRuntimeManifest(req.url)) body = withRuntime(body.toString('utf8'))
     return new Response(body, {
       status: 200,
       headers: { 'Content-Type': mimeFor(file), 'Content-Security-Policy': cspFor(file), 'X-Content-Type-Options': 'nosniff' }

@@ -49,7 +49,7 @@ const NAMED: Record<string, string> = {
 /** Eigene Werkzeuge der App (MCP-Server „leitstand“): deutsche Namen statt Kennungen */
 const OWN: Record<string, string> = {
   artifact_publish: 'Artefakt anlegen', artifact_update: 'Artefakt ändern', artifact_read: 'Artefakt lesen', artifact_list: 'Artefakte auflisten',
-  artifact_export: 'Artefakt exportieren', result_attach: 'Ergebnis-Dateien zeigen', checklist_set: 'Checkliste', decision_request: 'Rückfrage',
+  artifact_export: 'Artefakt exportieren', artifact_declare: 'Live-Daten erklären', result_attach: 'Ergebnis-Dateien zeigen', checklist_set: 'Checkliste', decision_request: 'Rückfrage',
   design_create: 'Design anlegen', design_update: 'Design ändern', design_read: 'Design lesen', design_add_board: 'Board hinzufügen',
   design_set_board: 'Board ändern', design_comments: 'Kommentare lesen', design_reply_comment: 'Kommentar beantworten',
   design_resolve_comment: 'Kommentar erledigen', whiteboard_create: 'Whiteboard anlegen', whiteboard_edit: 'Whiteboard ändern',

@@ -733,6 +733,22 @@ Server-Adresse. Der sechsstellige Code bindet beide Seiten; wer nur den Ordner h
 Das S3-Geheimnis und der Geräteschlüssel liegen im Tresor (`safeStorage`, Schlüssel `store`). In Testinstanzen
 (`LEITSTAND_TEST=1`) gilt der Datei-Ersatz im Test-Datenordner; der Schlüsselbund wird dort nie angefasst.
 
+## Live-Artefakte (Stufe 1)
+
+- Die Seite sieht nie Zugangsdaten: Aufrufe gehen über den Vermittler im Hauptprozess, der die gespeicherten Kopfzeilen,
+  Umgebungswerte und OAuth-Token wie der Connector-Proxy einsetzt. Fehlermeldungen laufen durch `redact`.
+- Antwort-Speicher `<dataDir>/runtime/cache/<artefakt>.json`: jeder Eintrag mit demselben `SecretCipher` verschlüsselt wie
+  die Connector-Geheimnisse (`secretCipher()` in `hub/connectors.ts`, in der App `safeStorage`). Schlüssel des Eintrags ist
+  ein SHA-256 über Server, Werkzeug und Eingabe – Eingaben liegen nicht im Klartext. Nicht lesbar (anderes Gerät,
+  anderer Schlüssel) = nicht vorhanden. Älter als 24 h oder über 2 MB: verworfen.
+- Zustimmung (`consent.json`) und Protokoll (`log/*.jsonl`) sind nicht verschlüsselt, enthalten aber keine Inhalte:
+  Artefakt-ID, Prüfsumme, erlaubte Werkzeugnamen; Werkzeug, Zeit, Status, Dauer, Größe. Dateien mit Modus 0600.
+- Nichts davon wird abgeglichen oder geteilt: Zustimmung gilt je Gerät und Nutzer; im Team stimmt jeder selbst zu und
+  nutzt seine eigenen Connectors.
+- Grenze: Die verschlüsselte Ablage schützt vor dem Lesen der Datei, nicht vor einem Angreifer mit Zugriff auf die
+  laufende App bzw. den Schlüsselbund.
+
+
 ## Tests
 
 - `tests/store-format.test.ts`: Segmentformat und Manipulation (Signatur, Stelle, Kette, Zwilling, Rücksetzung, fremdes

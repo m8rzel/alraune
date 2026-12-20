@@ -14,6 +14,7 @@ import { addAgentReaction } from '../messages/reactions'
 import { HARNESS_LABELS } from '@shared/types'
 import { coordinatorToolDefs } from '../coordinator/tools'
 import { designToolDefs } from './design-tools'
+import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
 import { attachToThread } from '../threads/result-files'
 import { proxyConnectorRequest } from '../hub/connector-proxy'
 import { MCP_SERVER_NAME, MCP_TOOL_NAMES, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
@@ -250,6 +251,10 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
         const a = updateArtifactForTool(scope, artifact_id, { html, markdown, note })
         return text(`Gespeichert: ${a.title} (${a.id}) ist jetzt Version ${a.version}. ${linkHint(a)}`)
       })
+  )
+
+  server.registerTool(MCP_TOOL_NAMES.artifactDeclare, { description: ARTIFACT_DECLARE_DESCRIPTION, inputSchema: artifactDeclareSchema }, async (a) =>
+    run(() => text(runArtifactDeclare(scope, a)))
   )
 
   server.registerTool(

@@ -241,6 +241,10 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
   des Projekts (html, zip, pdf, png, md). Die Werkzeuge gehören zum ${PRODUCT_NAME}-MCP-Server (je nach Harness heißen sie z. B.
   mcp__leitstand__artifact_update oder leitstand__artifact_update). Nutze dafür nicht die Artefakt-Funktion eines
   Anbieter-Kontos.
+- Live-Seiten (Daten aus Connectors des Nutzers, z. B. offene Tickets): erst als HTML-Artefakt anlegen, dann mit
+  artifact_declare erklären, welche Connectors und lesenden Werkzeuge die Seite nutzt. In der Seite
+  await window.alraune.use('mcp') (null → ruhiger Hinweis statt Daten), Daten nur per textContent einsetzen, kein fetch.
+  Einzelheiten stehen in der Beschreibung von artifact_declare.
 - Mehrseitige Designs (App-Screens wie Startseite/Login/Unterseiten, Folien, Themen zu einem Oberthema) als Design
   mit Boards: design_create, design_read, design_set_board (ein Board ändern), design_add_board, design_update
   (umbenennen, gruppieren, ordnen). Kommentare zu einem Design mit design_comments lesen, nach dem Umsetzen

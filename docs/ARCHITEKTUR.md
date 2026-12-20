@@ -258,6 +258,53 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
   an den Thread bzw. Koordinator), „Weiterbearbeiten“ mit frei wählbarer Harness (neuer Thread mit Auftrag, der auf
   `artifact_read`/`artifact_update` verweist). Import aus ChatGPT/Gemini/v0/Datei/Link bleibt manuell.
 
+## Live-Artefakte (Stufe 1, `src/main/runtime/`)
+
+Eine HTML-Seite darf Daten aus den Connectors des Nutzers lesen, ohne selbst ins Netz zu dürfen: iframe bleibt
+`sandbox="allow-scripts"` (ohne allow-same-origin, ohne allow-popups), CSP bleibt `connect-src 'none'`.
+
+- **Manifest** `alraune.json` im Versionsordner (`…/v<n>/`, neben der Hauptdatei):
+  `{runtime: 1, capabilities: {mcp: {servers: [{server, match?, tools: [], write?: []}]}}}`. Streng geprüft
+  (`runtime/manifest.ts`: nur bekannte Schlüssel, Connector-Namen wie in validateConnector, Werkzeugnamen, höchstens
+  10 Server × 50 Werkzeuge, 16 KB). `match` = Host der Connector-Adresse (exakt oder `*.example.com`), falls kein
+  Connector so heißt wie `server`. Ungültige Datei = keine Fähigkeiten.
+- **Anlegen** nur über `artifact_declare` (Thread und Koordinator; Rechte wie `artifact_update`, nur einfache
+  HTML-Artefakte, keine Designs): neue Version mit Manifest, ohne `html` mit dem aktuellen Inhalt; `remove: true` legt eine
+  Version ohne Manifest an. `artifact_update` mit HTML und Wiederherstellen übernehmen das Manifest (gleiche Prüfsumme →
+  die Zustimmung gilt weiter). Die Werkzeugbeschreibung ist die Anleitung für Harnesses (`runtime/declare-tool.ts`),
+  die Thread-Regeln verweisen darauf.
+- **Protokoll** (`artifact-protocol.ts`): Nur wenn die Version hinter der Adresse ein gültiges Manifest hat, setzt es
+  `runtime/page-script.ts` an den Anfang jeder HTML-Datei der Version (nicht im Board-Editor, nicht auf der Druckseite,
+  nicht in der iPhone-Vorschau). Ohne Manifest bleibt die Antwort byte-gleich.
+- **Seite:** `window.alraune.use('mcp')` (und `window.claude.use`, falls frei) → eingefrorenes Objekt mit `callTool`,
+  `listTools`, `watchTool(server, tool, input, handler, {refetchInterval ≥ 10 s})` oder `null` (keine Fähigkeit, keine
+  Antwort der Oberfläche nach 4 s). Je Seitenaufruf ein neuer `MessageChannel`; der Port geht per `postMessage` an die
+  Oberfläche.
+- **Oberfläche** (`components/hub/ArtifactRuntime.tsx`, eingehängt in `PageWithPins` und `CurrentFramePreview`): nimmt nur
+  Nachrichten mit `event.source` = eigenes iframe, schließt alte Ports, setzt Artefakt-ID und Version selbst und ruft
+  `hub.runtime.call`. Bei `consent_required` zeigt sie den Zustimmungsdialog (ein Dialog für gleichzeitige Aufrufe,
+  Werkzeuge einzeln abwählbar), bei `server_not_connected` den Hinweis „Connector verbinden“ (Einstellungen → Connectors).
+  Oben rechts „Live“: Fähigkeiten, Zustimmung, letzte Aufrufe, „Zustimmung zurücknehmen“.
+- **Vermittler** (`runtime/broker.ts`), Reihenfolge: Anfrage prüfen (nur `listTools`/`callTool`, Eingabe als Objekt,
+  64 KB) → Manifest der Version (Projekt aus der Datenbank) → erklärt? → unter `write` → abgelehnt → Zustimmung (je
+  Artefakt + Prüfsumme, Werkzeug als `server/werkzeug`) → Connector im Projekt aktiv (`connectorUpstream`) → Projekt-Sperren
+  (`connectorPolicy` deny wie im Connector-Proxy, abgeschaltete Werkzeuge) → 30 Aufrufe/Minute je Artefakt → Werkzeug live
+  mit `readOnlyHint === true`, sonst abgelehnt → Aufruf mit 15 s Zeitlimit → Antwort höchstens 256 KB. Fehlercodes siehe
+  `RuntimeErrorCode` (`src/shared/api/runtime.ts`).
+- **Clients** (`runtime/client.ts`): je Connector und Projekt ein MCP-Client über `transportFor` (HTTP, SSE, stdio im
+  Projektordner), OAuth vorher auffrischen, Ende nach 3 min Leerlauf bzw. beim Beenden.
+- **Ablage** (`runtime/store.ts`, `<dataDir>/runtime/`, lokal, nie abgeglichen): `consent.json`, `log/<artefakt>.jsonl`
+  (Werkzeug, Zeit, Status, Dauer, Größe – keine Inhalte, 256 KB), `cache/<artefakt>.json` (letzte Antworten je Aufruf,
+  verschlüsselt, 24 h, 2 MB). Widerruf löscht Zustimmung und Speicher.
+- **Navigation** (`index.ts`, `will-frame-navigate`): Ein Rahmen mit Live-Seite darf nur innerhalb desselben Artefakts
+  und derselben Version navigieren – sonst könnte er Daten über die Adresse hinaustragen oder fremdem Code den Kanal
+  überlassen.
+- **Grenzen (ehrlich):** Was die Seite einmal hat, kann sie innerhalb der Seite anzeigen; mehr Abfluss als über die
+  Navigation ist nicht bekannt, aber Bild-URLs bleiben auf `'self' data: blob:` beschränkt und `window.open` ist
+  durch die Sandbox gesperrt. `readOnlyHint` ist eine Angabe des Servers – ein Server, der schreibende Werkzeuge als
+  lesend ausgibt, wird nicht erkannt. Abgleich des Manifests über den Team-Server ist nicht geprüft (Gerätewechsel nimmt
+  den ganzen Versionsordner mit). Schreiben, Speicher, Anwesenheit und KI folgen in späteren Stufen.
+
 ## Koordinator meldet sich von selbst (`src/main/coordinator/auto-reply.ts`)
 
 Ist ein Thread fertig (`review`/`done`), scheitert (`failed`) oder hat eine Frage (`needs_you` bzw. `decision_request` eines

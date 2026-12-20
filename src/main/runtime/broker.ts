@@ -1,0 +1,257 @@
+// Vermittler der Live-Artefakte: jede Anfrage einer Seite läuft hier durch, in dieser Reihenfolge –
+// Anfrage prüfen → Manifest der Version → erklärt? → schreibend? → Zustimmung → Connector im Projekt →
+// Projekt-Sperren → Grenzen → Aufruf (nur lesende Werkzeuge) → Antwortgröße → Speicher und Protokoll.
+// Artefakt, Version und Projekt kommen nie aus der Seite: Version/Artefakt ergänzt die Oberfläche, das Projekt kommt
+// aus der Datenbank.
+import { join } from 'node:path'
+import { connectorPolicy } from '@shared/connector-policy'
+import type { RuntimeErrorCode, RuntimeInfo, RuntimeLogEntry, RuntimeManifest, RuntimeMcpServer, RuntimeReply, RuntimeRequest } from '@shared/api/runtime'
+import { getCtx, getRepo } from '../context'
+import { connectorDisabledTools, connectorUpstream, listConnectors } from '../hub/connectors'
+import { effectivePermissions } from '../permissions/store'
+import { callRemoteTool, listRemoteTools, TimeoutError, type RemoteTool } from './client'
+import { manifestChecksum, readManifestFor } from './manifest'
+import { appendLog, cacheKey, getConsent, readCache, revokeConsent, setConsent, writeCache } from './store'
+
+export const LIMITS = {
+  callsPerMinute: 30,
+  maxInputBytes: 64 * 1024,
+  maxResultBytes: 256 * 1024,
+  timeoutMs: 15_000
+}
+
+/** Austauschbar für Tests; sonst die echten Clients aus client.ts. */
+export interface RuntimeDeps {
+  listTools: (connectorId: string, projectId: string) => Promise<RemoteTool[]>
+  callTool: (connectorId: string, projectId: string, tool: string, input: Record<string, unknown>, timeoutMs: number) => Promise<unknown>
+  now: () => number
+}
+const realDeps: RuntimeDeps = { listTools: listRemoteTools, callTool: callRemoteTool, now: () => Date.now() }
+
+const err = (code: RuntimeErrorCode, message: string, server?: string): RuntimeReply => ({ ok: false, code, message, ...(server ? { server } : {}) })
+
+interface VersionCtx {
+  artifactId: string
+  version: number
+  projectId: string
+  manifest: RuntimeManifest
+  checksum: string
+  author: string | null
+}
+
+/** Manifest einer bestimmten Version (null: kein Artefakt, keine Version, kein oder ungültiges Manifest). */
+function versionCtx(artifactId: string, version: number): VersionCtx | null {
+  if (typeof artifactId !== 'string' || !Number.isInteger(version) || version < 1) return null
+  const repo = getRepo()
+  const a = repo.getArtifact(artifactId)
+  if (!a || !a.projectId) return null
+  const v = repo.db.prepare('SELECT kind, path, author FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(artifactId, version) as
+    | { kind: string; path: string; author: string | null }
+    | undefined
+  // Alte Artefakte ohne Versionsliste: aktueller Stand
+  const row = v ?? (version === a.version ? { kind: a.kind, path: a.path, author: null } : null)
+  if (!row || row.kind !== 'html') return null
+  const root = join(getCtx().dataDir, 'artifacts')
+  const file = join(root, row.path)
+  if (!file.startsWith(root)) return null
+  const manifest = readManifestFor(file)
+  if (!manifest) return null
+  return { artifactId, version, projectId: a.projectId, manifest, checksum: manifestChecksum(manifest), author: row.author ?? null }
+}
+
+const hostOf = (url: string | null): string | null => {
+  try {
+    return url ? new URL(url).hostname.toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
+/** Passender, im Projekt aktiver Connector: zuerst nach Namen, dann über match (Host der Adresse). */
+export function resolveConnector(entry: RuntimeMcpServer, projectId: string): { id: string; name: string } | null {
+  const active = listConnectors().filter((c) => connectorUpstream(c.id, projectId))
+  const byName = active.find((c) => c.name === entry.server)
+  if (byName) return { id: byName.id, name: byName.name }
+  if (!entry.match) return null
+  const m = entry.match.toLowerCase()
+  const hit = active.find((c) => {
+    const h = hostOf(c.url)
+    if (!h) return false
+    return m.startsWith('*.') ? h.endsWith(m.slice(1)) : h === m
+  })
+  return hit ? { id: hit.id, name: hit.name } : null
+}
+
+// Aufrufe je Artefakt in der letzten Minute (nur im Speicher)
+const recent = new Map<string, number[]>()
+function overLimit(artifactId: string, now: number): boolean {
+  const list = (recent.get(artifactId) ?? []).filter((t) => now - t < 60_000)
+  if (list.length >= LIMITS.callsPerMinute) {
+    recent.set(artifactId, list)
+    return true
+  }
+  list.push(now)
+  recent.set(artifactId, list)
+  return false
+}
+export function resetRuntimeLimits(): void {
+  recent.clear()
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
+}
+
+/** Form der Anfrage aus der Seite (über die Oberfläche): nur erwartete Felder und Typen. */
+export function cleanRequest(raw: unknown): RuntimeRequest | null {
+  if (!isPlainObject(raw)) return null
+  if (raw.op === 'listTools') {
+    if (raw.server !== undefined && typeof raw.server !== 'string') return null
+    return { op: 'listTools', ...(typeof raw.server === 'string' ? { server: raw.server.slice(0, 40) } : {}) }
+  }
+  if (raw.op === 'callTool') {
+    if (typeof raw.server !== 'string' || typeof raw.tool !== 'string' || raw.server.length > 40 || raw.tool.length > 64) return null
+    const input = raw.input === undefined || raw.input === null ? {} : raw.input
+    if (!isPlainObject(input)) return null
+    let size: number
+    try {
+      size = Buffer.byteLength(JSON.stringify(input))
+    } catch {
+      return null
+    }
+    if (size > LIMITS.maxInputBytes) return null
+    const cache = raw.cache === 'only' ? 'only' : 'fresh'
+    return { op: 'callTool', server: raw.server, tool: raw.tool, input: input as Record<string, unknown>, cache }
+  }
+  return null
+}
+
+export function runtimeInfo(artifactId: string, version: number): RuntimeInfo | null {
+  const c = versionCtx(artifactId, version)
+  if (!c) return null
+  return {
+    artifactId,
+    version,
+    checksum: c.checksum,
+    author: c.author,
+    servers: (c.manifest.capabilities.mcp?.servers ?? []).map((s) => ({
+      server: s.server,
+      ...(s.match ? { match: s.match } : {}),
+      tools: s.tools,
+      write: s.write ?? [],
+      connector: resolveConnector(s, c.projectId)?.name ?? null
+    })),
+    consent: getConsent(artifactId, c.checksum)
+  }
+}
+
+/** Zustimmung zum Manifest der Version speichern; nur erklärte, lesende Werkzeuge lassen sich erlauben. */
+export function saveRuntimeConsent(artifactId: string, version: number, decision: { allow: boolean; tools: string[] }): RuntimeInfo | null {
+  const c = versionCtx(artifactId, version)
+  if (!c) return null
+  const declared = new Set((c.manifest.capabilities.mcp?.servers ?? []).flatMap((s) => s.tools.map((t) => `${s.server}/${t}`)))
+  const tools = decision.allow && Array.isArray(decision.tools) ? [...new Set(decision.tools.filter((t) => typeof t === 'string' && declared.has(t)))] : []
+  setConsent(artifactId, c.checksum, { allow: !!decision.allow && tools.length > 0, tools, at: new Date().toISOString() })
+  return runtimeInfo(artifactId, version)
+}
+
+export function revokeRuntimeConsent(artifactId: string): void {
+  revokeConsent(artifactId)
+}
+
+export async function runtimeCall(artifactId: string, version: number, rawReq: unknown, deps: RuntimeDeps = realDeps): Promise<RuntimeReply> {
+  const req = cleanRequest(rawReq)
+  if (!req) return err('invalid_request', 'Anfrage ungültig (Server, Werkzeug und Eingabe als Objekt angeben; Eingabe höchstens 64 KB)')
+  const c = versionCtx(artifactId, version)
+  if (!c) return err('no_manifest', 'Diese Seite hat keine erklärten Fähigkeiten')
+  const servers = c.manifest.capabilities.mcp?.servers ?? []
+  const consent = getConsent(artifactId, c.checksum)
+
+  if (req.op === 'listTools') {
+    if (!consent) return err('consent_required', 'Zustimmung fehlt')
+    if (!consent.allow) return err('consent_denied', 'Der Zugriff wurde abgelehnt')
+    const pick = req.server ? servers.filter((s) => s.server === req.server) : servers
+    if (req.server && !pick.length) return err('not_declared', `„${req.server}“ ist im Manifest nicht erklärt`, req.server)
+    const out = []
+    for (const s of pick) {
+      const conn = resolveConnector(s, c.projectId)
+      let live: RemoteTool[] = []
+      if (conn) live = await deps.listTools(conn.id, c.projectId).catch(() => [])
+      out.push({
+        server: s.server,
+        connected: !!conn,
+        tools: s.tools.map((t) => {
+          const l = live.find((x) => x.name === t)
+          return { name: t, description: l?.description ?? '', readOnly: l?.readOnly ?? false, allowed: consent.tools.includes(`${s.server}/${t}`) }
+        })
+      })
+    }
+    return { ok: true, result: out }
+  }
+
+  const { server, tool } = req
+  const input = req.input ?? {}
+  const started = deps.now()
+  const log = (status: RuntimeLogEntry['status'], bytes = 0) =>
+    appendLog(artifactId, { at: new Date(started).toISOString(), server, tool, status, ms: Math.max(0, deps.now() - started), bytes })
+  const fail = (code: RuntimeErrorCode, message: string): RuntimeReply => {
+    log(code)
+    return err(code, message, server)
+  }
+
+  const entry = servers.find((s) => s.server === server)
+  if (!entry) return fail('not_declared', `„${server}“ ist im Manifest nicht erklärt`)
+  if (entry.write?.includes(tool)) return fail('write_not_allowed', `„${tool}“ ändert Daten – das ist für Seiten noch nicht freigegeben, nur Lesen`)
+  if (!entry.tools.includes(tool)) return fail('not_declared', `„${tool}“ von „${server}“ ist im Manifest nicht erklärt`)
+  if (!consent) return err('consent_required', 'Zustimmung fehlt', server)
+  if (!consent.allow) return fail('consent_denied', 'Der Zugriff wurde abgelehnt')
+  if (!consent.tools.includes(`${server}/${tool}`)) return fail('consent_denied', `„${tool}“ wurde bei der Zustimmung abgewählt`)
+
+  const conn = resolveConnector(entry, c.projectId)
+  if (!conn) return fail('server_not_connected', `„${server}“ ist in diesem Projekt nicht verbunden`)
+  const perms = effectivePermissions(c.projectId)
+  if (connectorPolicy({ allowTools: perms.allowTools, denyTools: perms.denyTools }, conn.name, tool).policy === 'deny' || connectorDisabledTools(conn.id).includes(tool))
+    return fail('blocked', `„${tool}“ von „${conn.name}“ ist für dieses Projekt gesperrt`)
+
+  const key = cacheKey(server, tool, input)
+  if (req.cache === 'only') {
+    const hit = readCache(artifactId, key, deps.now())
+    return hit ? { ok: true, result: hit.result, cachedAt: hit.at } : { ok: true, result: null }
+  }
+  if (overLimit(artifactId, deps.now())) return fail('rate_limited', `Zu viele Aufrufe (höchstens ${LIMITS.callsPerMinute} pro Minute)`)
+
+  let live: RemoteTool[]
+  try {
+    live = await deps.listTools(conn.id, c.projectId)
+  } catch (e) {
+    return fail('unavailable', (e as Error).message)
+  }
+  const t = live.find((x) => x.name === tool)
+  if (!t) return fail('tool_error', `„${conn.name}“ hat kein Werkzeug „${tool}“`)
+  // Ohne ausdrückliches readOnlyHint gilt ein Werkzeug als schreibend (MCP-Vorgabe)
+  if (!t.readOnly) return fail('write_not_allowed', `„${tool}“ ist nicht als lesend gekennzeichnet – Seiten dürfen in dieser Stufe nur lesen`)
+
+  let raw: unknown
+  try {
+    raw = await deps.callTool(conn.id, c.projectId, tool, input, LIMITS.timeoutMs)
+  } catch (e) {
+    if (e instanceof TimeoutError) return fail('timeout', `Keine Antwort von „${conn.name}“ nach ${LIMITS.timeoutMs / 1000} s`)
+    return fail('unavailable', (e as Error).message)
+  }
+  const r = (raw ?? {}) as { content?: unknown; structuredContent?: unknown; isError?: unknown }
+  const result = {
+    content: Array.isArray(r.content) ? r.content : [],
+    ...(r.structuredContent !== undefined ? { structuredContent: r.structuredContent } : {}),
+    ...(r.isError === true ? { isError: true } : {})
+  }
+  const text = JSON.stringify(result)
+  const bytes = Buffer.byteLength(text)
+  if (bytes > LIMITS.maxResultBytes) return fail('too_large', `Antwort ist zu groß (${Math.round(bytes / 1024)} KB, höchstens ${LIMITS.maxResultBytes / 1024} KB)`)
+  if (result.isError) {
+    log('tool_error', bytes)
+    return { ok: true, result }
+  }
+  writeCache(artifactId, key, result, deps.now())
+  log('ok', bytes)
+  return { ok: true, result }
+}

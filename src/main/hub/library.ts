@@ -15,6 +15,7 @@ import { assertArtifactWritable, assertCanComment, commentAuthority, ownComment 
 import { deleteCommentLocal } from '../sync/comments'
 import { getDispatcher } from './dispatch'
 import { PRODUCT_NAME } from '@shared/brand'
+import { RUNTIME_MANIFEST_FILE } from '@shared/api/runtime'
 
 type Row = Record<string, any>
 const MAX_FILE_BYTES = 50 * 1024 * 1024
@@ -175,7 +176,7 @@ export function notifyArtifact(a: Artifact): void {
   emitUi({ type: 'project.updated', projectId: a.projectId })
 }
 
-export function uploadVersion(artifactId: string, filePath: string, note?: string, author: string | null = null): HubArtifact {
+export function uploadVersion(artifactId: string, filePath: string, note?: string, author: string | null = null, sidecars: Record<string, string> = {}): HubArtifact {
   const a = requireArtifact(artifactId)
   assertArtifactWritable(a.projectId, `design:${a.id}`)
   if (a.kind === 'link') throw new Error('Ein Link hat keine Dateiversionen – lege den neuen Link als eigenes Artefakt an.')
@@ -184,6 +185,11 @@ export function uploadVersion(artifactId: string, filePath: string, note?: strin
   ensureVersions(a)
   const next = a.version + 1
   const stored = storeFile(a.projectId, a.id, next, filePath, a.title)
+  // Begleitdateien (z. B. alraune.json einer Live-Seite) liegen schon da, bevor die Version sichtbar wird
+  for (const [name, text] of Object.entries(sidecars)) {
+    if (!/^[\w.-]{1,64}$/.test(name) || name === basename(stored.path)) throw new Error(`Ungültiger Dateiname „${name}“`)
+    writeFileSync(join(artifactsRoot(), dirname(stored.path), name), text)
+  }
   addVersionRow(a.id, next, stored.kind, stored.path, note?.trim() || null, author)
   getRepo().addEvent('artifact.version', { artifactId: a.id, version: next }, a.projectId, a.threadId)
   notifyArtifact(a)
@@ -223,6 +229,9 @@ export function restoreVersion(artifactId: string, version: number, author: stri
     const dir = join(artifactsRoot(), rel)
     mkdirSync(dir, { recursive: true })
     copyFileSync(src, join(dir, basename(src)))
+    // Live-Seite: ihr Manifest kommt mit (neue Version, gleiche Prüfsumme – die Zustimmung gilt weiter)
+    const live = join(dirname(src), RUNTIME_MANIFEST_FILE)
+    if (/^v\d+$/.test(basename(dirname(src))) && existsSync(live)) copyFileSync(live, join(dir, RUNTIME_MANIFEST_FILE))
     // Design: ganzer Ordner (Manifest und Boards)
     if (designDirOf(old.kind, old.path)) {
       cpSync(dirname(src), dir, { recursive: true })
@@ -702,13 +711,13 @@ export function readArtifactText(artifactId: string, version?: number): Artifact
 }
 
 /** Neue Version aus Text (HTML oder Markdown), z. B. von einer Harness über artifact_update. */
-export function addVersionFromText(artifactId: string, input: { html?: string; markdown?: string }, note?: string, author: string | null = null): HubArtifact {
+export function addVersionFromText(artifactId: string, input: { html?: string; markdown?: string }, note?: string, author: string | null = null, sidecars: Record<string, string> = {}): HubArtifact {
   if (!input.html && !input.markdown) throw new Error('html oder markdown angeben')
   const tmp = mkdtempSync(join(tmpdir(), 'leitstand-art-'))
   try {
     const file = join(tmp, input.html ? 'index.html' : 'index.md')
     writeFileSync(file, input.html ?? input.markdown!)
-    return uploadVersion(artifactId, file, note, author)
+    return uploadVersion(artifactId, file, note, author, sidecars)
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }

@@ -42,6 +42,11 @@ export function setSecretCipher(c: SecretCipher | null): void {
   cipher = c ?? testCipher
 }
 
+/** Aktueller Cipher (auch für den Antwort-Speicher der Live-Artefakte, src/main/runtime/store.ts). */
+export function secretCipher(): SecretCipher {
+  return cipher
+}
+
 // ---------- Prüfung der Eingaben (rein, testbar) ----------
 
 const NAME_RE = /^[a-z0-9_-]{1,40}$/

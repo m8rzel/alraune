@@ -33,6 +33,7 @@ import type { LocationsApi } from './api/locations'
 import type { Phase2Api } from './api/phase2'
 import type { ProjectToolsApi } from './api/project-tools'
 import type { ReviewApi } from './api/review'
+import type { RuntimeApi } from './api/runtime'
 import type { SearchApi } from './api/search'
 import type { SyncApi } from './api/sync'
 import type { ShareApi } from './api/share'
@@ -93,7 +94,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi {
   'app.info': () => AppInfo
   'update.state': () => UpdateState
   'update.check': () => UpdateState

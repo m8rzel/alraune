@@ -21,6 +21,7 @@ import { postMessage } from './chat'
 import { noteRoutedThread } from './turn-origin'
 import { addAgentReaction } from '../messages/reactions'
 import { designToolDefs } from '../mcp/design-tools'
+import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
 
 export const COORDINATOR_MCP_NAME = 'leitstand'
 
@@ -283,6 +284,7 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
           return text(`Gespeichert: ${art.title} (${art.id}) ist jetzt Version ${art.version}. ${linkHint(art)}`)
         })
     ),
+    tool('artifact_declare', ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, async (a) => run(() => text(runArtifactDeclare({ projectId, threadId: null }, a)))),
     tool(
       'artifact_export',
       'Legt ein Artefakt als Datei im Ordner „Exporte“ des Projektordners ab: html (eine eigenständige Datei), zip (alles mit index.html und README), pdf, png (1×), png2x (doppelte Auflösung), md (Markdown-Quelle) oder original. Ohne format das Vollständigste. Antwortet mit dem Pfad.',

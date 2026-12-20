@@ -16,6 +16,8 @@ export const MCP_TOOL_NAMES = {
   artifactRead: 'artifact_read',
   artifactUpdate: 'artifact_update',
   artifactExport: 'artifact_export',
+  /** Live-Seite: Manifest mit Connector-Fähigkeiten (src/main/runtime). */
+  artifactDeclare: 'artifact_declare',
   designCreate: 'design_create',
   designRead: 'design_read',
   designSetBoard: 'design_set_board',
@@ -66,6 +68,7 @@ export const COORDINATOR_MCP_TOOL_NAMES = [
   'artifact_publish',
   'artifact_update',
   'artifact_export',
+  'artifact_declare',
   'design_create',
   'design_read',
   'design_set_board',

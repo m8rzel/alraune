@@ -7,7 +7,9 @@ import { join } from 'node:path'
 import { UI_EVENT_CHANNEL } from '@shared/ipc'
 import type { UiEvent } from '@shared/types'
 import { INTERNAL_NAME, PRODUCT_NAME } from '@shared/brand'
-import { handleArtifactProtocol, registerArtifactScheme } from './artifact-protocol'
+import { handleArtifactProtocol, registerArtifactScheme, urlHasRuntimeManifest } from './artifact-protocol'
+import { blockRuntimeNavigation } from './runtime/page-script'
+import { registerRuntimeIpc } from './runtime/ipc'
 import { installAppMenu } from './app-menu'
 import { appLinkFromArgv, receiveAppLink } from './app-link'
 import { addUiSink, emitUi } from './bus'
@@ -150,6 +152,12 @@ function createWindow(): BrowserWindow {
     if (/^https?:/.test(url)) void openExternal(url)
     return { action: 'deny' }
   })
+  // Live-Artefakte: eine Seite mit Manifest darf ihren Rahmen nicht nach außen oder auf ein anderes Artefakt lenken
+  win.webContents.on('will-frame-navigate', (e) => {
+    if (e.isMainFrame) return
+    const from = e.frame?.url
+    if (from && blockRuntimeNavigation(from, e.url, urlHasRuntimeManifest(from))) e.preventDefault()
+  })
   const off = addUiSink((e) => {
     if (!win.isDestroyed()) win.webContents.send(UI_EVENT_CHANNEL, e)
   })
@@ -197,6 +205,7 @@ app.whenReady().then(async () => {
   registerBrowserIpc()
   registerLocationsIpc()
   registerHubIpc()
+  registerRuntimeIpc()
   registerGithubIpc()
   registerHarnessLoginIpc()
   registerUiIpc()
