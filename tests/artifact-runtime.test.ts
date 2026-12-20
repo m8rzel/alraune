@@ -42,6 +42,7 @@ describe('Manifest', () => {
       { runtime: 1, capabilities: { mcp: { servers: [] } } },
       { runtime: 1, capabilities: { mcp: { servers: [{ server: 'Fake Server', tools: ['echo'] }] } } },
       { runtime: 1, capabilities: caps(['echo'], { match: 'https://evil' }) },
+      { runtime: 1, capabilities: caps(['echo'], { match: '*.com' }) },
       { runtime: 1, capabilities: caps(['echo', 'echo']) },
       { runtime: 1, capabilities: caps(['a b']) },
       { runtime: 1, capabilities: caps([]) },
@@ -241,6 +242,46 @@ describe('Vermittler', () => {
     const { artifact } = declareArtifactForTool(scope(), artifactId, { remove: true })
     expect(runtimeInfo(artifactId, artifact.version)).toBeNull()
     restoreVersion(artifactId, r.version)
+  })
+  it('Fassung von jemand anderem aus dem Team: neu fragen, danach gelten beide', async () => {
+    const own = v()
+    expect(runtimeInfo(artifactId, own)?.consent?.allow).toBe(true)
+    // wie collab-local.ts: neue Version mit mitgenommenem Manifest, Notiz „Gemeinsam bearbeitet“, Autor aus dem Team
+    const a = updateArtifactForTool(scope(), artifactId, { html: '<html><head></head><body>von Anna</body></html>' })
+    getRepo().db.prepare("UPDATE hub_artifact_versions SET note = 'Gemeinsam bearbeitet', author = 'Anna' WHERE artifact_id = ? AND version = ?").run(artifactId, a.version)
+    const info = runtimeInfo(artifactId, a.version)!
+    expect(info).toMatchObject({ consent: null, askAgain: 'author', fromTeam: true, author: 'Anna' })
+    expect(await runtimeCall(artifactId, a.version, { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'a' } })).toMatchObject({ code: 'consent_required' })
+    saveRuntimeConsent(artifactId, a.version, { allow: true, tools: ['fake/echo', 'fake/delete_all', 'fake/big'] })
+    expect(runtimeInfo(artifactId, a.version)?.consent?.allow).toBe(true)
+    expect(runtimeInfo(artifactId, own)?.consent?.origins).toEqual(['local', 'team:Anna'])
+    restoreVersion(artifactId, own)
+    // Wiederhergestellte Team-Fassung bleibt eine Team-Fassung (Herkunft der Quelle)
+    const b = updateArtifactForTool(scope(), artifactId, { html: '<html><head></head><body>von Ben</body></html>' })
+    getRepo().db.prepare("UPDATE hub_artifact_versions SET note = 'Gemeinsam bearbeitet', author = 'Ben' WHERE artifact_id = ? AND version = ?").run(artifactId, b.version)
+    restoreVersion(artifactId, own)
+    const r = restoreVersion(artifactId, b.version)
+    expect(runtimeInfo(artifactId, r.version)).toMatchObject({ consent: null, askAgain: 'author', fromTeam: true })
+    restoreVersion(artifactId, own)
+  })
+  it('anderer oder neu gefundener Connector: neu fragen', async () => {
+    const lin = publishArtifact(scope(), { title: 'Neu verbunden', html: '<html><head></head><body></body></html>' })
+    const { artifact } = declareArtifactForTool(scope(), lin.id, { capabilities: { mcp: { servers: [{ server: 'linear2', tools: ['echo'] }] } } })
+    saveRuntimeConsent(lin.id, artifact.version, { allow: true, tools: ['linear2/echo'] })
+    expect(await runtimeCall(lin.id, artifact.version, { op: 'callTool', server: 'linear2', tool: 'echo', input: { text: 'a' } })).toMatchObject({ code: 'server_not_connected' })
+    // später kommt ein Connector mit diesem Namen dazu: die alte Zustimmung gilt nicht für ihn
+    saveConnector({ name: 'linear2', transport: 'http', url: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/mcp` })
+    expect(runtimeInfo(lin.id, artifact.version)).toMatchObject({ consent: null, askAgain: 'connector' })
+    expect(await runtimeCall(lin.id, artifact.version, { op: 'callTool', server: 'linear2', tool: 'echo', input: { text: 'a' } })).toMatchObject({ code: 'consent_required' })
+    saveRuntimeConsent(lin.id, artifact.version, { allow: true, tools: ['linear2/echo'] })
+    expect(await runtimeCall(lin.id, artifact.version, { op: 'callTool', server: 'linear2', tool: 'echo', input: { text: 'b' } })).toMatchObject({ ok: true })
+  })
+  it('listTools zählt zum Aufruflimit', async () => {
+    resetRuntimeLimits()
+    const deps = { listTools: async () => [], callTool: async () => ({ content: [] }), now: () => Date.now() }
+    for (let i = 0; i < LIMITS.callsPerMinute; i++) expect((await runtimeCall(artifactId, v(), { op: 'listTools' }, deps)).ok).toBe(true)
+    expect(await runtimeCall(artifactId, v(), { op: 'listTools' }, deps)).toMatchObject({ code: 'rate_limited' })
+    resetRuntimeLimits()
   })
   it('Widerruf: wieder fragen, gespeicherte Antworten weg', async () => {
     revokeRuntimeConsent(artifactId)

@@ -170,8 +170,16 @@ function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: st
       <div className="flex flex-col gap-4 text-[13px]">
         <p className="text-muted">
           „{title}“ möchte über deine Connectors Daten lesen. Die Seite bekommt nur die Antworten, nie deine Zugangsdaten, und kann nichts ändern.
-          {info.author ? ` Diese Fassung stammt von ${info.author}.` : ''}
         </p>
+        {info.askAgain === 'author' && (
+          <p className="rounded-lg bg-hover px-3 py-2 text-ink">
+            Die Seite wurde {info.author ? `von ${info.author}` : 'von jemand anderem'} geändert, seit du zugestimmt hast. Bitte prüfe sie, bevor du sie wieder lesen lässt.
+          </p>
+        )}
+        {info.askAgain === 'connector' && (
+          <p className="rounded-lg bg-hover px-3 py-2 text-ink">Seit deiner Zustimmung wird ein anderer Connector verwendet. Bitte bestätige ihn.</p>
+        )}
+        {info.author && <p className="text-[12px] text-muted">Zuletzt geändert von {info.fromTeam ? info.author : `${info.author} auf diesem Gerät`}.</p>}
         {info.servers.map((s) => (
           <div key={s.server} className="rounded-lg border border-line2 p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -195,8 +203,10 @@ function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: st
                         })
                       }
                     />
-                    <span className="text-ink">{t}</span>
-                    <span className="text-[12px] text-muted">lesen</span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-ink">{s.descriptions[t] ?? t}</span>
+                      {s.descriptions[t] && <span className="truncate text-[11.5px] text-muted">{t} · lesen</span>}
+                    </span>
                   </label>
                 )
               })}

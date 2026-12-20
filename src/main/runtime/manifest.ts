@@ -10,7 +10,8 @@ const MAX_SERVERS = 10
 const MAX_TOOLS = 50
 const SERVER_RE = /^[a-z0-9_-]{1,40}$/
 const TOOL_RE = /^[A-Za-z0-9_.:-]{1,64}$/
-const MATCH_RE = /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*$/
+// Ausnahme mit „*.“ nur mit mindestens zwei Labels dahinter (*.example.com, nicht *.com)
+const MATCH_RE = /^(\*\.[a-z0-9-]+(\.[a-z0-9-]+)+|[a-z0-9-]+(\.[a-z0-9-]+)*)$/
 
 export class ManifestError extends Error {}
 

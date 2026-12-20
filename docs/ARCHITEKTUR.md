@@ -266,7 +266,8 @@ Eine HTML-Seite darf Daten aus den Connectors des Nutzers lesen, ohne selbst ins
 - **Manifest** `alraune.json` im Versionsordner (`…/v<n>/`, neben der Hauptdatei):
   `{runtime: 1, capabilities: {mcp: {servers: [{server, match?, tools: [], write?: []}]}}}`. Streng geprüft
   (`runtime/manifest.ts`: nur bekannte Schlüssel, Connector-Namen wie in validateConnector, Werkzeugnamen, höchstens
-  10 Server × 50 Werkzeuge, 16 KB). `match` = Host der Connector-Adresse (exakt oder `*.example.com`), falls kein
+  10 Server × 50 Werkzeuge, 16 KB). `match` = Host der Connector-Adresse (exakt oder `*.example.com`, nach `*.` mindestens
+  zwei Labels), falls kein
   Connector so heißt wie `server`. Ungültige Datei = keine Fähigkeiten.
 - **Anlegen** nur über `artifact_declare` (Thread und Koordinator; Rechte wie `artifact_update`, nur einfache
   HTML-Artefakte, keine Designs): neue Version mit Manifest, ohne `html` mit dem aktuellen Inhalt; `remove: true` legt eine
@@ -284,26 +285,32 @@ Eine HTML-Seite darf Daten aus den Connectors des Nutzers lesen, ohne selbst ins
   Nachrichten mit `event.source` = eigenes iframe, schließt alte Ports, setzt Artefakt-ID und Version selbst und ruft
   `hub.runtime.call`. Bei `consent_required` zeigt sie den Zustimmungsdialog (ein Dialog für gleichzeitige Aufrufe,
   Werkzeuge einzeln abwählbar), bei `server_not_connected` den Hinweis „Connector verbinden“ (Einstellungen → Connectors).
-  Oben rechts „Live“: Fähigkeiten, Zustimmung, letzte Aufrufe, „Zustimmung zurücknehmen“.
+  Oben rechts „Live“: Fähigkeiten, Zustimmung, letzte Aufrufe, „Zustimmung zurücknehmen“. Auch die kleine Vorschau
+  (`components/ArtifactPreview.tsx`) hat die Brücke. Der Dialog zeigt die Werkzeugbeschreibung aus der letzten
+  Connector-Prüfung und, wer die Seite zuletzt geändert hat.
 - **Vermittler** (`runtime/broker.ts`), Reihenfolge: Anfrage prüfen (nur `listTools`/`callTool`, Eingabe als Objekt,
   64 KB) → Manifest der Version (Projekt aus der Datenbank) → erklärt? → unter `write` → abgelehnt → Zustimmung (je
-  Artefakt + Prüfsumme, Werkzeug als `server/werkzeug`) → Connector im Projekt aktiv (`connectorUpstream`) → Projekt-Sperren
+  Artefakt + Prüfsumme, Werkzeug als `server/werkzeug`; gilt nur für bestätigte Herkunft – `local` oder `team:<Autor>`
+  für Fassungen aus dem Abgleich, erkannt an der Notiz „Gemeinsam bearbeitet“ – und für die beim Zustimmen gefundenen
+  Connector-IDs; sonst wird mit Grund neu gefragt. Wiederhergestellte Fassungen zählen wie ihre Quelle. Die Bestätigung
+  gilt je Autor: spätere Fassungen derselben Person mit gleichem Manifest fragen nicht erneut; der Autorname kommt aus
+  dem Abgleich und ist dort nicht gesondert signiert geprüft) → Connector im Projekt aktiv (`connectorUpstream`) → Projekt-Sperren
   (`connectorPolicy` deny wie im Connector-Proxy, abgeschaltete Werkzeuge) → 30 Aufrufe/Minute je Artefakt → Werkzeug live
-  mit `readOnlyHint === true`, sonst abgelehnt → Aufruf mit 15 s Zeitlimit → Antwort höchstens 256 KB. Fehlercodes siehe
+  mit `readOnlyHint === true`, sonst abgelehnt (auch `listTools` zählt zum Limit) → Aufruf mit 15 s Zeitlimit → Antwort höchstens 256 KB. Fehlercodes siehe
   `RuntimeErrorCode` (`src/shared/api/runtime.ts`).
 - **Clients** (`runtime/client.ts`): je Connector und Projekt ein MCP-Client über `transportFor` (HTTP, SSE, stdio im
   Projektordner), OAuth vorher auffrischen, Ende nach 3 min Leerlauf bzw. beim Beenden.
 - **Ablage** (`runtime/store.ts`, `<dataDir>/runtime/`, lokal, nie abgeglichen): `consent.json`, `log/<artefakt>.jsonl`
   (Werkzeug, Zeit, Status, Dauer, Größe – keine Inhalte, 256 KB), `cache/<artefakt>.json` (letzte Antworten je Aufruf,
-  verschlüsselt, 24 h, 2 MB). Widerruf löscht Zustimmung und Speicher.
+  verschlüsselt, 24 h, 2 MB, Schlüssel je Connector-ID statt Manifest-Name). Widerruf löscht Zustimmung und Speicher.
 - **Navigation** (`index.ts`, `will-frame-navigate`): Ein Rahmen mit Live-Seite darf nur innerhalb desselben Artefakts
   und derselben Version navigieren – sonst könnte er Daten über die Adresse hinaustragen oder fremdem Code den Kanal
   überlassen.
 - **Grenzen (ehrlich):** Was die Seite einmal hat, kann sie innerhalb der Seite anzeigen; mehr Abfluss als über die
   Navigation ist nicht bekannt, aber Bild-URLs bleiben auf `'self' data: blob:` beschränkt und `window.open` ist
   durch die Sandbox gesperrt. `readOnlyHint` ist eine Angabe des Servers – ein Server, der schreibende Werkzeuge als
-  lesend ausgibt, wird nicht erkannt. Abgleich des Manifests über den Team-Server ist nicht geprüft (Gerätewechsel nimmt
-  den ganzen Versionsordner mit). Schreiben, Speicher, Anwesenheit und KI folgen in späteren Stufen.
+  lesend ausgibt, wird nicht erkannt. Der Team-Abgleich nimmt `alraune.json` als Nebendatei mit (collab-local.ts);
+  eine fremde Fassung verlangt dann eine eigene Zustimmung. Der Gerätewechsel nimmt den ganzen Versionsordner mit. Schreiben, Speicher, Anwesenheit und KI folgen in späteren Stufen.
 
 ## Koordinator meldet sich von selbst (`src/main/coordinator/auto-reply.ts`)
 

@@ -5,7 +5,7 @@
 // aus der Datenbank.
 import { join } from 'node:path'
 import { connectorPolicy } from '@shared/connector-policy'
-import type { RuntimeErrorCode, RuntimeInfo, RuntimeLogEntry, RuntimeManifest, RuntimeMcpServer, RuntimeReply, RuntimeRequest } from '@shared/api/runtime'
+import type { RuntimeConsent, RuntimeErrorCode, RuntimeInfo, RuntimeLogEntry, RuntimeManifest, RuntimeMcpServer, RuntimeReply, RuntimeRequest } from '@shared/api/runtime'
 import { getCtx, getRepo } from '../context'
 import { connectorDisabledTools, connectorUpstream, listConnectors } from '../hub/connectors'
 import { effectivePermissions } from '../permissions/store'
@@ -37,7 +37,12 @@ interface VersionCtx {
   manifest: RuntimeManifest
   checksum: string
   author: string | null
+  /** 'local' oder 'team:<Autor>' (Fassung kam über den Abgleich von jemand anderem) */
+  origin: string
 }
+
+/** Notiz, mit der collab-local.ts Fassungen aus dem Team-Abgleich anlegt. */
+const TEAM_NOTE = 'Gemeinsam bearbeitet'
 
 /** Manifest einer bestimmten Version (null: kein Artefakt, keine Version, kein oder ungültiges Manifest). */
 function versionCtx(artifactId: string, version: number): VersionCtx | null {
@@ -45,18 +50,63 @@ function versionCtx(artifactId: string, version: number): VersionCtx | null {
   const repo = getRepo()
   const a = repo.getArtifact(artifactId)
   if (!a || !a.projectId) return null
-  const v = repo.db.prepare('SELECT kind, path, author FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(artifactId, version) as
-    | { kind: string; path: string; author: string | null }
+  const v = repo.db.prepare('SELECT kind, path, author, note FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(artifactId, version) as
+    | { kind: string; path: string; author: string | null; note: string | null }
     | undefined
   // Alte Artefakte ohne Versionsliste: aktueller Stand
-  const row = v ?? (version === a.version ? { kind: a.kind, path: a.path, author: null } : null)
+  const row = v ?? (version === a.version ? { kind: a.kind, path: a.path, author: null, note: null } : null)
   if (!row || row.kind !== 'html') return null
   const root = join(getCtx().dataDir, 'artifacts')
   const file = join(root, row.path)
   if (!file.startsWith(root)) return null
   const manifest = readManifestFor(file)
   if (!manifest) return null
-  return { artifactId, version, projectId: a.projectId, manifest, checksum: manifestChecksum(manifest), author: row.author ?? null }
+  const origin = originOf(artifactId, row)
+  return { artifactId, version, projectId: a.projectId, manifest, checksum: manifestChecksum(manifest), author: row.author ?? null, origin }
+}
+
+/**
+ * Herkunft einer Fassung. Wiederhergestellt („Wiederhergestellt aus Version n“) zählt wie die Quelle – sonst würde eine
+ * Team-Fassung durchs Wiederherstellen zur eigenen und erbte die lokale Zustimmung.
+ */
+function originOf(artifactId: string, row: { author: string | null; note: string | null }): string {
+  let cur = row
+  for (let i = 0; i < 50; i++) {
+    if (cur.note === TEAM_NOTE) return `team:${cur.author ?? 'Abgleich'}`
+    const from = /^Wiederhergestellt aus Version (\d+)$/.exec(cur.note ?? '')
+    if (!from) return 'local'
+    const prev = getRepo().db.prepare('SELECT author, note FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(artifactId, Number(from[1])) as
+      | { author: string | null; note: string | null }
+      | undefined
+    if (!prev) return 'local'
+    cur = prev
+  }
+  return 'local'
+}
+
+/** Connector-ID je erklärtem Server, soweit im Projekt gefunden. */
+function resolvedConnectors(c: VersionCtx): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const s of c.manifest.capabilities.mcp?.servers ?? []) {
+    const conn = resolveConnector(s, c.projectId)
+    if (conn) out[s.server] = conn.id
+  }
+  return out
+}
+
+/**
+ * Gültige Zustimmung für diese Fassung: gleiches Manifest (Prüfsumme), Herkunft schon bestätigt (eine Fassung von jemand
+ * anderem aus dem Team fragt neu) und dieselben Connectors wie beim Zustimmen (ein anderer oder neu gefundener fragt neu).
+ */
+function consentFor(c: VersionCtx): { consent: RuntimeConsent | null; askAgain: 'author' | 'connector' | null } {
+  const stored = getConsent(c.artifactId, c.checksum)
+  if (!stored) return { consent: null, askAgain: null }
+  // ältere Zustimmung ohne Herkunft: einfach neu fragen
+  if (!stored.origins) return { consent: null, askAgain: null }
+  if (!stored.origins.includes(c.origin)) return { consent: null, askAgain: 'author' }
+  const known = stored.connectors ?? {}
+  for (const [server, id] of Object.entries(resolvedConnectors(c))) if (known[server] !== id) return { consent: null, askAgain: 'connector' }
+  return { consent: stored, askAgain: null }
 }
 
 const hostOf = (url: string | null): string | null => {
@@ -126,6 +176,16 @@ export function cleanRequest(raw: unknown): RuntimeRequest | null {
   return null
 }
 
+/** Beschreibungen der erklärten Werkzeuge aus der letzten Prüfung des Connectors (ohne Verbindungsaufbau). */
+function toolDescriptions(s: RuntimeMcpServer, projectId: string): Record<string, string> {
+  const conn = resolveConnector(s, projectId)
+  if (!conn) return {}
+  const view = listConnectors().find((x) => x.id === conn.id)
+  const out: Record<string, string> = {}
+  for (const t of view?.toolInfo ?? []) if (s.tools.includes(t.name) && t.description) out[t.name] = t.description.slice(0, 200)
+  return out
+}
+
 export function runtimeInfo(artifactId: string, version: number): RuntimeInfo | null {
   const c = versionCtx(artifactId, version)
   if (!c) return null
@@ -139,9 +199,11 @@ export function runtimeInfo(artifactId: string, version: number): RuntimeInfo | 
       ...(s.match ? { match: s.match } : {}),
       tools: s.tools,
       write: s.write ?? [],
-      connector: resolveConnector(s, c.projectId)?.name ?? null
+      connector: resolveConnector(s, c.projectId)?.name ?? null,
+      descriptions: toolDescriptions(s, c.projectId)
     })),
-    consent: getConsent(artifactId, c.checksum)
+    ...consentFor(c),
+    fromTeam: c.origin !== 'local'
   }
 }
 
@@ -151,7 +213,10 @@ export function saveRuntimeConsent(artifactId: string, version: number, decision
   if (!c) return null
   const declared = new Set((c.manifest.capabilities.mcp?.servers ?? []).flatMap((s) => s.tools.map((t) => `${s.server}/${t}`)))
   const tools = decision.allow && Array.isArray(decision.tools) ? [...new Set(decision.tools.filter((t) => typeof t === 'string' && declared.has(t)))] : []
-  setConsent(artifactId, c.checksum, { allow: !!decision.allow && tools.length > 0, tools, at: new Date().toISOString() })
+  // Herkunft dazu: frühere Bestätigungen derselben Prüfsumme bleiben (z. B. eigene Fassung und die von Anna)
+  const prev = getConsent(artifactId, c.checksum)
+  const origins = [...new Set([...(prev?.origins ?? []), c.origin])]
+  setConsent(artifactId, c.checksum, { allow: !!decision.allow && tools.length > 0, tools, at: new Date().toISOString(), origins, connectors: resolvedConnectors(c) })
   return runtimeInfo(artifactId, version)
 }
 
@@ -165,11 +230,13 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   const c = versionCtx(artifactId, version)
   if (!c) return err('no_manifest', 'Diese Seite hat keine erklärten Fähigkeiten')
   const servers = c.manifest.capabilities.mcp?.servers ?? []
-  const consent = getConsent(artifactId, c.checksum)
+  const { consent } = consentFor(c)
 
   if (req.op === 'listTools') {
     if (!consent) return err('consent_required', 'Zustimmung fehlt')
     if (!consent.allow) return err('consent_denied', 'Der Zugriff wurde abgelehnt')
+    // zählt mit: baut Verbindungen auf (bei stdio ein Prozess)
+    if (overLimit(artifactId, deps.now())) return err('rate_limited', `Zu viele Aufrufe (höchstens ${LIMITS.callsPerMinute} pro Minute)`)
     const pick = req.server ? servers.filter((s) => s.server === req.server) : servers
     if (req.server && !pick.length) return err('not_declared', `„${req.server}“ ist im Manifest nicht erklärt`, req.server)
     const out = []
@@ -213,7 +280,8 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   if (connectorPolicy({ allowTools: perms.allowTools, denyTools: perms.denyTools }, conn.name, tool).policy === 'deny' || connectorDisabledTools(conn.id).includes(tool))
     return fail('blocked', `„${tool}“ von „${conn.name}“ ist für dieses Projekt gesperrt`)
 
-  const key = cacheKey(server, tool, input)
+  // Antworten gehören zum Connector, nicht zum Namen im Manifest
+  const key = cacheKey(conn.id, tool, input)
   if (req.cache === 'only') {
     const hit = readCache(artifactId, key, deps.now())
     return hit ? { ok: true, result: hit.result, cachedAt: hit.at } : { ok: true, result: null }

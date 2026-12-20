@@ -61,6 +61,8 @@ export interface RuntimeServerInfo {
   write: string[]
   /** Passender Connector im Projekt (Name) oder null = nicht verbunden. */
   connector: string | null
+  /** Beschreibung der Werkzeuge laut letzter Prüfung des Connectors (fehlt: unbekannt). */
+  descriptions: Record<string, string>
 }
 
 export interface RuntimeConsent {
@@ -68,6 +70,10 @@ export interface RuntimeConsent {
   /** Erlaubte Werkzeuge als „server/werkzeug“. */
   tools: string[]
   at: string
+  /** Herkunft der Fassungen, für die zugestimmt wurde: 'local' (dieses Gerät, Harness, du) oder 'team:<Autor>'. */
+  origins?: string[]
+  /** Connector-ID je Server zum Zeitpunkt der Zustimmung – ein anderer Connector verlangt eine neue Zustimmung. */
+  connectors?: Record<string, string>
 }
 
 export interface RuntimeInfo {
@@ -77,8 +83,12 @@ export interface RuntimeInfo {
   /** Wer diese Version angelegt hat (Harness oder Person), falls bekannt. */
   author: string | null
   servers: RuntimeServerInfo[]
-  /** Zustimmung zu genau diesem Manifest (Prüfsumme) oder null = noch nicht gefragt. */
+  /** Zustimmung zu genau diesem Manifest, dieser Herkunft und diesen Connectors – oder null = (neu) fragen. */
   consent: RuntimeConsent | null
+  /** Warum erneut gefragt wird (es gab schon eine Zustimmung): andere Person hat die Seite geändert, anderer Connector. */
+  askAgain: 'author' | 'connector' | null
+  /** Fassung kam über den Team-Abgleich von jemand anderem. */
+  fromTeam: boolean
 }
 
 export interface RuntimeLogEntry {
