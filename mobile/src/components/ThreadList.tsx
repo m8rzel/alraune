@@ -29,9 +29,11 @@ export function useAllThreads(key: string) {
     key,
     async (t, conn) => {
       const ps = (await t.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
+      // Chats ohne Projekt stehen nicht in projects.list, gehören aber in die Liste (ältere Macs kennen sie nicht)
+      const sources = ps.some((p) => p.id === INBOX_PROJECT_ID) ? ps : [...ps, { id: INBOX_PROJECT_ID, name: INBOX_NAME }]
       const lists = await Promise.all(
-        ps.map(async (p) =>
-          (await t.call('threads.list', p.id)).map((thread) => ({
+        sources.map(async (p) =>
+          (await t.call('threads.list', p.id).catch((err: unknown) => (p.id === INBOX_PROJECT_ID ? [] : Promise.reject(err)))).map((thread) => ({
             thread,
             project: p.id === INBOX_PROJECT_ID ? INBOX_NAME : p.name,
             macId: conn.mac.id,

@@ -84,15 +84,43 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   // Demo, solange eingeschaltet – Standard, solange kein Mac eingetragen ist
   const demo = settings.demoMode || (loaded && savedMacs.length === 0)
 
+  // Transporte je Adresse wiederverwenden: Ein neuer Name soll keine Verbindung neu aufbauen
+  const [transportCache] = useState(() => new Map<string, Transport>())
   const transports = useMemo(() => {
     const list: { mac: SavedMac; transport: Transport }[] = demo
-      ? DEMO_MACS.map((m) => ({ mac: { ...m }, transport: new DemoTransport(m.name) }))
-      : savedMacs.map((m) => ({ mac: m, transport: transportForAddress(m.address) }))
+      ? DEMO_MACS.map((m) => {
+          // Demo-Transporte tragen Zustand (Welt, Warteschlange): je Demo-Mac nur einmal anlegen
+          const key = `demo:${m.id}`
+          let transport = transportCache.get(key)
+          if (!transport) transportCache.set(key, (transport = new DemoTransport(m.name)))
+          return { mac: { ...m }, transport }
+        })
+      : savedMacs.map((m) => {
+          let transport = transportCache.get(m.address)
+          if (!transport) transportCache.set(m.address, (transport = transportForAddress(m.address)))
+          return { mac: m, transport }
+        })
     return list
-  }, [demo, savedMacs])
+  }, [demo, savedMacs, transportCache])
+  // Die Poll-Schleifen hängen nur an Mac-IDs und Adressen, nicht an Namen
+  const loopKey = `${demo ? 'demo' : 'real'}:${transports.map((x) => `${x.mac.id}@${x.mac.address}`).join(',')}`
+  const transportsRef = useRef(transports)
+  useEffect(() => {
+    transportsRef.current = transports
+  })
 
   const emit = useCallback((macId: string, e: MacEvent) => {
     for (const l of [...listeners.current]) l(macId, e)
+  }, [])
+
+  const renameMac = useCallback((id: string, name: string) => {
+    if (!name) return
+    setSavedMacs((prev) => {
+      if (!prev.some((m) => m.id === id && m.name !== name)) return prev
+      const next = prev.map((m) => (m.id === id ? { ...m, name } : m))
+      void writeJson(KEY, next)
+      return next
+    })
   }, [])
 
   // Je Mac eine Long-Poll-Schleife, nur solange die App im Vordergrund ist
@@ -107,7 +135,8 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         return { ...prev, [id]: { ...next, latencyMs: next.latencyMs ?? p?.latencyMs ?? null } }
       })
 
-    for (const { mac, transport } of transports) {
+    const list = transportsRef.current
+    for (const { mac, transport } of list) {
       void (async () => {
         let seq = 0
         let boot: string | undefined
@@ -122,6 +151,9 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
             const res = await transport.poll(primed ? seq : 0, primed ? 25 : 0, { boot, signal: ctrl.signal })
             if (ctrl.signal.aborted) break
             setOne(mac.id, { state: 'online', error: null, latencyMs: primed ? null : Date.now() - t0, via: transport.kind })
+            // Beim ersten Kontakt den Anzeigenamen vom Mac übernehmen (er kann sich seit dem Eintragen geändert haben)
+            if (!primed && !demo)
+              void transport.call('remote.status').then((st) => !ctrl.signal.aborted && renameMac(mac.id, st.deviceName), () => {})
             if (!primed || res.reset || wasOffline) {
               // Nach Wiederverbindung oder Neustart des Macs: alles neu laden
               if (primed || wasOffline) emit(mac.id, { type: 'reset' })
@@ -144,9 +176,9 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       })()
     }
     // Zurück im Vordergrund: Daten können veraltet sein
-    for (const { mac } of transports) emit(mac.id, { type: 'reset' })
+    for (const { mac } of list) emit(mac.id, { type: 'reset' })
     return () => ctrl.abort()
-  }, [transports, active, settingsLoaded, loaded, emit])
+  }, [loopKey, active, settingsLoaded, loaded, emit, demo, renameMac])
 
   const conns = useMemo<MacConn[]>(
     () =>

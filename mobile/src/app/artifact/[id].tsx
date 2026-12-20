@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Ellipsis, Share as ShareIcon } from 'lucide-react-native'
-import type { Artifact, ArtifactComment, ArtifactVersion, Project } from '@/api/contract'
+import { INBOX_NAME, INBOX_PROJECT_ID, type Artifact, type ArtifactComment, type ArtifactVersion, type Project } from '@/api/contract'
 import { errorText } from '@/api/transport'
 import { ArtifactThumb, KIND_LABEL } from '@/components/ArtifactThumb'
 import { FormSheet } from '@/components/FormSheet'
@@ -35,7 +35,7 @@ export default function ArtifactScreen() {
   const list = useMacData<Artifact[]>(mac, `artifacts:${project}`, (t) => t.call('artifacts.list', project), () => false)
   const projects = useMacData<Project[]>(mac, 'projects', (t) => t.call('projects.list'), () => false)
   const a = list.data?.find((x) => x.id === id)
-  const pName = projects.data?.find((p) => p.id === project)?.name
+  const pName = project === INBOX_PROJECT_ID ? INBOX_NAME : projects.data?.find((p) => p.id === project)?.name
 
   // Vorschau-Adresse holen; „Erneut“ holt eine frische (das Token ist kurzlebig)
   const [attempt, setAttempt] = useState(0)
@@ -128,8 +128,9 @@ export default function ArtifactScreen() {
               containerStyle={{ backgroundColor: c.raised }}
               allowsInlineMediaPlayback
               setSupportMultipleWindows={false}
-              onLoadStart={() => setWebLoading(true)}
+              // Kein onLoadStart: Sprungmarken (#…) in der Seite lösen es aus, aber kein onLoadEnd – die Ladeanzeige bliebe stehen
               onLoadEnd={() => setWebLoading(false)}
+              onLoadProgress={(e) => e.nativeEvent.progress >= 1 && setWebLoading(false)}
               onError={(e) => setWebError(e.nativeEvent.description || 'Die Vorschau konnte nicht geladen werden.')}
               onHttpError={(e) => e.nativeEvent.url && allowedInPreview(e.nativeEvent.url) && e.nativeEvent.statusCode >= 400 && setWebError(`Der Mac antwortet mit ${e.nativeEvent.statusCode}.`)}
               onShouldStartLoadWithRequest={(req) => {

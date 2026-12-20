@@ -25,9 +25,17 @@ export function mergeProjects(results: MacResult<Project[]>[]): ProjectRef[] {
   return [...byId.values()].sort((a, b) => Number(b.project.pinned) - Number(a.project.pinned) || b.project.updatedAt.localeCompare(a.project.updatedAt))
 }
 
+/**
+ * Gerätenamen tolerant vergleichen: Ältere Macs melden der App den Rechnernamen („MacBook-Pro-von-Marcel.fritz.box“),
+ * lockedByDevice trägt den Tailscale-Namen („MacBook Pro von Marcel“).
+ */
+export function sameDeviceName(a: string, b: string): boolean {
+  const norm = (x: string) => x.trim().toLowerCase().replace(/\..*$/, '').replace(/[-_\s]+/g, ' ')
+  return norm(a) === norm(b)
+}
+
 /** Mac-ID zum Gerätenamen aus lockedByDevice, falls dieser Mac eingetragen ist. */
 export function macIdByName(results: { conn: { mac: { id: string; name: string } } }[], name: string | null): string | undefined {
   if (!name) return undefined
-  const n = name.trim().toLowerCase()
-  return results.find((r) => r.conn.mac.name.trim().toLowerCase() === n)?.conn.mac.id
+  return results.find((r) => sameDeviceName(r.conn.mac.name, name))?.conn.mac.id
 }

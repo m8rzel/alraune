@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Check } from 'lucide-react-native'
-import { THREAD_STATUS_LABELS, type Artifact, type Project, type ThreadDetail } from '@/api/contract'
+import { INBOX_NAME, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Artifact, type Project, type ThreadDetail } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { MessageList } from '@/components/Messages'
 import { ModelSheet, MoveSheet } from '@/components/ThreadSheets'
@@ -41,6 +41,8 @@ export default function ThreadScreen() {
   const th = detail.data?.thread
   const projects = useMacData<Project[]>(mac, 'projects', (tr) => tr.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
   const project = projects.data?.find((p) => p.id === th?.projectId)
+  // „Ohne Projekt“ steht nicht in projects.list
+  const projectLabel = th?.projectId === INBOX_PROJECT_ID ? INBOX_NAME : project?.name
   const artifacts = useMacData<Artifact[]>(mac, `artifacts:${th?.projectId ?? ''}`, (tr) => (th?.projectId ? tr.call('artifacts.list', th.projectId) : Promise.resolve([])), (e) => e.type === 'message.created' && e.projectId === th?.projectId)
   const messages = useLiveMessages(mac, th?.projectId, id, detail.data?.messages, () => void detail.reload())
 
@@ -60,12 +62,12 @@ export default function ThreadScreen() {
   const markRead = () => t && void act(() => t.call('threads.markRead', id)).then((ok) => ok && void detail.reload())
 
   const model = th ? [harnessMeta(th.harness).label, th.model, th.effort ? effortLabel(th.effort) : null].filter(Boolean).join(' · ') : ''
-  const where = [project?.name, cn?.mac.name, demo ? 'Demo' : null].filter(Boolean).join(' · ')
+  const where = [projectLabel, cn?.mac.name, demo ? 'Demo' : null].filter(Boolean).join(' · ')
 
   // Gemeinsame Aktionen für „+“ und „…“; das zweite Sheet erst öffnen, wenn das erste zu ist
   const threadActions = [
     { id: 'model', label: 'Modell wechseln', subtitle: model || null, disabledHint: th ? undefined : 'lädt …' },
-    { id: 'move', label: 'In anderes Projekt verschieben', subtitle: project?.name ?? null, disabledHint: locked ? `läuft auf ${locked}` : undefined },
+    { id: 'move', label: 'In anderes Projekt verschieben', subtitle: projectLabel ?? null, disabledHint: locked ? `läuft auf ${locked}` : undefined },
   ]
   const runThreadAction = (k: string) => {
     if (k === 'model') afterSheet(() => setModelSheet(true))
@@ -89,7 +91,7 @@ export default function ThreadScreen() {
       footer={
         <Composer
           placeholder="Antworten …"
-          context={th ? [project?.name, cn?.mac.name, th.model].filter(Boolean).join(' · ') : null}
+          context={th ? [projectLabel, cn?.mac.name, th.model].filter(Boolean).join(' · ') : null}
           attach={t && th ? { key: `${mac}:${th.projectId}`, transport: t, projectId: th.projectId } : null}
           plusTitle={th?.title ?? 'Thread'}
           plusActions={threadActions}

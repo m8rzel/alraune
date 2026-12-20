@@ -38,13 +38,16 @@ export function useArtifactThumb(macId: string | undefined, artifactId: string |
     let p = pending.get(key)
     if (!p) {
       p = slot(() => transport.call('hub.artifacts.thumbnail', artifactId, version))
-        .then((uri) => (typeof uri === 'string' && uri.startsWith('data:image') ? uri : null))
-        .catch(() => null)
-        .then((uri) => {
-          cache.set(key, uri)
-          pending.delete(key)
-          return uri
-        })
+        .then(
+          (uri) => {
+            // Nur echte Antworten merken; nach einem Netzfehler beim nächsten Anzeigen erneut versuchen
+            const ok = typeof uri === 'string' && uri.startsWith('data:image') ? uri : null
+            cache.set(key, ok)
+            return ok
+          },
+          () => null
+        )
+        .finally(() => pending.delete(key))
       pending.set(key, p)
     }
     void p.then((uri) => alive && setLoaded({ key, uri }))

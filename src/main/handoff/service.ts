@@ -176,6 +176,8 @@ const ACTIVE: ReadonlySet<string> = new Set(['queued', 'running', 'needs_you', '
 /** Zustand dieses Macs für die Geräte-Ansicht der iPhone-App. */
 function remoteStatus(): RemoteStatus {
   const { repo, deviceName } = getCtx()
+  // Für die App der Name aus Tailscale („MacBook Pro von Marcel“); der Rechnername trägt im Heimnetz oft „….fritz.box“
+  const shownName = repo.listDevices().find((d) => d.isSelf)?.name || deviceName
   const activeThreads = repo
     .listProjects()
     .flatMap((p) => repo.listThreads(p.id))
@@ -183,7 +185,7 @@ function remoteStatus(): RemoteStatus {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   const cores = cpus().length || 1
   return {
-    deviceName,
+    deviceName: shownName,
     appVersion: app.getVersion(),
     platform: process.platform,
     cpuPercent: Math.min(100, Math.round((loadavg()[0] / cores) * 100)),

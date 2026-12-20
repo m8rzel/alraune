@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
-import { INBOX_NAME, THREAD_STATUS_LABELS, type Decision, type Project, type RemoteStatus, type Thread } from '@/api/contract'
+import { INBOX_NAME, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Decision, type Project, type RemoteStatus, type Thread } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { Header, Screen } from '@/components/Screen'
 import { SheetList } from '@/components/Sheet'
@@ -44,7 +44,8 @@ export default function Home() {
   )
 
   const refs = mergeProjects(projects.results)
-  const projectName = (macId: string, id: string) => projects.results.find((r) => r.conn.mac.id === macId)?.data?.find((p) => p.id === id)?.name ?? ''
+  const projectName = (macId: string, id: string) =>
+    id === INBOX_PROJECT_ID ? INBOX_NAME : (projects.results.find((r) => r.conn.mac.id === macId)?.data?.find((p) => p.id === id)?.name ?? '')
   const openThread = (t: Thread, macId: string) => router.push({ pathname: '/thread/[id]', params: { id: t.id, mac: macId } })
 
   const waiting: Item[] = [
