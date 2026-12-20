@@ -30,14 +30,15 @@ export function assertCanComment(projectId: string | null | undefined, doc: DocK
 
 // Wer bin ich in einem Projekt (Konto, nur bei abgeglichenen Projekten) und darf ich fremde Kommentare löschen
 // (Besitzer/Admin im Bereich; lokal und privat: ja). Gesetzt in registerShareIpc; Tests setzen es selbst.
-type Authority = (projectId: string) => { me: string | null; moderator: boolean }
+// guest: Gast im Bereich (Live-Seiten bekommen dann keine Fähigkeiten)
+type Authority = (projectId: string) => { me: string | null; moderator: boolean; guest?: boolean }
 let authority: Authority = () => ({ me: null, moderator: true })
 
 export function setCommentAuthority(a: Authority | null): void {
   authority = a ?? (() => ({ me: null, moderator: true }))
 }
 
-export function commentAuthority(projectId: string | null | undefined): { me: string | null; moderator: boolean } {
+export function commentAuthority(projectId: string | null | undefined): { me: string | null; moderator: boolean; guest?: boolean } {
   return projectId ? authority(projectId) : { me: null, moderator: true }
 }
 

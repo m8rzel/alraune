@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { readLocal, writeLocal, type DocKey } from '../src/main/sync/collab-local'
 import type { DesignContent, StoreContent } from '../src/main/sync/collab-model'
-import { SyncEngine } from '../src/main/sync/engine'
+import { ACCOUNT_KEY, SyncEngine } from '../src/main/sync/engine'
 import { OrgService } from '../src/main/sync/orgs'
 import { ShareService } from '../src/main/sync/share'
 import { setVaultCipher, testVaultCipher } from '../src/main/sync/vault'
@@ -61,7 +61,11 @@ async function settle(...ps: Person[]): Promise<void> {
 
 const ART = 'art_live1'
 const page: DesignContent = { kind: 'design', title: 'Board', mode: null, boards: [{ id: 'start', name: 'Start', group: null, width: 800, height: 600 }], notes: [], html: { start: '<p>Board</p>\n' } }
-const rec = (text: string, owner: string) => JSON.stringify({ data: { text }, owner, by: owner, at: new Date().toISOString() })
+// Konto-ID wie in datastore.put (storeUserId); signiert wird beim Senden (store-sig.ts)
+const idOf = (p: Person) => p.d.repo.getSetting<{ id: string } | null>(ACCOUNT_KEY, null)!.id
+let tick = Date.now()
+const at = () => new Date(++tick).toISOString()
+const rec = (text: string, owner: string) => JSON.stringify({ data: { text }, owner, by: owner, at: at() })
 function put(p: Person, path: string, value: string, scope = 'store'): void {
   p.d.repo.db
     .prepare('INSERT INTO artifact_store (artifact_id, path, scope, value, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(artifact_id, path) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
@@ -99,8 +103,8 @@ describe.skipIf(!existsSync(SERVER))('Speicher der Live-Seiten im Abgleich (echt
 
     const p = a.d.repo.createProject({ name: 'Gemeinsam', path: join(root, 'gemeinsam') })
     expect(writeLocal(a.d.repo, a.d.dataDir, `design:${ART}`, p.id, page, { author: 'Du' })).toBe(true)
-    put(a, 'notizen/n1', rec('Eins', 'alice'))
-    put(a, 'ankuendigungen/a1', rec('Hallo Team', 'alice'), 'storeadmin')
+    put(a, 'notizen/n1', rec('Eins', idOf(a)))
+    put(a, 'ankuendigungen/a1', rec('Hallo Team', idOf(a)), 'storeadmin')
     await a.e.setProject(p.id, true)
     await a.share.add(p.id, BOB, 'editor')
     await settle(a, b)
@@ -108,20 +112,29 @@ describe.skipIf(!existsSync(SERVER))('Speicher der Live-Seiten im Abgleich (echt
     expect(Object.keys(store(b, `storeadmin:${ART}`, p.id))).toEqual(['ankuendigungen/a1'])
 
     // beide ändern ohne Abgleich dazwischen
-    put(a, 'notizen/n2', rec('Zwei von Alice', 'alice'))
-    put(b, 'notizen/n3', rec('Drei von Bob', 'bob'))
-    b.d.repo.db.prepare('DELETE FROM artifact_store WHERE artifact_id = ? AND path = ?').run(ART, 'notizen/n1')
+    put(a, 'notizen/n2', rec('Zwei von Alice', idOf(a)))
+    put(b, 'notizen/n3', rec('Drei von Bob', idOf(b)))
+    // Bob (editor) löscht Alices Notiz: Grabstein (Regel interact – erlaubt)
+    put(b, 'notizen/n1', JSON.stringify({ data: {}, owner: idOf(a), by: idOf(b), at: at(), deleted: true }))
+    // Bob fälscht einen Admin-Eintrag: kommt bei Alice nicht an
+    put(b, 'ankuendigungen/a1', rec('gefälscht', idOf(b)), 'storeadmin')
     await settle(a, b)
-    const want = ['notizen/n2', 'notizen/n3']
-    expect(Object.keys(store(a, `store:${ART}`, p.id)).sort()).toEqual(want)
-    expect(store(b, `store:${ART}`, p.id)).toEqual(store(a, `store:${ART}`, p.id))
-    expect(JSON.parse(store(a, `store:${ART}`, p.id)['notizen/n3']).owner).toBe('bob')
+    const live = (q: Person) =>
+      Object.entries(store(q, `store:${ART}`, p.id))
+        .filter(([, v]) => !JSON.parse(v).deleted)
+        .map(([k]) => k)
+        .sort()
+    expect(live(a)).toEqual(['notizen/n2', 'notizen/n3'])
+    expect(live(b)).toEqual(live(a))
+    expect(JSON.parse(store(a, `store:${ART}`, p.id)['notizen/n3']).owner).toBe(idOf(b))
+    expect(JSON.parse(store(a, `store:${ART}`, p.id)['notizen/n3']).sig).toBeTruthy()
+    expect(JSON.parse(store(a, `storeadmin:${ART}`, p.id)['ankuendigungen/a1']).data.text).toBe('Hallo Team')
     // Neue Seite: beide schreiben, bevor einer den Speicher je abgeglichen hat – nichts geht verloren
     const ART2 = 'art_live2'
     expect(writeLocal(a.d.repo, a.d.dataDir, `design:${ART2}`, p.id, { ...page, title: 'Zweite' }, { author: 'Du' })).toBe(true)
     await settle(a, b)
     const put2 = (q: Person, path: string, text: string) =>
-      q.d.repo.db.prepare("INSERT INTO artifact_store (artifact_id, path, scope, value, updated_at) VALUES (?, ?, 'store', ?, ?)").run(ART2, path, rec(text, q.d.name), new Date().toISOString())
+      q.d.repo.db.prepare("INSERT INTO artifact_store (artifact_id, path, scope, value, updated_at) VALUES (?, ?, 'store', ?, ?)").run(ART2, path, rec(text, idOf(q)), new Date().toISOString())
     put2(a, 'liste/a', 'von Alice')
     put2(b, 'liste/b', 'von Bob')
     await settle(a, b)

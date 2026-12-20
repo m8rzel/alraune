@@ -13,6 +13,8 @@ import { Checkbox, confirmDialog } from '../controls'
 
 const STATUS_LABELS: Record<string, string> = {
   ok: 'gelesen',
+  write: 'geändert',
+  confirm_required: 'nicht bestätigt',
   cache: 'gespeicherter Stand',
   consent_denied: 'nicht erlaubt',
   server_not_connected: 'Connector fehlt',
@@ -38,8 +40,12 @@ const toolKey = (server: string, tool: string) => `${server}/${tool}`
 /** Brücke für ein iframe mit Artefakt-Seite. Liefert die Fähigkeiten und die nötigen Overlays (Dialog, Hinweis, Anzeige). */
 export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, artifact: { id: string; version: number; title: string }) {
   const [info, setInfo] = useState<RuntimeInfo | null>(null)
+  const infoRef = useRef<RuntimeInfo | null>(null)
+  infoRef.current = info
   const [asking, setAsking] = useState<RuntimeInfo | null>(null)
-  const [missing, setMissing] = useState<string | null>(null)
+  const [missing, setMissing] = useState<{ server: string; match?: string; inactive: boolean } | null>(null)
+  const [confirming, setConfirming] = useState<{ server: string; tool: string; input: Record<string, unknown>; done: (r: 'once' | 'always' | null) => void } | null>(null)
+  const confirmQueue = useRef<Promise<unknown>>(Promise.resolve())
   const decide = useRef<((ok: boolean) => void) | null>(null)
   const waiting = useRef<Promise<boolean> | null>(null)
   const ports = useRef<MessagePort[]>([])
@@ -90,10 +96,24 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
         // Abgelehnt oder Teil abgewählt: der zweite Versuch kann erneut „fehlt“ melden – nicht noch einmal fragen
         if (!r.ok && r.code === 'consent_required') r = { ok: false, code: 'consent_denied', message: 'Der Zugriff wurde abgelehnt' }
       }
-      if (!r.ok && r.code === 'server_not_connected') setMissing(r.server ?? null)
+      // Schreibender Aufruf: jedes Mal mit Vorschau fragen (nacheinander, nie zwei Dialoge zugleich)
+      if (!r.ok && r.code === 'confirm_required') {
+        const b = (body ?? {}) as { server?: unknown; tool?: unknown; input?: unknown }
+        const req = { server: String(b.server ?? ''), tool: String(b.tool ?? ''), input: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }
+        const ask = confirmQueue.current.then(() => new Promise<'once' | 'always' | null>((resolve) => setConfirming({ ...req, done: resolve })))
+        confirmQueue.current = ask.catch(() => null)
+        const answer = await ask
+        setConfirming(null)
+        if (!answer) return { ok: false, code: 'consent_denied', message: 'Die Änderung wurde nicht bestätigt' }
+        await invoke('hub.runtime.confirmWrite', id, version, { ...req, always: answer === 'always' }).catch(() => undefined)
+        if (answer === 'always') void loadInfo()
+        r = await run()
+      }
+      if (!r.ok && r.code === 'server_not_connected' && r.server)
+        setMissing({ server: r.server, match: infoRef.current?.servers.find((m) => m.server === r.server)?.match, inactive: r.inactive === true })
       return r
     },
-    [askConsent]
+    [askConsent, loadInfo]
   )
 
   useEffect(() => {
@@ -153,7 +173,17 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
           }}
         />
       )}
-      {missing && <MissingConnector server={missing} onClose={() => setMissing(null)} />}
+      {missing && <MissingConnector {...missing} onClose={() => setMissing(null)} />}
+      {confirming && (
+        <WriteConfirm
+          title={artifact.title}
+          connector={info?.servers.find((s) => s.server === confirming.server)?.connector ?? confirming.server}
+          description={info?.servers.find((s) => s.server === confirming.server)?.descriptions[confirming.tool] ?? null}
+          tool={confirming.tool}
+          input={confirming.input}
+          onDecide={(a) => confirming.done(a)}
+        />
+      )}
     </>
   )
   const badge: ReactNode = capsOf(info).length && info ? <LiveBadge info={info} title={artifact.title} onChanged={() => void loadInfo()} /> : null
@@ -161,8 +191,19 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
 }
 
 function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: string; onDecide: (allow: boolean, tools: string[]) => Promise<void> }) {
+  // Lesende Werkzeuge vorausgewählt, schreibende nur ausdrücklich
   const all = info.servers.flatMap((s) => s.tools.map((t) => toolKey(s.server, t)))
   const [picked, setPicked] = useState<Set<string>>(() => new Set(all))
+  const toggle = (k: string, v: boolean) =>
+    setPicked((p) => {
+      const n = new Set(p)
+      if (v) n.add(k)
+      else n.delete(k)
+      return n
+    })
+  const readFrom = new Set(info.servers.filter((s) => s.tools.length).map((s) => s.connector ?? s.server))
+  const writeTo = new Set(info.servers.filter((s) => s.write.length).map((s) => s.connector ?? s.server))
+  const crossing = [...writeTo].some((w) => [...readFrom].some((r) => r !== w))
   const [busy, setBusy] = useState(false)
   const done = async (allow: boolean) => {
     setBusy(true)
@@ -186,12 +227,21 @@ function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: st
     >
       <div className="flex flex-col gap-4 text-[13px]">
         <p className="text-muted">
-          „{title}“ möchte über deine Connectors Daten lesen. Die Seite bekommt nur die Antworten, nie deine Zugangsdaten, und kann nichts ändern.
+          „{title}“ möchte über deine Connectors Daten lesen{writeTo.size ? ' und ändern' : ''}. Die Seite bekommt nur die Antworten, nie deine Zugangsdaten.
+          {writeTo.size ? ' Jede Änderung zeigt dir vorher, was geschickt wird.' : ' Sie kann nichts ändern.'}
         </p>
+        {crossing && (
+          <p className="rounded-lg bg-hover px-3 py-2 text-ink">
+            Achtung: Die Seite liest aus {[...readFrom].join(', ')} und schreibt in {[...writeTo].join(', ')}. So können Daten von einem Dienst in einen anderen gelangen.
+          </p>
+        )}
         {info.askAgain === 'author' && (
           <p className="rounded-lg bg-hover px-3 py-2 text-ink">
             Die Seite wurde {info.author ? `von ${info.author}` : 'von jemand anderem'} geändert, seit du zugestimmt hast. Bitte prüfe sie, bevor du sie wieder lesen lässt.
           </p>
+        )}
+        {info.askAgain === 'account' && (
+          <p className="rounded-lg bg-hover px-3 py-2 text-ink">Auf diesem Gerät hat bisher jemand anderes zugestimmt. Jede Person entscheidet selbst.</p>
         )}
         {info.askAgain === 'connector' && (
           <p className="rounded-lg bg-hover px-3 py-2 text-ink">Seit deiner Zustimmung wird ein anderer Connector verwendet. Bitte bestätige ihn.</p>
@@ -208,18 +258,7 @@ function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: st
                 const k = toolKey(s.server, t)
                 return (
                   <label key={k} className="flex items-center gap-2">
-                    <Checkbox
-                      checked={picked.has(k)}
-                      label={`${t} erlauben`}
-                      onChange={(v) =>
-                        setPicked((p) => {
-                          const n = new Set(p)
-                          if (v) n.add(k)
-                          else n.delete(k)
-                          return n
-                        })
-                      }
-                    />
+                    <Checkbox checked={picked.has(k)} label={`${t} erlauben`} onChange={(v) => toggle(k, v)} />
                     <span className="flex min-w-0 flex-col">
                       <span className="text-ink">{s.descriptions[t] ?? t}</span>
                       {s.descriptions[t] && <span className="truncate text-[11.5px] text-muted">{t} · lesen</span>}
@@ -227,12 +266,18 @@ function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: st
                   </label>
                 )
               })}
-              {s.write.map((t) => (
-                <div key={t} className="flex items-center gap-2 pl-6 text-muted">
-                  <span>{t}</span>
-                  <span className="text-[12px]">ändern – für Seiten noch nicht möglich</span>
-                </div>
-              ))}
+              {s.write.map((t) => {
+                const k = toolKey(s.server, t)
+                return (
+                  <label key={k} className="flex items-center gap-2">
+                    <Checkbox checked={picked.has(k)} label={`${t} erlauben`} onChange={(v) => toggle(k, v)} />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-ink">{s.descriptions[t] ?? t}</span>
+                      <span className="truncate text-[11.5px] text-muted">{t} · ändert Daten, fragt bei jedem Aufruf</span>
+                    </span>
+                  </label>
+                )
+              })}
             </div>
           </div>
         ))}
@@ -242,12 +287,17 @@ function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: st
   )
 }
 
-function MissingConnector({ server, onClose }: { server: string; onClose: () => void }) {
+// Verbunden wird immer mit dem eigenen Konto: jede Person im Team braucht den Connector selbst (Zugangsdaten bleiben auf ihrem Gerät)
+function MissingConnector({ server, match, inactive, onClose }: { server: string; match?: string; inactive: boolean; onClose: () => void }) {
   const s = useStore()
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center">
       <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-line2 bg-pop px-4 py-2.5 text-[13px] shadow-[0_4px_16px_rgba(0,0,0,0.14)]">
-        <span className="text-ink">Diese Seite braucht den Connector „{server}“, der in diesem Projekt nicht verbunden ist.</span>
+        <span className="text-ink">
+          {inactive
+            ? `Diese Seite braucht den Connector „${server}“. Er ist eingerichtet, aber in diesem Projekt ausgeschaltet.`
+            : `Verbinde „${server}“${match ? ` (${match})` : ''} mit deinem eigenen Konto, damit diese Seite ihre Daten zeigen kann.`}
+        </span>
         <Button
           size="sm"
           variant="primary"
@@ -256,7 +306,7 @@ function MissingConnector({ server, onClose }: { server: string; onClose: () => 
             s.openSettings('connectors')
           }}
         >
-          Connector verbinden
+          {inactive ? 'In diesem Projekt einschalten' : 'Connector verbinden'}
         </Button>
         <Button size="sm" variant="ghost" onClick={onClose}>
           Später
@@ -315,7 +365,14 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
                 </div>
                 <div className="text-muted">
                   Lesen: {s.tools.map((t) => (c?.tools.includes(toolKey(s.server, t)) || !c ? t : `${t} (abgewählt)`)).join(', ')}
-                  {s.write.length ? ` · Ändern (gesperrt): ${s.write.join(', ')}` : ''}
+                  {s.write.length
+                    ? ` · Ändern: ${s.write
+                        .map((t) => {
+                          const k = toolKey(s.server, t)
+                          return !c?.tools.includes(k) ? `${t} (nicht erlaubt)` : c.alwaysWrite?.includes(k) ? `${t} (ohne Rückfrage)` : `${t} (mit Rückfrage)`
+                        })
+                        .join(', ')}`
+                    : ''}
                 </div>
               </div>
             ))}
@@ -359,5 +416,68 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
         </Modal>
       )}
     </>
+  )
+}
+
+/** Bestätigung eines schreibenden Aufrufs mit Vorschau dessen, was geschickt wird. */
+function WriteConfirm({
+  title,
+  connector,
+  description,
+  tool,
+  input,
+  onDecide
+}: {
+  title: string
+  connector: string
+  description: string | null
+  tool: string
+  input: Record<string, unknown>
+  onDecide: (a: 'once' | 'always' | null) => void
+}) {
+  const [always, setAlways] = useState(false)
+  const entries = Object.entries(input)
+  const show = (v: unknown) => {
+    const t = typeof v === 'string' ? v : JSON.stringify(v, null, 2)
+    return t.length > 600 ? `${t.slice(0, 600)} …` : t
+  }
+  return (
+    <Modal
+      title="Änderung bestätigen"
+      onClose={() => onDecide(null)}
+      width={520}
+      footer={
+        <div className="flex items-center justify-between gap-2">
+          <label className="flex items-center gap-2 text-[12.5px] text-muted">
+            <Checkbox checked={always} label="Für diese Seite immer erlauben" onChange={setAlways} />
+            Für diese Seite immer erlauben
+          </label>
+          <div className="flex gap-2">
+            <Button onClick={() => onDecide(null)}>Abbrechen</Button>
+            <Button variant="primary" onClick={() => onDecide(always ? 'always' : 'once')} data-autofocus>
+              Ausführen
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3 text-[13px]">
+        <p className="text-muted">
+          „{title}“ möchte in {connector} etwas ändern: <span className="text-ink">{description ?? tool}</span>
+        </p>
+        {entries.length ? (
+          <dl className="flex max-h-72 flex-col gap-2 overflow-y-auto rounded-lg border border-line2 p-3">
+            {entries.map(([k, v]) => (
+              <div key={k} className="flex flex-col gap-0.5">
+                <dt className="text-[12px] text-muted">{k}</dt>
+                <dd className="whitespace-pre-wrap break-words text-ink">{show(v)}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="text-muted">Ohne weitere Angaben.</p>
+        )}
+      </div>
+    </Modal>
   )
 }

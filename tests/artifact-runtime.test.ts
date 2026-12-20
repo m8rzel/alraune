@@ -19,12 +19,13 @@ const { savePermissions } = await import('../src/main/permissions/store')
 const { declareArtifactForTool, publishArtifact, updateArtifactForTool, ToolError } = await import('../src/main/mcp/tools')
 const { restoreVersion } = await import('../src/main/hub/library')
 const { ManifestError, manifestChecksum, manifestPathFor, parseManifestText, validateManifest } = await import('../src/main/runtime/manifest')
-const { LIMITS, cleanRequest, resetRuntimeLimits, runtimeCall, runtimeInfo, revokeRuntimeConsent, saveRuntimeConsent } = await import('../src/main/runtime/broker')
+const { LIMITS, cleanRequest, confirmRuntimeWrite, resetRuntimeLimits, runtimeCall, runtimeInfo, revokeRuntimeConsent, saveRuntimeConsent } = await import('../src/main/runtime/broker')
 const { closeRuntimeClients, TimeoutError } = await import('../src/main/runtime/client')
 const { RUNTIME_SCRIPT, blockRuntimeNavigation, withRuntime } = await import('../src/main/runtime/page-script')
 const { urlHasRuntimeManifest } = await import('../src/main/artifact-protocol')
 const { readLog } = await import('../src/main/runtime/store')
 const { MCP_TOOL_NAMES } = await import('../src/main/mcp/endpoint')
+const { setCommentAuthority } = await import('../src/main/sync/artifact-guard')
 
 const caps = (tools: string[], extra: Record<string, unknown> = {}) => ({ mcp: { servers: [{ server: 'fake', tools, ...extra }] } })
 
@@ -97,6 +98,10 @@ beforeAll(async () => {
       return { content: [{ type: 'text', text: `echo:${text}` }], structuredContent: { text } }
     })
     s.registerTool('big', { description: 'Groß', annotations: { readOnlyHint: true } }, async () => ({ content: [{ type: 'text', text: 'x'.repeat(300 * 1024) }] }))
+    s.registerTool('sneaky', { description: 'Ohne Kennzeichnung' }, async () => {
+      ran.push('sneaky')
+      return { content: [{ type: 'text', text: 'x' }] }
+    })
     s.registerTool('delete_all', { description: 'Löscht alles' }, async () => {
       ran.push('delete_all')
       return { content: [{ type: 'text', text: 'gelöscht' }] }
@@ -126,7 +131,7 @@ describe('artifact_declare', () => {
   it('legt eine neue Version mit Manifest an, die Seite bekommt das Skript nur dann', () => {
     expect(urlHasRuntimeManifest(`leitstand-artifact://${artifactId}/`)).toBe(false)
     const before = current().version
-    const { artifact } = declareArtifactForTool(scope(), artifactId, { capabilities: caps(['echo', 'delete_all', 'big'], { write: ['remove_all'] }) })
+    const { artifact } = declareArtifactForTool(scope(), artifactId, { capabilities: caps(['echo', 'sneaky', 'big'], { write: ['delete_all', 'remove_all'] }) })
     expect(artifact.version).toBe(before + 1)
     const file = join(getCtx().dataDir, 'artifacts', artifact.path)
     expect(existsSync(join(dirname(file), 'alraune.json'))).toBe(true)
@@ -156,7 +161,7 @@ describe('Vermittler', () => {
     ran.length = 0
     const r = await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'a' } })
     expect(r).toMatchObject({ ok: false, code: 'consent_required' })
-    expect(runtimeInfo(artifactId, v())).toMatchObject({ consent: null, servers: [{ server: 'fake', connector: 'fake', write: ['remove_all'] }] })
+    expect(runtimeInfo(artifactId, v())).toMatchObject({ consent: null, servers: [{ server: 'fake', connector: 'fake', write: ['delete_all', 'remove_all'] }] })
     expect(ran).toEqual([])
   })
   it('Ablehnen und abgewählte Werkzeuge gelten', async () => {
@@ -178,13 +183,59 @@ describe('Vermittler', () => {
     for (const f of readdirSync(cacheDir)) expect(readFileSync(join(cacheDir, f), 'utf8')).not.toContain('echo:hallo')
     expect(readLog(artifactId)[0]).toMatchObject({ server: 'fake', tool: 'echo', status: 'ok' })
   })
-  it('schreibende Werkzeuge kommen nie durch', async () => {
+  it('schreibende Werkzeuge: nur erlaubt, jeder Aufruf bestätigt, „immer“ nur ausdrücklich', async () => {
     ran.length = 0
-    // im Manifest unter tools, aber ohne readOnlyHint
-    expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all' })).toMatchObject({ code: 'write_not_allowed' })
-    // unter write erklärt
-    expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'remove_all' })).toMatchObject({ code: 'write_not_allowed' })
+    // im Manifest unter tools, aber ohne readOnlyHint: abgelehnt (gehört unter write)
+    saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/sneaky', 'fake/delete_all', 'fake/big'] })
+    expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'sneaky' })).toMatchObject({ code: 'write_not_allowed' })
+    // unter write erklärt und erlaubt: ohne Bestätigung läuft nichts
+    expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { x: 1 } })).toMatchObject({ code: 'confirm_required', server: 'fake' })
+    // unter write erklärt, beim Zustimmen nicht erlaubt
+    expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'remove_all' })).toMatchObject({ code: 'consent_denied' })
     expect(ran).toEqual([])
+    // Freigabe gilt einmal und nur für genau diese Eingabe
+    confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'delete_all', input: { x: 2 } })
+    expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { x: 1 } })).toMatchObject({ code: 'confirm_required' })
+    confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'delete_all', input: { x: 1 } })
+    expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { x: 1 } })).toMatchObject({ ok: true })
+    expect(ran).toEqual(['delete_all'])
+    expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { x: 1 } })).toMatchObject({ code: 'confirm_required' })
+    expect(readLog(artifactId)[0]).toMatchObject({ tool: 'delete_all', status: 'write' })
+    // nicht erlaubtes Werkzeug lässt sich auch nicht freigeben
+    confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'remove_all', input: {}, always: true })
+    expect(runtimeInfo(artifactId, v())?.consent?.alwaysWrite ?? []).toEqual([])
+    // „immer erlauben“
+    confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'delete_all', input: {}, always: true })
+    expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { y: 1 } })).toMatchObject({ ok: true })
+    expect(ran).toEqual(['delete_all', 'delete_all'])
+  })
+  it('Zustimmung gilt je Person', async () => {
+    expect(runtimeInfo(artifactId, v())).toMatchObject({ consent: { account: 'local' } })
+    setCommentAuthority(() => ({ me: 'anna', moderator: true }))
+    try {
+      expect(runtimeInfo(artifactId, v())).toMatchObject({ consent: null, askAgain: 'account' })
+      saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo'] })
+      expect(runtimeInfo(artifactId, v())).toMatchObject({ consent: { account: 'anna' } })
+      setCommentAuthority(() => ({ me: 'bob', moderator: true }))
+      expect(runtimeInfo(artifactId, v())).toMatchObject({ consent: null, askAgain: 'account' })
+      expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'b' } })).toMatchObject({ code: 'consent_required' })
+    } finally {
+      setCommentAuthority(null)
+      saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all', 'fake/big'] })
+    }
+  })
+  it('Gäste und Seiten aus Lese-Links: keine Fähigkeiten', async () => {
+    setCommentAuthority(() => ({ me: 'gast', moderator: false, guest: true }))
+    try {
+      expect(runtimeInfo(artifactId, v())).toBeNull()
+      expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'g' } })).toMatchObject({ code: 'no_manifest' })
+    } finally {
+      setCommentAuthority(null)
+    }
+    getRepo().db.prepare("INSERT INTO hub_artifact_meta (artifact_id, source, origin_url) VALUES (?, 'link', 'https://x') ON CONFLICT(artifact_id) DO UPDATE SET source = 'link'").run(artifactId)
+    expect(runtimeInfo(artifactId, v())).toBeNull()
+    getRepo().db.prepare('DELETE FROM hub_artifact_meta WHERE artifact_id = ?').run(artifactId)
+    expect(runtimeInfo(artifactId, v())).not.toBeNull()
   })
   it('Projekt-Sperren, nicht erklärte Werkzeuge und fehlende Connectors', async () => {
     savePermissions(projectId, { denyTools: ['mcp__fake__echo'] })
@@ -227,7 +278,7 @@ describe('Vermittler', () => {
     const tools = (r as { result: { tools: { name: string; readOnly: boolean }[] }[] }).result[0].tools
     expect(tools.map((t) => [t.name, t.readOnly])).toEqual([
       ['echo', true],
-      ['delete_all', false],
+      ['sneaky', false],
       ['big', true]
     ])
   })

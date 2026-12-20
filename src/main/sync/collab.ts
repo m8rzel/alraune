@@ -5,7 +5,7 @@ import { createHash, randomInt } from 'node:crypto'
 import * as Y from 'yjs'
 import { b64, unb64 } from '@protocol'
 import type { Repo } from '../db/repo'
-import { DOC_KEY_RE, listLocal, readLocal, writeLocal, type DocKey, type WriteOpts } from './collab-local'
+import { DOC_KEY_RE, listLocal, readLocal, storeRejected, storeValueHash, writeLocal, type DocKey, type WriteOpts } from './collab-local'
 import { contentKey, ingest, render, type CollabContent } from './collab-model'
 
 /** Eintrag im Änderungs-Log des Projekts (verschlossen wie jeder andere Datensatz) */
@@ -124,7 +124,8 @@ export class CollabSync {
       if (fresh) d.clientID = initClientId(l.key, h)
       d.on('update', onUpdate)
       try {
-        ingest(d, c, LOCAL)
+        const rejected = c.kind === 'store' ? storeRejected(this.deps.repo, l.key) : null
+        ingest(d, c, LOCAL, rejected ? { has: (p, shared) => typeof shared === 'string' && rejected.get(p) === storeValueHash(shared) } : undefined)
       } finally {
         d.off('update', onUpdate)
         if (fresh) d.clientID = randomInt(1, 0xffffffff)
@@ -213,8 +214,13 @@ export class CollabSync {
     return true
   }
 
+  /** Liegt ein eingetroffener, noch nicht geschriebener Speicher-Stand einer Live-Seite vor? */
+  hasDirtyStore(objectId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM sync_crdt WHERE object_id = ? AND dirty = 1 AND (doc_key LIKE 'store:%' OR doc_key LIKE 'storeadmin:%')").get(objectId)
+  }
+
   /** Geänderte Stände lokal als neue Version schreiben. Liefert die betroffenen Projekte. */
-  materialize(objectId: string, projectId: string): boolean {
+  materialize(objectId: string, projectId: string, storeCheck?: WriteOpts['storeCheck']): boolean {
     const rows = this.db.prepare('SELECT doc_key FROM sync_crdt WHERE object_id = ? AND dirty = 1').all(objectId) as { doc_key: DocKey }[]
     let changed = false
     for (const { doc_key: key } of rows) {
@@ -225,7 +231,7 @@ export class CollabSync {
       let ok = true
       if (!before || hash(before) !== hash(c)) {
         try {
-          ok = writeLocal(this.deps.repo, this.deps.dataDir, key, projectId, c, { overview: this.deps.overview })
+          ok = writeLocal(this.deps.repo, this.deps.dataDir, key, projectId, c, { overview: this.deps.overview, storeCheck })
         } catch (x) {
           console.warn('[sync] Gemeinsamer Stand nicht geschrieben:', x instanceof Error ? x.message : x)
           ok = false

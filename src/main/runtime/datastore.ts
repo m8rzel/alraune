@@ -35,8 +35,10 @@ type Level = Exclude<StoreLevel, 'owner'>
 
 /** Stufe dieses Nutzers an der Seite: „Nur lesen“ → view; Besitzer/Admin im Bereich (lokal: immer) → admin; sonst interact. */
 export function storeLevel(projectId: string, artifactId: string): Level {
+  // „Nur lesen“ und „Nur kommentieren“ am Artefakt: in den Speicher schreiben nur, wer die Seite bearbeiten darf
+  // (die Einschränkung liegt auch an den Speicher-Marken, share.ts setArtifactRight – der Server setzt sie dort durch)
   const r = artifactRestriction(projectId, `design:${artifactId}`)
-  if (r === 'viewer') return 'view'
+  if (r === 'viewer' || r === 'commenter') return 'view'
   // Der Abgleich nimmt den Speicher dieses Kontos nicht mit (Rolle im Bereich nur lesen/kommentieren): nicht lokal
   // schreiben lassen, sonst verschwänden die Einträge beim nächsten eingetroffenen Stand
   if (artifactRestriction(projectId, `store:${artifactId}`) || artifactRestriction(projectId, `storeadmin:${artifactId}`)) return 'view'
@@ -56,17 +58,35 @@ function readRecord(artifactId: string, path: string): StoreRecord | null {
   return row ? parseRecord(row.value) : null
 }
 
+/**
+ * Private Daten je Person: Sammlungen unter users/<eigene Kennung>/… – nur diese Person liest und schreibt (auch Admins
+ * nicht fremde), Manifest-Regeln gelten dort nicht. Sie bleiben auf diesem Gerät (Bereich „private“, gehen nie in den
+ * Abgleich des Projekts) und zählen zu einer eigenen, gleich großen Grenze.
+ */
+const PRIVATE_RULE: StoreRule = { read: 'view', write: 'view' }
+function isPrivatePath(path: string): boolean {
+  return path === 'users' || path.startsWith('users/')
+}
+function effectiveRule(c: StoreCtx, collection: string): StoreRule {
+  if (!isPrivatePath(collection)) return ruleFor(c.rules, collection)
+  const owner = collection.split('/')[1]
+  if (owner !== storeUserId(c.projectId)) throw new StoreError('forbidden', 'Private Daten anderer Personen sind nicht erreichbar')
+  return PRIVATE_RULE
+}
+const scopeOfPath = (path: string, rule: StoreRule): string => (isPrivatePath(path) ? 'private' : scopeFor(rule))
+
 function mayRead(c: StoreCtx, collection: string, rec: StoreRecord | null): boolean {
-  const rule = ruleFor(c.rules, collection)
+  const rule = effectiveRule(c, collection)
   return allowed(rule.read, storeLevel(c.projectId, c.artifactId), storeUserId(c.projectId), rec)
 }
 
 export function storeGet(c: StoreCtx, rawPath: unknown): StoreDoc | null {
   const path = checkDocPath(rawPath)
-  const rec = readRecord(c.artifactId, path)
+  const raw = readRecord(c.artifactId, path)
+  const rec = raw?.deleted ? null : raw
   if (!mayRead(c, collectionOf(path), rec)) {
     if (rec) throw new StoreError('forbidden', 'Diesen Datensatz darfst du nicht lesen')
-    if (ruleFor(c.rules, collectionOf(path)).read !== 'owner') throw new StoreError('forbidden', 'Diese Sammlung darfst du nicht lesen')
+    if (effectiveRule(c, collectionOf(path)).read !== 'owner') throw new StoreError('forbidden', 'Diese Sammlung darfst du nicht lesen')
   }
   return rec ? toDoc(path, rec) : null
 }
@@ -74,7 +94,7 @@ export function storeGet(c: StoreCtx, rawPath: unknown): StoreDoc | null {
 export function storeQuery(c: StoreCtx, rawCollection: unknown, rawQuery: unknown): StoreDoc[] {
   const collection = checkCollection(rawCollection)
   const q = checkQuery(rawQuery)
-  const rule = ruleFor(c.rules, collection)
+  const rule = effectiveRule(c, collection)
   const level = storeLevel(c.projectId, c.artifactId)
   const me = storeUserId(c.projectId)
   // owner beim Lesen: Abfragen liefern nur eigene Datensätze; sonst muss die Stufe reichen
@@ -87,7 +107,7 @@ export function storeQuery(c: StoreCtx, rawCollection: unknown, rawQuery: unknow
   for (const r of rows) {
     if (r.path.split('/').length !== depth) continue
     const rec = parseRecord(r.value)
-    if (!rec || !allowed(rule.read, level, me, rec)) continue
+    if (!rec || rec.deleted || !allowed(rule.read, level, me, rec)) continue
     list.push({ id: r.path, rec })
   }
   return runQuery(list, q).map((x) => toDoc(x.id, x.rec))
@@ -110,7 +130,7 @@ export function resetStoreLimits(): void {
 }
 
 function checkWrite(c: StoreCtx, path: string, rec: StoreRecord | null, now: number): StoreRule {
-  const rule = ruleFor(c.rules, collectionOf(path))
+  const rule = effectiveRule(c, collectionOf(path))
   if (!allowed(rule.write, storeLevel(c.projectId, c.artifactId), storeUserId(c.projectId), rec))
     throw new StoreError('forbidden', rule.write === 'owner' && rec ? 'Diesen Datensatz darf nur ändern, wer ihn angelegt hat' : 'In diese Sammlung darfst du nicht schreiben')
   if (overWriteLimit(c.artifactId, now)) throw new StoreError('rate_limited', `Zu viele Änderungen (höchstens ${STORE_LIMITS.writesPerMinute} pro Minute)`)
@@ -122,20 +142,30 @@ function changed(c: StoreCtx): void {
   internal.emit('sync.touch', c.projectId)
 }
 
-function put(c: StoreCtx, path: string, prev: StoreRecord | null, data: Record<string, unknown>, rule: StoreRule): StoreDoc {
+function put(c: StoreCtx, path: string, prev: StoreRecord | null, data: Record<string, unknown>, rule: StoreRule, deleted = false): StoreDoc {
   const me = storeUserId(c.projectId)
-  const rec: StoreRecord = { data, owner: prev?.owner ?? me, by: me, at: new Date().toISOString() }
+  // Neue Zeit immer nach der vorigen (Empfänger nehmen nur Neueres an; Uhren gehen nicht überall gleich)
+  const after = prev ? Date.parse(prev.at) + 1 : 0
+  const at = new Date(Math.max(Date.now(), Number.isFinite(after) && after < Date.now() + 86_400_000 ? after : 0)).toISOString()
+  const rec: StoreRecord = { data, owner: prev?.owner ?? me, by: me, at, ...(deleted ? { deleted: true as const } : {}) }
   const value = JSON.stringify(rec)
   const db = getRepo().db
-  const total = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(value)), 0) AS size FROM artifact_store WHERE artifact_id = ? AND path <> ?').get(c.artifactId, path) as {
+  const scope = scopeOfPath(path, rule)
+  // Grenzen: gemeinsamer Speicher (store + storeadmin) und private Daten getrennt
+  const total = db
+    // Grabsteine zählen zur Größe, nicht zur Zahl (sonst wäre eine Seite nach 10 000 jemals angelegten Einträgen voll)
+    .prepare(
+      `SELECT COALESCE(SUM(CASE WHEN json_extract(value, '$.deleted') = 1 THEN 0 ELSE 1 END), 0) AS n, COALESCE(SUM(LENGTH(value)), 0) AS size FROM artifact_store WHERE artifact_id = ? AND path <> ? AND (scope = 'private') = ?`
+    )
+    .get(c.artifactId, path, scope === 'private' ? 1 : 0) as {
     n: number
     size: number
   }
-  if (total.n + 1 > STORE_LIMITS.maxRecords) throw new StoreError('too_large', `Speicher voll (höchstens ${STORE_LIMITS.maxRecords} Datensätze je Seite)`)
+  if (total.n + (deleted ? 0 : 1) > STORE_LIMITS.maxRecords) throw new StoreError('too_large', `Speicher voll (höchstens ${STORE_LIMITS.maxRecords} Datensätze je Seite)`)
   if (total.size + value.length > STORE_LIMITS.maxArtifactBytes) throw new StoreError('too_large', 'Speicher voll (höchstens 5 MB je Seite)')
   db.prepare(
     'INSERT INTO artifact_store (artifact_id, path, scope, value, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(artifact_id, path) DO UPDATE SET scope = excluded.scope, value = excluded.value, updated_at = excluded.updated_at'
-  ).run(c.artifactId, path, scopeFor(rule), value, rec.at)
+  ).run(c.artifactId, path, scope, value, rec.at)
   changed(c)
   return toDoc(path, rec)
 }
@@ -146,7 +176,7 @@ export function storeSet(c: StoreCtx, rawPath: unknown, rawData: unknown, merge:
   const patch = checkData(rawData)
   const prev = readRecord(c.artifactId, path)
   const rule = checkWrite(c, path, prev, now)
-  const data = merge && prev ? checkData(mergePatch(prev.data, patch)) : patch
+  const data = merge && prev && !prev.deleted ? checkData(mergePatch(prev.data, patch)) : patch
   return put(c, path, prev, data, rule)
 }
 
@@ -162,10 +192,10 @@ export function storeAdd(c: StoreCtx, rawCollection: unknown, rawData: unknown, 
 export function storeDelete(c: StoreCtx, rawPath: unknown, now = Date.now()): boolean {
   const path = checkDocPath(rawPath)
   const prev = readRecord(c.artifactId, path)
-  checkWrite(c, path, prev, now)
-  if (!prev) return false
-  getRepo().db.prepare('DELETE FROM artifact_store WHERE artifact_id = ? AND path = ?').run(c.artifactId, path)
-  changed(c)
+  const rule = checkWrite(c, path, prev, now)
+  if (!prev || prev.deleted) return false
+  // Grabstein statt Löschen: der Abgleich gibt Löschungen nur so weiter (signiert, wie jede Änderung)
+  put(c, path, prev, {}, rule, true)
   return true
 }
 
@@ -177,6 +207,9 @@ export function initDatastore(): void {
     if (!a || a.kind !== 'html') return null
     const rules = readManifestFor(join(getCtx().dataDir, 'artifacts', a.path))?.capabilities.store?.rules
     if (rules === undefined) return null
-    return (path) => scopeFor(ruleFor(rules, collectionOf(path)))
+    return (path) => {
+      const rule = ruleFor(rules, collectionOf(path))
+      return { scope: scopeFor(rule), write: rule.write }
+    }
   })
 }

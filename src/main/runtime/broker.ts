@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { connectorPolicy } from '@shared/connector-policy'
 import type { RuntimeConsent, RuntimeErrorCode, RuntimeInfo, RuntimeLogEntry, RuntimeManifest, RuntimeMcpServer, RuntimeReply, RuntimeRequest } from '@shared/api/runtime'
 import { getCtx, getRepo } from '../context'
+import { commentAuthority } from '../sync/artifact-guard'
 import { connectorDisabledTools, connectorUpstream, listConnectors } from '../hub/connectors'
 import { effectivePermissions } from '../permissions/store'
 import { callRemoteTool, listRemoteTools, TimeoutError, type RemoteTool } from './client'
@@ -64,6 +65,10 @@ function versionCtx(artifactId: string, version: number): VersionCtx | null {
   const repo = getRepo()
   const a = repo.getArtifact(artifactId)
   if (!a || !a.projectId) return null
+  // Gäste und aus einem Lese-Link übernommene Seiten: keine Fähigkeiten (use() → null)
+  if (commentAuthority(a.projectId).guest) return null
+  const meta = repo.db.prepare('SELECT source FROM hub_artifact_meta WHERE artifact_id = ?').get(artifactId) as { source: string | null } | undefined
+  if (meta?.source === 'link') return null
   const v = repo.db.prepare('SELECT kind, path, author, note FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(artifactId, version) as
     | { kind: string; path: string; author: string | null; note: string | null }
     | undefined
@@ -112,9 +117,11 @@ function resolvedConnectors(c: VersionCtx): Record<string, string> {
  * Gültige Zustimmung für diese Fassung: gleiches Manifest (Prüfsumme), Herkunft schon bestätigt (eine Fassung von jemand
  * anderem aus dem Team fragt neu) und dieselben Connectors wie beim Zustimmen (ein anderer oder neu gefundener fragt neu).
  */
-function consentFor(c: VersionCtx): { consent: RuntimeConsent | null; askAgain: 'author' | 'connector' | null } {
+function consentFor(c: VersionCtx): { consent: RuntimeConsent | null; askAgain: 'author' | 'connector' | 'account' | null } {
   const stored = getConsent(c.artifactId, c.checksum)
   if (!stored) return { consent: null, askAgain: null }
+  // Zustimmung gilt je Person (Konto im Abgleich); ältere ohne Konto gelten für die Person, die jetzt angemeldet ist
+  if (stored.account && stored.account !== storeUserId(c.projectId)) return { consent: null, askAgain: 'account' }
   // ältere Zustimmung ohne Herkunft: einfach neu fragen
   if (!stored.origins) return { consent: null, askAgain: null }
   if (!stored.origins.includes(c.origin)) return { consent: null, askAgain: 'author' }
@@ -133,7 +140,15 @@ const hostOf = (url: string | null): string | null => {
 
 /** Passender, im Projekt aktiver Connector: zuerst nach Namen, dann über match (Host der Adresse). */
 export function resolveConnector(entry: RuntimeMcpServer, projectId: string): { id: string; name: string } | null {
-  const active = listConnectors().filter((c) => connectorUpstream(c.id, projectId))
+  return findConnector(entry, listConnectors().filter((c) => connectorUpstream(c.id, projectId)))
+}
+
+/** Gibt es den Connector auf diesem Gerät, nur in diesem Projekt nicht eingeschaltet? (Hinweis statt „verbinden“) */
+function connectorInactive(entry: RuntimeMcpServer): boolean {
+  return !!findConnector(entry, listConnectors())
+}
+
+function findConnector(entry: RuntimeMcpServer, active: ReturnType<typeof listConnectors>): { id: string; name: string } | null {
   const byName = active.find((c) => c.name === entry.server)
   if (byName) return { id: byName.id, name: byName.name }
   if (!entry.match) return null
@@ -248,12 +263,19 @@ export function runtimeInfo(artifactId: string, version: number): RuntimeInfo | 
 export function saveRuntimeConsent(artifactId: string, version: number, decision: { allow: boolean; tools: string[] }): RuntimeInfo | null {
   const c = versionCtx(artifactId, version)
   if (!c) return null
-  const declared = new Set((c.manifest.capabilities.mcp?.servers ?? []).flatMap((s) => s.tools.map((t) => `${s.server}/${t}`)))
+  const declared = new Set((c.manifest.capabilities.mcp?.servers ?? []).flatMap((s) => [...s.tools, ...(s.write ?? [])].map((t) => `${s.server}/${t}`)))
   const tools = decision.allow && Array.isArray(decision.tools) ? [...new Set(decision.tools.filter((t) => typeof t === 'string' && declared.has(t)))] : []
   // Herkunft dazu: frühere Bestätigungen derselben Prüfsumme bleiben (z. B. eigene Fassung und die von Anna)
   const prev = getConsent(artifactId, c.checksum)
   const origins = [...new Set([...(prev?.origins ?? []), c.origin])]
-  setConsent(artifactId, c.checksum, { allow: !!decision.allow && tools.length > 0, tools, at: new Date().toISOString(), origins, connectors: resolvedConnectors(c) })
+  setConsent(artifactId, c.checksum, {
+    allow: !!decision.allow && tools.length > 0,
+    tools,
+    at: new Date().toISOString(),
+    origins,
+    connectors: resolvedConnectors(c),
+    account: storeUserId(c.projectId)
+  })
   return runtimeInfo(artifactId, version)
 }
 
@@ -307,21 +329,27 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
 
   const entry = servers.find((s) => s.server === server)
   if (!entry) return fail('not_declared', `„${server}“ ist im Manifest nicht erklärt`)
-  if (entry.write?.includes(tool)) return fail('write_not_allowed', `„${tool}“ ändert Daten – das ist für Seiten noch nicht freigegeben, nur Lesen`)
-  if (!entry.tools.includes(tool)) return fail('not_declared', `„${tool}“ von „${server}“ ist im Manifest nicht erklärt`)
+  const declaredWrite = entry.write?.includes(tool) ?? false
+  if (!declaredWrite && !entry.tools.includes(tool)) return fail('not_declared', `„${tool}“ von „${server}“ ist im Manifest nicht erklärt`)
   if (!consent) return err('consent_required', 'Zustimmung fehlt', server)
   if (!consent.allow) return fail('consent_denied', 'Der Zugriff wurde abgelehnt')
   if (!consent.tools.includes(`${server}/${tool}`)) return fail('consent_denied', `„${tool}“ wurde bei der Zustimmung abgewählt`)
 
   const conn = resolveConnector(entry, c.projectId)
-  if (!conn) return fail('server_not_connected', `„${server}“ ist in diesem Projekt nicht verbunden`)
+  if (!conn) {
+    if (connectorInactive(entry)) {
+      log('server_not_connected')
+      return { ok: false, code: 'server_not_connected', message: `„${server}“ ist in diesem Projekt nicht eingeschaltet`, server, inactive: true }
+    }
+    return fail('server_not_connected', `„${server}“ ist in diesem Projekt nicht verbunden`)
+  }
   const perms = effectivePermissions(c.projectId)
   if (connectorPolicy({ allowTools: perms.allowTools, denyTools: perms.denyTools }, conn.name, tool).policy === 'deny' || connectorDisabledTools(conn.id).includes(tool))
     return fail('blocked', `„${tool}“ von „${conn.name}“ ist für dieses Projekt gesperrt`)
 
   // Antworten gehören zum Connector, nicht zum Namen im Manifest
   const key = cacheKey(conn.id, tool, input)
-  if (req.cache === 'only') {
+  if (req.cache === 'only' && !declaredWrite) {
     const hit = readCache(artifactId, key, deps.now())
     return hit ? { ok: true, result: hit.result, cachedAt: hit.at } : { ok: true, result: null }
   }
@@ -335,8 +363,15 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   }
   const t = live.find((x) => x.name === tool)
   if (!t) return fail('tool_error', `„${conn.name}“ hat kein Werkzeug „${tool}“`)
-  // Ohne ausdrückliches readOnlyHint gilt ein Werkzeug als schreibend (MCP-Vorgabe)
-  if (!t.readOnly) return fail('write_not_allowed', `„${tool}“ ist nicht als lesend gekennzeichnet – Seiten dürfen in dieser Stufe nur lesen`)
+  // Ohne ausdrückliches readOnlyHint gilt ein Werkzeug als schreibend (MCP-Vorgabe). Unter `tools` (lesend, beim Zustimmen
+  // vorausgewählt) bleibt es abgelehnt – ändernde Werkzeuge gehören unter `write`, dort fragt jeder Aufruf nach
+  if (!declaredWrite && !t.readOnly) return fail('write_not_allowed', `„${tool}“ ist nicht als lesend gekennzeichnet – ändernde Werkzeuge gehören unter „write“`)
+  if (declaredWrite) {
+    if (req.cache === 'only') return { ok: true, result: null }
+    const k = `${server}/${tool}`
+    if (!consent.alwaysWrite?.includes(k) && !takeWriteGrant(artifactId, c.checksum, server, tool, input, deps.now()))
+      return err('confirm_required', `„${tool}“ ändert Daten in „${conn.name}“ – bitte bestätigen`, server)
+  }
 
   let raw: unknown
   try {
@@ -358,8 +393,8 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
     log('tool_error', bytes)
     return { ok: true, result }
   }
-  writeCache(artifactId, key, result, deps.now())
-  log('ok', bytes)
+  if (!declaredWrite) writeCache(artifactId, key, result, deps.now())
+  log(declaredWrite ? 'write' : 'ok', bytes)
   return { ok: true, result }
 }
 
@@ -408,4 +443,35 @@ async function pageOp(c: VersionCtx, req: RuntimeRequest, deps: RuntimeDeps): Pr
 
 export function resetDownloadLimits(): void {
   downloads.clear()
+}
+
+// Einmalige Freigaben für schreibende Aufrufe (Oberfläche → confirmWrite), je Artefakt, Manifest, Werkzeug und Eingabe
+const WRITE_GRANT_MS = 60_000
+const writeGrants = new Map<string, number>()
+const grantKey = (artifactId: string, checksum: string, server: string, tool: string, input: Record<string, unknown>) =>
+  `${artifactId}|${checksum}|${server}/${tool}|${cacheKey('', tool, input)}`
+
+function takeWriteGrant(artifactId: string, checksum: string, server: string, tool: string, input: Record<string, unknown>, now: number): boolean {
+  const k = grantKey(artifactId, checksum, server, tool, input)
+  const until = writeGrants.get(k)
+  writeGrants.delete(k)
+  return until !== undefined && until >= now
+}
+
+/**
+ * Antwort der Oberfläche auf confirm_required. Nur für Werkzeuge, denen beim Zustimmen erlaubt wurde; „immer“ wird in
+ * der Zustimmung gespeichert (Widerruf löscht es mit).
+ */
+export function confirmRuntimeWrite(artifactId: string, version: number, d: unknown, now = Date.now()): void {
+  const c = versionCtx(artifactId, version)
+  if (!c || !isPlainObject(d) || typeof d.server !== 'string' || typeof d.tool !== 'string' || !isPlainObject(d.input ?? {})) return
+  const { consent } = consentFor(c)
+  const k = `${d.server}/${d.tool}`
+  if (!consent?.allow || !consent.tools.includes(k)) return
+  if (d.always === true) {
+    setConsent(artifactId, c.checksum, { ...consent, alwaysWrite: [...new Set([...(consent.alwaysWrite ?? []), k])] })
+    return
+  }
+  for (const [key, until] of writeGrants) if (until < now) writeGrants.delete(key)
+  writeGrants.set(grantKey(artifactId, c.checksum, d.server, d.tool, (d.input ?? {}) as Record<string, unknown>), now + WRITE_GRANT_MS)
 }

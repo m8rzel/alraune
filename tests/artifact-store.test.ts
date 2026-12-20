@@ -229,14 +229,17 @@ describe('Abgleich: Yjs-Dokument je Speicher', () => {
     const ca = render(a) as { kind: 'store'; title: string; records: Record<string, string> }
     ingest(a, { ...ca, records: { ...ca.records, 'notizen/a': rec('von A') } }, 'local')
     const cb = render(b) as typeof ca
-    const { 'aufgaben/zwei/kommentare/k1': _gone, ...rest } = cb.records
-    ingest(b, { ...cb, records: { ...rest, 'notizen/b': rec('von B') } }, 'local')
+    // Löschen ist ein Grabstein; bloßes Fehlen löscht nichts
+    const tomb = JSON.stringify({ data: {}, owner: 'local', by: 'local', at: new Date(Date.now() + 1000).toISOString(), deleted: true })
+    const { 'notizen/x': _none, ...rest } = cb.records
+    ingest(b, { ...cb, records: { ...rest, 'aufgaben/zwei/kommentare/k1': tomb, 'notizen/b': rec('von B') } }, 'local')
+    ingest(b, { ...cb, records: {} }, 'local')
     Y.applyUpdate(a, Y.encodeStateAsUpdate(b))
     Y.applyUpdate(b, Y.encodeStateAsUpdate(a))
     const merged = render(a) as typeof ca
     expect(render(b)).toEqual(merged)
     expect(Object.keys(merged.records)).toEqual(expect.arrayContaining(['notizen/a', 'notizen/b']))
-    expect(merged.records['aufgaben/zwei/kommentare/k1']).toBeUndefined()
+    expect(JSON.parse(merged.records['aufgaben/zwei/kommentare/k1']).deleted).toBe(true)
 
     // eingetroffener Stand landet in der Datenbank, Ungültiges nicht
     expect(writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { ...merged, records: { ...merged.records, '../boese/x': rec('x'), 'kaputt/1': '{' } })).toBe(true)
@@ -244,7 +247,7 @@ describe('Abgleich: Yjs-Dokument je Speicher', () => {
     expect(paths).toEqual(expect.arrayContaining(['notizen/a', 'notizen/b']))
     expect(paths).not.toContain('../boese/x')
     expect(paths).not.toContain('kaputt/1')
-    expect(paths).not.toContain('aufgaben/zwei/kommentare/k1')
+    expect(paths).toContain('aufgaben/zwei/kommentare/k1')
     // Admin-Sammlung über store: eingeschleust: verworfen (gehört nach storeadmin:)
     expect(writeLocal(repo, dataDir, `store:${artifactId}`, projectId, { ...merged, records: { ...merged.records, 'ankuendigungen/boese': rec('übernommen?') } })).toBe(true)
     expect(repo.db.prepare('SELECT 1 FROM artifact_store WHERE artifact_id = ? AND path = ?').get(artifactId, 'ankuendigungen/boese')).toBeUndefined()

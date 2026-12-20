@@ -212,19 +212,41 @@ function syncItems(doc: Y.Doc, which: 'boards' | 'notes', items: DesignItem[], o
  * Lokalen Stand ins Yjs-Dokument übernehmen: nur, was sich gegenüber dem jetzigen Stand des Dokuments unterscheidet.
  * Jedes Board-HTML in einer eigenen Transaktion, damit einzelne Änderungen klein bleiben (Größengrenze je Eintrag).
  */
-export function ingest(doc: Y.Doc, c: CollabContent, origin: unknown): void {
+/** Speicher: lokaler Eintrag nur ins Dokument, wenn er neuer ist (at) – sonst überschriebe ein Gerät, das eine neuere
+ *  Fassung nicht übernommen hat (Prüfung, Grenzen, Schlüssel noch unbekannt), sie im gemeinsamen Stand mit seiner alten */
+function newerRecord(local: string, shared: unknown, now: number): boolean {
+  if (typeof shared !== 'string') return true
+  const read = (v: string): { at: number; sig: boolean } => {
+    try {
+      const r = JSON.parse(v) as { at?: unknown; sig?: unknown }
+      const t = Date.parse(r.at as string)
+      return { at: Number.isNaN(t) ? -Infinity : t, sig: typeof r.sig === 'string' }
+    } catch {
+      return { at: -Infinity, sig: false }
+    }
+  }
+  const l = read(local)
+  const s = read(shared)
+  // Zeit weit in der Zukunft gilt nicht (Empfänger verwerfen sie; sonst wäre der Pfad eingefroren)
+  if (s.at > now + 86_400_000) return true
+  // gleiche Zeit: die signierte Fassung ersetzt die unsignierte (Signieren beim Senden ändert at nicht)
+  return l.at > s.at || (l.at === s.at && l.sig && !s.sig)
+}
+
+/** override: Pfad → Fingerabdruck der gemeinsamen Fassung, die dieses Gerät verworfen hat – steht genau sie noch im
+ *  Dokument, gewinnt der lokale Stand (Neueres wird wieder normal verglichen) */
+export function ingest(doc: Y.Doc, c: CollabContent, origin: unknown, override?: { has: (path: string, shared: unknown) => boolean }): void {
   const meta = doc.getMap<unknown>('meta')
   if (c.kind === 'store') {
     doc.transact(() => setIfChanged(meta, 'kind', 'store'), origin)
+    // Nur setzen, nie wegen Fehlens löschen: Löschen ist ein Grabstein (deleted: true). Was ein Gerät nicht übernommen
+    // hat (Grenzen, Prüfung, Regeln), gibt es so beim eigenen Schreiben nicht als gelöscht weiter.
     const records = doc.getMap<string>('records')
-    doc.transact(() => {
-      for (const p of [...records.keys()]) if (!(p in c.records)) records.delete(p)
-    }, origin)
     // in Stücken, damit einzelne Änderungen klein bleiben (Größengrenze je Eintrag)
     const entries = Object.entries(c.records)
     for (let i = 0; i < entries.length; i += 200)
       doc.transact(() => {
-        for (const [p, v] of entries.slice(i, i + 200)) setIfChanged(records as Y.Map<unknown>, p, v)
+        for (const [p, v] of entries.slice(i, i + 200)) if (override?.has(p, records.get(p)) || newerRecord(v, records.get(p), Date.now())) setIfChanged(records as Y.Map<unknown>, p, v)
       }, origin)
     return
   }

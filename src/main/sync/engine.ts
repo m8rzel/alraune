@@ -27,7 +27,8 @@ import { applyRecord, collectProject, localHash, recordHash, recordId, recordKey
 import { applyComment, canonical, collectComments, commentSigner, isCommentType, stampComments, verifyCommentSig, wellFormed, type CommentSyncRecord } from './comments'
 import { vaultGet, vaultSet } from './vault'
 import { CollabSync, isCrdtRecord, MAX_UPDATE_BYTES, type Activity, type CrdtRecord, type PendingUpdate } from './collab'
-import { listLocal, type DocKey } from './collab-local'
+import { listLocal, type DocKey, type StoreIncomingCheck } from './collab-local'
+import { checkIncomingStore, stampStoreRecords } from './store-sig'
 import { StoreSync, migrationView, readMigration, writeMigration } from './storage/sync'
 import { clockHint, defaultClock, normalizeAt, stampAfter, type Clock } from './clock'
 import { isNoSpace, NO_SPACE_MESSAGE } from './disk'
@@ -118,6 +119,8 @@ export class SyncEngine {
   private readOnly = new Map<string, Map<DocKey, ArtifactRole>>()
   /** Mitglieder je Bereich (Signaturschlüssel, Rolle) für die Prüfung eingetroffener Kommentare; je Abgleich neu */
   private members = new Map<string, Map<string, { key: Uint8Array | null; role: string }>>()
+  /** Bereiche, deren Mitgliederliste beim letzten Laden unvollständig war (Speicher: unbekannte Signierer warten nur dann) */
+  private incompleteDirs = new Set<string>()
   private liveListeners: ((m: LiveShareMessage) => void)[] = []
   private syncListeners: (() => Promise<void>)[] = []
   private error: string | null = null
@@ -1304,6 +1307,11 @@ export class SyncEngine {
       if (!full && sp?.role !== 'commenter' && sp?.role !== 'guest') continue
       // Kommentare in geteilten Bereichen: Autor stempeln und signieren (Status/Löschen: wer es gesetzt hat)
       if (o.space_id !== priv && cSigner) stampComments(this.deps.repo, o.local_id, cSigner)
+      // Speicher von Live-Seiten: eigene Einträge signieren, bevor sie ins Yjs-Dokument gehen (nur wer schreiben darf)
+      if (o.space_id !== priv && a && full) {
+        const id = await this.loadIdentity()
+        stampStoreRecords(await sodium(), this.deps.repo, o.local_id, a.id, id.signSecret)
+      }
       if (!full) {
         await this.pushComments(o)
         continue
@@ -1579,8 +1587,19 @@ export class SyncEngine {
   /** Eingetroffene Yjs-Stände lokal als neue Version schreiben (auch nachgeholt, wenn das Projekt erst jetzt da ist) */
   private async materializeCrdt(touched: Touched): Promise<void> {
     const rows = this.deps.repo.db.prepare("SELECT * FROM sync_objects WHERE active = 1 AND local_kind = 'project'").all() as ObjectRow[]
+    const priv = (await this.privateSpace()).id
     for (const o of rows) {
-      if (!this.collab.materialize(o.object_id, o.local_id)) continue
+      // Speicher von Live-Seiten in geteilten Bereichen: Signatur, Rolle und owner prüfen (sync/store-sig.ts)
+      let storeCheck: StoreIncomingCheck | undefined
+      if (o.space_id !== priv && this.collab.hasDirtyStore(o.object_id)) {
+        const dir = await this.memberDir(o.space_id)
+        const s = await sodium()
+        const me = this.account()?.id ?? null
+        const complete = !this.incompleteDirs.has(o.space_id)
+        storeCheck = (artifactId, scope, path, rule, next, prev) =>
+          checkIncomingStore(s, { projectId: o.local_id, artifactId, scope, path, rule, me, complete }, next, prev, (a) => dir.get(a))
+      }
+      if (!this.collab.materialize(o.object_id, o.local_id, storeCheck)) continue
       if (!touched.has(o.local_id)) touched.set(o.local_id, { threads: new Set<string>(), created: false })
     }
     await this.retryComments(touched)
@@ -1788,19 +1807,21 @@ export class SyncEngine {
     if (me) dir.set(me.id, { key: (await this.loadIdentity()).signPublic, role: this.spaceStates.get(spaceId)?.role ?? dir.get(me.id)?.role ?? '' })
     // Auch unvollständig merken – sonst fragte jeder geparkte Eintrag neu; members.clear() zu Beginn jedes Abgleichs fragt wieder
     if (!complete) console.warn('[sync] Mitgliederliste unvollständig – Kommentare unbekannter Signierer warten')
+    if (complete) this.incompleteDirs.delete(spaceId)
+    else this.incompleteDirs.add(spaceId)
     this.members.set(spaceId, dir)
     return dir
   }
 
   /** Für die Oberfläche/den Hauptprozess: eigenes Konto in diesem Projekt (nur geteilt) und ob es moderieren darf */
-  commentAuthority(projectId: string): { me: string | null; moderator: boolean } {
+  commentAuthority(projectId: string): { me: string | null; moderator: boolean; guest?: boolean } {
     const row = this.objectRow(projectId)
     const a = this.account()
     if (!row || !row.active || !a) return { me: null, moderator: true }
     const role = this.spaceStates.get(row.space_id)?.role
     // Privater Bereich: eigene Geräte, alles eigene
     if (!role || row.space_id === this.spaceCache?.id) return { me: a.id, moderator: true }
-    return { me: a.id, moderator: ROLE_RANK[role] >= ROLE_RANK.admin }
+    return { me: a.id, moderator: ROLE_RANK[role] >= ROLE_RANK.admin, ...(role === 'guest' ? { guest: true } : {}) }
   }
 
   /** Eintrag mit dem Inhalts-Schlüssel seiner Version öffnen (ohne Versionsangabe bzw. unbekannt: alle bekannten probieren) */

@@ -330,10 +330,10 @@ Beide brauchen keinen Zustimmungsdialog: Der Speicher enthält nur, was die Seit
 - **Pfade** `sammlung/id[/sammlung/id…]`, höchstens 4 Ebenen, Teile `[A-Za-z0-9_-]{1,64}`. Eine Abfrage liefert nur
   direkte Einträge der Sammlung, keine Unter-Sammlungen.
 - **Regeln** je Sammlungspfad mit `*` an den ID-Stellen (`raeume/*/nachrichten`), sonst `"*"`, sonst Standard
-  `read: view, write: interact`. Stufen: `view` (alle, die die Seite sehen) < `interact` (bearbeiten oder kommentieren)
+  `read: view, write: interact`. Stufen: `view` (alle, die die Seite sehen) < `interact` (bearbeiten; seit Stufe 3 nicht mehr „Nur kommentieren“)
   < `admin` (Besitzer/Admin im Bereich; lokale, nicht geteilte Projekte: immer); `owner` = wer den Eintrag angelegt hat
   (oder admin; Anlegen braucht interact; beim Lesen filtern Abfragen auf eigene Einträge). Die Stufe ergibt sich aus
-  `artifactRestriction(projekt, design:<artefakt>)` (`viewer` → view) und `commentAuthority` (moderator → admin) – nie
+  `artifactRestriction(projekt, design:<artefakt>)` (`viewer` und `commenter` → view) und `commentAuthority` (moderator → admin) – nie
   aus der Seite. Maßgeblich sind die Regeln der Fassung, die angezeigt wird.
 - **Ablage** Tabelle `artifact_store` (Migration `hub-12-artifact-store`, Zeile je Pfad, `value` = JSON
   `{data, owner, by, at}`, `scope` = `store` oder `storeadmin`, gelöscht mit dem Artefakt). Feldnamen `__proto__`,
@@ -346,10 +346,8 @@ Beide brauchen keinen Zustimmungsdialog: Der Speicher enthält nur, was die Seit
   Fassung, verschiedene Einträge führen sich zusammen. Eintreffendes wird nur für Artefakte desselben Projekts und nur
   mit gültigem Pfad und Format übernommen, und nur aus dem Dokument, in das der Pfad nach den Regeln der aktuellen
   Fassung gehört (Admin-Sammlungen nur aus `storeadmin:`; Schreiben aus der Seite folgt dagegen der angezeigten Fassung).
-  Verworfenes wird nicht gelöscht – gelöscht wird nur, was im eingetroffenen Stand fehlt; nach einem Regelwechsel bleiben
-  Einträge also in ihrem bisherigen Bereich stehen, bis sie neu geschrieben werden. Bekannte Grenze: Kennt ein Gerät die
-  neue Fassung noch nicht, während ein anderes einen Eintrag schon in den neuen Bereich verschoben hat, kann das erste
-  ihn beim nächsten eigenen Schreiben als gelöscht weitergeben. Weil jedes Gerät den Speicher unabhängig anlegt, wird er –
+  Seit Stufe 3 löscht Fehlen nichts mehr: Löschen ist ein Grabstein (`deleted: true`, siehe unten); Verworfenes und nach
+  einem Regelwechsel im bisherigen Bereich Stehendes bleibt so stehen und wird auch nicht als gelöscht weitergegeben. Weil jedes Gerät den Speicher unabhängig anlegt, wird er –
   anders als Docs – schon vor dem ersten Holen ins Yjs-Dokument übernommen (`collab.ts`, `onlyKnown`). Ohne Konto bleibt der Speicher auf dem Gerät; der Gerätewechsel nimmt ihn nicht
   mit (`HANDOFF_EXCLUDED_TABLES`).
 - **Dateien** (`broker.ts` → `savePageFile`/`askSavePath` in `hub/download.ts`, derselbe Speichern-Dialog wie
@@ -357,14 +355,58 @@ Beide brauchen keinen Zustimmungsdialog: Der Speicher enthält nur, was die Seit
   webp xlsx docx pptx` (kein `zip`: entpackte Programme trügen keine Quarantäne-Markierung), höchstens 25 MB, 10 pro Minute, Eintrag im Protokoll. Den Speicherort erfährt die Seite nicht.
 - **Oberfläche:** „Live“ erscheint auch ohne Connectors und nennt Speicher und Dateien; `hello` trägt die Fähigkeiten
   und `userId`.
-- **Grenzen (ehrlich), Stufe 3:** Die Regeln setzt in Stufe 2 nur die App durch. Der Server kann heute nur an der Marke
-  (`artifactTag`) unterscheiden: `storeadmin:` ließe sich in `server/src/rights.ts` wie ein Artefakt mit Rolle „nur
-  Admins“ prüfen, `store:` wie das Artefakt selbst (Leser nein, Kommentierende ja). `owner` lässt sich auf dem Server ohne
-  signierte Einträge nicht prüfen. Rechte an einzelnen Artefakten hängen heute an der Marke von `design:<id>`: der Server
-  lässt Einträge in `store:<id>` auch bei „Nur kommentieren“ am Artefakt durch. Hat ein Konto im ganzen Bereich nur
-  Lese- oder Kommentierrechte, nimmt der Abgleich seinen Speicher nicht mit – dann gilt für die Seite `view` (lesen ja,
-  schreiben nein; `engine.refreshRights` sperrt dazu `store:`/`storeadmin:` jeder Seite mit, auch ohne lokale Einträge). Eingetroffene Einträge werden nicht gegen die Grenzen (5 MB, 10 000) geprüft; ein Mitglied kann den
-  Speicher so füllen, dass lokal nichts mehr dazukommt.
+
+## Live-Artefakte (Stufe 3): Team
+
+- **Gäste und Lese-Links:** keine Fähigkeiten. `versionCtx` (broker.ts) liefert für die Rolle `guest` im Bereich und für
+  Seiten aus Lese-Links (`hub_artifact_meta.source = 'link'`) nichts – `use(...)` gibt `null`. `link-import.ts` übernimmt
+  ohnehin kein `alraune.json`.
+- **Zustimmung je Person:** `consent.json` merkt das Konto (`account`, `storeUserId`); meldet sich auf dem Gerät jemand
+  anderes an bzw. ist das Projekt mit anderem Konto geteilt, wird mit `askAgain: 'account'` neu gefragt. Zustimmungen
+  werden nicht zwischen Geräten abgeglichen.
+- **Connectors je Betrachter:** Das Manifest wird auf die Connectors des eigenen Geräts abgebildet (Name, sonst `match`).
+  Fehlt einer, zeigt die Oberfläche „Verbinde „X“ (host) mit deinem eigenen Konto“ samt Knopf zur Connector-Seite; ist er
+  eingerichtet, aber im Projekt aus, „In diesem Projekt einschalten“ (`inactive` in der Antwort).
+- **Schreibende Werkzeuge** (nur die unter `write`; Werkzeuge unter `tools` ohne `readOnlyHint` bleiben abgelehnt): Im
+  Zustimmungsdialog einzeln anwählbar (Standard: aus), Warnung, wenn die Seite aus einem Connector liest und in einen
+  anderen schreibt. Jeder Aufruf antwortet `confirm_required`; die Oberfläche zeigt „Änderung bestätigen“ mit der Eingabe
+  und ruft `hub.runtime.confirmWrite` – das gibt genau diesen Aufruf (Werkzeug + Eingabe) 60 s lang einmal frei. „Für
+  diese Seite immer erlauben“ nur ausdrücklich (`alwaysWrite` in der Zustimmung, fällt mit ihr weg). Schreibaufrufe
+  werden nie zwischengespeichert, `cache: 'only'` liefert `null`; im Protokoll Status `write`, ohne Inhalt.
+- **Speicher im Team** (`sync/store-sig.ts`): Jeder Eintrag in geteilten Bereichen trägt `sig` = Ed25519 von `by` über
+  `alraune-store-v1`, Projekt, Artefakt, Bereich (`store`/`storeadmin`), Pfad, owner, by, at, deleted und BLAKE2b(data).
+  Signiert wird beim Senden (`engine.push` → `stampStoreRecords`, nur eigene Einträge, `local` wird zum Konto).
+  Beim Eintreffen (`engine.materializeCrdt` → `writeLocal(storeCheck)` → `checkIncomingStore`) gilt: Signatur muss passen
+  (unbekannter Schlüssel → später erneut), `at` muss neuer sein als lokal, `by` muss schreiben dürfen (owner/admin/editor),
+  Admin-Sammlungen und `storeadmin:` nur owner/admin, `owner`-Sammlungen: owner bleibt, ändern/löschen nur owner oder
+  admin. Unsignierte Einträge (Stufe-2-Apps) werden nur neu angelegt, nie zum Überschreiben oder Löschen angenommen.
+  Ins Yjs-Dokument geht ein lokaler Eintrag nur, wenn er neuer ist als dort (bei gleicher Zeit: signiert ersetzt
+  unsigniert) – ein Gerät, das eine neuere Fassung nicht übernommen hat, überschreibt sie so nicht mit seiner alten.
+  Zwei Ausnahmen, damit sich kein Pfad einfrieren lässt: Eine gemeinsame Fassung mit `at` mehr als einen Tag in der
+  Zukunft zählt nicht als neuer, und eine Fassung, die dieses Gerät verworfen hat (Pfad + Fingerabdruck in der
+  Einstellung `sync.storeRejected`, höchstens 1000 je Dokument), überschreibt der eigene Stand beim nächsten Schreiben;
+  wird eine Fassung an dem Pfad später angenommen, fällt er aus der Liste.
+  Unsignierte Einträge unter eigenem Konto oder `local` werden nie angenommen (sonst signierte das Gerät sie als eigene);
+  unbekannte Konten warten nur, solange die Mitgliederliste unvollständig ist; `at` mehr als einen Tag in der Zukunft
+  wird verworfen.
+  **Löschen** ist ein Grabstein (`{data: {}, deleted: true}`): Lesen und Abfragen zeigen ihn nicht, er zählt zur Größe
+  (5 MB), nicht zur Zahl der Einträge; aufgeräumt werden Grabsteine noch nicht.
+  **Grenzen beim Eintreffen:** Neues und Gewachsenes wird nur bis 10 000 Einträge / 5 MB übernommen, älteste (`at`, dann Pfad) zuerst –
+  auf allen Geräten gleich, ein Gerät, das viel Neues schickt, verdrängt keinen Bestand.
+- **Rechte an der Seite gelten für den Speicher:** `share.setArtifactRight` setzt eine Einschränkung an `design:<id>` auch
+  an den Marken von `store:<id>` und `storeadmin:<id>` (der Server kann die Marken nicht verbinden). „Nur lesen“ und
+  „Nur kommentieren“ an der Seite heißen: Speicher lesen ja, schreiben nein.
+- **Private Daten je Person:** Sammlungen unter `users/<eigene Kennung>/…` liest und schreibt nur diese Person (auch Admins
+  nicht fremde, Manifest-Regeln gelten dort nicht; wer nur lesen darf, schreibt seine eigenen). Bereich `private` in
+  `artifact_store`, eigene Grenze; nie im Yjs-Dokument des Projekts, Eintreffendes unter `users/` wird verworfen.
+- **Grenzen (ehrlich):** Signaturen prüft nur die App; ein Stufe-2-Gerät prüft nichts. Private Daten bleiben vorerst auf
+  dem Gerät (nicht über den privaten Bereich zwischen eigenen Geräten abgeglichen). Wird ein Admin herabgestuft, bleiben
+  seine früheren `storeadmin`-Einträge gültig (geprüft wird beim Eintreffen). Bestandsrechte an `design:` aus der Zeit
+  vor Stufe 3 gelten für den Speicher erst, wenn sie neu gesetzt werden; bis dahin sperrt die App lokal. Die drei
+  Rechte-Aufrufe je Seite laufen nacheinander, nicht als Einheit (bricht einer ab: erneut setzen). Private Daten, die
+  vor der Anmeldung unter `users/local/` entstanden sind, sind danach nicht mehr erreichbar.
+  Serverseitig (Rechte an `store:`-Marken für Lesende/Kommentierende, `yjs-s` nur für Admins) und die Org-Richtlinie
+  „Artefakt-Connectors“ liegen in einem eigenen, noch nicht ausgerollten Paket.
 
 ## Koordinator meldet sich von selbst (`src/main/coordinator/auto-reply.ts`)
 

@@ -42,6 +42,10 @@ export interface StoreRecord {
   /** Wer zuletzt geändert hat */
   by: string
   at: string
+  /** Grabstein: gelöscht (bleibt stehen, damit Löschen signiert und nachvollziehbar ist; zählt zu den Grenzen) */
+  deleted?: true
+  /** Signatur von „by“ in geteilten Bereichen (sync/store-sig.ts) */
+  sig?: string
 }
 
 export interface StoreQuery {
@@ -75,6 +79,8 @@ export type RuntimeErrorCode =
   | 'tool_error'
   | 'unavailable'
   | 'forbidden'
+  /** schreibendes Werkzeug: die Oberfläche fragt mit Vorschau der Eingabe und ruft dann erneut auf */
+  | 'confirm_required'
 
 export type RuntimeRequest =
   | { op: 'listTools'; server?: string }
@@ -96,7 +102,7 @@ export interface RuntimeToolResult {
 
 export type RuntimeReply =
   | { ok: true; result: unknown; cachedAt?: string }
-  | { ok: false; code: RuntimeErrorCode; message: string; server?: string }
+  | { ok: false; code: RuntimeErrorCode; message: string; server?: string; /** Connector ist da, aber in diesem Projekt aus */ inactive?: true }
 
 export interface RuntimeServerInfo {
   server: string
@@ -118,6 +124,19 @@ export interface RuntimeConsent {
   origins?: string[]
   /** Connector-ID je Server zum Zeitpunkt der Zustimmung – ein anderer Connector verlangt eine neue Zustimmung. */
   connectors?: Record<string, string>
+  /** Wer zugestimmt hat (user.id()); eine andere Person auf diesem Gerät wird selbst gefragt. */
+  account?: string
+  /** Schreibende Werkzeuge („server/werkzeug“), die ohne Rückfrage je Aufruf laufen dürfen – nur ausdrücklich gesetzt. */
+  alwaysWrite?: string[]
+}
+
+/** Antwort der Oberfläche auf „Dieser Aufruf ändert Daten“ */
+export interface RuntimeWriteDecision {
+  server: string
+  tool: string
+  input: Record<string, unknown>
+  /** für dieses Artefakt (diese Fassung des Manifests) nicht mehr fragen */
+  always?: boolean
 }
 
 export interface RuntimeInfo {
@@ -130,7 +149,7 @@ export interface RuntimeInfo {
   /** Zustimmung zu genau diesem Manifest, dieser Herkunft und diesen Connectors – oder null = (neu) fragen. */
   consent: RuntimeConsent | null
   /** Warum erneut gefragt wird (es gab schon eine Zustimmung): andere Person hat die Seite geändert, anderer Connector. */
-  askAgain: 'author' | 'connector' | null
+  askAgain: 'author' | 'connector' | 'account' | null
   /** Fassung kam über den Team-Abgleich von jemand anderem. */
   fromTeam: boolean
   /** Speicher erklärt (Regeln je Sammlung) */
@@ -144,7 +163,7 @@ export interface RuntimeLogEntry {
   at: string
   server: string
   tool: string
-  status: 'ok' | 'cache' | 'cancelled' | RuntimeErrorCode
+  status: 'ok' | 'write' | 'cache' | 'cancelled' | RuntimeErrorCode
   ms: number
   bytes: number
 }
@@ -156,6 +175,8 @@ export interface RuntimeApi {
   'hub.runtime.call': (artifactId: string, version: number, req: RuntimeRequest) => RuntimeReply
   /** Zustimmung speichern (je Artefakt und Manifest-Prüfsumme). */
   'hub.runtime.consent': (artifactId: string, version: number, decision: { allow: boolean; tools: string[] }) => RuntimeInfo | null
+  /** Schreibenden Aufruf freigeben (einmal, oder „immer“ für dieses Artefakt); danach ruft die Oberfläche erneut auf. */
+  'hub.runtime.confirmWrite': (artifactId: string, version: number, decision: RuntimeWriteDecision) => void
   /** Alle Zustimmungen eines Artefakts zurücknehmen und seinen Antwort-Speicher leeren. */
   'hub.runtime.revoke': (artifactId: string) => void
   /** Letzte Aufrufe (neueste zuerst). */

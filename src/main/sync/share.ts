@@ -5,6 +5,7 @@ import {
   b64, identityId, newKey, safetyCode, sealForPerson, sealJson, signGrant, unb64,
   type AccountLookup, type MemberWire, type SpaceRole
 } from '@protocol'
+import type { DocKey } from './collab-local'
 import type { ArtifactKey, ArtifactRights, ArtifactRole, ProjectShare, ShareMember, ShareRole, SharedWithMe } from '@shared/api/share'
 import type { Repo } from '../db/repo'
 import { stampAuthors } from './records'
@@ -234,8 +235,14 @@ export class ShareService {
     checkArtifactKey(artifact)
     if (role !== null && role !== 'viewer' && role !== 'commenter') throw new Error('Unbekannte Rolle')
     const { row } = await this.rowFor(projectId)
-    const tag = await this.engine.tagFor(row.object_id, artifact)
-    await this.engine.http().req('PUT', `/v1/objects/${encodeURIComponent(row.object_id)}/rights`, { tag, account, role })
+    // Live-Seiten: der Speicher (store:/storeadmin:) hat eigene Marken – die Einschränkung gilt dort genauso, sonst schriebe
+    // jemand mit „Nur lesen“/„Nur kommentieren“ weiter in den Speicher der Seite (der Server kann die Marken nicht verbinden)
+    const id = artifact.slice(artifact.indexOf(':') + 1)
+    const keys: DocKey[] = artifact.startsWith('design:') ? [artifact, `store:${id}`, `storeadmin:${id}`] : [artifact]
+    for (const k of keys) {
+      const tag = await this.engine.tagFor(row.object_id, k)
+      await this.engine.http().req('PUT', `/v1/objects/${encodeURIComponent(row.object_id)}/rights`, { tag, account, role })
+    }
     this.deps.emit()
     return this.artifactRights(projectId, artifact)
   }

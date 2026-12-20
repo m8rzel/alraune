@@ -756,8 +756,24 @@ Das S3-Geheimnis und der Geräteschlüssel liegen im Tresor (`safeStorage`, Schl
   spätere Prüfung auf dem Server (Stufe 3) „nur Admins schreiben“ an der Marke festmachen kann.
 - `owner` im Eintrag ist die Konto-ID aus dem Abgleich bzw. `local` – nicht signiert. Eine Person mit Schreibrecht kann
   deshalb mit einer veränderten App fremde Einträge überschreiben; die Regel `owner` schützt vor Seiten und
-  versehentlichen Änderungen, nicht vor bösen Teammitgliedern. Das gehört zu Stufe 3.
+  versehentlichen Änderungen, nicht vor bösen Teammitgliedern. Seit Stufe 3 (unten) sind Einträge signiert.
 - Lokal liegt der Speicher unverschlüsselt in der Datenbank wie die übrigen Projektdaten.
+
+## Live-Artefakte (Stufe 3): signierter Speicher
+
+- Jeder Eintrag in geteilten Bereichen trägt `sig`: Ed25519 mit dem Identitätsschlüssel von `by` über
+  `"alraune-store-v1\n" + Projekt + "\n" + Artefakt + "\n" + Bereich + "\n" + Pfad + "\n" + owner + "\n" + by + "\n" + at
+  + "\n" + (deleted ? 1 : 0) + "\n"` und BLAKE2b-256 des kanonischen JSON von `data` (`sync/store-sig.ts`). Der Bereich
+  (`store`/`storeadmin`) steht darin, damit eine Signatur nicht zwischen den Dokumenten wandert; Pfad und Artefakt, damit
+  sie nicht auf einen anderen Eintrag passt.
+- Empfänger prüfen gegen den Schlüssel aus der Mitgliederliste (bestätigt → bekannt → Liste, wie bei Kommentaren) und
+  die Rolle im Bereich; sie nehmen nur ein neueres `at` an (kein Wiedereinspielen alter, gültig signierter Fassungen).
+  Ein fremd überschriebener oder gelöschter `owner`-Eintrag wird verworfen, ebenso Admin-Einträge von Nicht-Admins.
+- Löschen ist ein signierter Grabstein. Fehlen im Yjs-Stand löscht nichts – sonst könnte jedes Mitglied fremde Einträge
+  durch Weglassen entfernen.
+- Grenze: Die Prüfung macht die App. Der Server sieht weiter nur Marken; ein Stufe-2-Gerät übernimmt, ohne zu prüfen.
+  Unsignierte Einträge werden nur als neue angenommen, nie zum Überschreiben.
+- Private Daten (`users/<ich>/…`) verlassen das Gerät nicht.
 
 
 ## Tests

@@ -5,15 +5,15 @@ import { PRODUCT_NAME } from '@shared/brand'
 import { declareArtifactForTool, linkHint } from '../mcp/tools'
 
 export const ARTIFACT_DECLARE_DESCRIPTION = [
-  'Macht eine HTML-Seite (Artefakt) zur Live-Seite: speichert eine neue Version mit Manifest, das erklärt, welche Connectors (MCP-Server des Nutzers) und welche LESENDEN Werkzeuge die Seite aufrufen darf. Der Nutzer stimmt beim ersten Aufruf zu; jeder im Team nutzt dabei seine eigenen Connectors.',
+  'Macht eine HTML-Seite (Artefakt) zur Live-Seite: speichert eine neue Version mit Manifest, das erklärt, welche Connectors (MCP-Server des Nutzers) und welche Werkzeuge die Seite aufrufen darf (tools: lesend, write: ändernd). Der Nutzer stimmt beim ersten Aufruf zu; jeder im Team nutzt dabei seine eigenen Connectors.',
   'So baust du die Seite: `const mcp = await window.alraune.use("mcp")` – ist das null (keine Verbindung, z. B. Vorschaubild), zeige einen ruhigen Hinweis statt Daten.',
   'Lesen: `await mcp.callTool(server, tool, input)` → { content, structuredContent?, isError? }; Daten aus structuredContent oder JSON.parse(content[0].text).',
   'Laufend: `const stop = mcp.watchTool(server, tool, input, (result, meta) => …, { refetchInterval: 60000 })` (mind. 10 s; meta.stale = zuletzt gespeicherter Stand, meta.error bei Fehler).',
-  `Fehler werfen ein Error mit code: consent_denied, server_not_connected (Connector fehlt – Hinweis „In ${PRODUCT_NAME} verbinden“), write_not_allowed, blocked, rate_limited (30/min), too_large (256 KB), timeout (15 s).`,
+  `Fehler werfen ein Error mit code: consent_denied (auch: Änderung nicht bestätigt), server_not_connected (Connector fehlt – Hinweis „In ${PRODUCT_NAME} verbinden“), write_not_allowed (Werkzeug unter tools, aber nicht als lesend gekennzeichnet), blocked, rate_limited (30/min), too_large (256 KB), timeout (15 s).`,
   'Daten nur mit textContent/createElement einsetzen, nie mit innerHTML. Keine fetch-Aufrufe und keine externen Skripte: die Seite hat keinen Netzzugang.',
-  'Connectors: nur Werkzeuge mit readOnlyHint; schreibende gehören in write und bleiben gesperrt. artifact_update behält das Manifest; remove: true entfernt es.',
+  'Ändernde Werkzeuge (und alle ohne readOnlyHint) gehören in write: der Nutzer erlaubt sie einzeln und bestätigt jeden Aufruf mit Vorschau der Eingabe – sparsam einsetzen, Eingaben klar benennen. artifact_update behält das Manifest; remove: true entfernt es.',
   'Speicher (capabilities.store, ohne Zustimmungsdialog): `const db = await window.alraune.use("store")`; `db.collection("aufgaben").add({…})`, `.doc(id).get()/set(data, {merge})/update(data)/delete()`, `.where(feld, "==", wert).orderBy(feld, "desc").limit(50).get()` (Operatoren ==, !=, <, <=, >, >=, in, array-contains), `onSnapshot(cb)` an Sammlung oder Dokument (meldet auch Änderungen anderer Geräte), `db.user.id()`. Ergebnis je Eintrag { id, path, data, owner, updatedAt }. Pfade: sammlung/id[/sammlung/id], Teile aus Buchstaben, Ziffern, - und _.',
-  'Regeln je Sammlung: rules: { "aufgaben": { read: "view", write: "interact" }, "raeume/*/nachrichten": { read: "view", write: "owner" }, "*": {…} } – view = alle, die die Seite sehen; interact = alle, die sie bearbeiten oder kommentieren dürfen; admin = Projekt-Besitzer/Admins; owner = wer den Eintrag angelegt hat. Standard: read view, write interact. Grenzen: 64 KB je Eintrag, 5 MB und 10 000 Einträge je Seite, 120 Änderungen pro Minute; Fehler code forbidden, too_large, rate_limited.',
+  'Regeln je Sammlung: rules: { "aufgaben": { read: "view", write: "interact" }, "raeume/*/nachrichten": { read: "view", write: "owner" }, "*": {…} } – view = alle, die die Seite sehen; interact = alle, die sie bearbeiten dürfen (nicht „Nur kommentieren“); admin = Projekt-Besitzer/Admins; owner = wer den Eintrag angelegt hat. Standard: read view, write interact. Grenzen: 64 KB je Eintrag, 5 MB und 10 000 Einträge je Seite, 120 Änderungen pro Minute; Fehler code forbidden, too_large, rate_limited. Die Sammlung users ist reserviert: users/<db.user.id()>/… sind private Daten nur dieser Person (bleiben auf ihrem Gerät, Regeln gelten dort nicht) – gemeinsame Profile also anders benennen, z. B. profile/<id>.',
   'Dateien (capabilities.downloads: true): `const dl = await window.alraune.use("downloads"); await dl.save("export.csv", text)` → { saved } – öffnet immer den Speichern-Dialog; Inhalt als Text, Uint8Array oder Blob, höchstens 25 MB, 10 pro Minute; Endungen txt, csv, tsv, json, md, xml, ics, vcf, pdf, png, jpg, jpeg, gif, webp, xlsx, docx, pptx.'
 ].join(' ')
 
@@ -21,7 +21,7 @@ const serverSchema = z.object({
   server: z.string().describe(`Name des Connectors in ${PRODUCT_NAME}, z. B. "linear"`),
   match: z.string().optional().describe('Ersatz über den Host der Connector-Adresse, z. B. "*.atlassian.net"'),
   tools: z.array(z.string()).describe('Lesende Werkzeuge, die die Seite aufruft'),
-  write: z.array(z.string()).optional().describe('Schreibende Werkzeuge (angekündigt, in Stufe 1 gesperrt)')
+  write: z.array(z.string()).optional().describe('Ändernde Werkzeuge (jeder Aufruf wird bestätigt)')
 })
 
 const level = z.enum(['view', 'interact', 'admin', 'owner'])

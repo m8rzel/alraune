@@ -506,7 +506,7 @@ export function declareArtifactForTool(
     }
     manifestText = JSON.stringify(m, null, 2)
     summary = [
-      ...(m.capabilities.mcp?.servers ?? []).map((x) => `${x.server}: ${x.tools.join(', ')}${x.write?.length ? ` (schreibend, noch gesperrt: ${x.write.join(', ')})` : ''}`),
+      ...(m.capabilities.mcp?.servers ?? []).map((x) => `${x.server}: ${x.tools.join(', ')}${x.write?.length ? ` (ändernd, mit Bestätigung: ${x.write.join(', ')})` : ''}`),
       ...(m.capabilities.store ? [`Speicher${Object.keys(m.capabilities.store.rules ?? {}).length ? ` mit Regeln für ${Object.keys(m.capabilities.store.rules ?? {}).join(', ')}` : ''}`] : []),
       ...(m.capabilities.downloads ? ['Dateien speichern'] : [])
     ].join('; ')

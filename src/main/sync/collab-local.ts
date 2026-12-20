@@ -6,6 +6,10 @@ import { DESIGN_BOARD_ID_RE } from '@shared/api/hub'
 import { cleanAssetPath, cleanAssetRefs } from '@shared/design-assets'
 import { newId, nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
+import { STORE_LIMITS } from '../runtime/store-model'
+import { createHash } from 'node:crypto'
+import type { StoreRecord } from '@shared/api/runtime'
+import type { StoreVerdict } from './store-sig'
 import type { CollabContent, DesignContent, DesignItem, DocContent, PageContent, StoreContent } from './collab-model'
 import { assetRefsFor, assetStamp, designVersionDir, pdfVersionDir, recordAssets, stageAssets } from './design-assets'
 
@@ -24,7 +28,7 @@ export function setStoreChangeListener(fn: ((artifactId: string) => void) | null
  * Bereich je Pfad nach den Regeln der aktuellen Fassung, einmal je Artefakt aufgelöst (setzt runtime/datastore.ts;
  * ohne oder null: keine Prüfung).
  */
-let storeScopeOf: ((artifactId: string) => ((path: string) => 'store' | 'storeadmin') | null) | null = null
+let storeScopeOf: ((artifactId: string) => ((path: string) => { scope: 'store' | 'storeadmin'; write: string }) | null) | null = null
 export function setStoreScopeCheck(fn: typeof storeScopeOf): void {
   storeScopeOf = fn
 }
@@ -144,38 +148,113 @@ function readStore(repo: Repo, key: `store:${string}` | `storeadmin:${string}`, 
 
 const STORE_PATH_RE = /^[A-Za-z0-9_-]{1,64}(\/[A-Za-z0-9_-]{1,64}){1,7}$/
 
-/** Eingetroffenen Speicher-Stand übernehmen: Datensätze dieses Bereichs genau so setzen (nur gültige Pfade und Werte). */
-function writeStore(repo: Repo, key: `store:${string}` | `storeadmin:${string}`, projectId: string, c: StoreContent): boolean {
+/** Prüfung eingetroffener Einträge in geteilten Bereichen (Engine: Signatur, Rolle, owner; sync/store-sig.ts) */
+export type StoreIncomingCheck = (artifactId: string, scope: string, path: string, rule: string | null, next: StoreRecord, prev: StoreRecord | null) => StoreVerdict
+
+const STORE_MAX_RECORDS = STORE_LIMITS.maxRecords
+const STORE_MAX_BYTES = STORE_LIMITS.maxArtifactBytes
+
+/**
+ * Pfade, deren Fassung im gemeinsamen Dokument dieses Gerät verworfen hat (Prüfung): Beim nächsten eigenen Schreiben
+ * gewinnt dort der lokale Stand – sonst ließe sich ein Pfad mit einem ungültigen Eintrag (Zeit in der Zukunft, fremde
+ * Rechte) für alle einfrieren. Gemerkt in den Einstellungen (übersteht einen Neustart), je Dokument höchstens 1000.
+ */
+const REJECTED_KEY = 'sync.storeRejected'
+/** Fingerabdruck einer Fassung (gemerkt wird die verworfene Fassung, nicht nur der Pfad: Neueres gilt wieder normal) */
+export const storeValueHash = (v: string): string => createHash('sha256').update(v).digest('base64url').slice(0, 22)
+export function storeRejected(repo: Repo, key: string): Map<string, string> {
+  return new Map(Object.entries(repo.getSetting<Record<string, Record<string, string>>>(REJECTED_KEY, {})[key] ?? {}))
+}
+function setStoreRejected(repo: Repo, key: string, add: [string, string][], remove: string[]): void {
+  const all = repo.getSetting<Record<string, Record<string, string>>>(REJECTED_KEY, {})
+  const m = new Map(Object.entries(all[key] ?? {}))
+  let changed = false
+  for (const p of remove) changed = m.delete(p) || changed
+  for (const [p, h] of add) {
+    if (m.get(p) === h) continue
+    m.delete(p)
+    m.set(p, h)
+    changed = true
+  }
+  if (!changed) return
+  if (m.size) all[key] = Object.fromEntries([...m].slice(-1000))
+  else delete all[key]
+  repo.setSetting(REJECTED_KEY, all)
+}
+
+/**
+ * Eingetroffenen Speicher-Stand übernehmen. Nur hinzufügen und ändern, nie wegen Fehlens löschen (Löschen kommt als
+ * Grabstein, deleted: true) – so gibt ein Gerät, das etwas nicht übernommen hat, es beim eigenen Schreiben nicht als
+ * gelöscht weiter. Übernommen wird nur Gültiges aus dem richtigen Bereich, in geteilten Bereichen nur, was die Prüfung
+ * annimmt, und Neues nur bis zu den Grenzen (älteste zuerst, auf allen Geräten gleich). false: Seite fehlt noch oder
+ * ein Schlüssel ist unbekannt – später erneut.
+ */
+function writeStore(repo: Repo, key: `store:${string}` | `storeadmin:${string}`, projectId: string, c: StoreContent, check?: StoreIncomingCheck): boolean {
   const scope = key.slice(0, key.indexOf(':'))
   const id = key.slice(key.indexOf(':') + 1)
   // Seite noch nicht da (Reihenfolge im Abgleich) oder gehört zu einem anderen Projekt: später erneut
   if (!repo.db.prepare('SELECT 1 FROM artifacts WHERE id = ? AND project_id = ?').get(id, projectId)) return false
-  const scopeOf = storeScopeOf?.(id) ?? null
-  const valid = Object.entries(c.records).filter(([p, v]) => {
-    if (!STORE_PATH_RE.test(p) || p.split('/').length % 2 !== 0 || v.length > 70 * 1024) return false
-    try {
-      const r = JSON.parse(v) as Record<string, unknown>
-      if (!r || typeof r !== 'object' || typeof r.owner !== 'string' || typeof r.at !== 'string' || !r.data || typeof r.data !== 'object' || Array.isArray(r.data)) return false
-    } catch {
-      return false
-    }
-    // Admin-Sammlungen nur aus storeadmin:, die übrigen nur aus store: – sonst ließe sich die Trennung umgehen
-    return !scopeOf || scopeOf(p) === scope
-  })
+  const rulesOf = storeScopeOf?.(id) ?? null
   const db = repo.db
+  // Private Daten (users/…) bleiben auf dem Gerät: zählen hier nicht und kommen nie aus dem Abgleich
+  const rows = db.prepare("SELECT path, scope, value FROM artifact_store WHERE artifact_id = ? AND scope <> 'private'").all(id) as { path: string; scope: string; value: string }[]
+  const local = new Map(rows.map((r) => [r.path, r.value]))
+  const localScope = new Map(rows.map((r) => [r.path, r.scope]))
+  const parse = (v: string): StoreRecord | null => {
+    try {
+      const r = JSON.parse(v) as StoreRecord
+      return r && typeof r === 'object' && typeof r.owner === 'string' && typeof r.at === 'string' && !!r.data && typeof r.data === 'object' && !Array.isArray(r.data) ? r : null
+    } catch {
+      return null
+    }
+  }
+  let later = false
+  const rejected: [string, string][] = []
+  const take: { path: string; value: string; rec: StoreRecord }[] = []
+  for (const [p, v] of Object.entries(c.records)) {
+    if (typeof v !== 'string' || (local.get(p) === v && localScope.get(p) === scope)) continue
+    if (!STORE_PATH_RE.test(p) || p.split('/').length % 2 !== 0 || v.length > 70 * 1024 || p.startsWith('users/')) continue
+    const rec = parse(v)
+    if (!rec || Number.isNaN(Date.parse(rec.at))) continue
+    const r = rulesOf?.(p) ?? null
+    // Admin-Sammlungen nur aus storeadmin:, die übrigen nur aus store: – sonst ließe sich die Trennung umgehen
+    if (r && r.scope !== scope) continue
+    const prevText = local.get(p)
+    const prev = prevText ? parse(prevText) : null
+    // Gleicher Wert, nur der Bereich wechselt (Regeländerung): ohne erneute Prüfung
+    if (check && prevText !== v) {
+      const verdict = check(id, scope, p, r?.write ?? null, rec, prev)
+      if (verdict === 'later') later = true
+      if (verdict === 'reject') rejected.push([p, storeValueHash(v)])
+      if (verdict !== 'accept') continue
+    }
+    take.push({ path: p, value: v, rec })
+  }
+  // Grenzen: älteste zuerst (ein Gerät, das viel schickt, verdrängt keinen Bestand); Grabsteine zählen nur zur Größe.
+  // Änderungen bestehender Einträge zählen mit ihrem Größenzuwachs.
+  const dead = (v: string | undefined): boolean => !!v && parse(v)?.deleted === true
+  let count = [...local.values()].filter((v) => !dead(v)).length
+  let size = [...local.values()].reduce((n, v) => n + v.length, 0)
+  const ordered = [...take].sort((a, b) => a.rec.at.localeCompare(b.rec.at) || (a.path < b.path ? -1 : 1))
+  const allowed = new Set<string>()
+  for (const t of ordered) {
+    const prevText = local.get(t.path)
+    const dCount = (t.rec.deleted ? 0 : 1) - (prevText !== undefined && !dead(prevText) ? 1 : 0)
+    const dSize = t.value.length - (prevText?.length ?? 0)
+    if ((dCount > 0 && count + dCount > STORE_MAX_RECORDS) || (dSize > 0 && size + dSize > STORE_MAX_BYTES)) continue
+    count += dCount
+    size += dSize
+    allowed.add(t.path)
+  }
+  const up = db.prepare(
+    'INSERT INTO artifact_store (artifact_id, path, scope, value, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(artifact_id, path) DO UPDATE SET scope = excluded.scope, value = excluded.value, updated_at = excluded.updated_at'
+  )
   db.transaction(() => {
-    // Gelöscht wird nur, was im eingetroffenen Stand fehlt – Verworfenes (z. B. nach einem Regelwechsel im anderen
-    // Bereich) bleibt lokal stehen
-    const keep = new Set(Object.keys(c.records))
-    for (const r of db.prepare('SELECT path FROM artifact_store WHERE artifact_id = ? AND scope = ?').all(id, scope) as { path: string }[])
-      if (!keep.has(r.path)) db.prepare('DELETE FROM artifact_store WHERE artifact_id = ? AND path = ?').run(id, r.path)
-    const up = db.prepare(
-      'INSERT INTO artifact_store (artifact_id, path, scope, value, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(artifact_id, path) DO UPDATE SET scope = excluded.scope, value = excluded.value, updated_at = excluded.updated_at WHERE artifact_store.value <> excluded.value OR artifact_store.scope <> excluded.scope'
-    )
-    for (const [p, v] of valid) up.run(id, p, scope, v, (JSON.parse(v) as { at: string }).at)
+    for (const t of take) if (allowed.has(t.path)) up.run(id, t.path, scope, t.value, t.rec.at)
   })()
+  setStoreRejected(repo, key, rejected, [...allowed])
   storeChanged(id)
-  return true
+  return !later
 }
 
 /** Lokaler Inhalt (null: gibt es hier nicht, gehört zu einem anderen Projekt oder ist kein Design) */
@@ -264,6 +343,8 @@ export interface WriteOpts {
   /** Übersichtsseite (index.html) eines Designs; fehlt sie, entsteht eine schlichte Liste */
   overview?: (manifest: Record<string, unknown>) => string
   author?: string | null
+  /** geteilte Bereiche: eingetroffene Speicher-Einträge prüfen */
+  storeCheck?: StoreIncomingCheck
 }
 
 function escapeHtml(s: string): string {
@@ -279,7 +360,7 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
   const id = key.slice(key.indexOf(':') + 1)
   const db = repo.db
   if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId)) return false
-  if (isStoreKey(key)) return c.kind === 'store' && writeStore(repo, key, projectId, c)
+  if (isStoreKey(key)) return c.kind === 'store' && writeStore(repo, key, projectId, c, opts.storeCheck)
   if (c.kind === 'store') return false
   const author = opts.author ?? 'Abgleich'
   if (key.startsWith('doc:')) {
