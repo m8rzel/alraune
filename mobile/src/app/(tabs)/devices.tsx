@@ -167,19 +167,10 @@ export default function Devices() {
                 {!d.online ? `offline · zuletzt vor ${relTime(d.lastSeen)}` : d.leitstandRunning ? 'Alraune läuft · noch nicht eingetragen' : `online · ohne Alraune`}
               </Txt>
             </View>
-            {canAdd ? (
-              <Button title="Hinzufügen" variant="ghost" height={36} busy={adding === d.id} onPress={() => void add(d)} />
-            ) : !d.online ? (
-              <Button title="Aufwecken" variant="ghost" height={36} disabled />
-            ) : null}
+            {canAdd ? <Button title="Hinzufügen" variant="ghost" height={36} busy={adding === d.id} onPress={() => void add(d)} /> : null}
           </Card>
         )
       })}
-      {[...others.values()].some((d) => !d.online) ? (
-        <Txt size={12} color={c.muted}>
-          Aufwecken kommt später.
-        </Txt>
-      ) : null}
 
       <Button title="Mac per Adresse eintragen" variant="sec" icon={<Plus size={18} color={c.ink} strokeWidth={1.8} />} onPress={() => router.push('/add-mac')} />
 

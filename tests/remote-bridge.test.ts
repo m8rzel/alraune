@@ -2,19 +2,26 @@
 import { rmSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startPeerServer, type PeerServer } from '../src/main/handoff/peer-server'
-import { createRemoteBridge, sanitizeArgs, type RemoteBridge, type RemoteStatus } from '../src/main/handoff/remote'
+import { ATTACHMENT_CHUNK_BYTES, createRemoteBridge, sanitizeArgs, type RemoteBridge, type RemoteStatus } from '../src/main/handoff/remote'
 import type { PeerVerifier } from '../src/main/handoff/types'
-import { THREAD_STATUS_LABELS, type HarnessId, type ThreadStatus, type UiEvent } from '../src/shared/types'
+import { INBOX_NAME, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type HarnessId, type ThreadStatus, type UiEvent } from '../src/shared/types'
 import { DEFAULT_PEER_PORT } from '../src/main/handoff/types'
 import type { RemoteChannel } from '../src/main/handoff/remote'
 import * as mobile from '../mobile/src/api/contract'
+import { ATTACHMENTS_HEADER } from '../src/shared/attachments'
+import type { PermissionLevel, SensitiveId } from '../src/shared/api/phase2'
 import { makeDevice, tempRoot } from './handoff-fixture'
 
 const status: RemoteStatus = { deviceName: 'Mac mini', appVersion: '0.1.0', platform: 'darwin', cpuPercent: 12, memUsedGb: 8, memTotalGb: 32, runningThreads: 0, activeThreads: [] }
 
 const who = { loginName: 'test@example.com', nodeId: 'n1', nodeName: 'iphone' }
 
-function setup(handlers: Record<string, (...a: unknown[]) => unknown> = {}, bufferSize?: number, enabled?: () => boolean) {
+function setup(
+  handlers: Record<string, (...a: unknown[]) => unknown> = {},
+  bufferSize?: number,
+  enabled?: () => boolean,
+  artifactFile?: (id: string, rel: string) => Promise<{ body: Buffer; contentType: string; csp: string } | null>
+) {
   const audited: string[] = []
   const sinks = new Set<(e: UiEvent) => void>()
   const calls: { channel: string; args: unknown[] }[] = []
@@ -35,7 +42,8 @@ function setup(handlers: Record<string, (...a: unknown[]) => unknown> = {}, buff
     status: () => status,
     audit: (channel, w) => audited.push(`${channel}@${w.nodeName}`),
     enabled,
-    bufferSize
+    bufferSize,
+    artifactFile
   })
   const emit = (e: UiEvent) => sinks.forEach((s) => s(e))
   const call = (channel: string, args: unknown[] = []) => bridge.handle('POST', '/leitstand/remote/call', new URLSearchParams(), async () => ({ channel, args }), who)
@@ -177,11 +185,16 @@ describe('Vertrag App ↔ Mac (mobile/src/api/contract.ts)', () => {
   const harnesses: Same<mobile.HarnessId, HarnessId> = true
   const statuses: Same<mobile.ThreadStatus, ThreadStatus> = true
   const events: mobile.RemoteEvent['type'] extends UiEvent['type'] ? true : false = true
+  const levels: Same<mobile.PermissionLevel, PermissionLevel> = true
+  const sensitive: Same<mobile.SensitiveId, SensitiveId> = true
 
   it('stimmt mit den Typen und Werten des Desktops überein', () => {
-    expect([channels, harnesses, statuses, events]).toEqual([true, true, true, true])
+    expect([channels, harnesses, statuses, events, levels, sensitive]).toEqual([true, true, true, true, true, true])
+    expect(mobile.ATTACHMENTS_HEADER).toBe(ATTACHMENTS_HEADER)
+    expect(mobile.ATTACHMENT_CHUNK_BYTES).toBe(ATTACHMENT_CHUNK_BYTES)
     expect(mobile.THREAD_STATUS_LABELS).toEqual(THREAD_STATUS_LABELS)
     expect(mobile.DEFAULT_PEER_PORT).toBe(DEFAULT_PEER_PORT)
+    expect([mobile.INBOX_PROJECT_ID, mobile.INBOX_NAME]).toEqual([INBOX_PROJECT_ID, INBOX_NAME])
   })
 })
 
@@ -217,7 +230,9 @@ describe('Fernsteuerung am Peer-Server', () => {
     const root = tempRoot()
     roots.push(root)
     const dev = makeDevice(root, 'mac')
-    const t = setup({ 'projects.list': () => dev.repo.listProjects() })
+    const t = setup({ 'projects.list': () => dev.repo.listProjects() }, undefined, undefined, async (id, rel) =>
+      id === 'art_1' && rel === '' ? { body: Buffer.from('<p>hi</p>'), contentType: 'text/html; charset=utf-8', csp: "default-src 'self'" } : null
+    )
     bridges.push(t.bridge)
     const s = await startPeerServer({ host: '127.0.0.1', port: 0, repo: dev.repo, dataDir: dev.dataDir, home: dev.home, deviceName: 'mac', verifier, remote: withRemote ? t.bridge : undefined })
     servers.push(s)
@@ -243,5 +258,87 @@ describe('Fernsteuerung am Peer-Server', () => {
     const url = await serve(false)
     const r = await fetch(`${url}/leitstand/remote/events`, { headers: { 'x-leitstand': '1' } })
     expect(r.status).toBe(404)
+  })
+
+  it('liefert die Artefakt-Vorschau ohne Header, aber nur mit gültigem Token', async () => {
+    const url = await serve(true)
+    const tok = await fetch(`${url}/leitstand/remote/artifact-token`, { method: 'POST', headers: { 'x-leitstand': '1', 'content-type': 'application/json' }, body: JSON.stringify({ artifactId: 'art_1' }) })
+    expect(tok.status).toBe(200)
+    const { result } = (await tok.json()) as { result: { token: string; path: string } }
+    const page = await fetch(`${url}${result.path}`)
+    expect(page.status).toBe(200)
+    expect(await page.text()).toBe('<p>hi</p>')
+    expect((await fetch(`${url}/leitstand/artifact/falsch/`)).status).toBe(403)
+    expect((await fetch(`${url}${result.path}fehlt.css`)).status).toBe(404)
+    expect(page.headers.get('content-security-policy')).toBe("default-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
+    // andere Pfade brauchen weiter den Header, auch über Umwege hinter dem Vorschau-Präfix
+    expect((await fetch(`${url}/leitstand/remote/events`)).status).toBe(403)
+    const sneaky = await fetch(`${url}/leitstand/artifact/${result.token}/../../remote/call`, { method: 'GET' })
+    expect([403, 404]).toContain(sneaky.status)
+    expect(await sneaky.text()).not.toContain('result')
+  })
+})
+
+describe('Erweiterte Kanäle der App', () => {
+  it('prüft und beschneidet die neuen Argumente', () => {
+    expect(sanitizeArgs('threads.setModel', ['t1', 'opus', 'high', 'codex'])).toEqual(['t1', 'opus', 'high'])
+    expect(sanitizeArgs('threads.setModel', ['t1', null, null])).toEqual(['t1', null, null])
+    expect(() => sanitizeArgs('threads.setModel', ['t1', '--dangerous', null])).toThrow()
+    expect(() => sanitizeArgs('hub.skills.setEnabled', ['s', 'ja'])).toThrow()
+    expect(sanitizeArgs('hub.plugins.setEnabled', ['p', false])).toEqual(['p', false])
+    expect(sanitizeArgs('hub.artifacts.comment', ['a', 'Bitte blau', { x: 1 }, { draft: true }])).toEqual(['a', 'Bitte blau'])
+    expect(() => sanitizeArgs('attachments.dataStart', ['../x.png', null])).toThrow()
+    expect(() => sanitizeArgs('attachments.dataStart', ['.env', null])).toThrow()
+    expect(sanitizeArgs('attachments.dataStart', ['foto.jpg', 'p1'])).toEqual(['foto.jpg', 'p1'])
+    const [, bytes] = sanitizeArgs('attachments.dataAppend', ['u1', Buffer.from('hallo').toString('base64')])
+    expect(Buffer.from(bytes as Uint8Array).toString()).toBe('hallo')
+    expect(() => sanitizeArgs('attachments.dataAppend', ['u1', 'kein base64!'])).toThrow()
+    // ein volles Stück passt samt JSON-Hülle unter die Rumpf-Grenze des Servers (256 KiB)
+    const full = Buffer.alloc(ATTACHMENT_CHUNK_BYTES, 7).toString('base64')
+    expect(sanitizeArgs('attachments.dataAppend', ['u1', full])).toHaveLength(2)
+    expect(JSON.stringify({ channel: 'attachments.dataAppend', args: ['upl_0123456789abcdef', full] }).length).toBeLessThan(256 * 1024)
+    expect(() => sanitizeArgs('attachments.dataAppend', ['u1', full + 'AAAA'])).toThrow()
+    expect(sanitizeArgs('routing.rules', [])).toEqual([])
+    expect(() => sanitizeArgs('attachments.dataStart', ['rechnung\u202Efdp.exe', null])).toThrow()
+    expect(() => sanitizeArgs('attachments.dataAppend', ['u1', 'abc'])).toThrow()
+  })
+
+  it('schickt Connectors und Berechtigungen ohne Befehle, Umgebung und Ordner', async () => {
+    const t = setup({
+      'hub.connectors.list': () => [{ id: 'c1', name: 'GitHub', enabled: true, status: 'ok', statusDetail: 'fetch https://api.x/y?key=geheim failed', tools: ['a', 'b'], command: 'npx secret', env: [{ key: 'TOKEN' }], url: 'https://x' }],
+      'permissions.global.get': () => ({ level: 'workspace', sensitive: { sudo: false }, allowedDirs: ['/Users/x'], allowTools: ['Bash'], autoAllow: [], updatedAt: null })
+    })
+    bridges.push(t.bridge)
+    expect((await t.call('hub.connectors.list')).body).toEqual({ result: [{ id: 'c1', name: 'GitHub', enabled: true, status: 'ok', statusDetail: 'fetch <URL> failed', toolCount: 2 }] })
+    expect((await t.call('permissions.global.get')).body).toEqual({ result: { level: 'workspace', sensitive: { sudo: false }, updatedAt: null } })
+  })
+
+  it('schaltet Plugins, die Befehle ausführen, vom iPhone nur aus', async () => {
+    const comps = (hooks: boolean) => ({ skills: 1, commands: 0, agents: 0, hooks, mcp: false, lsp: false })
+    const t = setup({
+      'hub.plugins.list': () => [{ id: 'safe', components: comps(false) }, { id: 'hooky', components: comps(true) }],
+      'hub.plugins.setEnabled': (id, on) => ({ id, enabled: on })
+    })
+    bridges.push(t.bridge)
+    expect((await t.call('hub.plugins.setEnabled', ['safe', true])).status).toBe(200)
+    expect((await t.call('hub.plugins.setEnabled', ['hooky', true])).status).toBe(403)
+    expect((await t.call('hub.plugins.setEnabled', ['hooky', false])).status).toBe(200)
+    expect((await t.call('hub.plugins.setEnabled', ['fehlt', true])).status).toBe(403)
+  })
+
+  it('stellt ohne Knoten-Kennung kein Vorschau-Token aus', async () => {
+    const t = setup({}, undefined, undefined, async () => null)
+    bridges.push(t.bridge)
+    const r = await t.bridge.handle('POST', '/leitstand/remote/artifact-token', new URLSearchParams(), async () => ({ artifactId: 'a1' }), { ...who, nodeId: null })
+    expect(r.status).toBe(403)
+  })
+
+  it('bindet das Vorschau-Token an den Knoten, der es geholt hat', async () => {
+    const t = setup({}, undefined, undefined, async () => ({ body: Buffer.from('x'), contentType: 'text/plain', csp: "default-src 'none'" }))
+    bridges.push(t.bridge)
+    const r = await t.bridge.handle('POST', '/leitstand/remote/artifact-token', new URLSearchParams(), async () => ({ artifactId: 'a1' }), who)
+    const path = (r.body as { result: { path: string } }).result.path
+    expect((await t.bridge.artifact(path, who)).status).toBe(200)
+    expect((await t.bridge.artifact(path, { ...who, nodeId: 'anderer' })).status).toBe(403)
   })
 })

@@ -44,7 +44,22 @@
           "faceIDPermission": "Alraune fragt Face ID, bevor du vom iPhone aus Threads stoppst, startest oder Entscheidungen triffst."
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Alraune nutzt das Mikrofon, damit du Nachrichten an deine Macs diktieren kannst.",
+          "speechRecognitionPermission": "Alraune wandelt dein Diktat in Text um, damit du Nachrichten an deine Macs sprechen kannst."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Alraune greift auf deine Fotos zu, wenn du ein Bild an eine Nachricht an deinen Mac anhängst.",
+          "cameraPermission": "Alraune nutzt die Kamera, wenn du ein Foto aufnimmst und an eine Nachricht an deinen Mac anhängst.",
+          "microphonePermission": "Alraune nutzt das Mikrofon, damit du Nachrichten an deine Macs diktieren kannst."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

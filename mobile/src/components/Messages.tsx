@@ -4,8 +4,9 @@
 import { useState } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
-import { ChevronRight, Wrench } from 'lucide-react-native'
+import { ChevronRight, File as FileIcon, FileText, Image as ImageIcon, Wrench } from 'lucide-react-native'
 import type { Artifact, Decision, Message, Thread } from '@/api/contract'
+import { fileName, splitAttachments, type MessageAttachment } from '@/lib/attachments'
 import { harnessMeta, statusDot } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import type { Transport } from '@/api/transport'
@@ -38,11 +39,25 @@ export function MessageList({
   const out = messages.map((m) => {
     const meta = m.meta ?? {}
     if (m.role === 'user') {
+      // Anhangsblock abtrennen: Text als Blase, Anhänge als kleine Kacheln darunter
+      const { text, attachments } = splitAttachments(m.content)
+      const shown = text.trim()
       return (
-        <View key={m.id} style={{ alignSelf: 'flex-end', maxWidth: '84%', backgroundColor: c.accentSoft, borderRadius: 22, paddingVertical: 10, paddingHorizontal: 16 }}>
-          <Txt size={16} selectable style={{ lineHeight: 23 }}>
-            {m.content}
-          </Txt>
+        <View key={m.id} style={{ alignSelf: 'flex-end', maxWidth: '84%', alignItems: 'flex-end', gap: 6 }}>
+          {shown || !attachments.length ? (
+            <View style={{ backgroundColor: c.accentSoft, borderRadius: 22, paddingVertical: 10, paddingHorizontal: 16 }}>
+              <Txt size={16} selectable style={{ lineHeight: 23 }}>
+                {shown || m.content}
+              </Txt>
+            </View>
+          ) : null}
+          {attachments.length ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 }}>
+              {attachments.map((a, i) => (
+                <AttachmentTile key={`${m.id}:${i}`} attachment={a} />
+              ))}
+            </View>
+          ) : null}
         </View>
       )
     }
@@ -91,6 +106,9 @@ export function MessageList({
             title={a?.title ?? m.content}
             kind={a?.kind ?? metaKind ?? 'html'}
             meta={a ? `Version ${a.version}` : null}
+            macId={macId}
+            artifactId={typeof meta.artifactId === 'string' ? meta.artifactId : undefined}
+            version={a?.version}
             onPress={
               typeof meta.artifactId === 'string'
                 ? () => router.push({ pathname: '/artifact/[id]', params: { id: String(meta.artifactId), mac: macId, project: m.projectId } })
@@ -141,6 +159,26 @@ export function MessageList({
       {out}
       {transport ? extra.map((d) => <DecisionCard key={d.id} decision={d} transport={transport} threads={threads} onDecided={onDecided} />) : null}
     </>
+  )
+}
+
+/** Kleine Kachel für einen Anhang einer Nutzernachricht: Bild- oder Datei-Symbol und Name. */
+function AttachmentTile({ attachment }: { attachment: MessageAttachment }) {
+  const { c } = useTheme()
+  const name = attachment.kind === 'doc' ? attachment.label : (attachment.name ?? fileName(attachment.path))
+  const Icon = attachment.kind === 'image' ? ImageIcon : attachment.kind === 'doc' ? FileText : FileIcon
+  return (
+    <View
+      accessibilityLabel={`${attachment.kind === 'image' ? 'Bild' : 'Datei'}: ${name}`}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: 220, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.pop }}
+    >
+      <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: c.raised2, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon size={15} color={c.muted} strokeWidth={1.8} />
+      </View>
+      <Txt size={13} weight="medium" lines={1} style={{ flexShrink: 1 }}>
+        {name}
+      </Txt>
+    </View>
   )
 }
 

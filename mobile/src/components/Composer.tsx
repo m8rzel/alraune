@@ -1,16 +1,50 @@
-// Eingabefeld wie in der Claude-iOS-App: links ein runder „+“-Knopf (öffnet die Auswahl als Sheet), rechts Mikro
-// und ein gefüllter runder Senden-Knopf (Akzent, deaktiviert blass). Keine Chips im Feld – die aktuelle Wahl steht
-// höchstens als eine kleine Textzeile darüber. Läuft etwas, wird aus Senden ein Stopp-Knopf.
-import { useState, type ReactNode } from 'react'
+// Eingabefeld wie in der Claude-iOS-App: links ein runder „+“-Knopf (Sheet mit Anhängen und weiteren Aktionen),
+// rechts Mikro (Diktat) und ein gefüllter runder Senden-Knopf (Akzent, deaktiviert blass). Hochgeladene Anhänge
+// stehen als Chips über dem Feld; beim Senden wird der Anhangsblock angehängt. Läuft etwas, wird aus Senden Stopp.
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, Pressable, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ArrowUp, Lock, Mic, Plus, Square } from 'lucide-react-native'
+import { ArrowUp, File as FileIcon, Image as ImageIcon, Lock, Mic, Plus, Square, X } from 'lucide-react-native'
+import type { Transport } from '@/api/transport'
+import { errorText } from '@/api/transport'
+import { afterSheet } from '@/lib/afterSheet'
+import { joinAttachments, ONLY_ATTACHMENTS_TEXT } from '@/lib/attachments'
+import { speechModule } from '@/lib/speech'
+import { pickFile, UPLOAD_CANCELLED, uploadFile, type PickSource } from '@/lib/upload'
 import { fonts, useTheme } from '@/theme'
+import { BottomSheet, SheetList, type SheetItem } from './Sheet'
 import { Txt } from './ui'
+
+/** Ziel für Anhänge: Mac (Transport) und Projekt (null = ohne Projekt). Ändert sich `key`, fallen Anhänge weg. */
+export interface ComposerAttach {
+  key: string
+  transport: Transport
+  projectId: string | null
+}
+
+interface PendingFile {
+  key: string
+  name: string
+  image: boolean
+  progress: number
+  path: string | null
+  error: string | null
+}
+
+const ATTACH_ITEMS: SheetItem[] = [
+  { id: 'att:camera', label: 'Foto aufnehmen' },
+  { id: 'att:photos', label: 'Aus Fotos' },
+  { id: 'att:file', label: 'Datei' },
+]
 
 export function Composer({
   placeholder,
   context,
+  attach,
+  plusTitle,
+  plusActions,
+  onPlusAction,
+  plusExtra,
   onPlus,
   onSend,
   busy,
@@ -21,11 +55,19 @@ export function Composer({
   minLines = 1,
 }: {
   placeholder: string
-  /** Kleine Zeile über dem Feld, z. B. „alraune · Mac mini · sonnet“. Antippen öffnet ebenfalls die Auswahl. */
+  /** Kleine Zeile über dem Feld, z. B. „alraune · Mac mini · sonnet“. Antippen öffnet ebenfalls das „+“-Sheet. */
   context?: string | null
-  /** „+“: Auswahl (Projekt, Mac, Modell …) als Sheet. Ohne: Hinweis auf Anhänge. */
+  /** Anhänge erlauben (Foto, Fotos, Datei) und dorthin hochladen. */
+  attach?: ComposerAttach | null
+  plusTitle?: string
+  /** Weitere Einträge im „+“-Sheet unter den Anhängen. */
+  plusActions?: SheetItem[]
+  onPlusAction?: (id: string) => void
+  /** Eigener Inhalt am Ende des „+“-Sheets (z. B. Zielwahl); `close` schließt das Sheet. */
+  plusExtra?: (close: () => void) => ReactNode
+  /** Rückfall ohne eigenes Sheet: „+“ ruft nur das auf. */
   onPlus?: () => void
-  /** Liefert true, wenn gesendet wurde (dann wird das Feld geleert). */
+  /** Liefert true, wenn gesendet wurde (dann werden Feld und Anhänge geleert). */
   onSend: (text: string) => Promise<boolean>
   /** Läuft gerade etwas? Dann wird aus Senden ein Stopp-Knopf (solange das Feld leer ist). */
   busy?: boolean
@@ -41,19 +83,90 @@ export function Composer({
   const insets = useSafeAreaInsets()
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
-  const showStop = !!busy && !!onStop && !text.trim()
-  const canSend = !!text.trim() && !sending
+  const [sheet, setSheet] = useState(false)
+  const [files, setFiles] = useState<PendingFile[]>([])
+  const cancelled = useRef(new Set<string>())
+  const fileSeq = useRef(0)
+
+  // Anderes Ziel (Mac/Projekt): hochgeladene Anhänge gehören zum alten Ziel und fallen weg
+  const attachKey = attach?.key ?? null
+  const [prevAttachKey, setPrevAttachKey] = useState(attachKey)
+  if (prevAttachKey !== attachKey) {
+    setPrevAttachKey(attachKey)
+    setFiles([])
+  }
+  // Laufende Uploads am alten Ziel (Zielwechsel) oder beim Verlassen abbrechen, damit der Mac keine Reste behält
+  const inflight = useRef(new Set<string>())
+  useEffect(() => {
+    const running = inflight.current
+    const stop = cancelled.current
+    return () => {
+      for (const key of running) stop.add(key)
+    }
+  }, [attachKey])
+
+  const dictation = useDictation(text, setText)
+
+  const ready = files.filter((f) => f.path)
+  const uploading = files.some((f) => !f.path && !f.error)
+  const hasContent = !!text.trim() || ready.length > 0
+  const showStop = !!busy && !!onStop && !hasContent && !uploading
+  const canSend = hasContent && !sending && !uploading
 
   const send = async () => {
-    const t = text.trim()
-    if (!t || sending) return
+    if (!canSend) return
+    dictation.cancel()
+    const body = joinAttachments(
+      text.trim() || ONLY_ATTACHMENTS_TEXT,
+      ready.map((f) => ({ kind: f.image ? 'image' : 'file', path: f.path ?? '', name: f.name }))
+    )
     setSending(true)
-    const ok = await onSend(t)
+    const ok = await onSend(body)
     setSending(false)
-    if (ok) setText('')
+    if (ok) {
+      setText('')
+      setFiles([])
+    }
   }
 
-  const plus = onPlus ?? (() => Alert.alert('Anhänge', 'Anhänge vom iPhone kommen später.'))
+  const patchFile = (key: string, p: Partial<PendingFile>) => setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, ...p } : f)))
+
+  const addFile = async (source: PickSource) => {
+    if (!attach) return
+    const target = attach
+    let picked
+    try {
+      picked = await pickFile(source)
+    } catch (err) {
+      Alert.alert('Anhang', errorText(err))
+      return
+    }
+    if (!picked) return
+    fileSeq.current += 1
+    const key = `f${fileSeq.current}`
+    setFiles((prev) => [...prev, { key, name: picked.name, image: picked.image, progress: 0, path: null, error: null }])
+    inflight.current.add(key)
+    try {
+      const done = await uploadFile(target.transport, picked, target.projectId, (p) => patchFile(key, { progress: p }), () => cancelled.current.has(key))
+      patchFile(key, { path: done.path, name: done.name, progress: 1 })
+    } catch (err) {
+      if (errorText(err) !== UPLOAD_CANCELLED) patchFile(key, { error: errorText(err) })
+    } finally {
+      inflight.current.delete(key)
+      cancelled.current.delete(key)
+    }
+  }
+
+  const removeFile = (key: string) => {
+    // Läuft der Upload noch, bricht uploadFile vor dem nächsten Stück ab und gibt den Platz am Mac frei
+    cancelled.current.add(key)
+    setFiles((prev) => prev.filter((f) => f.key !== key))
+  }
+
+  const ownSheet = !!attach || !!plusActions?.length || !!plusExtra
+  const plus = ownSheet
+    ? () => setSheet(true)
+    : (onPlus ?? (() => Alert.alert('Anhänge', 'Anhänge gehen in einem Projekt oder Thread – wähle oben ein Ziel.')))
 
   const box = (
     <View
@@ -65,7 +178,7 @@ export function Composer({
         paddingHorizontal: 8,
         paddingTop: 8,
         paddingBottom: 8,
-        shadowColor: '#000000',
+        shadowColor: c.shadowColor,
         shadowOpacity: isDark ? 0.45 : 0.07,
         shadowRadius: 16,
         shadowOffset: { width: 0, height: 6 },
@@ -81,10 +194,17 @@ export function Composer({
         </View>
       ) : (
         <>
+          {files.length ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 4, paddingBottom: 6 }}>
+              {files.map((f) => (
+                <FileChip key={f.key} file={f} onRemove={() => removeFile(f.key)} />
+              ))}
+            </View>
+          ) : null}
           <TextInput
             value={text}
             onChangeText={setText}
-            placeholder={placeholder}
+            placeholder={dictation.recording ? 'Hört zu …' : placeholder}
             placeholderTextColor={c.muted}
             multiline
             accessibilityLabel={placeholder}
@@ -95,14 +215,12 @@ export function Composer({
               <Plus size={20} color={c.text2} strokeWidth={1.9} />
             </RoundButton>
             <View style={{ flex: 1 }} />
-            <RoundButton label="Diktieren" onPress={() => Alert.alert('Diktieren', 'Diktieren geht über das Mikrofon der iPhone-Tastatur.')}>
-              <Mic size={20} color={c.text2} strokeWidth={1.8} />
-            </RoundButton>
+            <MicButton recording={dictation.recording} level={dictation.level} onPress={() => void dictation.toggle()} />
             <Pressable
               onPress={showStop ? onStop : () => void send()}
               disabled={!showStop && !canSend}
               accessibilityRole="button"
-              accessibilityLabel={showStop ? 'Lauf stoppen' : 'Senden'}
+              accessibilityLabel={showStop ? 'Lauf stoppen' : uploading ? 'Senden, wartet auf Anhänge' : 'Senden'}
               accessibilityState={{ disabled: !showStop && !canSend }}
               hitSlop={4}
               style={({ pressed }) => ({
@@ -125,26 +243,201 @@ export function Composer({
 
   const contextLine =
     context && !lockedText ? (
-      <Pressable onPress={onPlus} disabled={!onPlus} accessibilityRole={onPlus ? 'button' : undefined} accessibilityLabel={`Auswahl: ${context}`} style={{ alignSelf: 'center', paddingHorizontal: 10, paddingBottom: 6 }}>
+      <Pressable onPress={plus} accessibilityRole="button" accessibilityLabel={`Auswahl: ${context}`} style={{ alignSelf: 'center', paddingHorizontal: 10, paddingBottom: 6 }}>
         <Txt size={12} color={c.muted} lines={1} style={{ textAlign: 'center' }}>
           {context}
         </Txt>
       </Pressable>
     ) : null
 
+  const closeSheet = () => setSheet(false)
+  const plusSheet = ownSheet ? (
+    <BottomSheet visible={sheet} onClose={closeSheet} title={plusTitle}>
+      {attach ? (
+        <SheetList
+          items={ATTACH_ITEMS}
+          onSelect={(id) => {
+            closeSheet()
+            const source = id.slice(4) as PickSource
+            afterSheet(() => void addFile(source))
+          }}
+        />
+      ) : null}
+      {plusActions?.length ? (
+        <>
+          {attach ? <View style={{ height: 1, backgroundColor: c.line, marginHorizontal: 12, marginVertical: 6 }} /> : null}
+          <SheetList
+            items={plusActions}
+            onSelect={(id) => {
+              closeSheet()
+              onPlusAction?.(id)
+            }}
+          />
+        </>
+      ) : null}
+      {plusExtra ? plusExtra(closeSheet) : null}
+    </BottomSheet>
+  ) : null
+
   if (inline)
     return (
       <View>
         {contextLine}
         {box}
+        {plusSheet}
       </View>
     )
   return (
     <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 12) + 2, backgroundColor: c.bg }}>
       {contextLine}
       {box}
+      {plusSheet}
     </View>
   )
+}
+
+/** Chip über dem Feld: Symbol, Name, Fortschritt bzw. Fehler, X zum Entfernen. */
+function FileChip({ file, onRemove }: { file: PendingFile; onRemove: () => void }) {
+  const { c } = useTheme()
+  const Icon = file.image ? ImageIcon : FileIcon
+  const loading = !file.path && !file.error
+  return (
+    <View style={{ maxWidth: '100%', minWidth: 120, borderRadius: 14, borderWidth: 1, borderColor: file.error ? c.danger : c.line, backgroundColor: c.raised, overflow: 'hidden' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 10, paddingRight: 4, paddingVertical: 6 }}>
+        <Icon size={15} color={file.error ? c.danger : c.muted} strokeWidth={1.8} />
+        <View style={{ flexShrink: 1, maxWidth: 190 }}>
+          <Txt size={13} weight="medium" lines={1}>
+            {file.name}
+          </Txt>
+          {loading ? (
+            <Txt size={11.5} color={c.muted}>{`Lädt hoch … ${Math.round(file.progress * 100)} %`}</Txt>
+          ) : file.error ? (
+            <Txt size={11.5} color={c.danger} lines={1}>
+              {file.error}
+            </Txt>
+          ) : null}
+        </View>
+        <Pressable onPress={onRemove} accessibilityRole="button" accessibilityLabel={`${file.name} entfernen`} hitSlop={8} style={({ pressed }) => ({ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.hover : 'transparent' })}>
+          <X size={14} color={c.muted} strokeWidth={2} />
+        </Pressable>
+      </View>
+      {loading ? (
+        <View style={{ height: 2, backgroundColor: c.line }}>
+          <View style={{ height: 2, width: `${Math.max(4, file.progress * 100)}%`, backgroundColor: c.accent }} />
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+/** Mikro-Knopf; beim Diktat akzentgetönt mit einem Ring, der mit dem Pegel wächst. */
+function MicButton({ recording, level, onPress }: { recording: boolean; level: number; onPress: () => void }) {
+  const { c } = useTheme()
+  return (
+    <View style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+      {recording ? (
+        <View
+          pointerEvents="none"
+          style={{ position: 'absolute', width: 36, height: 36, borderRadius: 18, backgroundColor: c.accent, opacity: 0.16 + level * 0.3, transform: [{ scale: 1 + level * 0.45 }] }}
+        />
+      ) : null}
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={recording ? 'Diktat beenden' : 'Diktieren'}
+        accessibilityState={{ selected: recording }}
+        hitSlop={4}
+        style={({ pressed }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: recording ? c.accentSoft : pressed ? c.hover : 'transparent' })}
+      >
+        <Mic size={20} color={recording ? c.link : c.text2} strokeWidth={recording ? 2.1 : 1.8} />
+      </Pressable>
+    </View>
+  )
+}
+
+/** Diktat auf Deutsch: Zwischenergebnisse landen direkt im Feld, erneut tippen beendet. */
+function useDictation(text: string, setText: (t: string) => void) {
+  const [recording, setRecording] = useState(false)
+  const [level, setLevel] = useState(0)
+  const subs = useRef<{ remove: () => void }[]>([])
+  const base = useRef('')
+
+  const unsubscribe = () => {
+    subs.current.forEach((s) => s.remove())
+    subs.current = []
+  }
+
+  useEffect(
+    () => () => {
+      subs.current.forEach((s) => s.remove())
+      subs.current = []
+      speechModule()?.abort()
+    },
+    []
+  )
+
+  const join = (a: string, b: string) => (a.trim() && b.trim() ? `${a.replace(/\s+$/, '')} ${b.trim()}` : `${a}${b.trim()}`)
+
+  const toggle = async () => {
+    const mod = speechModule()
+    if (!mod) {
+      Alert.alert('Diktieren', 'In Expo Go fehlt die Spracherkennung. In der installierten Alraune-App geht es – bis dahin das Mikrofon der iPhone-Tastatur nutzen.')
+      return
+    }
+    if (recording) {
+      mod.stop()
+      return
+    }
+    try {
+      const perm = await mod.requestPermissionsAsync()
+      if (!perm.granted) {
+        Alert.alert('Diktieren nicht erlaubt', 'Erlaube Alraune Mikrofon und Spracherkennung in den iOS-Einstellungen.')
+        return
+      }
+      if (!mod.isRecognitionAvailable()) {
+        Alert.alert('Diktieren', 'Die Spracherkennung ist auf diesem iPhone gerade nicht verfügbar.')
+        return
+      }
+      base.current = text
+      unsubscribe()
+      subs.current = [
+        mod.addListener('result', (e) => {
+          const t = e.results[0]?.transcript ?? ''
+          const next = join(base.current, t)
+          setText(next)
+          // Nach einem Endergebnis beginnt die Erkennung neu – bisherigen Text festhalten
+          if (e.isFinal) base.current = next
+        }),
+        mod.addListener('volumechange', (e) => setLevel(Math.max(0, Math.min(1, e.value / 10)))),
+        mod.addListener('error', (e) => {
+          if (e.error !== 'aborted' && e.error !== 'no-speech') Alert.alert('Diktieren', e.message || 'Die Spracherkennung ist abgebrochen.')
+        }),
+        mod.addListener('end', () => {
+          setRecording(false)
+          setLevel(0)
+          unsubscribe()
+        }),
+      ]
+      setRecording(true)
+      mod.start({ lang: 'de-DE', interimResults: true, continuous: true, addsPunctuation: true, volumeChangeEventOptions: { enabled: true, intervalMillis: 120 } })
+    } catch (err) {
+      unsubscribe()
+      setRecording(false)
+      setLevel(0)
+      Alert.alert('Diktieren', errorText(err))
+    }
+  }
+
+  /** Beim Senden: Diktat ohne weiteres Ergebnis beenden, damit das geleerte Feld leer bleibt. */
+  const cancel = () => {
+    if (!recording) return
+    unsubscribe()
+    setRecording(false)
+    setLevel(0)
+    speechModule()?.abort()
+  }
+
+  return { recording, level, toggle, cancel }
 }
 
 function RoundButton({ children, label, onPress, bordered }: { children: ReactNode; label: string; onPress: () => void; bordered?: boolean }) {

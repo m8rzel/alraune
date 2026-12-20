@@ -1,5 +1,5 @@
 // Daten über alle verbundenen Macs zusammenführen.
-import type { Project } from '@/api/contract'
+import { INBOX_PROJECT_ID, type Project } from '@/api/contract'
 import type { MacResult } from './data'
 
 export interface ProjectRef {
@@ -16,7 +16,8 @@ export function mergeProjects(results: MacResult<Project[]>[]): ProjectRef[] {
   const byId = new Map<string, ProjectRef>()
   for (const r of results) {
     for (const p of r.data ?? []) {
-      if (p.archived) continue
+      // „Ohne Projekt“ ist kein Projekt für die Listen, seine Chats stehen im Seitenmenü
+      if (p.archived || p.id === INBOX_PROJECT_ID) continue
       const prev = byId.get(p.id)
       if (!prev || (prev.project.lockedByDevice && !p.lockedByDevice)) byId.set(p.id, { project: p, macId: r.conn.mac.id, deviceName: r.conn.mac.name })
     }

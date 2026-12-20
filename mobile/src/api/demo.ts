@@ -15,7 +15,14 @@ import type {
   RemoteStatus,
   StartThreadInput,
   Thread,
+  ArtifactComment,
+  ConnectorSummary,
+  HarnessQuota,
+  PluginView,
+  RoutingRule,
+  SkillView,
 } from './contract'
+import { INBOX_NAME, INBOX_PROJECT_ID } from './contract'
 import { RemoteCallError, type Args, type PollOptions, type Result, type Transport } from './transport'
 
 export const DEMO_MACS = [
@@ -210,6 +217,28 @@ function devicesFor(selfName: string): Device[] {
 
 const COORDINATOR_REPLY = 'Verstanden. Ich schaue, welcher Thread dafür passt, und melde mich, sobald ich etwas von dir brauche.'
 
+const DEMO_RULES: RoutingRule[] = [
+  { id: 'r1', projectId: null, taskKind: 'frontend', harness: 'claude-code', model: 'sonnet', effort: 'medium', enabled: true, appliedCount: 42, label: 'Oberflächen-Arbeit' },
+  { id: 'r2', projectId: null, taskKind: 'review', harness: 'codex', model: 'gpt-5.5', effort: 'high', enabled: true, appliedCount: 17, label: 'Reviews' },
+  { id: 'r3', projectId: null, taskKind: 'research', harness: 'gemini', model: null, effort: null, enabled: false, appliedCount: 3, label: null },
+]
+
+const DEMO_QUOTA: HarnessQuota[] = [
+  { harness: 'claude-code', status: 'ok', limitedUntil: null, plan: 'Max', windows: [{ label: '5 Stunden', usedPercent: 38, resetsAt: new Date(Date.now() + 2 * 3600_000).toISOString() }, { label: '7 Tage', usedPercent: 61, resetsAt: new Date(Date.now() + 3 * 86400_000).toISOString() }], week: { runs: 184, costUsd: 212.4, inputTokens: 41_200_000, outputTokens: 2_900_000 } },
+  { harness: 'codex', status: 'limited', limitedUntil: new Date(Date.now() + 40 * 60_000).toISOString(), plan: 'Pro', windows: [{ label: '5 Stunden', usedPercent: 100, resetsAt: new Date(Date.now() + 40 * 60_000).toISOString() }], week: { runs: 63, costUsd: null, inputTokens: null, outputTokens: null } },
+  { harness: 'gemini', status: 'unknown', limitedUntil: null, plan: null, windows: [], week: { runs: 9, costUsd: null, inputTokens: null, outputTokens: null } },
+]
+
+function demoArtifactHtml(title: string): string {
+  const esc = title.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch] ?? ch)
+  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{font-family:-apple-system,system-ui;margin:0;padding:24px;background:#f6f7f9;color:#111}
+h1{font-size:22px;margin:0 0 6px}p{color:#5b5f6a;margin:0 0 20px}
+.bars{display:flex;gap:10px;align-items:flex-end;height:160px}.bars div{flex:1;background:#3e63ff;border-radius:6px}
+</style></head><body><h1>${esc}</h1><p>Beispielvorschau im Demo-Modus</p>
+<div class="bars"><div style="height:40%"></div><div style="height:72%"></div><div style="height:58%"></div><div style="height:95%"></div></div></body></html>`
+}
+
 export class DemoTransport implements Transport {
   readonly kind = 'demo' as const
   private world: World
@@ -219,8 +248,31 @@ export class DemoTransport implements Transport {
   private waiters = new Set<() => void>()
   private liveTimer: ReturnType<typeof setInterval> | null = null
 
+  private comments: ArtifactComment[] = []
+  private connectors: ConnectorSummary[] = [
+    { id: 'c-github', name: 'GitHub', enabled: true, status: 'ok', statusDetail: null, toolCount: 26 },
+    { id: 'c-notion', name: 'Notion', enabled: true, status: 'ok', statusDetail: null, toolCount: 14 },
+    { id: 'c-figma', name: 'Figma', enabled: false, status: 'unknown', statusDetail: null, toolCount: 9 },
+    { id: 'c-mongo', name: 'MongoDB (Dev)', enabled: true, status: 'error', statusDetail: 'Verbindung abgelehnt', toolCount: 0 },
+  ]
+  private skills: SkillView[] = [
+    { name: 'graphify', description: 'Beliebige Eingaben in einen Wissensgraphen verwandeln', source: '~/.claude/skills', enabled: true, missing: false },
+    { name: 'deploy', description: 'Deploy über GitHub Actions und docker compose auf dem VPS', source: '~/.claude/skills', enabled: true, missing: false },
+    { name: 'pdf', description: 'PDFs lesen, zusammenführen und ausfüllen', source: 'Plugin anthropic-skills', enabled: false, missing: false },
+  ]
+  private plugins: PluginView[] = [
+    { id: 'pl-ui', name: 'ui-ux-pro-max', marketplace: 'claude-plugins', version: '2.4.0', description: 'UI/UX-Wissen für Web und Mobile', enabled: true, missing: false },
+    { id: 'pl-game', name: 'gamedev', marketplace: 'claude-plugins', version: '1.1.0', description: 'Skills für Spieleentwicklung', enabled: false, missing: false },
+  ]
+
   constructor(readonly name: string) {
     this.world = name === 'MacBook Pro' ? macBookWorld() : macMiniWorld()
+  }
+
+  async artifactPreview(artifactId: string): Promise<{ html: string } | null> {
+    const art = this.world.artifacts.find((x) => x.id === artifactId)
+    if (!art) return null
+    return { html: demoArtifactHtml(art.title) }
   }
 
   private emit(e: RemoteEvent) {
@@ -303,6 +355,14 @@ export class DemoTransport implements Transport {
       }
       case 'projects.list':
         return w.projects
+      case 'inbox.ensure': {
+        let inbox = w.projects.find((p) => p.id === INBOX_PROJECT_ID)
+        if (!inbox) {
+          inbox = { id: INBOX_PROJECT_ID, name: INBOX_NAME, color: '#8B8B93', pinned: false, archived: false, lockedByDevice: null, updatedAt: new Date().toISOString() }
+          w.projects.push(inbox)
+        }
+        return inbox
+      }
       case 'chat.list':
         return w.messages.filter((m) => m.projectId === s(0) && m.threadId === null)
       case 'chat.send': {
@@ -415,6 +475,93 @@ export class DemoTransport implements Transport {
         )
         return null
       }
+      case 'threads.setModel': {
+        const t = this.thread(s(0))
+        this.touchThread(t, { model: (a[1] as string | null) ?? null, effort: (a[2] as string | null) ?? null })
+        return t
+      }
+      case 'threads.moveTargets': {
+        const t = this.thread(s(0))
+        return w.projects
+          .filter((p) => p.id !== t.projectId)
+          .map((p) => ({ projectId: p.id, name: p.name, color: p.color, blocked: p.lockedByDevice ? `läuft auf ${p.lockedByDevice}` : null, mode: 'copy', note: null }))
+      }
+      case 'threads.move': {
+        const t = this.thread(s(0))
+        const from = t.projectId
+        t.projectId = s(1)
+        for (const m of w.messages) if (m.threadId === t.id) m.projectId = s(1)
+        this.emit({ type: 'thread.updated', projectId: from, threadId: t.id })
+        this.touchThread(t, {})
+        return { thread: t, mode: 'copy', notes: [] }
+      }
+      case 'hub.artifacts.versions': {
+        const art = w.artifacts.find((x) => x.id === s(0))
+        if (!art) throw new RemoteCallError('Artefakt nicht gefunden', 400)
+        return Array.from({ length: art.version }, (_, i) => ({
+          id: `${art.id}-v${art.version - i}`,
+          artifactId: art.id,
+          version: art.version - i,
+          note: i === 0 ? 'Aktueller Stand' : null,
+          summary: i === 0 ? 'Dunkler Modus ergänzt' : i === 1 ? 'Geräte-Seite überarbeitet' : 'Erste Fassung',
+          author: 'Claude Code',
+          createdAt: ago(10 + i * 90),
+        }))
+      }
+      case 'hub.artifacts.comments':
+        return this.comments.filter((x) => x.artifactId === s(0))
+      case 'hub.artifacts.comment': {
+        const art = w.artifacts.find((x) => x.id === s(0))
+        if (!art) throw new RemoteCallError('Artefakt nicht gefunden', 400)
+        const c = {
+          id: newId('c'), artifactId: art.id, version: art.version, body: s(1), deliveredTo: art.threadId ? ('thread' as const) : ('chat' as const),
+          threadId: art.threadId, error: null, createdAt: new Date().toISOString(), resolvedAt: null, resolution: null, parentId: null,
+          author: 'user' as const, draft: false,
+        }
+        this.comments.push(c)
+        if (art.threadId) this.addMessage(msg({ id: newId('m'), projectId: art.projectId, threadId: art.threadId, role: 'user', content: `Kommentar zu „${art.title}“: ${c.body}`, createdAt: c.createdAt }))
+        return c
+      }
+      case 'hub.artifacts.thumbnail':
+        return null
+      case 'hub.connectors.list':
+        return this.connectors
+      case 'hub.connectors.setEnabled': {
+        const c = this.connectors.find((x) => x.id === s(0))
+        if (!c) throw new RemoteCallError('Connector nicht gefunden', 400)
+        c.enabled = a[1] === true
+        return c
+      }
+      case 'hub.skills.list':
+        return this.skills
+      case 'hub.skills.setEnabled': {
+        const k = this.skills.find((x) => x.name === s(0))
+        if (!k) throw new RemoteCallError('Skill nicht gefunden', 400)
+        k.enabled = a[1] === true
+        return k
+      }
+      case 'hub.plugins.list':
+        return this.plugins
+      case 'hub.plugins.setEnabled': {
+        const pl = this.plugins.find((x) => x.id === s(0))
+        if (!pl) throw new RemoteCallError('Plugin nicht gefunden', 400)
+        pl.enabled = a[1] === true
+        return pl
+      }
+      case 'routing.rules':
+        return DEMO_RULES
+      case 'quota.list':
+        return DEMO_QUOTA
+      case 'permissions.global.get':
+        return { level: 'workspace', sensitive: { outsideWrite: false, sudo: false, publish: false, credentials: false, system: false, remote: true }, updatedAt: ago(60 * 24) }
+      case 'attachments.dataStart':
+        return { id: newId('up') }
+      case 'attachments.dataAppend':
+        return true
+      case 'attachments.dataAbort':
+        return null
+      case 'attachments.dataFinish':
+        return { source: s(0), name: 'foto.jpg', path: `/Users/demo/Library/Application Support/Alraune/attachments/${s(0)}.jpg` }
     }
     throw new RemoteCallError(`Unbekannter Kanal: ${String(channel)}`, 400)
   }

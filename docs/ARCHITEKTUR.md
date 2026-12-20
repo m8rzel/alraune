@@ -380,13 +380,23 @@ Peer-Server des Gerätewechsels (eigene Tailscale-IP, Port 47821, `x-leitstand: 
   `FORWARDED_EVENTS`). `bootId` wechselt mit jedem Start; Überlauf, fremde bootId oder kleinerer Zähler → `reset: true`,
   die App lädt alles neu. Text-Deltas werden an den letzten, noch nicht abgeholten Delta derselben Nachricht angehängt.
 - `remote.status` (CPU aus loadavg, Speicher, aktive Threads) beantwortet die Brücke selbst, ohne IPC-Kanal.
+- Seit 2026-12-20 außerdem: Chats ohne Projekt (`inbox.ensure`), Modell wechseln, Thread umziehen, Artefakt-Versionen,
+  -Kommentare („Ändern lassen“) und -Miniaturen, Connectors/Skills/Plugins an- und ausschalten, Routing-Regeln,
+  Kontingente und Berechtigungen (nur lesen) sowie Anhänge hochladen (`attachments.data*`, Stücke als Base64 ≤ 192 KiB,
+  Dateiname ohne Pfad und ohne Punkt am Anfang). `trimResult` schickt Connectors ohne Befehle, URLs und Umgebung und
+  Berechtigungen ohne Ordner- und Werkzeuglisten.
+- Artefakt-Vorschau: `POST /leitstand/remote/artifact-token {artifactId}` (mit Header) → Token für 10 min, gebunden an den
+  Tailscale-Knoten. `GET /leitstand/artifact/<token>/<pfad>` ist der einzige Pfad ohne `x-leitstand`-Pflicht, weil die
+  WebView der App für Unterressourcen keinen Header setzen kann; `whois` gilt weiter. Auflösung und CSP wie beim Schema
+  `leitstand-artifact://` (`readArtifactForRemote` in `artifact-protocol.ts`), ohne Editor-, Abspiel- und Druck-Zusätze.
 - Schreibende Aufrufe landen als Ereignis `remote.call` (Kanal, Gerätename) im Protokoll.
 - **Vertrauensmodell (Entscheidung 2026-12-19):** Jedes Gerät mit demselben Tailscale-Login darf steuern, also Threads
   starten (= Code ausführen) und Freigabe-Karten beantworten. Das ist dieselbe Grenze wie beim Gerätewechsel, der schon
   Projekte einspielen und Threads fortsetzen lässt. Abschalten: Einstellungen → Geräte → „Steuerung vom iPhone“
   (`remote.enabled`, Standard an; aus → alle `/leitstand/remote/…` mit 404). Kopplung je Gerät kommt später.
 - Der Vertrag der App (`mobile/src/api/contract.ts`) spiegelt Typen aus `src/shared`; `tests/remote-bridge.test.ts`
-  prüft Kanäle, Harnesses, Status, Labels und Port gegen den Desktop. Sync-Rückfall und Push sind noch nicht gebaut.
+  prüft Kanäle, Harnesses, Status, Labels, Port, Inbox-Kennung, Anhang-Format und Berechtigungsstufen gegen den Desktop.
+  Sync-Rückfall und echte Push-Mitteilungen (APNs) sind noch nicht gebaut; die App meldet lokal, solange sie Events bekommt.
 
 ## Offene Aufräumpunkte
 

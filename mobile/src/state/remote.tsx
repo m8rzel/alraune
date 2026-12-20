@@ -6,6 +6,7 @@ import type { Hello, RemoteEvent } from '@/api/contract'
 import { DEMO_MACS, DemoTransport } from '@/api/demo'
 import { transportForAddress } from '@/api/select'
 import { ABORTED, errorText, type Transport, type TransportKind } from '@/api/transport'
+import { useLocalNotifications } from '@/lib/notifications'
 import { readList, writeJson } from '@/lib/storage'
 import { useSettings } from './settings'
 
@@ -194,6 +195,9 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
       listeners.current.delete(fn)
     }
   }, [])
+
+  // Lokale Mitteilungen (Entscheidungen, fertige Threads) am selben Event-Strom
+  useLocalNotifications(transports, subscribe, transports.length > 1)
 
   const value = useMemo(
     () => ({ demo, conns, savedMacs, loaded, conn, addMac, removeMac, subscribe }),

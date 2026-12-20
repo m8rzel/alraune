@@ -45,6 +45,10 @@ export class FallbackTransport implements Transport {
   hello(): Promise<Hello> {
     return this.run((t) => t.hello())
   }
+
+  artifactPreview(artifactId: string): ReturnType<Transport['artifactPreview']> {
+    return this.run((t) => t.artifactPreview(artifactId))
+  }
 }
 
 export function transportForAddress(address: string): Transport {

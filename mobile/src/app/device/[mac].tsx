@@ -1,8 +1,9 @@
 // Gerätedetail (Device.dc.html): CPU/Speicher, laufende Threads mit Stoppen, Live-Ausgabe, Steuern.
+// Projekte zwischen Macs überträgt man im Projekt-Menü, nicht hier.
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { ArrowDownToLine, CirclePlus, OctagonX, Square, SquareTerminal } from 'lucide-react-native'
+import { CirclePlus, OctagonX, Square } from 'lucide-react-native'
 import type { Project, RemoteStatus, ThreadDetail } from '@/api/contract'
 import { Header, Screen } from '@/components/Screen'
 import { Bar, Button, Card, Empty, Group, HarnessBadge, IconButton, IconTile, Label, Notice, Row, SectionHeader, Txt } from '@/components/ui'
@@ -145,24 +146,6 @@ export default function DeviceScreen() {
             title="Neuen Thread hier starten"
             chevron
             onPress={() => router.push({ pathname: '/new-thread', params: { mac } })}
-          />
-          <Row
-            left={
-              <IconTile color="#5f5f67">
-                <ArrowDownToLine size={17} color="#ffffff" strokeWidth={1.8} />
-              </IconTile>
-            }
-            title="Thread hierher holen"
-            disabledHint="kommt später – Projekte überträgst du im Projekt-Menü"
-          />
-          <Row
-            left={
-              <IconTile color="#5f5f67">
-                <SquareTerminal size={17} color="#ffffff" strokeWidth={1.8} />
-              </IconTile>
-            }
-            title="Terminal öffnen"
-            disabledHint="kommt später"
           />
           <Row
             left={

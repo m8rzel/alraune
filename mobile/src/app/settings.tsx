@@ -1,5 +1,5 @@
 // Einstellungen (Settings.dc.html): Name, Macs, Harnesses, Face ID, Darstellung, Demo-Modus.
-// Was die Schnittstelle nicht liefert (Connectors, Skills, Plugins, Mitteilungen …), steht ausgegraut mit „kommt später“.
+// Routing, Connectors, Skills, Plugins, Mitteilungen, Kontingente und Berechtigungen führen auf eigene Seiten (app/settings/).
 import { useState } from 'react'
 import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
@@ -16,7 +16,6 @@ import { useSettings, type Appearance } from '@/state/settings'
 import { fonts, useTheme } from '@/theme'
 
 const APPEARANCE: Record<Appearance, string> = { system: 'System', light: 'Hell', dark: 'Dunkel' }
-const LATER = 'kommt später'
 
 export default function SettingsScreen() {
   const { c } = useTheme()
@@ -92,18 +91,25 @@ export default function SettingsScreen() {
 
       <Group>
         <Row first left={icon(Bot, '#c96442')} title="Harnesses" right={<Txt size={14} color={c.muted}>{connected !== undefined ? `${connected} verbunden` : '–'}</Txt>} />
-        <Row left={icon(Route, '#3e63ff')} title="Routing" disabledHint={LATER} />
+        <Row left={icon(Route, '#3e63ff')} title="Routing" subtitle="Regeln ansehen" chevron onPress={() => router.push('/settings/routing')} />
         <Row left={icon(Cpu, '#26262b')} title="Geräte" right={<Txt size={14} color={c.muted}>{String(conns.length)}</Txt>} chevron onPress={() => router.navigate('/devices')} />
       </Group>
 
       <Group>
-        <Row first left={icon(Plug, '#2f8a5b')} title="Connectors" disabledHint={LATER} />
-        <Row left={icon(Sparkles, '#8a5cf6')} title="Skills" disabledHint={LATER} />
-        <Row left={icon(Puzzle, '#5f5f67')} title="Plugins" disabledHint={LATER} />
+        <Row first left={icon(Plug, '#2f8a5b')} title="Connectors" chevron onPress={() => router.push('/settings/connectors')} />
+        <Row left={icon(Sparkles, '#8a5cf6')} title="Skills" chevron onPress={() => router.push('/settings/skills')} />
+        <Row left={icon(Puzzle, '#5f5f67')} title="Plugins" chevron onPress={() => router.push('/settings/plugins')} />
       </Group>
 
       <Group>
-        <Row first left={icon(Bell, '#d9534f')} title="Mitteilungen" disabledHint={`${LATER} – Entscheidungen, fertige Threads`} />
+        <Row
+          first
+          left={icon(Bell, '#d9534f')}
+          title="Mitteilungen"
+          subtitle={settings.notifyDecisions || settings.notifyThreads ? [settings.notifyDecisions ? 'Entscheidungen' : null, settings.notifyThreads ? 'fertige Threads' : null].filter(Boolean).join(', ') : 'aus'}
+          chevron
+          onPress={() => router.push('/settings/notifications')}
+        />
         <Row
           left={icon(ScanFace, '#26262b')}
           title="Face ID für Steuern"
@@ -124,8 +130,8 @@ export default function SettingsScreen() {
       </Group>
 
       <Group>
-        <Row first left={icon(Gauge, '#f5a524')} title="Nutzung und Kontingente" disabledHint={LATER} />
-        <Row left={icon(Shield, '#2f8a5b')} title="Berechtigungen" disabledHint={LATER} />
+        <Row first left={icon(Gauge, '#f5a524')} title="Nutzung und Kontingente" chevron onPress={() => router.push('/settings/usage')} />
+        <Row left={icon(Shield, '#2f8a5b')} title="Berechtigungen" subtitle="nur ansehen, ändern am Mac" chevron onPress={() => router.push('/settings/permissions')} />
       </Group>
 
       <Txt size={12} color={c.muted} style={{ textAlign: 'center' }}>{`Alraune für iPhone ${Constants.expoConfig?.version ?? ''}`}</Txt>

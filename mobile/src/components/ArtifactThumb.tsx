@@ -1,16 +1,24 @@
-// Vorschaubild je Artefakt-Art (Library.dc.html), solange die Schnittstelle keinen Inhalt liefert, und die große
-// Vorschaukarte für Chat und Bibliothek.
-import { Pressable, View } from 'react-native'
+// Vorschaubild je Artefakt-Art (Library.dc.html) bzw. die Miniatur vom Mac, und die große Vorschaukarte für Chat
+// und Bibliothek.
+import { Image, Pressable, View } from 'react-native'
 import { File, FileText, Image as ImageIcon, Link } from 'lucide-react-native'
 import type { Artifact } from '@/api/contract'
+import { useArtifactThumb } from '@/lib/thumbs'
 import { useTheme } from '@/theme'
 import { Txt } from './ui'
 
 export const KIND_LABEL: Record<Artifact['kind'], string> = { html: 'Artefakt', markdown: 'Dokument', image: 'Bild', file: 'Datei', link: 'Link' }
 
-export function ArtifactThumb({ kind, height = 96 }: { kind: Artifact['kind']; height?: number }) {
+/** Mit `uri` (data-URL der Miniatur) das echte Bild, sonst das Symbol je Art. */
+export function ArtifactThumb({ kind, height = 96, uri }: { kind: Artifact['kind']; height?: number; uri?: string | null }) {
   const { c } = useTheme()
   const box = { height, borderRadius: 14, backgroundColor: c.raised2, overflow: 'hidden' as const, padding: 14 }
+  if (uri)
+    return (
+      <View style={{ height, borderRadius: 14, backgroundColor: c.raised2, overflow: 'hidden' }}>
+        <Image source={{ uri }} resizeMode="cover" accessibilityIgnoresInvertColors style={{ width: '100%', height: '100%' }} />
+      </View>
+    )
   if (kind === 'html')
     return (
       <View style={[box, { flexDirection: 'row', alignItems: 'flex-end', gap: 5 }]}>
@@ -38,14 +46,33 @@ export function ArtifactThumb({ kind, height = 96 }: { kind: Artifact['kind']; h
 
 /**
  * Große Vorschaukarte wie in der Claude-iOS-App: Vorschaufläche oben, darunter Titel fett und Typ grau.
- * Ohne onPress nur Anzeige.
+ * Mit macId und artifactId lädt sie die Miniatur vom Mac (zwischengespeichert). Ohne onPress nur Anzeige.
  */
-export function ArtifactCard({ title, kind, meta, onPress, previewHeight = 150 }: { title: string; kind: Artifact['kind']; meta?: string | null; onPress?: () => void; previewHeight?: number }) {
+export function ArtifactCard({
+  title,
+  kind,
+  meta,
+  onPress,
+  previewHeight = 150,
+  macId,
+  artifactId,
+  version,
+}: {
+  title: string
+  kind: Artifact['kind']
+  meta?: string | null
+  onPress?: () => void
+  previewHeight?: number
+  macId?: string
+  artifactId?: string
+  version?: number
+}) {
   const { c } = useTheme()
+  const thumb = useArtifactThumb(macId, artifactId, version)
   const body = (
     <>
       <View style={{ padding: 8, paddingBottom: 0 }}>
-        <ArtifactThumb kind={kind} height={previewHeight} />
+        <ArtifactThumb kind={kind} height={previewHeight} uri={thumb} />
       </View>
       <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12 }}>
         <Txt size={15} weight="semibold" lines={1}>

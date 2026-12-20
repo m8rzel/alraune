@@ -1,4 +1,4 @@
-// App-Einstellungen (Darstellung, Face ID, Demo-Modus, Name), gespeichert im SecureStore.
+// App-Einstellungen (Darstellung, Face ID, Demo-Modus, Name, Mitteilungen), gespeichert im SecureStore.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { readJson, writeJson } from '@/lib/storage'
 
@@ -12,10 +12,14 @@ export interface Settings {
   demoMode: boolean
   /** Für die Begrüßung auf der Startseite; leer = ohne Namen. */
   userName: string
+  /** Lokale Mitteilung bei neuer offener Entscheidung. */
+  notifyDecisions: boolean
+  /** Lokale Mitteilung, wenn ein Thread fertig ist, fehlschlägt oder dich braucht. */
+  notifyThreads: boolean
 }
 
 const KEY = 'alraune.settings'
-const DEFAULTS: Settings = { appearance: 'system', faceId: true, demoMode: true, userName: '' }
+const DEFAULTS: Settings = { appearance: 'system', faceId: true, demoMode: true, userName: '', notifyDecisions: true, notifyThreads: true }
 
 interface SettingsCtx {
   settings: Settings

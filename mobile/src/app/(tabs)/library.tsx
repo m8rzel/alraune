@@ -60,6 +60,9 @@ export default function Library() {
           kind={a.kind}
           meta={`${project} · ${relTime(a.createdAt)}`}
           previewHeight={170}
+          macId={macId}
+          artifactId={a.id}
+          version={a.version}
           onPress={() => router.push({ pathname: '/artifact/[id]', params: { id: a.id, mac: macId, project: a.projectId } })}
         />
       ))}

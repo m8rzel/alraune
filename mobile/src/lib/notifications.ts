@@ -1,0 +1,172 @@
+// Lokale Mitteilungen aus dem Event-Strom der Macs: neue offene Entscheidung, Thread fertig/fehlgeschlagen/braucht dich.
+// Greift nur, solange die App läuft (die Long-Poll-Schleife läuft nur im Vordergrund). Echte Push-Nachrichten bei
+// geschlossener App bräuchten APNs und einen Server.
+import { useEffect, useRef } from 'react'
+import { Platform } from 'react-native'
+import { router, useRootNavigationState } from 'expo-router'
+import * as Notifications from 'expo-notifications'
+import type { Project, Thread, ThreadStatus } from '@/api/contract'
+import type { Transport } from '@/api/transport'
+import { useSettings } from '@/state/settings'
+import type { MacEvent } from '@/state/remote'
+
+export type NotificationPermission = 'granted' | 'denied' | 'undetermined'
+
+interface NotificationTarget {
+  macId: string
+  projectId: string
+  threadId: string | null
+}
+
+const supported = Platform.OS !== 'web'
+
+if (supported) {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+  })
+}
+
+export async function getNotificationPermission(): Promise<NotificationPermission> {
+  if (!supported) return 'denied'
+  try {
+    const p = await Notifications.getPermissionsAsync()
+    return p.granted ? 'granted' : p.canAskAgain ? 'undetermined' : 'denied'
+  } catch {
+    return 'undetermined'
+  }
+}
+
+export async function requestNotificationPermission(): Promise<NotificationPermission> {
+  if (!supported) return 'denied'
+  const p = await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowSound: true, allowBadge: false } })
+  return p.granted ? 'granted' : p.canAskAgain ? 'undetermined' : 'denied'
+}
+
+export async function presentNotification(title: string, body: string, target: NotificationTarget | null): Promise<void> {
+  if (!supported) return
+  await Notifications.scheduleNotificationAsync({
+    content: { title, body, data: target ? { ...target } : {}, sound: true },
+    trigger: null,
+  })
+}
+
+/** Thread bzw. Projekt aus einer angetippten Mitteilung öffnen. */
+function openTarget(data: Record<string, unknown> | undefined) {
+  const macId = typeof data?.macId === 'string' ? data.macId : undefined
+  const threadId = typeof data?.threadId === 'string' ? data.threadId : null
+  const projectId = typeof data?.projectId === 'string' ? data.projectId : undefined
+  if (!macId) return
+  if (threadId) router.push({ pathname: '/thread/[id]', params: { id: threadId, mac: macId } })
+  else if (projectId) router.push({ pathname: '/project/[id]', params: { id: projectId, mac: macId } })
+}
+
+const THREAD_NOTIFY: Partial<Record<ThreadStatus, string>> = {
+  done: 'ist fertig',
+  review: 'ist bereit zum Review',
+  needs_you: 'braucht dich',
+  failed: 'ist fehlgeschlagen',
+}
+
+interface Conn {
+  mac: { id: string; name: string }
+  transport: Transport
+}
+
+/**
+ * Hängt am Event-Strom (subscribe aus RemoteProvider). Merkt sich je Mac die Thread-Status, damit nur ein Wechsel
+ * in „fertig“, „Review“, „braucht dich“ oder „fehlgeschlagen“ meldet – und jede Entscheidung nur einmal.
+ */
+export function useLocalNotifications(conns: Conn[], subscribe: (fn: (macId: string, e: MacEvent) => void) => () => void, multiMac: boolean) {
+  const { settings } = useSettings()
+  const settingsRef = useRef(settings)
+  const connsRef = useRef(conns)
+  const multiRef = useRef(multiMac)
+  useEffect(() => {
+    settingsRef.current = settings
+    connsRef.current = conns
+    multiRef.current = multiMac
+  })
+
+  // je Mac: Thread-Status, gemeldete Entscheidungen, Projektnamen
+  const statuses = useRef(new Map<string, Map<string, ThreadStatus>>())
+  const seenDecisions = useRef(new Set<string>())
+  const projectNames = useRef(new Map<string, Map<string, string>>())
+
+  useEffect(() => {
+    if (!supported) return
+    const statusMap = (macId: string) => {
+      let m = statuses.current.get(macId)
+      if (!m) statuses.current.set(macId, (m = new Map()))
+      return m
+    }
+    const remember = (macId: string, projects: Project[]) => projectNames.current.set(macId, new Map(projects.map((p) => [p.id, p.name])))
+    const projectName = (macId: string, id: string) => projectNames.current.get(macId)?.get(id) ?? ''
+    const suffix = (c: Conn) => (multiRef.current ? ` · ${c.mac.name}` : '')
+
+    // Stand aufnehmen, damit beim Start nicht alles Fertige auf einmal meldet
+    const prime = async (c: Conn) => {
+      try {
+        const projects = await c.transport.call('projects.list')
+        remember(c.mac.id, projects)
+        const lists = await Promise.all(projects.filter((p) => !p.archived).map((p) => c.transport.call('threads.list', p.id).catch(() => [] as Thread[])))
+        const m = statusMap(c.mac.id)
+        for (const list of lists) for (const t of list) m.set(t.id, t.status)
+      } catch {
+        // Mac gerade nicht erreichbar: beim nächsten reset erneut
+      }
+    }
+
+    const onDecision = async (c: Conn, projectId: string, decisionId: string) => {
+      const key = `${c.mac.id}:${decisionId}`
+      if (seenDecisions.current.has(key)) return
+      const list = await c.transport.call('decisions.list', projectId)
+      const d = list.find((x) => x.id === decisionId)
+      if (!d || d.status !== 'open') return
+      seenDecisions.current.add(key)
+      const where = projectName(c.mac.id, projectId)
+      await presentNotification(`Entscheidung${where ? ` in ${where}` : ''}${suffix(c)}`, d.question, { macId: c.mac.id, projectId, threadId: d.threadId })
+    }
+
+    const onThread = async (c: Conn, projectId: string, threadId: string) => {
+      const list = await c.transport.call('threads.list', projectId)
+      const t = list.find((x) => x.id === threadId)
+      if (!t) return
+      const m = statusMap(c.mac.id)
+      const prev = m.get(t.id)
+      m.set(t.id, t.status)
+      if (prev === t.status) return
+      const what = THREAD_NOTIFY[t.status]
+      if (!what) return
+      const where = projectName(c.mac.id, projectId)
+      await presentNotification(`${t.title} ${what}`, [where, t.stepText].filter(Boolean).join(' · ') + suffix(c), { macId: c.mac.id, projectId, threadId: t.id })
+    }
+
+    // Beim Start bzw. neuen Macs sofort aufnehmen (das erste reset kann vor dem Abo fallen)
+    for (const c of conns) void prime(c)
+
+    return subscribe((macId, e) => {
+      const c = connsRef.current.find((x) => x.mac.id === macId)
+      if (!c) return
+      const s = settingsRef.current
+      if (e.type === 'reset') void prime(c)
+      else if (e.type === 'projects.changed') void c.transport.call('projects.list').then((p) => remember(macId, p), () => {})
+      else if (e.type === 'decision.updated' && s.notifyDecisions) void onDecision(c, e.projectId, e.decisionId).catch(() => {})
+      else if (e.type === 'thread.updated' && s.notifyThreads) void onThread(c, e.projectId, e.threadId).catch(() => {})
+    })
+  }, [subscribe, conns])
+
+  // Antippen: Thread bzw. Projekt öffnen – auch wenn die App über die Mitteilung gestartet wurde
+  const navReady = !!useRootNavigationState()?.key
+  const handled = useRef<string | null>(null)
+  useEffect(() => {
+    if (!supported || !navReady) return
+    const open = (r: Notifications.NotificationResponse | null) => {
+      if (!r || handled.current === r.notification.request.identifier) return
+      handled.current = r.notification.request.identifier
+      openTarget(r.notification.request.content.data)
+    }
+    open(Notifications.getLastNotificationResponse())
+    const sub = Notifications.addNotificationResponseReceivedListener(open)
+    return () => sub.remove()
+  }, [navReady])
+}

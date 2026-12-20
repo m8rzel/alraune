@@ -1,5 +1,6 @@
 // Thread im Stil der Claude-iOS-App: kleiner Titel mit Projekt · Mac, Verlauf als Fließtext und Blasen, Eingabe unten.
 // Mac, Branch, Status und Modell sowie Stoppen und „als gelesen markieren“ liegen im „…“-Sheet. Stoppen mit Face ID.
+// „+“ hängt Fotos und Dateien an; Modell wechseln und Verschieben gibt es in „+“ und „…“.
 import { useEffect, useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -7,9 +8,11 @@ import { Check } from 'lucide-react-native'
 import { THREAD_STATUS_LABELS, type Artifact, type Project, type ThreadDetail } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { MessageList } from '@/components/Messages'
+import { ModelSheet, MoveSheet } from '@/components/ThreadSheets'
 import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetInfo, SheetList } from '@/components/Sheet'
 import { Dot, Loading, Notice, Txt } from '@/components/ui'
+import { afterSheet } from '@/lib/afterSheet'
 import { effortLabel, harnessMeta } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { useMacData } from '@/state/data'
@@ -26,6 +29,8 @@ export default function ThreadScreen() {
   const act = useAction()
   const scrollRef = useRef<ScrollViewInstance>(null)
   const [sheet, setSheet] = useState(false)
+  const [modelSheet, setModelSheet] = useState(false)
+  const [moveSheet, setMoveSheet] = useState(false)
 
   const detail = useMacData<ThreadDetail>(
     mac,
@@ -57,6 +62,16 @@ export default function ThreadScreen() {
   const model = th ? [harnessMeta(th.harness).label, th.model, th.effort ? effortLabel(th.effort) : null].filter(Boolean).join(' · ') : ''
   const where = [project?.name, cn?.mac.name].filter(Boolean).join(' · ')
 
+  // Gemeinsame Aktionen für „+“ und „…“; das zweite Sheet erst öffnen, wenn das erste zu ist
+  const threadActions = [
+    { id: 'model', label: 'Modell wechseln', subtitle: model || null, disabledHint: th ? undefined : 'lädt …' },
+    { id: 'move', label: 'In anderes Projekt verschieben', subtitle: project?.name ?? null, disabledHint: locked ? `läuft auf ${locked}` : undefined },
+  ]
+  const runThreadAction = (k: string) => {
+    if (k === 'model') afterSheet(() => setModelSheet(true))
+    if (k === 'move') afterSheet(() => setMoveSheet(true))
+  }
+
   return (
     <Screen
       scrollRef={scrollRef}
@@ -75,7 +90,10 @@ export default function ThreadScreen() {
         <Composer
           placeholder="Antworten …"
           context={th ? [project?.name, cn?.mac.name, th.model].filter(Boolean).join(' · ') : null}
-          onPlus={() => setSheet(true)}
+          attach={t && th ? { key: `${mac}:${th.projectId}`, transport: t, projectId: th.projectId } : null}
+          plusTitle={th?.title ?? 'Thread'}
+          plusActions={threadActions}
+          onPlusAction={runThreadAction}
           onSend={send}
           busy={running}
           onStop={stop}
@@ -142,6 +160,7 @@ export default function ThreadScreen() {
           items={[
             { id: 'read', label: 'Als gelesen markieren', disabledHint: th && !th.unread ? 'schon gelesen' : undefined },
             ...(project ? [{ id: 'project', label: 'Projekt öffnen', subtitle: project.name }] : []),
+            ...threadActions,
             { id: 'stop', label: 'Thread stoppen', danger: true, disabledHint: running ? undefined : 'läuft gerade nicht' },
           ]}
           onSelect={(k) => {
@@ -149,9 +168,13 @@ export default function ThreadScreen() {
             if (k === 'read') markRead()
             if (k === 'project' && project) router.push({ pathname: '/project/[id]', params: { id: project.id, mac } })
             if (k === 'stop') stop()
+            runThreadAction(k)
           }}
         />
       </BottomSheet>
+
+      <ModelSheet visible={modelSheet} onClose={() => setModelSheet(false)} macId={mac} thread={th} transport={t} onDone={() => void detail.reload()} />
+      <MoveSheet visible={moveSheet} onClose={() => setMoveSheet(false)} macId={mac} threadId={id} transport={t} onMoved={() => void detail.reload()} />
     </Screen>
   )
 }

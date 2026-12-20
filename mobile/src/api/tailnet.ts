@@ -79,6 +79,14 @@ export class TailnetTransport implements Transport {
     return (body?.result ?? null) as Result<C>
   }
 
+  async artifactPreview(artifactId: string): Promise<{ uri: string } | null> {
+    const body = (await this.request('/leitstand/remote/artifact-token', { method: 'POST', body: JSON.stringify({ artifactId }) }, CALL_TIMEOUT_MS)) as {
+      result?: { path?: string }
+    } | null
+    const path = body?.result?.path
+    return path ? { uri: `${this.baseUrl}${path}` } : null
+  }
+
   async poll(after: number, wait: number, opts?: PollOptions): Promise<EventsResponse> {
     const w = Math.max(0, Math.min(25, Math.round(wait)))
     const boot = opts?.boot ? `&boot=${encodeURIComponent(opts.boot)}` : ''

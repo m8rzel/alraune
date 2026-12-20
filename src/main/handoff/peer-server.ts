@@ -20,7 +20,7 @@ import { checkFreeSpace, clearBlobDir, computeMissing, importBundle, planImport,
 import { formatBytes, sha256File } from './files'
 import { CHUNK_SIZE, HANDOFF_PROTOCOL, type BundleData, type ImportPlan, type ManifestEntry, type PeerIdentity, type PeerVerifier, type TargetRoots } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
-import type { RemoteBridge } from './remote'
+import { ARTIFACT_PREVIEW_PREFIX, type RemoteBridge } from './remote'
 
 export interface PeerServerOptions {
   /** Eigene Tailscale-IPv4 (Tests: 127.0.0.1). */
@@ -268,10 +268,18 @@ export async function startPeerServer(opts: PeerServerOptions): Promise<PeerServ
   const server: Server = createServer((req, res) => {
     void (async () => {
       try {
+        // Artefakt-Vorschau der iPhone-App: die WebView setzt keinen Header, dafür gilt ein kurzlebiges Token (remote.ts)
+        const preview = req.method === 'GET' && !!opts.remote && (req.url ?? '').startsWith(ARTIFACT_PREVIEW_PREFIX)
         // Browser-Anfragen (CSRF aus einer Webseite im Tailnet) abweisen
-        if (req.headers.origin || req.headers['x-leitstand'] !== '1') throw new HttpError(403, 'Nicht erlaubt')
+        if (!preview && (req.headers.origin || req.headers['x-leitstand'] !== '1')) throw new HttpError(403, 'Nicht erlaubt')
         const who = await opts.verifier(req.socket.remoteAddress ?? '')
         if (!who) throw new HttpError(403, 'Gegenstelle gehört nicht zu deinem Tailscale-Konto')
+        if (preview && opts.remote) {
+          const r = await opts.remote.artifact(new URL(req.url ?? '/', 'http://peer').pathname, who)
+          res.writeHead(r.status, { ...r.headers, 'content-length': Buffer.byteLength(r.body) })
+          res.end(r.body)
+          return
+        }
         await route(req, res, who)
       } catch (err) {
         const e = err instanceof HttpError ? err : new HttpError(500, (err as Error).message)

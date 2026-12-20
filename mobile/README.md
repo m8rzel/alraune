@@ -85,10 +85,10 @@ Die App ruft ausschließlich die eingetragenen Macs auf. Entfernt man die Ausnah
 Tailnet-Fehlermeldung. Später kommt hier der Ende-zu-Ende-verschlüsselte Weg über den Sync-Server hin, damit die App
 auch ohne Tailscale auf dem iPhone funktioniert.
 
-Weitere Punkte, die die Schnittstelle noch nicht liefert und die deshalb als „kommt später“ ausgegraut sind:
-Artefakt-Inhalt (Vorschau), Akku, Aufwecken, Terminal, Thread pausieren/hierher holen, Worktree-Schalter beim Start,
-Mitteilungen, Connectors/Skills/Plugins, Routing, Kontingente. Geteilt und Zeitplan sind aus dem Seitenmenü
-entfernt, bis die Schnittstelle sie liefert.
+Nicht gebaut: Akku, Thread pausieren, Aufwecken und Terminal (über Tailscale bzw. am iPhone nicht sinnvoll). Geteilt
+und Zeitplan sind aus dem Seitenmenü entfernt, bis die Schnittstelle sie liefert. Mitteilungen sind lokal: Sie kommen,
+solange die App läuft und Events abholt; echte Push-Nachrichten bei geschlossener App bräuchten APNs und einen Server.
+Diktat, Kamera und Dateiwahl brauchen einen nativen Build (nicht Expo Go).
 
 Bedienung nach dem Vorbild der Claude-iOS-App: Tab-Leiste unten (Start, Projekte, Geräte, Bibliothek), schwebende
 Kopfknöpfe (links Menü/Zurück, rechts Neu und „…“), Seitenmenü mit den letzten Threads.
@@ -101,11 +101,14 @@ src/
   state/      settings, remote (Macs + Long-Poll), data (Laden/Neuladen), live (Deltas), drawer, aggregate
   theme/      Tokens hell/dunkel aus dem Screen-Design, useTheme()
   components/ ui.tsx (Bausteine), Screen (Header), TabBar, Composer, Drawer, Sheet, Messages, BrandMark,
-              ArtifactThumb
+              ArtifactThumb, FormSheet, SettingsPage (Bausteine der Einstellungs-Seiten), ThreadSheets (Modell, Verschieben)
   app/        (tabs)/ mit _layout, index (Start), projects, devices, library;
               darüber im Stack: project/[id], thread/[id], device/[mac], artifact/[id] (Vollbild-Modal),
-              new-thread (Sheet), settings, add-mac (Sheet)
-  lib/        brand (Zeichen K1, Kopie aus src/shared/brand.ts), format, auth (Face ID), storage, useAction
+              new-thread (Sheet), settings mit settings/ (connectors, skills, plugins, routing, usage, permissions,
+              notifications), add-mac (Sheet)
+  lib/        brand (Zeichen K1, Kopie aus src/shared/brand.ts), attachments (Kopie aus src/shared/attachments.ts),
+              upload (gestückelt), speech (Diktat), thumbs (Miniaturen-Cache), notifications (lokal), afterSheet,
+              format, auth (Face ID), storage, useAction
 ```
 
 Styling inline aus den Theme-Tokens (kein NativeWind, kein `StyleSheet.create`). Neue Pakete nur mit

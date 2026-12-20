@@ -1,7 +1,7 @@
 // Abgeschottete Artefakt-Vorschau: eigenes Schema leitstand-artifact://<artifactId>/<pfad>.
 // Liefert nur Dateien aus <dataDir>/artifacts/<projektordner des Artefakts>, mit strenger CSP und ohne Zugriff auf die App.
 import { protocol } from 'electron'
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path'
 import { getCtx, getRepo } from './context'
@@ -90,18 +90,41 @@ export function pendingAssetPlaceholder(url: string, file: string): string | nul
   return expectedAsset(getRepo(), a.id, path) ? assetPlaceholder(path) : null
 }
 
+/** Artefakt (aktuelle oder ältere Version) für resolveArtifactFile. */
+function lookupArtifact(id: string, version?: number): { path: string; draft?: boolean } | null {
+  const a = getRepo().getArtifact(id)
+  if (a && (version === undefined || version === a.version)) return { path: a.path, draft: a.kind === 'html' && !designDirOf(a.kind, a.path) }
+  if (!a) return null
+  const v = getRepo().db.prepare('SELECT kind, path FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(id, version) as
+    | { kind: string; path: string }
+    | undefined
+  // auch ältere Stände eines Entwurfs (vor dem Umwandeln) zeigt die Bearbeitungsfläche als Board
+  return v ? { path: v.path, draft: v.kind === 'html' && !designDirOf('html', v.path) } : null
+}
+
+/**
+ * Datei eines Artefakts für die Vorschau in der iPhone-App (remote.ts): dieselbe Auflösung und CSP wie das eigene
+ * Schema, ohne Editor-, Abspiel- und Druck-Zusätze. rel: Pfad im Artefakt, leer = Hauptdatei; @v<n>/… für ältere Stände.
+ */
+export async function readArtifactForRemote(artifactId: string, rel: string): Promise<{ body: Buffer; contentType: string; csp: string } | null> {
+  if (!/^[\w-]{1,80}$/.test(artifactId)) return null
+  const url = `${ARTIFACT_SCHEME}://${artifactId}/${rel.split('/').map(encodeURIComponent).join('/')}`
+  const root = join(getCtx().dataDir, 'artifacts')
+  const file = resolveArtifactFile(url, root, lookupArtifact)
+  if (!file) return null
+  // Fürs iPhone strenger als das eigene Schema: nur Dateien, die echt (nach Symlinks) im Artefakt-Datenordner liegen,
+  // nie ein absoluter Artefakt-Pfad in ein Repo
+  const real = await realpath(file).catch(() => null)
+  const realRoot = await realpath(root).catch(() => null)
+  if (!real || !realRoot || !real.startsWith(realRoot + sep)) return null
+  const body = await readFile(real).catch(() => null)
+  if (!body) return null
+  return { body, contentType: mimeFor(file), csp: cspFor(file) }
+}
+
 export function handleArtifactProtocol(): void {
   protocol.handle(ARTIFACT_SCHEME, async (req) => {
-    const file = resolveArtifactFile(req.url, join(getCtx().dataDir, 'artifacts'), (id, version) => {
-      const a = getRepo().getArtifact(id)
-      if (a && (version === undefined || version === a.version)) return { path: a.path, draft: a.kind === 'html' && !designDirOf(a.kind, a.path) }
-      if (!a) return null
-      const v = getRepo().db.prepare('SELECT kind, path FROM hub_artifact_versions WHERE artifact_id = ? AND version = ?').get(id, version) as
-        | { kind: string; path: string }
-        | undefined
-      // auch ältere Stände eines Entwurfs (vor dem Umwandeln) zeigt die Bearbeitungsfläche als Board
-      return v ? { path: v.path, draft: v.kind === 'html' && !designDirOf('html', v.path) } : null
-    })
+    const file = resolveArtifactFile(req.url, join(getCtx().dataDir, 'artifacts'), lookupArtifact)
     if (!file) return new Response('Nicht gefunden', { status: 404 })
     let body: Buffer | string | null = await readFile(file).catch(() => null)
     if (!body) {

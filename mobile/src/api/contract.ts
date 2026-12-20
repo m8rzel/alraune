@@ -16,6 +16,10 @@
 
 export const DEFAULT_PEER_PORT = 47821
 
+/** Kennung des eingebauten Projekts für Chats ohne Projekt (wie INBOX_PROJECT_ID im Desktop). */
+export const INBOX_PROJECT_ID = 'prj_inbox'
+export const INBOX_NAME = 'Ohne Projekt'
+
 export type HarnessId = 'claude-code' | 'codex' | 'gemini' | 'opencode' | 'grok'
 
 export type ThreadStatus = 'queued' | 'running' | 'needs_you' | 'review' | 'reminder' | 'done' | 'failed' | 'stopped'
@@ -175,10 +179,117 @@ export interface RemoteStatus {
   activeThreads: Thread[]
 }
 
+export interface ThreadMoveTarget {
+  projectId: string
+  name: string
+  color: string
+  /** Grund, warum der Umzug nicht geht; null = geht. */
+  blocked: string | null
+  mode: string | null
+  note: string | null
+}
+export interface ThreadMoveResult {
+  thread: Thread
+  mode: string
+  notes: string[]
+}
+export interface ArtifactVersion {
+  id: string
+  artifactId: string
+  version: number
+  note: string | null
+  summary: string | null
+  author: string | null
+  createdAt: string
+}
+export interface ArtifactComment {
+  id: string
+  artifactId: string
+  version: number
+  body: string
+  deliveredTo: 'thread' | 'chat' | null
+  threadId: string | null
+  error: string | null
+  createdAt: string
+  resolvedAt: string | null
+  resolution: string | null
+  parentId: string | null
+  author: 'user' | 'harness'
+  draft: boolean
+}
+/** Vom Mac beschnitten: ohne Befehle, URLs und Umgebungsvariablen. */
+export interface ConnectorSummary {
+  id: string
+  name: string
+  enabled: boolean
+  status: 'unknown' | 'ok' | 'error'
+  statusDetail: string | null
+  toolCount: number
+}
+export interface SkillView {
+  name: string
+  description: string
+  source: string
+  enabled: boolean
+  missing: boolean
+}
+export interface PluginView {
+  id: string
+  name: string
+  marketplace: string
+  version: string | null
+  description: string
+  enabled: boolean
+  missing: boolean
+  warning?: string
+}
+export interface RoutingRule {
+  id: string
+  projectId: string | null
+  taskKind: string
+  harness: HarnessId
+  model: string | null
+  effort: string | null
+  enabled: boolean
+  appliedCount: number
+  label: string | null
+}
+export interface HarnessQuota {
+  harness: HarnessId
+  status: 'ok' | 'limited' | 'unknown'
+  limitedUntil: string | null
+  windows: { label: string; usedPercent: number | null; resetsAt: string | null }[]
+  plan: string | null
+  week: { runs: number; costUsd: number | null; inputTokens: number | null; outputTokens: number | null }
+}
+export type PermissionLevel = 'free' | 'workspace' | 'ask'
+export type SensitiveId = 'outsideWrite' | 'sudo' | 'publish' | 'credentials' | 'system' | 'remote'
+/** Vom Mac beschnitten: ohne freigegebene Ordner und Werkzeuglisten. */
+export interface PermissionsSummary {
+  level: PermissionLevel
+  sensitive: Record<SensitiveId, boolean>
+  updatedAt: string | null
+}
+export interface AttachmentImport {
+  source: string
+  /** Pfad der Kopie am Mac, wenn es geklappt hat. */
+  path?: string
+  name: string
+  size?: number
+  error?: string
+}
+
+/** Wie src/shared/attachments.ts im Desktop: Anhänge reisen als Pfadliste am Ende der Nachricht. */
+export const ATTACHMENTS_HEADER = 'Anhänge (lokale Pfade):'
+/** Rohgröße eines Upload-Stücks (128 KiB); als Base64 mit JSON-Hülle bleibt es unter der Rumpf-Grenze des Macs. */
+export const ATTACHMENT_CHUNK_BYTES = 128 * 1024
+
 /** Alle Kanäle, die die App aufrufen darf, mit Argumenten und Ergebnis. Alles andere lehnt der Mac ab. */
 export interface RemoteApi {
   'remote.status': () => RemoteStatus
   'projects.list': () => Project[]
+  /** Eingebautes Projekt „Ohne Projekt“ für Chats ohne Projekt (legt es beim ersten Aufruf an). */
+  'inbox.ensure': () => Project
   'chat.list': (projectId: string) => Message[]
   'chat.send': (projectId: string, text: string) => void
   'chat.stop': (projectId: string) => void
@@ -195,6 +306,33 @@ export interface RemoteApi {
   'devices.list': () => Device[]
   'devices.refresh': () => Device[]
   'handoff.start': (projectId: string, deviceId: string) => void
+  /** Modell und Aufwand eines Threads ändern (gilt ab der nächsten Nachricht). */
+  'threads.setModel': (threadId: string, model: string | null, effort: string | null) => Thread
+  /** Projekte, in die ein Thread umziehen kann (blocked: Grund, warum nicht). */
+  'threads.moveTargets': (threadId: string) => ThreadMoveTarget[]
+  'threads.move': (threadId: string, targetProjectId: string) => ThreadMoveResult
+  'hub.artifacts.versions': (artifactId: string) => ArtifactVersion[]
+  'hub.artifacts.comments': (artifactId: string) => ArtifactComment[]
+  /** Kommentar ohne Pin; geht sofort an den Thread des Artefakts bzw. den Koordinator („Ändern lassen“). */
+  'hub.artifacts.comment': (artifactId: string, body: string) => ArtifactComment
+  /** Miniatur als data-URL; null = keine. */
+  'hub.artifacts.thumbnail': (artifactId: string, version?: number) => string | null
+  'hub.connectors.list': () => ConnectorSummary[]
+  'hub.connectors.setEnabled': (id: string, enabled: boolean) => ConnectorSummary
+  'hub.skills.list': () => SkillView[]
+  'hub.skills.setEnabled': (name: string, enabled: boolean) => SkillView
+  'hub.plugins.list': () => PluginView[]
+  'hub.plugins.setEnabled': (id: string, enabled: boolean) => PluginView
+  'routing.rules': (projectId?: string | null) => RoutingRule[]
+  'quota.list': () => HarnessQuota[]
+  /** Nur lesen: Berechtigungen ändert man am Mac. */
+  'permissions.global.get': () => PermissionsSummary
+  /** Anhang hochladen: Start (Dateiname), Stücke als Base64 (roh höchstens ATTACHMENT_CHUNK_BYTES), Abschluss liefert den Pfad am Mac. */
+  'attachments.dataStart': (name: string, projectId?: string | null) => { id: string } | { error: string }
+  'attachments.dataAppend': (id: string, chunkBase64: string) => boolean
+  'attachments.dataFinish': (id: string) => AttachmentImport
+  /** Abgebrochenen Upload am Mac sofort freigeben. */
+  'attachments.dataAbort': (id: string) => void
 }
 export type RemoteChannel = keyof RemoteApi
 

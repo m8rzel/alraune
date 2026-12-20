@@ -4,9 +4,9 @@ import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronDown, Laptop, Monitor, Smartphone, X } from 'lucide-react-native'
-import type { HarnessId, HarnessInfo, Project, RemoteStatus } from '@/api/contract'
+import { INBOX_NAME, INBOX_PROJECT_ID, type HarnessId, type HarnessInfo, type Project, type RemoteStatus } from '@/api/contract'
 import { BottomSheet, SheetList } from '@/components/Sheet'
-import { Button, Chip, IconButton, Label, Notice, OptionCard, Toggle, Txt } from '@/components/ui'
+import { Button, Chip, IconButton, Label, Notice, OptionCard, Txt } from '@/components/ui'
 import { EFFORT_LABELS, HARNESS_EFFORTS, HARNESS_ORDER, effortLabel, harnessMeta } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { useMacData, useMacsData } from '@/state/data'
@@ -33,8 +33,9 @@ export default function NewThread() {
   const projects = useMacData<Project[]>(macId, 'projects', (t) => t.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
   const harnesses = useMacData<HarnessInfo[]>(macId, 'harness', (t) => t.call('harness.list'), (e) => e.type === 'harness.updated')
 
-  const freeProjects = (projects.data ?? []).filter((p) => !p.archived && !p.lockedByDevice)
-  const project = freeProjects.find((p) => p.id === projectId) ?? freeProjects[0]
+  const freeProjects = (projects.data ?? []).filter((p) => !p.archived && !p.lockedByDevice && p.id !== INBOX_PROJECT_ID)
+  // Ohne gewähltes Projekt wird es ein Chat ohne Projekt, wie am Desktop
+  const project = projectId ? freeProjects.find((p) => p.id === projectId) : undefined
   const usable = (harnesses.data ?? []).filter((h) => h.installed && h.status === 'connected')
   const h: HarnessInfo | undefined = usable.find((x) => x.id === harness) ?? usable[0]
   const efforts = h ? HARNESS_EFFORTS[h.id] : []
@@ -42,7 +43,7 @@ export default function NewThread() {
 
   const start = async () => {
     const text = prompt.trim()
-    if (!text || !project || !conn || !h) return
+    if (!text || !conn || !h) return
     const firstLine = text.split('\n')[0]
     const title = firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine
     setBusy(true)
@@ -50,8 +51,9 @@ export default function NewThread() {
     const ok = await act(
       async () => {
         // Nur Harness aus der Liste des Macs und schlichte Modell-/Aufwandsnamen senden
+        const projectIdToUse = project?.id ?? (await conn.transport.call('inbox.ensure')).id
         const th = await conn.transport.call('threads.start', {
-          projectId: project.id,
+          projectId: projectIdToUse,
           title,
           prompt: text,
           harness: h.id,
@@ -68,7 +70,8 @@ export default function NewThread() {
     else router.back()
   }
 
-  const canStart = !!prompt.trim() && !!project && !!h && conn?.state !== 'offline'
+  // Ein mitgegebenes Projekt muss geladen und frei sein – sonst nie still in „Ohne Projekt“ starten
+  const canStart = !!prompt.trim() && !!h && conn?.state !== 'offline' && (!projectId || !!project)
 
   return (
     <View style={{ flex: 1, backgroundColor: c.pop }}>
@@ -136,14 +139,21 @@ export default function NewThread() {
         <View style={{ gap: 8 }}>
           <Label>Projekt</Label>
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+            <Chip variant={!projectId ? 'on' : 'default'} onPress={() => setProjectId(undefined)}>
+              {INBOX_NAME}
+            </Chip>
             {freeProjects.map((p) => (
               <Chip key={p.id} variant={p.id === project?.id ? 'on' : 'default'} onPress={() => setProjectId(p.id)}>
                 {p.name}
               </Chip>
             ))}
-            {!freeProjects.length ? (
+            {projects.loading || projects.error ? (
               <Txt size={13} color={c.muted}>
-                {projects.loading ? 'Lade …' : (projects.error ?? 'Auf diesem Mac ist kein Projekt frei.')}
+                {projects.loading ? 'Lade …' : projects.error}
+              </Txt>
+            ) : projectId && !project ? (
+              <Txt size={13} color={c.muted}>
+                Das Projekt ist gesperrt, archiviert oder auf diesem Mac nicht da – wähle ein anderes Ziel.
               </Txt>
             ) : null}
           </View>
@@ -192,16 +202,6 @@ export default function NewThread() {
           ) : harnesses.error ? (
             <Notice tone="error" text={harnesses.error} />
           ) : null}
-        </View>
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, opacity: 0.5 }} accessibilityLabel="Eigener Branch (Worktree), kommt später">
-          <View style={{ flex: 1 }}>
-            <Txt size={14}>Eigener Branch (Worktree)</Txt>
-            <Txt size={12} color={c.muted}>
-              kommt später – entscheidet der Mac
-            </Txt>
-          </View>
-          <Toggle value={false} onChange={() => {}} label="Eigener Branch" disabled />
         </View>
       </ScrollView>
       <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: insets.bottom + 12 }}>

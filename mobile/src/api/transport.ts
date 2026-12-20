@@ -18,6 +18,11 @@ export interface Transport {
   /** Long-Poll: Events nach `after`, wartet höchstens `wait` Sekunden (≤ 25). */
   poll(after: number, wait: number, opts?: PollOptions): Promise<EventsResponse>
   hello(): Promise<Hello>
+  /**
+   * Adresse für die Vorschau eines Artefakts in einer WebView (http-URL mit kurzlebigem Token) oder fertiges HTML
+   * (Demo). null = keine Vorschau möglich.
+   */
+  artifactPreview(artifactId: string): Promise<{ uri: string } | { html: string } | null>
 }
 
 /** Weg zum Mac nicht erreichbar (Netz, Zeitüberschreitung, kein Alraune) – hier darf auf einen anderen Weg gewechselt werden. */

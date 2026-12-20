@@ -3,10 +3,10 @@
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
-import { THREAD_STATUS_LABELS, type Decision, type Project, type RemoteStatus, type Thread } from '@/api/contract'
+import { INBOX_NAME, THREAD_STATUS_LABELS, type Decision, type Project, type RemoteStatus, type Thread } from '@/api/contract'
 import { Composer } from '@/components/Composer'
 import { Header, Screen } from '@/components/Screen'
-import { BottomSheet, SheetList } from '@/components/Sheet'
+import { SheetList } from '@/components/Sheet'
 import { Display, Dot, Label, Txt } from '@/components/ui'
 import { greeting, needsYou, relTime, statusDot, type DotKind } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
@@ -29,7 +29,6 @@ export default function Home() {
   const { conns, demo } = useRemote()
   const { settings } = useSettings()
   const act = useAction()
-  const [picker, setPicker] = useState(false)
   const [chosen, setChosen] = useState<string | null>(null)
 
   const projects = useMacsData<Project[]>('home-projects', (t) => t.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
@@ -84,15 +83,46 @@ export default function Home() {
   )
   const offline = conns.filter((x) => x.state === 'offline')
 
-  const target: ProjectRef | undefined = refs.find((p) => `${p.macId}:${p.project.id}` === chosen) ?? refs.find((p) => !p.project.lockedByDevice)
+  // Ohne Wahl geht die Nachricht als neuer Chat ohne Projekt an den ersten erreichbaren Mac, wie am Desktop
+  const onlineMacs = conns.filter((x) => x.state !== 'offline')
+  const inboxKey = (macId: string) => `${macId}:inbox`
+  const project: ProjectRef | undefined = refs.find((p) => `${p.macId}:${p.project.id}` === chosen)
+  const inboxMac = project ? undefined : (onlineMacs.find((x) => inboxKey(x.mac.id) === chosen) ?? onlineMacs[0])
   const send = async (text: string) => {
-    if (!target) return false
-    const tr = conns.find((x) => x.mac.id === target.macId)?.transport
-    if (!tr) return false
-    const ok = await act(() => tr.call('chat.send', target.project.id, text))
-    if (ok) router.push({ pathname: '/project/[id]', params: { id: target.project.id, mac: target.macId } })
+    if (project) {
+      const tr = conns.find((x) => x.mac.id === project.macId)?.transport
+      if (!tr) return false
+      const ok = await act(() => tr.call('chat.send', project.project.id, text))
+      if (ok) router.push({ pathname: '/project/[id]', params: { id: project.project.id, mac: project.macId } })
+      return ok
+    }
+    if (!inboxMac) return false
+    const tr = inboxMac.transport
+    const started: { id: string | null } = { id: null }
+    const ok = await act(async () => {
+      const inbox = await tr.call('inbox.ensure')
+      const th = await tr.call('threads.start', { projectId: inbox.id, title: chatTitle(text), prompt: text })
+      started.id = th.id
+    })
+    if (ok && started.id) router.push({ pathname: '/thread/[id]', params: { id: started.id, mac: inboxMac.mac.id } })
     return ok
   }
+  // Anhänge gehen an den Mac des Ziels; ohne Projekt mit projectId null
+  const projectConn = project ? conns.find((x) => x.mac.id === project.macId) : undefined
+  const attachTarget = project
+    ? projectConn && !project.project.lockedByDevice
+      ? { key: `${project.macId}:${project.project.id}`, transport: projectConn.transport, projectId: project.project.id }
+      : null
+    : inboxMac
+      ? { key: `${inboxMac.mac.id}:inbox`, transport: inboxMac.transport, projectId: null }
+      : null
+  const context = project
+    ? [project.project.name, project.deviceName].join(' · ')
+    : inboxMac
+      ? [INBOX_NAME, inboxMac.mac.name].join(' · ')
+      : projects.loading
+        ? null
+        : 'Kein Mac erreichbar'
 
   return (
     <Screen header={<Header nav="menu" />} gap={0}>
@@ -105,8 +135,33 @@ export default function Home() {
         minLines={2}
         placeholder="Was soll Alraune erledigen?"
         onSend={send}
-        onPlus={() => setPicker(true)}
-        context={target ? [target.project.name, target.deviceName].join(' · ') : projects.loading ? null : 'Kein Projekt frei'}
+        context={context}
+        attach={attachTarget}
+        plusTitle="Wohin geht die Nachricht?"
+        plusExtra={(close) => (
+          <>
+            <Label style={{ paddingHorizontal: 12, paddingTop: 10, paddingBottom: 2 }}>Ziel</Label>
+            <SheetList
+              items={[
+                ...onlineMacs.map((x) => ({ id: inboxKey(x.mac.id), label: INBOX_NAME, subtitle: `Neuer Chat · ${x.mac.name}` })),
+                ...refs.map((p) => ({
+                  id: `${p.macId}:${p.project.id}`,
+                  label: p.project.name,
+                  subtitle: p.project.lockedByDevice ? undefined : p.deviceName,
+                  disabledHint: p.project.lockedByDevice ? `läuft auf ${p.project.lockedByDevice}` : undefined,
+                })),
+              ]}
+              selected={project ? `${project.macId}:${project.project.id}` : inboxMac ? inboxKey(inboxMac.mac.id) : null}
+              onSelect={(id) => {
+                setChosen(id)
+                close()
+              }}
+            />
+            <Txt size={12.5} color={c.muted} style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 }}>
+              Ohne Projekt startet ein neuer Chat, das Modell wählt der Mac. Anhänge gehen an den gewählten Mac. Mit Modellwahl oben auf „Neu“ tippen.
+            </Txt>
+          </>
+        )}
       />
 
       {demo ? (
@@ -133,26 +188,14 @@ export default function Home() {
         </Txt>
       ) : null}
 
-      <BottomSheet visible={picker} onClose={() => setPicker(false)} title="Wohin geht die Nachricht?">
-        <SheetList
-          items={refs.map((p) => ({
-            id: `${p.macId}:${p.project.id}`,
-            label: p.project.name,
-            subtitle: p.project.lockedByDevice ? undefined : p.deviceName,
-            disabledHint: p.project.lockedByDevice ? `läuft auf ${p.project.lockedByDevice}` : undefined,
-          }))}
-          selected={target ? `${target.macId}:${target.project.id}` : null}
-          onSelect={(id) => {
-            setChosen(id)
-            setPicker(false)
-          }}
-        />
-        <Txt size={12.5} color={c.muted} style={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4 }}>
-          Das Modell wählt der Koordinator auf dem Mac. Für einen eigenen Thread mit Modellwahl oben auf „Neu“ tippen.
-        </Txt>
-      </BottomSheet>
     </Screen>
   )
+}
+
+/** Titel für einen neuen Chat: erste Zeile, gekürzt. */
+function chatTitle(text: string): string {
+  const line = text.trim().split('\n')[0] ?? ''
+  return line.length > 60 ? `${line.slice(0, 57).trimEnd()} …` : line
 }
 
 /** Schlichte Liste ohne Kartenflächen: Punkt, Titel, darunter klein Projekt · Mac. */

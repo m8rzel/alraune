@@ -1,5 +1,5 @@
 // Projekt + Koordinator (Project.dc.html, Kopf im Claude-Stil): Chat mit Entscheidungskarten, Threads, Dateien;
-// Eingabe an den Koordinator. Menü über „…“ bzw. „+“.
+// Eingabe an den Koordinator. Menü über „…“; „+“ hängt Fotos und Dateien an.
 import { useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -11,6 +11,7 @@ import { MessageList } from '@/components/Messages'
 import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetList } from '@/components/Sheet'
 import { Bar, Button, Dot, Empty, Group, HarnessBadge, Loading, Notice, Row, Segmented, Txt } from '@/components/ui'
+import { afterSheet } from '@/lib/afterSheet'
 import { harnessMeta, plural, relTime, statusDot } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { macIdByName } from '@/state/aggregate'
@@ -86,7 +87,16 @@ export default function ProjectScreen() {
           <Composer
             placeholder="Dem Koordinator schreiben …"
             context={[p?.name, deviceName].filter(Boolean).join(' · ') || null}
-            onPlus={() => setMenu(true)}
+            attach={t ? { key: `${mac}:${id}`, transport: t, projectId: id } : null}
+            plusTitle={p?.name}
+            plusActions={[
+              { id: 'new', label: 'Neuer Thread in diesem Projekt', disabledHint: locked ? `läuft auf ${locked}` : undefined },
+              { id: 'handoff', label: 'Auf anderes Gerät übertragen', subtitle: 'Arbeitsstand und Worktrees mitnehmen', disabledHint: locked ? `läuft auf ${locked}` : undefined },
+            ]}
+            onPlusAction={(k) => {
+              if (k === 'new') router.push({ pathname: '/new-thread', params: { mac, project: id } })
+              if (k === 'handoff') afterSheet(() => setHandoffSheet(true))
+            }}
             onSend={send}
             busy={busy}
             onStop={stop}
@@ -168,6 +178,9 @@ export default function ProjectScreen() {
               title={a.title}
               kind={a.kind}
               meta={`Version ${a.version} · ${relTime(a.createdAt)}`}
+              macId={mac}
+              artifactId={a.id}
+              version={a.version}
               onPress={() => router.push({ pathname: '/artifact/[id]', params: { id: a.id, mac, project: id } })}
             />
           ))
@@ -186,7 +199,7 @@ export default function ProjectScreen() {
           onSelect={(k) => {
             setMenu(false)
             if (k === 'new') router.push({ pathname: '/new-thread', params: { mac, project: id } })
-            if (k === 'handoff') setHandoffSheet(true)
+            if (k === 'handoff') afterSheet(() => setHandoffSheet(true))
             if (k === 'stop') stop()
           }}
         />

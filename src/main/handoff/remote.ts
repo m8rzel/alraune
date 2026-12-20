@@ -5,6 +5,7 @@
 // Vertrag für die App: mobile/src/api/contract.ts – Änderungen dort mitziehen.
 import { randomUUID } from 'node:crypto'
 import type { ApiChannel } from '@shared/ipc'
+import { pluginRunsCommands, type PluginView } from '@shared/api/hub'
 import { HARNESS_IDS, type Thread, type UiEvent } from '@shared/types'
 import type { PeerIdentity } from './types'
 
@@ -12,6 +13,7 @@ import type { PeerIdentity } from './types'
 export const REMOTE_CHANNELS = [
   'remote.status',
   'projects.list',
+  'inbox.ensure',
   'chat.list',
   'chat.send',
   'chat.stop',
@@ -27,11 +29,46 @@ export const REMOTE_CHANNELS = [
   'artifacts.list',
   'devices.list',
   'devices.refresh',
-  'handoff.start'
+  'handoff.start',
+  'threads.setModel',
+  'threads.moveTargets',
+  'threads.move',
+  'hub.artifacts.versions',
+  'hub.artifacts.comments',
+  'hub.artifacts.comment',
+  'hub.artifacts.thumbnail',
+  'hub.connectors.list',
+  'hub.connectors.setEnabled',
+  'hub.skills.list',
+  'hub.skills.setEnabled',
+  'hub.plugins.list',
+  'hub.plugins.setEnabled',
+  'routing.rules',
+  'quota.list',
+  'permissions.global.get',
+  'attachments.dataStart',
+  'attachments.dataAppend',
+  'attachments.dataFinish',
+  'attachments.dataAbort'
 ] as const satisfies readonly (ApiChannel | 'remote.status')[]
 
 /** Relevante Änderungen (nicht „gelesen“ oder Geräteliste auffrischen): landen im Ereignisprotokoll des Macs (remote.call). */
-const WRITE_CHANNELS = new Set<RemoteChannel>(['chat.send', 'chat.stop', 'threads.start', 'threads.send', 'threads.stop', 'decisions.answer', 'handoff.start'])
+const WRITE_CHANNELS = new Set<RemoteChannel>([
+  'chat.send',
+  'chat.stop',
+  'threads.start',
+  'threads.send',
+  'threads.stop',
+  'decisions.answer',
+  'handoff.start',
+  'threads.setModel',
+  'threads.move',
+  'hub.artifacts.comment',
+  'hub.connectors.setEnabled',
+  'hub.skills.setEnabled',
+  'hub.plugins.setEnabled',
+  'attachments.dataFinish'
+])
 export type RemoteChannel = (typeof REMOTE_CHANNELS)[number]
 
 /** UiEvents, die an die App gehen (Fenster-, Menü- und Sync-Interna nicht). */
@@ -81,6 +118,23 @@ export interface RemoteDeps {
   audit?: (channel: string, who: PeerIdentity) => void
   /** Größe des Ringpuffers; Standard 1000. */
   bufferSize?: number
+  /**
+   * Datei eines Artefakts lesen (rel: Pfad innerhalb des Artefakts, leer = Hauptdatei). null = gibt es nicht oder
+   * bricht aus dem Artefakt-Ordner aus. Ohne: keine Vorschau.
+   */
+  artifactFile?: (artifactId: string, rel: string) => Promise<ArtifactFile | null>
+}
+
+export interface ArtifactFile {
+  body: Buffer
+  contentType: string
+  csp: string
+}
+
+export interface RemoteRawResult {
+  status: number
+  headers: Record<string, string>
+  body: Buffer | string
 }
 
 export interface RemoteResult {
@@ -91,6 +145,11 @@ export interface RemoteResult {
 export interface RemoteBridge {
   /** Eine Anfrage unter /leitstand/remote/… beantworten. readJson liest den Rumpf erst, wenn er gebraucht wird. */
   handle(method: string, path: string, query: URLSearchParams, readJson: () => Promise<unknown>, who: PeerIdentity): Promise<RemoteResult>
+  /**
+   * Artefakt-Vorschau für die WebView der App: GET /leitstand/artifact/<token>/<pfad>. Die WebView kann keinen
+   * x-leitstand-Header setzen; stattdessen gilt ein kurzlebiges Token, das die App vorher mit Header geholt hat.
+   */
+  artifact(path: string, who: PeerIdentity): Promise<RemoteRawResult>
   close(): void
 }
 
@@ -104,6 +163,15 @@ class RemoteError extends Error {
 }
 
 const MAX_WAIT_MS = 25_000
+/** Gültigkeit eines Vorschau-Tokens; die App holt für jedes Öffnen ein neues. */
+const ARTIFACT_TOKEN_MS = 10 * 60_000
+export const ARTIFACT_PREVIEW_PREFIX = '/leitstand/artifact/'
+const MAX_TOKENS = 100
+/**
+ * Alle Artefakte teilen sich in der App einen Ursprung mit /leitstand/remote/*: zusätzlich zur CSP des Artefakts
+ * keine Formulare, kein Einrahmen, kein base-Umbiegen, kein Referrer.
+ */
+const PREVIEW_CSP_EXTRA = "; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
 const MAX_TEXT = 200_000
 
 const str = (v: unknown, name: string, max = 200): string => {
@@ -123,16 +191,92 @@ const option = (v: unknown, name: string): string | undefined => {
   return v
 }
 const HARNESSES = new Set<string>(HARNESS_IDS)
+const bool = (v: unknown): boolean => {
+  if (typeof v !== 'boolean') throw new RemoteError(400, 'Schalter muss an oder aus sein')
+  return v
+}
+/** Rohgröße eines Anhang-Stücks; als Base64 samt JSON-Hülle bleibt es sicher unter der Rumpf-Grenze von 256 KiB. */
+export const ATTACHMENT_CHUNK_BYTES = 128 * 1024
+const MAX_CHUNK_B64 = Math.ceil(ATTACHMENT_CHUNK_BYTES / 3) * 4
+
+/**
+ * Ergebnisse, die mehr enthalten, als das iPhone braucht (Befehle, Umgebungsvariablen, URLs der Connectors, Liste
+ * freigegebener Ordner), vor dem Versand beschneiden.
+ */
+export function trimResult(channel: RemoteChannel, result: unknown): unknown {
+  if (channel === 'hub.connectors.list' && Array.isArray(result))
+    return result.map((c: Record<string, unknown>) => ({
+      id: c.id,
+      name: c.name,
+      enabled: c.enabled,
+      status: c.status,
+      // Fehlertexte der Prüfung können URLs samt Schlüssel oder Befehlszeilen enthalten
+      statusDetail: typeof c.statusDetail === 'string' ? c.statusDetail.replace(/\b[a-z][\w+.-]*:\/\/\S+/gi, '<URL>').replace(/\s+/g, ' ').slice(0, 120) : null,
+      toolCount: Array.isArray(c.tools) ? c.tools.length : 0
+    }))
+  if (channel === 'hub.connectors.setEnabled' && result && typeof result === 'object') return (trimResult('hub.connectors.list', [result]) as unknown[])[0]
+  if (channel === 'permissions.global.get' && result && typeof result === 'object') {
+    const p = result as Record<string, unknown>
+    return { level: p.level, sensitive: p.sensitive, updatedAt: p.updatedAt ?? null }
+  }
+  return result
+}
 
 /** Argumente je Kanal prüfen und auf das beschneiden, was die App setzen darf. */
 export function sanitizeArgs(channel: RemoteChannel, args: unknown[]): unknown[] {
   switch (channel) {
     case 'remote.status':
     case 'projects.list':
+    case 'inbox.ensure':
     case 'harness.list':
     case 'devices.list':
     case 'devices.refresh':
+    case 'hub.connectors.list':
+    case 'hub.skills.list':
+    case 'hub.plugins.list':
+    case 'quota.list':
+    case 'permissions.global.get':
       return []
+    case 'routing.rules':
+      // Nur globale Regeln oder die eines Projekts
+      return args[0] === undefined || args[0] === null ? [] : [str(args[0], 'projectId')]
+    case 'threads.moveTargets':
+      return [str(args[0], 'threadId')]
+    case 'threads.move':
+      return [str(args[0], 'threadId'), str(args[1], 'projectId')]
+    case 'threads.setModel':
+      // Harness-Wechsel (vierter Parameter) bleibt dem Mac vorbehalten
+      return [str(args[0], 'threadId'), option(args[1], 'model') ?? null, option(args[2], 'effort') ?? null]
+    case 'hub.artifacts.versions':
+    case 'hub.artifacts.comments':
+      return [str(args[0], 'artifactId')]
+    case 'hub.artifacts.thumbnail': {
+      const v = args[1]
+      if (v !== undefined && v !== null && (!Number.isInteger(v) || (v as number) < 1)) throw new RemoteError(400, 'Ungültige Version')
+      return v === undefined || v === null ? [str(args[0], 'artifactId')] : [str(args[0], 'artifactId'), v]
+    }
+    case 'hub.artifacts.comment':
+      // Ohne Pin und ohne Entwurf: der Kommentar geht sofort an den Thread bzw. den Koordinator
+      return [str(args[0], 'artifactId'), text(args[1])]
+    case 'hub.connectors.setEnabled':
+    case 'hub.plugins.setEnabled':
+      return [str(args[0], 'id'), bool(args[1])]
+    case 'hub.skills.setEnabled':
+      return [str(args[0], 'name'), bool(args[1])]
+    case 'attachments.dataStart': {
+      const name = str(args[0], 'name', 200)
+      // keine Pfade, keine versteckten Dateien, keine Steuer-, Richtungs- oder unsichtbaren Zeichen (…exe.pdf-Tarnung)
+      if (/[/\\\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(name) || name.startsWith('.')) throw new RemoteError(400, 'Ungültiger Dateiname')
+      return [name, args[1] === undefined || args[1] === null ? null : str(args[1], 'projectId')]
+    }
+    case 'attachments.dataAppend': {
+      // Binärdaten kommen als Base64 (JSON kennt keine Bytes); höchstens ein Stück je Aufruf
+      if (typeof args[1] !== 'string' || args[1].length > MAX_CHUNK_B64 || args[1].length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(args[1])) throw new RemoteError(400, 'Ungültiges Datenstück')
+      return [str(args[0], 'id'), new Uint8Array(Buffer.from(args[1], 'base64'))]
+    }
+    case 'attachments.dataFinish':
+    case 'attachments.dataAbort':
+      return [str(args[0], 'id')]
     case 'chat.list':
     case 'chat.stop':
     case 'threads.list':
@@ -180,6 +324,12 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   let delivered = 0
   const waiters = new Set<() => void>()
   const allowed = new Set<string>(REMOTE_CHANNELS)
+  /** Vorschau-Tokens: token → Artefakt, Ablauf und Tailscale-Knoten, der es geholt hat. */
+  const tokens = new Map<string, { artifactId: string; expires: number; node: string }>()
+  const pruneTokens = (): void => {
+    const now = Date.now()
+    for (const [k, v] of tokens) if (v.expires <= now) tokens.delete(k)
+  }
 
   const unsubscribe = deps.subscribe((e) => {
     if (!FORWARDED_EVENTS.has(e.type)) return
@@ -227,8 +377,14 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
     if (channel === 'remote.status') return deps.status()
     const fn = deps.handler(channel)
     if (!fn) throw new RemoteError(503, `${channel} ist auf diesem Mac gerade nicht verfügbar`)
+    // Plugins mit Hooks, MCP oder LSP führen Befehle aus: einschalten nur am Mac mit dessen Warnung, ausschalten geht
+    if (channel === 'hub.plugins.setEnabled' && clean[1] === true) {
+      const list = deps.handler('hub.plugins.list')
+      const p = list ? ((await list()) as PluginView[]).find((x) => x.id === clean[0]) : undefined
+      if (!p || pluginRunsCommands(p.components)) throw new RemoteError(403, 'Plugins, die Befehle ausführen (Hooks, MCP, LSP), schaltest du am Mac ein.')
+    }
     if (WRITE_CHANNELS.has(channel as RemoteChannel)) deps.audit?.(channel, who)
-    return await fn(...clean)
+    return trimResult(channel as RemoteChannel, await fn(...clean))
   }
 
   return {
@@ -240,6 +396,19 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
           if (typeof body?.channel !== 'string') throw new RemoteError(400, 'channel fehlt')
           const result = await call(body.channel, body.args ?? [], who)
           return { status: 200, body: { result: result ?? null } }
+        }
+        if (method === 'POST' && path === '/leitstand/remote/artifact-token') {
+          if (!deps.artifactFile) throw new RemoteError(503, 'Die Vorschau ist auf diesem Mac nicht verfügbar')
+          const body = (await readJson()) as { artifactId?: unknown }
+          const artifactId = str(body?.artifactId, 'artifactId')
+          // Ohne Knoten-Kennung ließe sich das Token nicht an ein Gerät binden
+          if (!who.nodeId) throw new RemoteError(403, 'Gerät im Tailnet nicht eindeutig erkannt')
+          pruneTokens()
+          // höchstens MAX_TOKENS gleichzeitig; das älteste fällt zuerst (Map behält die Einfügereihenfolge)
+          while (tokens.size >= MAX_TOKENS) tokens.delete(tokens.keys().next().value as string)
+          const token = randomUUID()
+          tokens.set(token, { artifactId, expires: Date.now() + ARTIFACT_TOKEN_MS, node: who.nodeId })
+          return { status: 200, body: { result: { token, path: `${ARTIFACT_PREVIEW_PREFIX}${token}/` } } }
         }
         if (method === 'GET' && path === '/leitstand/remote/events') {
           const after = Number(query.get('after') ?? 0)
@@ -255,6 +424,38 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
         const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : 400
         console.error(`[remote] ${method} ${path}:`, err)
         return { status, body: { error: err instanceof Error ? err.message : String(err) } }
+      }
+    },
+    async artifact(path, who) {
+      const notFound: RemoteRawResult = { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' }, body: 'Nicht gefunden' }
+      if (deps.enabled && !deps.enabled()) return { ...notFound, body: 'Die Fernsteuerung ist auf diesem Mac ausgeschaltet' }
+      if (!deps.artifactFile || !path.startsWith(ARTIFACT_PREVIEW_PREFIX)) return notFound
+      const rest = path.slice(ARTIFACT_PREVIEW_PREFIX.length)
+      const slash = rest.indexOf('/')
+      const token = slash < 0 ? rest : rest.slice(0, slash)
+      pruneTokens()
+      const t = tokens.get(token)
+      // Token gilt nur für den Knoten, der es geholt hat
+      if (!t || !who.nodeId || t.node !== who.nodeId) return { ...notFound, status: 403, body: 'Vorschau abgelaufen' }
+      let rel: string
+      try {
+        rel = slash < 0 ? '' : decodeURIComponent(rest.slice(slash + 1))
+      } catch {
+        return notFound
+      }
+      const file = await deps.artifactFile(t.artifactId, rel)
+      if (!file) return notFound
+      return {
+        status: 200,
+        headers: {
+          'content-type': file.contentType,
+          'content-security-policy': file.csp + PREVIEW_CSP_EXTRA,
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'no-referrer',
+          'cross-origin-resource-policy': 'same-origin',
+          'cache-control': 'no-store'
+        },
+        body: file.body
       }
     },
     close() {
