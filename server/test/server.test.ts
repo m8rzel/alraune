@@ -101,7 +101,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   it('liefert /v1/info', async () => {
     const r = await req(null, 'GET', '/v1/info')
     expect(r.statusCode).toBe(200)
-    expect(r.json()).toEqual({ name: 'Alraune Sync', protocol: 1, protocolMin: 1, minApp: null, hosted: false, auth: ['email'], features: ['store-admin-entries'] })
+    expect(r.json()).toEqual({ name: 'Alraune Sync', protocol: 1, protocolMin: 1, minApp: null, hosted: false, auth: ['email'], features: ['store-admin-entries', 'room-relay'] })
   })
 
   it('meldet mit E-Mail-Code an; /v1/me ohne und mit Token', async () => {
@@ -401,7 +401,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
       })
     const mine = await open(a.s.token)
     const theirs = await open(outsider.token)
-    expect(mine.messages[0]).toEqual({ type: 'hello', account: a.s.accountId })
+    expect(mine.messages[0]).toEqual({ type: 'hello', account: a.s.accountId, features: ['room-relay'] })
 
     const nextMessage = (c: { ws: WebSocket }) => new Promise<unknown>((resolve) => c.ws.once('message', (d) => resolve(JSON.parse(d.toString()))))
     const pending = nextMessage(mine)
@@ -563,7 +563,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
 
     const port = await listen()
     const ws = await openLive(port, loose.token)
-    expect(ws.messages[0]).toEqual({ type: 'hello', account: old.s.accountId })
+    expect(ws.messages[0]).toEqual({ type: 'hello', account: old.s.accountId, features: ['room-relay'] })
 
     expect((await req(third, 'DELETE', `/v1/devices/${old.deviceId}`)).statusCode).toBe(204)
     expect((await ws.closed).code).toBe(4401)
