@@ -8,6 +8,11 @@ Native macOS-App: ein Koordinator führt deine Projekte, verteilt Arbeit auf Thr
 passenden Harness (Claude Code, Codex, Gemini CLI, OpenCode) aus – jeder Thread im eigenen Git-Worktree, lokal,
 in Docker oder per SSH auf einem anderen Rechner.
 
+> **English:** Alraune is a native macOS app that orchestrates coding agents. A coordinator plans your projects and runs each
+> thread with the right harness (Claude Code, Codex, Gemini CLI, OpenCode, Grok) in its own Git worktree, locally, in Docker or
+> over SSH. The desktop app is Apache-2.0, the self-hostable sync server is AGPL-3.0. Docs are in German for now; issues and
+> pull requests in English are welcome.
+
 ## Voraussetzungen
 
 - macOS auf Apple Silicon, ein aktuelles Node mit npm (entwickelt mit Node 26).
@@ -96,7 +101,7 @@ Ehrlich dazu:
   betriebenen Server und Personen, denen man vertraut. Sicherheitscodes vergleichen, bevor man teilt.
 - Die App ist unsigniert; ob eine heruntergeladene Fassung echt ist, lässt sich nicht über eine Signatur prüfen.
 
-Fund einer Lücke: bitte nicht öffentlich als Issue, sondern direkt an die Betreiber melden.
+Fund einer Lücke: bitte nicht öffentlich als Issue, sondern vertraulich melden, siehe [`SECURITY.md`](SECURITY.md).
 
 ## Bekannte Grenzen
 
@@ -116,3 +121,26 @@ Fund einer Lücke: bitte nicht öffentlich als Issue, sondern direkt an die Betr
 Was echt, nur per Test oder gar nicht geprüft ist: `docs/GEPRUEFT.md`.
 
 Architektur und Regeln: `docs/ARCHITEKTUR.md`. Plan: `docs/plan.txt`. Design-Entwurf: `docs/design/`.
+
+## Selbst betreiben oder Alraune Cloud
+
+Teilen, Abgleich und Organisationen laufen über den Sync-Server unter `server/`. Du kannst ihn kostenlos selbst betreiben
+(Anleitung in `server/README.md`) oder den gehosteten Dienst Alraune Cloud nutzen, der das Projekt finanziert. Beides nutzt
+denselben offenen Code; die Abo-Stufen und Grenzen greifen nur im gehosteten Betrieb.
+
+## Mitmachen
+
+Issues und Pull Requests sind willkommen. Wie es geht, steht in [`CONTRIBUTING.md`](CONTRIBUTING.md): Commits mit
+`git commit -s` abzeichnen, für Änderungen am Server zusätzlich dem [CLA](CLA.md) zustimmen. Es gilt der
+[Verhaltenskodex](CODE_OF_CONDUCT.md).
+
+## Lizenz
+
+| Teil | Lizenz |
+|---|---|
+| Desktop-App, `packages/protocol`, `mobile/`, Doku | [Apache 2.0](LICENSE) |
+| Sync-Server `server/` | [AGPL 3.0](server/LICENSE) |
+
+Hinweise zu mitgelieferter Fremdsoftware: [`NOTICE`](NOTICE) und die erzeugten `THIRD_PARTY_NOTICES.md`
+(`node scripts/third-party-notices.cjs`). Die Lizenzen gelten für den Code, nicht für Name und Zeichen: siehe
+[`TRADEMARKS.md`](TRADEMARKS.md). Alraune ist ein unabhängiges Projekt und gehört zu keinem der angebundenen Anbieter.

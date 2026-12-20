@@ -67,12 +67,12 @@ const msg = (m: Partial<Message> & Pick<Message, 'id' | 'projectId' | 'role' | '
 
 function macMiniWorld(): World {
   const P = 'p-alraune'
-  const S = 'p-spacelane'
+  const S = 'p-website'
   return {
     status: { deviceName: 'Mac mini', appVersion: '0.9.2', platform: 'macOS 27', cpuPercent: 34, memUsedGb: 18, memTotalGb: 32 },
     projects: [
       { id: P, name: 'alraune', color: '#3e63ff', pinned: true, archived: false, lockedByDevice: null, updatedAt: ago(4) },
-      { id: S, name: 'spacelane.io', color: '#2fbf71', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(60 * 26) },
+      { id: S, name: 'website', color: '#2fbf71', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(60 * 26) },
     ],
     threads: [
       thread({ id: 't-mobile', projectId: P, title: 'Mobile-Version entwerfen', status: 'running', harness: 'claude-code', model: 'opus', effort: 'high', branch: 'claude/mobile', stepText: 'liest DevicesSettings.tsx', createdAt: ago(12), updatedAt: ago(1) }),
@@ -143,33 +143,33 @@ function macMiniWorld(): World {
 }
 
 function macBookWorld(): World {
-  const D = 'p-dyno'
-  const N = 'p-nexus'
+  const D = 'p-shop'
+  const N = 'p-foto'
   return {
     status: { deviceName: 'MacBook Pro', appVersion: '0.9.2', platform: 'macOS 27', cpuPercent: 71, memUsedGb: 11, memTotalGb: 24 },
     projects: [
-      { id: D, name: 'dyno-backend', color: '#bf2b28', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(3) },
-      { id: N, name: 'nexus', color: '#8a5cf6', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(41) },
+      { id: D, name: 'shop-backend', color: '#bf2b28', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(3) },
+      { id: N, name: 'fotostudio', color: '#8a5cf6', pinned: false, archived: false, lockedByDevice: null, updatedAt: ago(41) },
       // Läuft gerade auf dem Mac mini: hier nur lesbar, die App bietet den Wechsel an
       { id: 'p-alraune', name: 'alraune', color: '#3e63ff', pinned: true, archived: false, lockedByDevice: 'Mac mini', updatedAt: ago(60 * 6) },
     ],
     threads: [
-      thread({ id: 't-rente', projectId: D, title: 'Rentenrechner: Tests reparieren', status: 'running', harness: 'codex', model: 'gpt-5.5', effort: 'high', branch: 'codex/rentenrechner', stepText: 'npm test – 3 von 41 rot', createdAt: ago(3), updatedAt: ago(1) }),
-      thread({ id: 't-migr', projectId: D, title: 'Migration Arbeitgeber-Felder', status: 'needs_you', harness: 'claude-code', model: 'opus', effort: 'high', stepText: 'Frage zur Prod-Datenbank', unread: true, createdAt: ago(50), updatedAt: ago(9) }),
+      thread({ id: 't-cart', projectId: D, title: 'Warenkorb: Tests reparieren', status: 'running', harness: 'codex', model: 'gpt-5.5', effort: 'high', branch: 'codex/warenkorb', stepText: 'npm test – 3 von 41 rot', createdAt: ago(3), updatedAt: ago(1) }),
+      thread({ id: 't-migr', projectId: D, title: 'Migration Kundenfelder', status: 'needs_you', harness: 'claude-code', model: 'opus', effort: 'high', stepText: 'Frage zur Prod-Datenbank', unread: true, createdAt: ago(50), updatedAt: ago(9) }),
       thread({ id: 't-expose', projectId: N, title: 'Bildstrecke für Exposé', status: 'done', harness: 'gemini', createdAt: ago(41 + 60), updatedAt: ago(41) }),
     ],
     messages: [
-      msg({ id: 'dm1', projectId: D, role: 'user', content: 'Die Tests im Rentenrechner sind rot, bitte reparieren.', createdAt: ago(4) }),
-      msg({ id: 'dm2', projectId: D, role: 'coordinator', kind: 'thread_card', content: 'Rentenrechner: Tests reparieren', meta: { threadId: 't-rente' }, createdAt: ago(3) }),
+      msg({ id: 'dm1', projectId: D, role: 'user', content: 'Die Tests im Warenkorb sind rot, bitte reparieren.', createdAt: ago(4) }),
+      msg({ id: 'dm2', projectId: D, role: 'coordinator', kind: 'thread_card', content: 'Warenkorb: Tests reparieren', meta: { threadId: 't-cart' }, createdAt: ago(3) }),
       msg({ id: 'dm3', projectId: D, role: 'coordinator', kind: 'decision_card', content: 'Migration auf der Dev-Datenbank ausführen?', meta: { decisionId: 'd-migr' }, createdAt: ago(9) }),
-      msg({ id: 'rm1', projectId: D, threadId: 't-rente', role: 'thread', content: 'Drei Tests scheitern am neuen Rundungsmodus. Ich passe die Erwartungen an.', createdAt: ago(2) }),
+      msg({ id: 'rm1', projectId: D, threadId: 't-cart', role: 'thread', content: 'Drei Tests scheitern am neuen Rundungsmodus. Ich passe die Erwartungen an.', createdAt: ago(2) }),
       msg({ id: 'mm1', projectId: D, threadId: 't-migr', role: 'thread', content: 'Die Migration ist geschrieben. Soll ich sie gegen die Dev-Datenbank laufen lassen?', createdAt: ago(9) }),
       msg({ id: 'nm1', projectId: N, role: 'coordinator', content: 'Die Bildstrecke liegt in der Mediathek.', createdAt: ago(41) }),
     ],
     checklist: [
-      { id: 'r1', threadId: 't-rente', position: 1, text: 'Fehler eingegrenzt', state: 'done' },
-      { id: 'r2', threadId: 't-rente', position: 2, text: 'Rundung angepasst', state: 'doing' },
-      { id: 'r3', threadId: 't-rente', position: 3, text: 'Testlauf grün', state: 'todo' },
+      { id: 'r1', threadId: 't-cart', position: 1, text: 'Fehler eingegrenzt', state: 'done' },
+      { id: 'r2', threadId: 't-cart', position: 2, text: 'Rundung angepasst', state: 'doing' },
+      { id: 'r3', threadId: 't-cart', position: 3, text: 'Testlauf grün', state: 'todo' },
     ],
     decisions: [
       {
@@ -188,11 +188,11 @@ function macBookWorld(): World {
         createdAt: ago(9),
       },
     ],
-    artifacts: [{ id: 'a-expose', projectId: N, threadId: 't-expose', title: 'Exposé Grobernhof', kind: 'file', version: 1, createdAt: ago(60 * 24 * 7) }],
+    artifacts: [{ id: 'a-expose', projectId: N, threadId: 't-expose', title: 'Exposé Musterhaus', kind: 'file', version: 1, createdAt: ago(60 * 24 * 7) }],
     live: {
-      threadId: 't-rente',
+      threadId: 't-cart',
       messageId: 'rm1',
-      chunks: ['\n\n› npm test', '\n  38 bestanden, 3 rot', '\n› Edit src/rente/rundung.ts', '\n› npm test', '\n  40 bestanden, 1 rot'],
+      chunks: ['\n\n› npm test', '\n  38 bestanden, 3 rot', '\n› Edit src/cart/rundung.ts', '\n› npm test', '\n  40 bestanden, 1 rot'],
     },
   }
 }
@@ -209,7 +209,7 @@ function devicesFor(selfName: string): Device[] {
   const list: Device[] = [
     { id: 'dev-mini', name: 'Mac mini', hostname: 'mac-mini', tailscaleIp: '100.84.12.7', os: 'macOS', isSelf: false, online: true, leitstandRunning: true, lastSeen: ago(0) },
     { id: 'dev-mbp', name: 'MacBook Pro', hostname: 'macbook-pro', tailscaleIp: '100.84.12.3', os: 'macOS', isSelf: false, online: true, leitstandRunning: true, lastSeen: ago(0) },
-    { id: 'dev-vps', name: 'VPS spacelane', hostname: 'spacelane-vps', tailscaleIp: '100.84.12.20', os: 'linux', isSelf: false, online: true, leitstandRunning: false, lastSeen: ago(0) },
+    { id: 'dev-vps', name: 'VPS', hostname: 'vps', tailscaleIp: '100.84.12.20', os: 'linux', isSelf: false, online: true, leitstandRunning: false, lastSeen: ago(0) },
     { id: 'dev-air', name: 'MacBook Air', hostname: 'macbook-air', tailscaleIp: '100.84.12.9', os: 'macOS', isSelf: false, online: false, leitstandRunning: false, lastSeen: ago(120) },
   ]
   return list.map((d) => ({ ...d, isSelf: d.name === selfName }))

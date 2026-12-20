@@ -1,0 +1,12 @@
+Alraune
+Copyright 2026 Marcel Wiskow und Mitwirkende
+
+Dieses Produkt enthält Software, die unter der Apache License 2.0 steht (siehe LICENSE).
+Der Sync-Server unter server/ steht abweichend unter der GNU Affero General Public License 3.0
+(siehe server/LICENSE).
+
+Lizenzhinweise der mitgelieferten Fremdsoftware: build/licenses/THIRD_PARTY_NOTICES.md
+(App), server/THIRD_PARTY_NOTICES.md (Server), mobile/THIRD_PARTY_NOTICES.md (Handy-App).
+
+„Alraune“, „Alraune Cloud“ und das Zeichen K1 sind keine Lizenzgegenstände dieser Lizenzen;
+siehe TRADEMARKS.md.

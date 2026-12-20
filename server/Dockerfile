@@ -9,6 +9,9 @@ COPY server/ ./
 RUN npm run build
 
 FROM node:24-alpine
+LABEL org.opencontainers.image.title="Alraune Sync-Server" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.source="https://github.com/m8rzel/alraune"
 ENV NODE_ENV=production \
     PORT=8787 \
     HOST=0.0.0.0 \
@@ -25,7 +28,7 @@ COPY --from=build /repo/server/web/account.html /repo/server/web/account.css /re
 COPY --from=build /repo/server/web/dist/ ./web/dist/
 # Look von alraune.work: Stile, Schriften, Bilder (Konto, Bezahlen, Anmelden)
 COPY --from=build /repo/server/web/brand/ ./web/brand/
-COPY server/LICENSE server/README.md ./
+COPY server/LICENSE server/README.md server/THIRD_PARTY_NOTICES.md ./
 RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME ["/data"]
