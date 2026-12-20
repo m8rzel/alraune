@@ -1,4 +1,5 @@
-// Wurzel: Schriften laden, Splash halten, Provider (Einstellungen → Macs → Seitenleiste), Stack ohne Kopfzeile.
+// Wurzel: Schriften laden, Splash halten, Provider (Einstellungen → Macs → Seitenleiste). Stack ohne Kopfzeile:
+// unten die Tabs, darüber Detail-Screens, Sheets und das Artefakt als Vollbild-Modal.
 import { useEffect } from 'react'
 import { View } from 'react-native'
 import { Stack } from 'expo-router'
@@ -66,10 +67,8 @@ function Shell({ ready }: { ready: boolean }) {
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
-        <Stack.Screen name="index" options={{ animation: 'none' }} />
-        <Stack.Screen name="projects" options={{ animation: 'none' }} />
-        <Stack.Screen name="library" options={{ animation: 'none' }} />
-        <Stack.Screen name="devices" options={{ animation: 'none' }} />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="artifact/[id]" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="new-thread" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
         <Stack.Screen name="add-mac" options={{ presentation: 'modal', contentStyle: { backgroundColor: c.pop } }} />
       </Stack>

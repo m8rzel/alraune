@@ -1,14 +1,16 @@
-// Vorschaubild je Artefakt-Art (Library.dc.html), solange die Schnittstelle keinen Inhalt liefert.
-import { View } from 'react-native'
+// Vorschaubild je Artefakt-Art (Library.dc.html), solange die Schnittstelle keinen Inhalt liefert, und die große
+// Vorschaukarte für Chat und Bibliothek.
+import { Pressable, View } from 'react-native'
 import { File, FileText, Image as ImageIcon, Link } from 'lucide-react-native'
 import type { Artifact } from '@/api/contract'
 import { useTheme } from '@/theme'
+import { Txt } from './ui'
 
 export const KIND_LABEL: Record<Artifact['kind'], string> = { html: 'Artefakt', markdown: 'Dokument', image: 'Bild', file: 'Datei', link: 'Link' }
 
 export function ArtifactThumb({ kind, height = 96 }: { kind: Artifact['kind']; height?: number }) {
   const { c } = useTheme()
-  const box = { height, borderRadius: 10, backgroundColor: c.raised2, overflow: 'hidden' as const, padding: 14 }
+  const box = { height, borderRadius: 14, backgroundColor: c.raised2, overflow: 'hidden' as const, padding: 14 }
   if (kind === 'html')
     return (
       <View style={[box, { flexDirection: 'row', alignItems: 'flex-end', gap: 5 }]}>
@@ -31,5 +33,35 @@ export function ArtifactThumb({ kind, height = 96 }: { kind: Artifact['kind']; h
     <View style={[box, { alignItems: 'center', justifyContent: 'center' }]}>
       <Icon size={26} color={c.muted} strokeWidth={1.8} />
     </View>
+  )
+}
+
+/**
+ * Große Vorschaukarte wie in der Claude-iOS-App: Vorschaufläche oben, darunter Titel fett und Typ grau.
+ * Ohne onPress nur Anzeige.
+ */
+export function ArtifactCard({ title, kind, meta, onPress, previewHeight = 150 }: { title: string; kind: Artifact['kind']; meta?: string | null; onPress?: () => void; previewHeight?: number }) {
+  const { c } = useTheme()
+  const body = (
+    <>
+      <View style={{ padding: 8, paddingBottom: 0 }}>
+        <ArtifactThumb kind={kind} height={previewHeight} />
+      </View>
+      <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12 }}>
+        <Txt size={15} weight="semibold" lines={1}>
+          {title}
+        </Txt>
+        <Txt size={13} color={c.muted} lines={1}>
+          {meta ? `${KIND_LABEL[kind]} · ${meta}` : KIND_LABEL[kind]}
+        </Txt>
+      </View>
+    </>
+  )
+  const base = { borderRadius: 20, borderWidth: 1, borderColor: c.line, backgroundColor: c.pop, overflow: 'hidden' as const }
+  if (!onPress) return <View style={base}>{body}</View>
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${title}, ${KIND_LABEL[kind]}, öffnen`} style={({ pressed }) => [base, { opacity: pressed ? 0.75 : 1 }]}>
+      {body}
+    </Pressable>
   )
 }

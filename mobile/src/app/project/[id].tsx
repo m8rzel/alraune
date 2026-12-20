@@ -1,15 +1,16 @@
-// Projekt + Koordinator (Project.dc.html): Chat mit Entscheidungskarten, Threads, Dateien; Eingabe an den Koordinator.
+// Projekt + Koordinator (Project.dc.html, Kopf im Claude-Stil): Chat mit Entscheidungskarten, Threads, Dateien;
+// Eingabe an den Koordinator. Menü über „…“ bzw. „+“.
 import { useRef, useState } from 'react'
 import { View, type ScrollViewInstance } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { ChevronRight, Ellipsis, FileText } from 'lucide-react-native'
 import type { Artifact, Decision, Device, Message, Project, Thread } from '@/api/contract'
 import { THREAD_STATUS_LABELS } from '@/api/contract'
+import { ArtifactCard } from '@/components/ArtifactThumb'
 import { Composer } from '@/components/Composer'
 import { MessageList } from '@/components/Messages'
-import { DrawerButton, Screen, TopBar } from '@/components/Screen'
+import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetList } from '@/components/Sheet'
-import { Bar, Button, Dot, Empty, Group, HarnessBadge, IconButton, Loading, Notice, Row, Segmented, Txt } from '@/components/ui'
+import { Bar, Button, Dot, Empty, Group, HarnessBadge, Loading, Notice, Row, Segmented, Txt } from '@/components/ui'
 import { harnessMeta, plural, relTime, statusDot } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { macIdByName } from '@/state/aggregate'
@@ -38,7 +39,7 @@ export default function ProjectScreen() {
   const chat = useMacData<Message[]>(mac, `chat:${id}`, (tr) => tr.call('chat.list', id), (e) => e.type === 'chat.changed' && e.projectId === id)
   const threads = useMacData<Thread[]>(mac, `threads:${id}`, (tr) => tr.call('threads.list', id), (e) => e.type === 'thread.updated' && e.projectId === id)
   const decisions = useMacData<Decision[]>(mac, `decisions:${id}`, (tr) => tr.call('decisions.list', id), (e) => e.type === 'decision.updated' && e.projectId === id)
-  const artifacts = useMacData<Artifact[]>(mac, `artifacts:${id}:${tab === 'files'}`, (tr) => (tab === 'files' ? tr.call('artifacts.list', id) : Promise.resolve([])), () => false)
+  const artifacts = useMacData<Artifact[]>(mac, `artifacts:${id}`, (tr) => tr.call('artifacts.list', id), (e) => e.type === 'chat.changed' && e.projectId === id)
   const devices = useMacData<Device[]>(mac, `devices:${handoffSheet}`, (tr) => (handoffSheet ? tr.call('devices.list') : Promise.resolve([])), (e) => e.type === 'devices.updated')
   const messages = useLiveMessages(mac, id, null, chat.data, () => void chat.reload())
 
@@ -71,31 +72,21 @@ export default function ProjectScreen() {
       scrollRef={scrollRef}
       onContentSizeChange={() => tab === 'chat' && scrollRef.current?.scrollToEnd({ animated: false })}
       gap={tab === 'chat' ? 16 : 12}
-      top={
-        <>
-          <TopBar
-            left={<DrawerButton />}
-            title={p?.name ?? 'Projekt'}
-            subtitle={`Koordinator · ${plural(list.length, 'Thread', 'Threads')}${conns.length > 1 ? ` · ${deviceName}` : ''}`}
-            right={<IconButton label="Projekt-Menü" onPress={() => setMenu(true)} icon={<Ellipsis size={22} color={c.ink} strokeWidth={1.8} />} />}
-          />
-          <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
-            <Segmented<Tab>
-              value={tab}
-              onChange={setTab}
-              options={[
-                { id: 'chat', label: 'Chat' },
-                { id: 'threads', label: 'Threads' },
-                { id: 'files', label: 'Dateien' },
-              ]}
-            />
-          </View>
-        </>
+      header={
+        <Header
+          nav="back"
+          title={p?.name ?? 'Projekt'}
+          subtitle={`Koordinator · ${plural(list.length, 'Thread', 'Threads')}${deviceName ? ` · ${deviceName}` : ''}`}
+          onNew={locked ? null : () => router.push({ pathname: '/new-thread', params: { mac, project: id } })}
+          onMore={() => setMenu(true)}
+        />
       }
       footer={
         tab === 'chat' ? (
           <Composer
             placeholder="Dem Koordinator schreiben …"
+            context={[p?.name, deviceName].filter(Boolean).join(' · ') || null}
+            onPlus={() => setMenu(true)}
             onSend={send}
             busy={busy}
             onStop={stop}
@@ -107,6 +98,15 @@ export default function ProjectScreen() {
         ) : undefined
       }
     >
+      <Segmented<Tab>
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: 'chat', label: 'Chat' },
+          { id: 'threads', label: 'Threads' },
+          { id: 'files', label: 'Dateien' },
+        ]}
+      />
       {cn?.state === 'offline' ? <Notice tone="error" text={cn.error ?? 'Mac nicht erreichbar.'} /> : null}
       {chat.error && !chat.data ? <Notice tone="error" text={chat.error} action="Erneut" onAction={() => void chat.reload()} /> : null}
       {handoff ? (
@@ -120,7 +120,7 @@ export default function ProjectScreen() {
         chat.loading && !chat.data ? (
           <Loading />
         ) : messages.length ? (
-          <MessageList messages={messages} macId={mac} threads={list} decisions={decisions.data} transport={t} onDecided={() => void decisions.reload()} />
+          <MessageList messages={messages} macId={mac} threads={list} decisions={decisions.data} artifacts={artifacts.data} transport={t} onDecided={() => void decisions.reload()} />
         ) : (
           <Empty text="Noch keine Nachrichten. Schreib dem Koordinator, was erledigt werden soll." />
         )
@@ -159,22 +159,18 @@ export default function ProjectScreen() {
       ) : null}
 
       {tab === 'files' ? (
-        artifacts.loading ? (
+        artifacts.loading && !artifacts.data ? (
           <Loading />
         ) : artifacts.data?.length ? (
-          <Group>
-            {artifacts.data.map((a, i) => (
-              <Row
-                key={a.id}
-                first={i === 0}
-                left={<FileText size={20} color={c.muted} strokeWidth={1.8} />}
-                title={a.title}
-                subtitle={`Version ${a.version} · ${relTime(a.createdAt)}`}
-                right={<ChevronRight size={18} color={c.muted} strokeWidth={1.8} />}
-                onPress={() => router.push({ pathname: '/artifact/[id]', params: { id: a.id, mac, project: id } })}
-              />
-            ))}
-          </Group>
+          artifacts.data.map((a) => (
+            <ArtifactCard
+              key={a.id}
+              title={a.title}
+              kind={a.kind}
+              meta={`Version ${a.version} · ${relTime(a.createdAt)}`}
+              onPress={() => router.push({ pathname: '/artifact/[id]', params: { id: a.id, mac, project: id } })}
+            />
+          ))
         ) : (
           <Empty text={artifacts.error ?? 'Noch keine Artefakte in diesem Projekt.'} />
         )

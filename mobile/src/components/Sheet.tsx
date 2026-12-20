@@ -80,3 +80,38 @@ export function SheetList({ items, selected, onSelect }: { items: SheetItem[]; s
     </>
   )
 }
+
+/** Angaben als Zeilen „Bezeichnung … Wert“ (z. B. Mac, Branch, Status); mit onPress antippbar. */
+export function SheetInfo({ rows }: { rows: { label: string; value: string; onPress?: () => void }[] }) {
+  const { c } = useTheme()
+  return (
+    <View style={{ marginHorizontal: 4, marginBottom: 8, borderRadius: 16, backgroundColor: c.raised, overflow: 'hidden' }}>
+      {rows.map((r, i) => (
+        <Pressable
+          key={r.label}
+          onPress={r.onPress}
+          disabled={!r.onPress}
+          accessibilityRole={r.onPress ? 'button' : undefined}
+          accessibilityLabel={`${r.label}: ${r.value}`}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            minHeight: 46,
+            paddingHorizontal: 14,
+            borderTopWidth: i === 0 ? 0 : 1,
+            borderTopColor: c.line,
+            backgroundColor: pressed ? c.hover : 'transparent',
+          })}
+        >
+          <Txt size={14.5} color={c.muted}>
+            {r.label}
+          </Txt>
+          <Txt size={14.5} weight="medium" lines={1} color={r.onPress ? c.link : c.ink} style={{ flex: 1, textAlign: 'right' }}>
+            {r.value}
+          </Txt>
+        </Pressable>
+      ))}
+    </View>
+  )
+}

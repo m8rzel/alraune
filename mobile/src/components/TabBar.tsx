@@ -1,0 +1,58 @@
+// Tab-Leiste unten wie in der Claude-iOS-App: nur Symbole, der aktive Tab liegt auf einer Pille.
+// Am Geräte-Symbol zeigt ein kleiner Punkt, ob ein Mac nicht erreichbar ist.
+import { Pressable, View } from 'react-native'
+import type { BottomTabBarProps } from 'expo-router/js-tabs'
+import { Folder, Library, MessageCircle, Monitor, type LucideIcon } from 'lucide-react-native'
+import { useRemote } from '@/state/remote'
+import { useTheme } from '@/theme'
+import { floatSurface } from './Screen'
+
+const TABS: Record<string, { Icon: LucideIcon; label: string }> = {
+  index: { Icon: MessageCircle, label: 'Start' },
+  projects: { Icon: Folder, label: 'Projekte' },
+  devices: { Icon: Monitor, label: 'Geräte' },
+  library: { Icon: Library, label: 'Bibliothek' },
+}
+
+export function TabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
+  const { c, isDark } = useTheme()
+  const { conns, demo } = useRemote()
+  const offline = !demo && conns.some((x) => x.state === 'offline')
+  const allOnline = conns.length > 0 && conns.every((x) => x.state === 'online')
+
+  return (
+    <View style={{ backgroundColor: c.bg, paddingTop: 6, paddingBottom: Math.max(insets.bottom - 6, 10), alignItems: 'center' }} accessibilityRole="tablist">
+      <View style={[floatSurface(c, isDark), { flexDirection: 'row', alignItems: 'center', gap: 4, padding: 4, borderRadius: 28 }]}>
+        {state.routes.map((route, i) => {
+          const tab = TABS[route.name]
+          if (!tab) return null
+          const on = state.index === i
+          const { Icon } = tab
+          const statusDot = route.name === 'devices' && (offline || allOnline)
+          return (
+            <Pressable
+              key={route.key}
+              onPress={() => !on && navigateToTab(route.key)}
+              accessibilityRole="tab"
+              accessibilityLabel={route.name === 'devices' && offline ? `${tab.label}, ein Mac ist nicht erreichbar` : tab.label}
+              accessibilityState={{ selected: on }}
+              style={({ pressed }) => ({
+                width: 64,
+                height: 44,
+                borderRadius: 22,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: on ? c.raised2 : pressed ? c.hover : 'transparent',
+              })}
+            >
+              <Icon size={22} color={on ? c.ink : c.muted} strokeWidth={on ? 2 : 1.8} />
+              {statusDot ? (
+                <View style={{ position: 'absolute', top: 9, right: 18, width: 7, height: 7, borderRadius: 4, borderWidth: 1, borderColor: on ? c.raised2 : c.pop, backgroundColor: offline ? c.danger : c.run }} />
+              ) : null}
+            </Pressable>
+          )
+        })}
+      </View>
+    </View>
+  )
+}

@@ -2,10 +2,10 @@
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { ArrowDownToLine, ChevronLeft, CirclePlus, OctagonX, Square, SquareTerminal } from 'lucide-react-native'
+import { ArrowDownToLine, CirclePlus, OctagonX, Square, SquareTerminal } from 'lucide-react-native'
 import type { Project, RemoteStatus, ThreadDetail } from '@/api/contract'
-import { Screen, TopBar } from '@/components/Screen'
-import { Bar, Button, Card, Dot, Empty, Group, HarnessBadge, IconButton, IconTile, Label, Notice, Row, SectionHeader, Txt } from '@/components/ui'
+import { Header, Screen } from '@/components/Screen'
+import { Bar, Button, Card, Empty, Group, HarnessBadge, IconButton, IconTile, Label, Notice, Row, SectionHeader, Txt } from '@/components/ui'
 import { needsYou, relTime } from '@/lib/format'
 import { useAction } from '@/lib/useAction'
 import { useMacData, useMacEvents } from '@/state/data'
@@ -54,18 +54,13 @@ export default function DeviceScreen() {
   return (
     <Screen
       gap={16}
-      top={
-        <TopBar
-          left={<IconButton label="Zurück" onPress={() => (router.canGoBack() ? router.back() : router.replace('/devices'))} icon={<ChevronLeft size={24} color={c.ink} strokeWidth={1.8} />} />}
+      header={
+        <Header
+          nav="back"
+          onNav={() => (router.canGoBack() ? router.back() : router.replace('/devices'))}
           title={cn?.mac.name ?? 'Gerät'}
-          subtitle={
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Dot kind={cn?.state === 'online' ? 'run' : cn?.state === 'connecting' ? 'wait' : 'err'} size={7} />
-              <Txt size={12} color={c.muted}>
-                {cn?.state === 'online' ? `online${s ? ` · Alraune ${s.appVersion}` : ''}` : cn?.state === 'connecting' ? 'verbinde …' : 'nicht erreichbar'}
-              </Txt>
-            </View>
-          }
+          subtitle={cn?.state === 'online' ? `online${s ? ` · Alraune ${s.appVersion}` : ''}` : cn?.state === 'connecting' ? 'verbinde …' : 'nicht erreichbar'}
+          onNew={() => router.push({ pathname: '/new-thread', params: { mac } })}
         />
       }
     >

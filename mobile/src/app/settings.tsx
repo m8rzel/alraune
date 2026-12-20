@@ -4,11 +4,11 @@ import { useState } from 'react'
 import { Alert, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 import Constants from 'expo-constants'
-import { Bell, Bot, ChevronLeft, Cpu, FlaskConical, Gauge, Monitor, Palette, Plug, Plus, Puzzle, Route, ScanFace, Shield, Sparkles } from 'lucide-react-native'
+import { Bell, Bot, Cpu, FlaskConical, Gauge, Monitor, Palette, Plug, Plus, Puzzle, Route, ScanFace, Shield, Sparkles } from 'lucide-react-native'
 import type { HarnessInfo } from '@/api/contract'
-import { Screen, TopBar } from '@/components/Screen'
+import { Header, Screen } from '@/components/Screen'
 import { BottomSheet, SheetList } from '@/components/Sheet'
-import { Dot, Group, IconButton, IconTile, Row, Toggle, Txt } from '@/components/ui'
+import { Dot, Group, IconTile, Row, Toggle, Txt } from '@/components/ui'
 import { useMacsData } from '@/state/data'
 import { useDrawer } from '@/state/drawer'
 import { useRemote } from '@/state/remote'
@@ -46,12 +46,7 @@ export default function SettingsScreen() {
     <Screen
       bg={c.side}
       gap={20}
-      top={
-        <TopBar
-          left={<IconButton label="Zurück" onPress={() => (router.canGoBack() ? router.back() : setOpen(true))} icon={<ChevronLeft size={24} color={c.ink} strokeWidth={1.8} />} />}
-          title="Einstellungen"
-        />
-      }
+      header={<Header nav="back" onNav={() => (router.canGoBack() ? router.back() : setOpen(true))} title="Einstellungen" onNew={null} />}
     >
       <Group style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
         <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>

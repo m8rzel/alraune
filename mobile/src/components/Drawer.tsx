@@ -1,21 +1,20 @@
-// Seitenleiste (Drawer.dc.html): Marke, Suche, Navigation, Geräte, Projekte, Fußzeile mit Einstellungen.
-// Eigenes Overlay-Panel von links über dem Stack, Wischen nach links oder Tippen auf die Fläche daneben schließt.
-import { useEffect, useState, type ReactNode } from 'react'
+// Seitenleiste wie in der Claude-iOS-App, schlank: Suche, darunter die letzten Threads über alle Projekte und Macs
+// (Titel, Projekt klein darunter, Status-Punkt), unten die Profilzeile mit Einstellungen. Navigation macht die
+// Tab-Leiste. Eigenes Overlay-Panel von links über dem Stack; Wischen nach links oder Tippen daneben schließt.
+import { useEffect, useState } from 'react'
 import { Animated, BackHandler, Easing, PanResponder, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
 import { router, usePathname } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { BookOpen, Clock, Folder, House, Laptop, Monitor, Search, SlidersHorizontal, SquarePen, Users } from 'lucide-react-native'
-import type { Project, RemoteStatus } from '@/api/contract'
-import { needsYou } from '@/lib/format'
-import { mergeProjects } from '@/state/aggregate'
+import { Search, Settings, SquarePen } from 'lucide-react-native'
+import type { Thread } from '@/api/contract'
+import { relTime, statusDot } from '@/lib/format'
 import { useMacsData } from '@/state/data'
 import { useDrawer } from '@/state/drawer'
 import { useRemote } from '@/state/remote'
 import { useSettings } from '@/state/settings'
 import { fonts, useTheme } from '@/theme'
 import { BrandMark } from './BrandMark'
-import { Display, Dot, IconButton, Label, Tag, Txt } from './ui'
-
+import { Display, Dot, IconButton, Label, Txt } from './ui'
 export function DrawerOverlay() {
   const { open, setOpen } = useDrawer()
   const { width } = useWindowDimensions()
@@ -72,41 +71,14 @@ function ScrimLayer({ opacity, onPress }: { opacity: Animated.AnimatedInterpolat
   )
 }
 
-function NavItem({ icon, label, onPress, active, right, hint, small }: { icon?: ReactNode; label: string; onPress?: () => void; active?: boolean; right?: ReactNode; hint?: string; small?: boolean }) {
-  const { c } = useTheme()
-  const disabled = !!hint
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled || !onPress}
-      accessibilityRole="button"
-      accessibilityLabel={hint ? `${label}, ${hint}` : label}
-      accessibilityState={{ selected: !!active, disabled }}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 14,
-        height: 46,
-        paddingHorizontal: 12,
-        borderRadius: 12,
-        backgroundColor: active ? c.raised2 : pressed ? c.hover : 'transparent',
-        opacity: disabled ? 0.45 : 1,
-      })}
-    >
-      {icon}
-      <Txt size={small ? 14.5 : 15.5} weight={small && !icon ? 'regular' : 'medium'} lines={1} style={{ flex: 1 }}>
-        {label}
-      </Txt>
-      {hint ? (
-        <Txt size={12} color={c.muted}>
-          {hint}
-        </Txt>
-      ) : (
-        right
-      )}
-    </Pressable>
-  )
+interface RecentThread {
+  thread: Thread
+  project: string
+  macId: string
+  deviceName: string
 }
+
+const RECENT_MAX = 40
 
 function DrawerPanel({ close }: { close: () => void }) {
   const { c } = useTheme()
@@ -116,11 +88,23 @@ function DrawerPanel({ close }: { close: () => void }) {
   const { settings } = useSettings()
   const [q, setQ] = useState('')
 
-  const projects = useMacsData<Project[]>('drawer-projects', (t) => t.call('projects.list'), (e) => e.type === 'projects.changed' || e.type === 'project.updated')
-  const status = useMacsData<RemoteStatus>('drawer-status', (t) => t.call('remote.status'), (e) => e.type === 'thread.updated')
+  // Threads aller freien Projekte je Mac; gesperrte Projekte laufen auf einem anderen Mac und kommen von dort
+  const recent = useMacsData<RecentThread[]>(
+    'drawer-threads',
+    async (t, conn) => {
+      const ps = (await t.call('projects.list')).filter((p) => !p.archived && !p.lockedByDevice)
+      const lists = await Promise.all(ps.map(async (p) => (await t.call('threads.list', p.id)).map((thread) => ({ thread, project: p.name, macId: conn.mac.id, deviceName: conn.mac.name }))))
+      return lists.flat()
+    },
+    (e) => e.type === 'thread.updated' || e.type === 'projects.changed'
+  )
 
-  const waiting = new Set(status.results.flatMap((r) => (r.data?.activeThreads ?? []).filter((t) => needsYou(t.status)).map((t) => t.projectId)))
-  const list = mergeProjects(projects.results).filter((p) => !q.trim() || p.project.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const needle = q.trim().toLowerCase()
+  const list = recent.results
+    .flatMap((r) => r.data ?? [])
+    .filter((x) => !needle || x.thread.title.toLowerCase().includes(needle) || x.project.toLowerCase().includes(needle))
+    .sort((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt))
+    .slice(0, RECENT_MAX)
 
   const go = (href: Parameters<typeof router.navigate>[0]) => {
     close()
@@ -128,96 +112,88 @@ function DrawerPanel({ close }: { close: () => void }) {
   }
 
   const online = conns.filter((x) => x.state === 'online').length
-  const initial = (settings.userName.trim()[0] ?? 'A').toUpperCase()
+  const name = settings.userName.trim()
+  const initial = (name[0] ?? 'A').toUpperCase()
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg, borderRightWidth: 1, borderRightColor: c.line }}>
+    <View style={{ flex: 1, backgroundColor: c.side, borderRightWidth: 1, borderRightColor: c.line }}>
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 16, paddingBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <BrandMark size={26} />
-        <Display size={21} weight="semibold" style={{ flex: 1 }}>
+        <BrandMark size={24} />
+        <Display size={20} weight="semibold" style={{ flex: 1 }}>
           Alraune
         </Display>
         <IconButton label="Neuer Thread" onPress={() => go('/new-thread')} icon={<SquarePen size={20} color={c.ink} strokeWidth={1.8} />} />
       </View>
-      <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 40, paddingHorizontal: 12, borderRadius: 12, backgroundColor: c.raised2 }}>
+      <View style={{ paddingHorizontal: 14, paddingBottom: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 42, paddingHorizontal: 12, borderRadius: 21, backgroundColor: c.raised2 }}>
           <Search size={17} color={c.muted} strokeWidth={1.8} />
           <TextInput
             value={q}
             onChangeText={setQ}
-            placeholder="Projekte suchen"
+            placeholder="Threads suchen"
             placeholderTextColor={c.muted}
-            accessibilityLabel="Projekte suchen"
-            style={{ flex: 1, fontFamily: fonts.regular, fontSize: 15, color: c.ink, height: 40 }}
+            accessibilityLabel="Threads suchen"
+            returnKeyType="search"
+            style={{ flex: 1, fontFamily: fonts.regular, fontSize: 15, color: c.ink, height: 42 }}
           />
         </View>
       </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 8, paddingVertical: 4, gap: 2 }}>
-        <NavItem icon={<House size={20} color={c.ink} strokeWidth={1.8} />} label="Start" active={pathname === '/'} onPress={() => go('/')} />
-        <NavItem icon={<Folder size={20} color={c.ink} strokeWidth={1.8} />} label="Projekte" active={pathname === '/projects'} onPress={() => go('/projects')} />
-        <NavItem icon={<BookOpen size={20} color={c.ink} strokeWidth={1.8} />} label="Bibliothek" active={pathname === '/library'} onPress={() => go('/library')} />
-        <NavItem icon={<Users size={20} color={c.ink} strokeWidth={1.8} />} label="Geteilt" hint="kommt später" />
-        <NavItem icon={<Clock size={20} color={c.ink} strokeWidth={1.8} />} label="Zeitplan" hint="kommt später" />
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 18, paddingHorizontal: 12, paddingBottom: 6 }}>
-          <Label style={{ flex: 1 }}>Geräte</Label>
-          <Pressable onPress={() => go('/devices')} accessibilityRole="link" hitSlop={12}>
-            <Txt size={13} color={c.link}>
-              Verwalten
-            </Txt>
-          </Pressable>
-        </View>
-        {conns.map((cn) => {
-          const st = status.results.find((r) => r.conn.mac.id === cn.mac.id)?.data
-          const running = st?.runningThreads ?? 0
-          const Icon = /book|air/i.test(cn.mac.name) ? Laptop : Monitor
+      <Label style={{ paddingTop: 12, paddingHorizontal: 22, paddingBottom: 4 }}>Zuletzt</Label>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
+        {list.map((x) => {
+          const active = pathname === `/thread/${x.thread.id}`
           return (
-            <NavItem
-              key={cn.mac.id}
-              small
-              icon={<Icon size={19} color={c.ink} strokeWidth={1.8} />}
-              label={cn.mac.name}
-              active={pathname === `/device/${cn.mac.id}`}
-              onPress={() => go({ pathname: '/device/[mac]', params: { mac: cn.mac.id } })}
-              right={
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Txt size={12} color={c.muted}>
-                    {cn.state === 'online' ? (running ? `${running} ${running === 1 ? 'läuft' : 'laufen'}` : 'frei') : cn.state === 'connecting' ? 'verbinde …' : 'offline'}
-                  </Txt>
-                  <Dot kind={cn.state === 'online' ? 'run' : cn.state === 'connecting' ? 'wait' : 'off'} />
-                </View>
-              }
-            />
+            <Pressable
+              key={`${x.macId}:${x.thread.id}`}
+              onPress={() => go({ pathname: '/thread/[id]', params: { id: x.thread.id, mac: x.macId } })}
+              accessibilityRole="button"
+              accessibilityLabel={`${x.thread.title}, ${x.project}`}
+              accessibilityState={{ selected: active }}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                minHeight: 52,
+                paddingVertical: 7,
+                paddingHorizontal: 14,
+                borderRadius: 14,
+                backgroundColor: active ? c.raised2 : pressed ? c.hover : 'transparent',
+              })}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Txt size={15} weight={x.thread.unread ? 'semibold' : 'regular'} lines={1}>
+                  {x.thread.title}
+                </Txt>
+                <Txt size={12.5} color={c.muted} lines={1}>
+                  {[x.project, conns.length > 1 ? x.deviceName : null, relTime(x.thread.updatedAt)].filter(Boolean).join(' · ')}
+                </Txt>
+              </View>
+              <Dot kind={statusDot(x.thread.status)} size={7} />
+            </Pressable>
           )
         })}
-
-        <Label style={{ paddingTop: 18, paddingHorizontal: 12, paddingBottom: 6 }}>Projekte</Label>
-        {list.map((p) => (
-          <NavItem
-            key={`${p.macId}:${p.project.id}`}
-            small
-            label={p.project.name}
-            active={pathname === `/project/${p.project.id}`}
-            onPress={() => go({ pathname: '/project/[id]', params: { id: p.project.id, mac: p.macId } })}
-            right={
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                {conns.length > 1 ? (
-                  <Txt size={12} color={c.muted}>
-                    {p.deviceName}
-                  </Txt>
-                ) : null}
-                {waiting.has(p.project.id) ? <Dot kind="wait" /> : null}
-              </View>
-            }
-          />
-        ))}
-        {!list.length && !projects.loading ? (
-          <Txt size={13} color={c.muted} style={{ paddingHorizontal: 12 }}>
-            {q ? 'Kein Projekt gefunden.' : 'Noch keine Projekte.'}
+        {!list.length && !recent.loading ? (
+          <Txt size={13.5} color={c.muted} style={{ paddingHorizontal: 14, paddingTop: 8 }}>
+            {needle ? 'Kein Thread gefunden.' : (recent.results.find((r) => r.error)?.error ?? 'Noch keine Threads.')}
           </Txt>
         ) : null}
       </ScrollView>
-      <View style={{ paddingTop: 10, paddingHorizontal: 16, paddingBottom: insets.bottom + 10, borderTopWidth: 1, borderTopColor: c.line, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Pressable
+        onPress={() => go('/settings')}
+        accessibilityRole="button"
+        accessibilityLabel="Einstellungen öffnen"
+        style={({ pressed }) => ({
+          paddingTop: 10,
+          paddingHorizontal: 16,
+          paddingBottom: insets.bottom + 10,
+          borderTopWidth: 1,
+          borderTopColor: c.line,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          backgroundColor: pressed ? c.hover : 'transparent',
+        })}
+      >
         <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
           <Txt size={14} weight="bold" color="#ffffff">
             {initial}
@@ -225,15 +201,14 @@ function DrawerPanel({ close }: { close: () => void }) {
         </View>
         <View style={{ flex: 1 }}>
           <Txt size={14.5} weight="semibold" lines={1}>
-            {settings.userName.trim() || 'Alraune'}
+            {name || 'Alraune'}
           </Txt>
           <Txt size={12} color={c.muted} lines={1}>
-            {demo ? 'Demo-Modus · Beispieldaten' : `Tailnet direkt · ${online} von ${conns.length} Macs`}
+            {demo ? 'Demo-Modus · Beispieldaten' : `${online} von ${conns.length} Macs online`}
           </Txt>
         </View>
-        {demo ? <Tag variant="warn">Demo</Tag> : null}
-        <IconButton label="Einstellungen" onPress={() => go('/settings')} icon={<SlidersHorizontal size={20} color={c.ink} strokeWidth={1.8} />} />
-      </View>
+        <Settings size={20} color={c.text2} strokeWidth={1.8} />
+      </Pressable>
     </View>
   )
 }

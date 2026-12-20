@@ -87,7 +87,11 @@ auch ohne Tailscale auf dem iPhone funktioniert.
 
 Weitere Punkte, die die Schnittstelle noch nicht liefert und die deshalb als „kommt später“ ausgegraut sind:
 Artefakt-Inhalt (Vorschau), Akku, Aufwecken, Terminal, Thread pausieren/hierher holen, Worktree-Schalter beim Start,
-Mitteilungen, Connectors/Skills/Plugins, Routing, Kontingente, Geteilt, Zeitplan.
+Mitteilungen, Connectors/Skills/Plugins, Routing, Kontingente. Geteilt und Zeitplan sind aus dem Seitenmenü
+entfernt, bis die Schnittstelle sie liefert.
+
+Bedienung nach dem Vorbild der Claude-iOS-App: Tab-Leiste unten (Start, Projekte, Geräte, Bibliothek), schwebende
+Kopfknöpfe (links Menü/Zurück, rechts Neu und „…“), Seitenmenü mit den letzten Threads.
 
 ## Aufbau
 
@@ -96,9 +100,11 @@ src/
   api/        contract.ts (Vertrag), transport.ts, tailnet.ts, sync.ts (Stub), select.ts (Auswahl), demo.ts
   state/      settings, remote (Macs + Long-Poll), data (Laden/Neuladen), live (Deltas), drawer, aggregate
   theme/      Tokens hell/dunkel aus dem Screen-Design, useTheme()
-  components/ ui.tsx (Bausteine), Screen, Composer, Drawer, Sheet, Messages, BrandMark, ArtifactThumb
-  app/        index (Start), projects, project/[id], thread/[id], new-thread (Sheet), devices, device/[mac],
-              library, artifact/[id], settings, add-mac (Sheet)
+  components/ ui.tsx (Bausteine), Screen (Header), TabBar, Composer, Drawer, Sheet, Messages, BrandMark,
+              ArtifactThumb
+  app/        (tabs)/ mit _layout, index (Start), projects, devices, library;
+              darüber im Stack: project/[id], thread/[id], device/[mac], artifact/[id] (Vollbild-Modal),
+              new-thread (Sheet), settings, add-mac (Sheet)
   lib/        brand (Zeichen K1, Kopie aus src/shared/brand.ts), format, auth (Face ID), storage, useAction
 ```
 

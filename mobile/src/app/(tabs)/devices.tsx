@@ -1,11 +1,12 @@
-// Geräte (Devices.dc.html): eingetragene Macs mit Läufen und Last, weitere Geräte im Tailnet zum Hinzufügen.
+// Geräte (Devices.dc.html, Kopf im Claude-Stil): eingetragene Macs mit Läufen und Last, weitere Geräte im Tailnet zum Hinzufügen.
 import { useState } from 'react'
 import { Alert, View } from 'react-native'
 import { router } from 'expo-router'
-import { Laptop, Monitor, Plus, RefreshCw, Server, Wifi } from 'lucide-react-native'
+import { Laptop, Monitor, Plus, Server, Wifi } from 'lucide-react-native'
 import type { Device, RemoteStatus } from '@/api/contract'
-import { DrawerButton, Screen, TopBar } from '@/components/Screen'
-import { Button, Card, Display, Dot, IconButton, IconTile, Tag, Txt } from '@/components/ui'
+import { Header, Screen } from '@/components/Screen'
+import { BottomSheet, SheetList } from '@/components/Sheet'
+import { Button, Card, Display, Dot, IconTile, Tag, Txt } from '@/components/ui'
 import { errorText } from '@/api/transport'
 import { harnessMeta, needsYou, relTime, statusDot } from '@/lib/format'
 import { useMacsData } from '@/state/data'
@@ -25,6 +26,7 @@ export default function Devices() {
   const { c } = useTheme()
   const { conns, demo, addMac } = useRemote()
   const [adding, setAdding] = useState<string | null>(null)
+  const [menu, setMenu] = useState(false)
 
   const status = useMacsData<RemoteStatus>('devices-status', (t) => t.call('remote.status'), (e) => e.type === 'thread.updated')
   const devices = useMacsData<Device[]>('devices-list', (t) => t.call('devices.list'), (e) => e.type === 'devices.updated')
@@ -61,17 +63,13 @@ export default function Devices() {
   const firstOnline = conns.find((x) => x.state === 'online' && x.latencyMs !== null)
 
   return (
-    <Screen
-      gap={12}
-      top={
-        <TopBar
-          left={<DrawerButton />}
-          title="Geräte"
-          subtitle={demo ? 'Demo-Modus · Beispieldaten' : `${conns.length} ${conns.length === 1 ? 'Mac' : 'Macs'} eingetragen`}
-          right={<IconButton label="Neu suchen" onPress={() => void refresh()} icon={<RefreshCw size={20} color={c.ink} strokeWidth={1.8} />} />}
-        />
-      }
-    >
+    <Screen gap={12} header={<Header nav="menu" onMore={() => setMenu(true)} />}>
+      <View style={{ paddingTop: 4, paddingBottom: 6, gap: 2 }}>
+        <Display size={28}>Geräte</Display>
+        <Txt size={13} color={c.muted}>
+          {demo ? 'Demo-Modus · Beispieldaten' : `${conns.length} ${conns.length === 1 ? 'Mac' : 'Macs'} eingetragen`}
+        </Txt>
+      </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {[
           [runningCount, runningCount === 1 ? 'Thread läuft' : 'Threads laufen'],
@@ -195,6 +193,22 @@ export default function Devices() {
               : 'Kein Mac erreichbar. Läuft Tailscale auf dem iPhone?'}
         </Txt>
       </View>
+
+      <BottomSheet visible={menu} onClose={() => setMenu(false)} title="Geräte">
+        <SheetList
+          items={[
+            { id: 'refresh', label: 'Neu suchen', subtitle: 'Geräte im Tailnet aktualisieren' },
+            { id: 'add', label: 'Mac per Adresse eintragen' },
+            { id: 'settings', label: 'Einstellungen' },
+          ]}
+          onSelect={(k) => {
+            setMenu(false)
+            if (k === 'refresh') void refresh()
+            if (k === 'add') router.push('/add-mac')
+            if (k === 'settings') router.push('/settings')
+          }}
+        />
+      </BottomSheet>
     </Screen>
   )
 }

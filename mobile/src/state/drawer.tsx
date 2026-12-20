@@ -1,4 +1,4 @@
-// Seitenleiste als eigenes Overlay von links (wie in der Claude-iOS-App), kein Tab-Bar.
+// Seitenleiste als eigenes Overlay von links (wie in der Claude-iOS-App), zusätzlich zur Tab-Leiste unten.
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 
 const Ctx = createContext<{ open: boolean; setOpen: (v: boolean) => void }>({ open: false, setOpen: () => {} })
