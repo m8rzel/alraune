@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { RUNTIME_MANIFEST_FILE, type RuntimeManifest, type RuntimeMcpServer } from '@shared/api/runtime'
+import { RUNTIME_MANIFEST_FILE, type RuntimeManifest, type RuntimeMcpServer, type StoreRule } from '@shared/api/runtime'
 
 export const MAX_MANIFEST_BYTES = 16 * 1024
 const MAX_SERVERS = 10
@@ -46,9 +46,48 @@ export function validateManifest(raw: unknown): RuntimeManifest {
   if (m.runtime !== 1) fail('runtime muss 1 sein')
   if (!isPlain(m.capabilities)) fail('capabilities fehlt')
   const caps = m.capabilities as Record<string, unknown>
-  onlyKeys(caps, ['mcp'], 'capabilities')
-  if (!isPlain(caps.mcp)) fail('capabilities.mcp fehlt (Stufe 1 kennt nur mcp)')
-  const mcp = caps.mcp as Record<string, unknown>
+  onlyKeys(caps, ['mcp', 'store', 'downloads'], 'capabilities')
+  if (caps.mcp === undefined && caps.store === undefined && caps.downloads === undefined) fail('capabilities: mindestens eine Fähigkeit (mcp, store, downloads)')
+  const out: RuntimeManifest = { runtime: 1, capabilities: {} }
+  if (caps.mcp !== undefined) out.capabilities.mcp = { servers: mcpServers(caps.mcp) }
+  if (caps.store !== undefined) out.capabilities.store = storeCap(caps.store)
+  if (caps.downloads !== undefined) {
+    if (caps.downloads !== true && !(isPlain(caps.downloads) && Object.keys(caps.downloads).length === 0)) fail('capabilities.downloads: true oder {}')
+    out.capabilities.downloads = {}
+  }
+  if (Buffer.byteLength(JSON.stringify(out)) > MAX_MANIFEST_BYTES) fail('Manifest ist zu groß (höchstens 16 KB)')
+  return out
+}
+
+const RULE_KEY_RE = /^(\*|[A-Za-z0-9_-]{1,64}(\/(\*|[A-Za-z0-9_-]{1,64})\/[A-Za-z0-9_-]{1,64}){0,3})$/
+const LEVELS = ['view', 'interact', 'admin', 'owner']
+
+function storeCap(v: unknown): { rules?: Record<string, StoreRule> } {
+  if (v === true) return {}
+  if (!isPlain(v)) fail('capabilities.store: Objekt erwartet')
+  const o = v as Record<string, unknown>
+  onlyKeys(o, ['rules'], 'capabilities.store')
+  if (o.rules === undefined) return {}
+  if (!isPlain(o.rules)) fail('capabilities.store.rules: Objekt erwartet')
+  const entries = Object.entries(o.rules as Record<string, unknown>)
+  if (entries.length > 50) fail('capabilities.store.rules: höchstens 50 Regeln')
+  const rules: Record<string, StoreRule> = {}
+  for (const [k, r] of entries) {
+    // Schlüssel: Sammlungspfad, Dokument-IDs als * (z. B. "raeume/*/nachrichten"), oder "*" für alle übrigen
+    if (!RULE_KEY_RE.test(k) || (k !== '*' && k.split('/').some((s, i) => (i % 2 === 1) !== (s === '*'))))
+      fail(`Regel „${k.slice(0, 60)}“: Sammlungspfad mit * an den ID-Stellen, z. B. "raeume/*/nachrichten"`)
+    if (!isPlain(r)) fail(`Regel „${k}“: {read, write} erwartet`)
+    const rr = r as Record<string, unknown>
+    onlyKeys(rr, ['read', 'write'], `Regel „${k}“`)
+    if (!LEVELS.includes(rr.read as string) || !LEVELS.includes(rr.write as string)) fail(`Regel „${k}“: read und write je view, interact, admin oder owner`)
+    rules[k] = { read: rr.read as StoreRule['read'], write: rr.write as StoreRule['write'] }
+  }
+  return { rules }
+}
+
+function mcpServers(v: unknown): RuntimeMcpServer[] {
+  if (!isPlain(v)) fail('capabilities.mcp: Objekt erwartet')
+  const mcp = v as Record<string, unknown>
   onlyKeys(mcp, ['servers'], 'capabilities.mcp')
   if (!Array.isArray(mcp.servers) || mcp.servers.length < 1 || mcp.servers.length > MAX_SERVERS) fail(`capabilities.mcp.servers: 1–${MAX_SERVERS} Einträge`)
   const seen = new Set<string>()
@@ -68,9 +107,7 @@ export function validateManifest(raw: unknown): RuntimeManifest {
     if (both.length) fail(`${where}: „${both[0]}“ steht in tools und write`)
     return { server, ...(o.match ? { match: o.match as string } : {}), tools, ...(write.length ? { write } : {}) }
   })
-  const out: RuntimeManifest = { runtime: 1, capabilities: { mcp: { servers } } }
-  if (Buffer.byteLength(JSON.stringify(out)) > MAX_MANIFEST_BYTES) fail('Manifest ist zu groß (höchstens 16 KB)')
-  return out
+  return servers
 }
 
 /** Text (Datei) → Manifest; wirft ManifestError. */

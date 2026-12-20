@@ -51,7 +51,17 @@ export interface PageContent {
 
 export const PAGE_FORMATS = new Set(['markdown', 'html', 'pdf'])
 
-export type CollabContent = DocContent | DesignContent | PageContent
+/**
+ * Speicher einer Live-Seite (store:<artefakt> bzw. storeadmin:<artefakt>): Pfad → JSON des Datensatzes
+ * ({data, owner, by, at}). Im Yjs-Dokument die Map „records“; je Datensatz gewinnt eine Fassung.
+ */
+export interface StoreContent {
+  kind: 'store'
+  title: string
+  records: Record<string, string>
+}
+
+export type CollabContent = DocContent | DesignContent | PageContent | StoreContent
 
 /** Reihenfolge der Schlüssel fest, damit gleiche Inhalte gleiche Zeichenketten ergeben (kein Schein-Update) */
 export function canonical(v: unknown): string {
@@ -204,6 +214,20 @@ function syncItems(doc: Y.Doc, which: 'boards' | 'notes', items: DesignItem[], o
  */
 export function ingest(doc: Y.Doc, c: CollabContent, origin: unknown): void {
   const meta = doc.getMap<unknown>('meta')
+  if (c.kind === 'store') {
+    doc.transact(() => setIfChanged(meta, 'kind', 'store'), origin)
+    const records = doc.getMap<string>('records')
+    doc.transact(() => {
+      for (const p of [...records.keys()]) if (!(p in c.records)) records.delete(p)
+    }, origin)
+    // in Stücken, damit einzelne Änderungen klein bleiben (Größengrenze je Eintrag)
+    const entries = Object.entries(c.records)
+    for (let i = 0; i < entries.length; i += 200)
+      doc.transact(() => {
+        for (const [p, v] of entries.slice(i, i + 200)) setIfChanged(records as Y.Map<unknown>, p, v)
+      }, origin)
+    return
+  }
   doc.transact(() => {
     setIfChanged(meta, 'kind', c.kind)
     setIfChanged(meta, 'title', c.title)
@@ -252,6 +276,11 @@ export function render(doc: Y.Doc): CollabContent | null {
   const kind = meta.get('kind')
   const title = typeof meta.get('title') === 'string' ? (meta.get('title') as string) : ''
   if (kind === 'doc') return { kind: 'doc', title, text: doc.getText('text').toString() }
+  if (kind === 'store') {
+    const records: Record<string, string> = {}
+    for (const [p, v] of doc.getMap<unknown>('records').entries()) if (typeof v === 'string') records[p] = v
+    return { kind: 'store', title: '', records }
+  }
   if (kind === 'page') {
     const format = meta.get('format')
     if (typeof format !== 'string' || !PAGE_FORMATS.has(format)) return null

@@ -86,7 +86,7 @@ import {
 } from './library-browse'
 import { artifactCardInfo } from './artifact-card'
 import { renderedThumbnail } from './thumbnail-render'
-import { downloadFileName, downloadToProjectFolder, projectZip, projectZipName, writeDownload } from './download'
+import { askSavePath, downloadFileName, downloadToProjectFolder, projectZip, projectZipName, writeDownload } from './download'
 import { DOWNLOAD_FORMATS } from '@shared/download'
 import { getLibraryPrefs, importLocalLibraryPrefs, setLibraryFolder, setLibraryPin } from './library-prefs'
 import { deleteSchedule, listSchedules, runScheduleNow, saveSchedule, setScheduleEnabled } from './scheduler'
@@ -193,13 +193,9 @@ export function registerHubIpc(): void {
   handle('hub.artifacts.download', async (id, format, opts) => {
     if (opts?.toProjectFolder) return downloadToProjectFolder(id, format ?? undefined, opts.version)
     if (!format || !DOWNLOAD_FORMATS.includes(format)) throw new Error('Unbekanntes Format')
-    const win = BrowserWindow.getFocusedWindow()
-    const name = downloadFileName(id, format, opts?.version)
-    const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : ''
-    const o: Electron.SaveDialogOptions = { title: 'Herunterladen', defaultPath: name, ...(ext ? { filters: [{ name: ext.toUpperCase(), extensions: [ext] }] } : {}) }
-    const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
-    if (res.canceled || !res.filePath) return null
-    return writeDownload(id, format, res.filePath, opts?.version)
+    const dest = await askSavePath('Herunterladen', downloadFileName(id, format, opts?.version))
+    if (!dest) return null
+    return writeDownload(id, format, dest, opts?.version)
   })
   handle('hub.projects.downloadZip', async (projectId) => {
     // Erst fragen, dann packen: ein abgebrochener Dialog kostet keine Arbeit

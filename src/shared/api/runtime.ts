@@ -16,11 +16,47 @@ export interface RuntimeMcpServer {
   write?: string[]
 }
 
+/** Stufe für Regeln im Speicher: view < interact < admin; owner = nur wer den Datensatz angelegt hat (oder Admins). */
+export type StoreLevel = 'view' | 'interact' | 'admin' | 'owner'
+export interface StoreRule {
+  read: StoreLevel
+  write: StoreLevel
+}
+
 export interface RuntimeManifest {
   runtime: 1
   capabilities: {
     mcp?: { servers: RuntimeMcpServer[] }
+    /** Gemeinsamer Speicher der Seite; Regeln je Sammlungspfad (IDs als *), z. B. { "aufgaben": {read:'view', write:'interact'} } */
+    store?: { rules?: Record<string, StoreRule> }
+    /** Dateien speichern (immer mit Speichern-Dialog) */
+    downloads?: Record<string, never>
   }
+}
+
+/** Datensatz im Speicher (so liegt er auch im Yjs-Dokument). */
+export interface StoreRecord {
+  data: Record<string, unknown>
+  /** Wer ihn angelegt hat (user.id()) */
+  owner: string
+  /** Wer zuletzt geändert hat */
+  by: string
+  at: string
+}
+
+export interface StoreQuery {
+  where: [string, string, unknown][]
+  orderBy: [string, 'asc' | 'desc'][]
+  limit: number
+}
+
+/** Ergebnis für die Seite */
+export interface StoreDoc {
+  id: string
+  path: string
+  data: Record<string, unknown>
+  owner: string
+  updatedAt: string
 }
 
 /** Fehlercodes, die die Seite als error.code sieht. */
@@ -38,11 +74,19 @@ export type RuntimeErrorCode =
   | 'timeout'
   | 'tool_error'
   | 'unavailable'
+  | 'forbidden'
 
 export type RuntimeRequest =
   | { op: 'listTools'; server?: string }
   /** cache: 'fresh' = immer neu holen; 'only' = nur den gespeicherten Stand (für den ersten Anblick von watchTool). */
   | { op: 'callTool'; server: string; tool: string; input?: Record<string, unknown>; cache?: 'fresh' | 'only' }
+  | { op: 'store.get'; path: string }
+  | { op: 'store.query'; collection: string; query?: unknown }
+  | { op: 'store.set'; path: string; data: Record<string, unknown>; merge?: boolean }
+  | { op: 'store.add'; collection: string; data: Record<string, unknown> }
+  | { op: 'store.delete'; path: string }
+  /** data: Text oder Bytes; höchstens 25 MB */
+  | { op: 'download'; filename: string; data: string | Uint8Array; mimeType?: string }
 
 export interface RuntimeToolResult {
   content: unknown[]
@@ -89,13 +133,18 @@ export interface RuntimeInfo {
   askAgain: 'author' | 'connector' | null
   /** Fassung kam über den Team-Abgleich von jemand anderem. */
   fromTeam: boolean
+  /** Speicher erklärt (Regeln je Sammlung) */
+  store: { rules: Record<string, StoreRule> } | null
+  downloads: boolean
+  /** user.id() in der Seite: Konto im Abgleich, sonst „local“ */
+  userId: string
 }
 
 export interface RuntimeLogEntry {
   at: string
   server: string
   tool: string
-  status: 'ok' | 'cache' | RuntimeErrorCode
+  status: 'ok' | 'cache' | 'cancelled' | RuntimeErrorCode
   ms: number
   bytes: number
 }

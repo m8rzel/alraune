@@ -122,7 +122,7 @@ export function wellFormed(r: unknown): r is CommentSyncRecord {
   const x = r as CommentSyncRecord
   if (!x || typeof x !== 'object' || !isCommentType(x.t) || !x.v || typeof x.v !== 'object') return false
   const v = x.v as unknown as Row
-  if (!str(v.id, 80) || !ID_RE.test(v.id) || !str(v.project_id, 80) || !str(v.doc, 90) || !DOC_KEY_RE.test(v.doc)) return false
+  if (!str(v.id, 80) || !ID_RE.test(v.id) || !str(v.project_id, 80) || !str(v.doc, 90) || !DOC_KEY_RE.test(v.doc) || !/^(doc|design):/.test(v.doc)) return false // Kommentare nur an Docs/Designs, nie am Speicher einer Seite
   if (x.t === 'comment') {
     if (!str(v.body, MAX_BODY) || !v.body.trim() || !Number.isSafeInteger(v.version) || !str(v.created_at, 40) || !optStr(v.edited_at, 40)) return false
     if (v.parent_id !== null && v.parent_id !== undefined && (!str(v.parent_id, 80) || !ID_RE.test(v.parent_id))) return false

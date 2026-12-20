@@ -1,7 +1,7 @@
 // Herunterladen in allen Formaten: eigenständige HTML-Datei, ZIP mit allem (plus index.html und README), PDF, PNG,
 // Markdown-Quelle oder Originaldatei. Exporte enthalten keine internen Kennungen, keine lokalen Pfade und laden nichts aus
 // der App nach: Bilder, Stile und Skripte aus dem Versionsordner werden eingebettet, Verweise aufs Artefakt-Schema entfernt.
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, dialog } from 'electron'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
@@ -479,4 +479,21 @@ export async function downloadToProjectFolder(artifactId: string, format?: Downl
       throw e
     }
   }
+}
+
+/** Speichern-Dialog am Fenster im Vordergrund (abgebrochen: null). Gemeinsam für Herunterladen und Live-Seiten. */
+export async function askSavePath(title: string, defaultPath: string): Promise<string | null> {
+  const win = BrowserWindow.getFocusedWindow()
+  const ext = defaultPath.includes('.') ? defaultPath.slice(defaultPath.lastIndexOf('.') + 1) : ''
+  const o: Electron.SaveDialogOptions = { title, defaultPath, ...(ext ? { filters: [{ name: ext.toUpperCase(), extensions: [ext] }] } : {}) }
+  const res = win ? await dialog.showSaveDialog(win, o) : await dialog.showSaveDialog(o)
+  return res.canceled || !res.filePath ? null : res.filePath
+}
+
+/** Datei aus einer Live-Seite speichern – immer über den Speichern-Dialog, nie still. */
+export async function savePageFile(filename: string, data: Uint8Array): Promise<string | null> {
+  const dest = await askSavePath('Datei aus der Seite speichern', filename)
+  if (!dest) return null
+  writeFileSync(dest, data)
+  return dest
 }

@@ -258,5 +258,21 @@ export const migrations: FeatureMigration[] = [
   );
   CREATE INDEX hub_comment_tombstones_project ON hub_comment_tombstones(project_id);
   `
+  },
+  {
+    name: 'hub-12-artifact-store',
+    sql: `
+  -- Speicher von Live-Artefakten (src/main/runtime/datastore.ts): ein Datensatz je Pfad <sammlung>/<id>[/<sammlung>/<id>…].
+  -- value ist JSON {data, owner, by, at}; scope: 'store' oder 'storeadmin' (getrennte Yjs-Dokumente, docs/KRYPTO.md).
+  CREATE TABLE artifact_store (
+    artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'store',
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (artifact_id, path)
+  );
+  CREATE INDEX artifact_store_scope ON artifact_store(artifact_id, scope);
+  `
   }
 ]

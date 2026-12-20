@@ -11,7 +11,10 @@ export const ARTIFACT_DECLARE_DESCRIPTION = [
   'Laufend: `const stop = mcp.watchTool(server, tool, input, (result, meta) => …, { refetchInterval: 60000 })` (mind. 10 s; meta.stale = zuletzt gespeicherter Stand, meta.error bei Fehler).',
   `Fehler werfen ein Error mit code: consent_denied, server_not_connected (Connector fehlt – Hinweis „In ${PRODUCT_NAME} verbinden“), write_not_allowed, blocked, rate_limited (30/min), too_large (256 KB), timeout (15 s).`,
   'Daten nur mit textContent/createElement einsetzen, nie mit innerHTML. Keine fetch-Aufrufe und keine externen Skripte: die Seite hat keinen Netzzugang.',
-  'Stufe 1: nur Werkzeuge mit readOnlyHint; schreibende gehören in write und bleiben gesperrt. artifact_update behält das Manifest; remove: true entfernt es.'
+  'Connectors: nur Werkzeuge mit readOnlyHint; schreibende gehören in write und bleiben gesperrt. artifact_update behält das Manifest; remove: true entfernt es.',
+  'Speicher (capabilities.store, ohne Zustimmungsdialog): `const db = await window.alraune.use("store")`; `db.collection("aufgaben").add({…})`, `.doc(id).get()/set(data, {merge})/update(data)/delete()`, `.where(feld, "==", wert).orderBy(feld, "desc").limit(50).get()` (Operatoren ==, !=, <, <=, >, >=, in, array-contains), `onSnapshot(cb)` an Sammlung oder Dokument (meldet auch Änderungen anderer Geräte), `db.user.id()`. Ergebnis je Eintrag { id, path, data, owner, updatedAt }. Pfade: sammlung/id[/sammlung/id], Teile aus Buchstaben, Ziffern, - und _.',
+  'Regeln je Sammlung: rules: { "aufgaben": { read: "view", write: "interact" }, "raeume/*/nachrichten": { read: "view", write: "owner" }, "*": {…} } – view = alle, die die Seite sehen; interact = alle, die sie bearbeiten oder kommentieren dürfen; admin = Projekt-Besitzer/Admins; owner = wer den Eintrag angelegt hat. Standard: read view, write interact. Grenzen: 64 KB je Eintrag, 5 MB und 10 000 Einträge je Seite, 120 Änderungen pro Minute; Fehler code forbidden, too_large, rate_limited.',
+  'Dateien (capabilities.downloads: true): `const dl = await window.alraune.use("downloads"); await dl.save("export.csv", text)` → { saved } – öffnet immer den Speichern-Dialog; Inhalt als Text, Uint8Array oder Blob, höchstens 25 MB, 10 pro Minute; Endungen txt, csv, tsv, json, md, xml, ics, vcf, pdf, png, jpg, jpeg, gif, webp, xlsx, docx, pptx.'
 ].join(' ')
 
 const serverSchema = z.object({
@@ -21,9 +24,21 @@ const serverSchema = z.object({
   write: z.array(z.string()).optional().describe('Schreibende Werkzeuge (angekündigt, in Stufe 1 gesperrt)')
 })
 
+const level = z.enum(['view', 'interact', 'admin', 'owner'])
+
 export const artifactDeclareSchema = {
   artifact_id: z.string().min(1),
-  capabilities: z.object({ mcp: z.object({ servers: z.array(serverSchema) }) }).optional().describe('Fähigkeiten; Pflicht, außer bei remove'),
+  capabilities: z
+    .object({
+      mcp: z.object({ servers: z.array(serverSchema) }).optional(),
+      store: z
+        .object({ rules: z.record(z.string(), z.object({ read: level, write: level })).optional().describe('Regeln je Sammlungspfad, IDs als *') })
+        .optional()
+        .describe('Gemeinsamer Speicher der Seite'),
+      downloads: z.boolean().optional().describe('Dateien über den Speichern-Dialog sichern')
+    })
+    .optional()
+    .describe('Fähigkeiten (mindestens eine); Pflicht, außer bei remove'),
   html: z.string().optional().describe('Vollständiges HTML der neuen Version; ohne bleibt der aktuelle Inhalt'),
   note: z.string().optional(),
   remove: z.boolean().optional().describe('Fähigkeiten entfernen (neue Version ohne Manifest)')

@@ -4,9 +4,11 @@ import { app } from 'electron'
 import { handle } from '../ipc/handle'
 import { revokeRuntimeConsent, runtimeCall, runtimeInfo, saveRuntimeConsent } from './broker'
 import { closeRuntimeClients } from './client'
+import { initDatastore } from './datastore'
 import { readLog } from './store'
 
 export function registerRuntimeIpc(): void {
+  initDatastore()
   handle('hub.runtime.info', (artifactId, version) => runtimeInfo(artifactId, version))
   handle('hub.runtime.call', (artifactId, version, req) => runtimeCall(artifactId, version, req))
   handle('hub.runtime.consent', (artifactId, version, decision) => saveRuntimeConsent(artifactId, version, decision))

@@ -1943,6 +1943,11 @@ export class SyncEngine {
         const r = this.restrictionFor(o.object_id, role, await this.tagFor(o.object_id, l.key))
         const eff = r === 'viewer' || spaceLock === 'viewer' ? 'viewer' : (r ?? spaceLock)
         if (eff) locked.set(l.key, eff)
+        // Speicher einer Seite: auch bevor es lokal Einträge gibt (listLocal kennt ihn erst dann) – mit der Rolle im Bereich
+        if (spaceLock && l.key.startsWith('design:')) {
+          const id = l.key.slice('design:'.length)
+          for (const k of [`store:${id}`, `storeadmin:${id}`] as DocKey[]) if (!locked.has(k)) locked.set(k, spaceLock)
+        }
       }
       if (locked.size) next.set(o.local_id, locked)
     }

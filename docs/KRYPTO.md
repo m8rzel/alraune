@@ -748,6 +748,17 @@ Das S3-Geheimnis und der Geräteschlüssel liegen im Tresor (`safeStorage`, Schl
 - Grenze: Die verschlüsselte Ablage schützt vor dem Lesen der Datei, nicht vor einem Angreifer mit Zugriff auf die
   laufende App bzw. den Schlüsselbund.
 
+## Live-Artefakte (Stufe 2): Speicher der Seite
+
+- Einträge (`artifact_store`) gehen wie Docs und Designs als Yjs-Dokumente `store:<artefakt>` und
+  `storeadmin:<artefakt>` in das verschlüsselte Projekt-Log; der Server sieht nur die Marke `artifactTag(objekt, doc)`
+  (BLAKE2b über Objekt und Dokumentschlüssel), nie Pfade, Inhalte oder Besitzer. Zwei Dokumente statt einem, damit eine
+  spätere Prüfung auf dem Server (Stufe 3) „nur Admins schreiben“ an der Marke festmachen kann.
+- `owner` im Eintrag ist die Konto-ID aus dem Abgleich bzw. `local` – nicht signiert. Eine Person mit Schreibrecht kann
+  deshalb mit einer veränderten App fremde Einträge überschreiben; die Regel `owner` schützt vor Seiten und
+  versehentlichen Änderungen, nicht vor bösen Teammitgliedern. Das gehört zu Stufe 3.
+- Lokal liegt der Speicher unverschlüsselt in der Datenbank wie die übrigen Projektdaten.
+
 
 ## Tests
 

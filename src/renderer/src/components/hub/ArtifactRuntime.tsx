@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Radio } from 'lucide-react'
 import type { RuntimeInfo, RuntimeLogEntry, RuntimeReply } from '@shared/api/runtime'
-import { friendlyError, invoke } from '../../lib/api'
+import { friendlyError, invoke, onUiEvent } from '../../lib/api'
 import { agoShort } from '../../lib/format'
 import { useStore } from '../../lib/store'
 import { Button, Modal, Spinner } from '../ui'
@@ -23,7 +23,14 @@ const STATUS_LABELS: Record<string, string> = {
   too_large: 'Antwort zu groß',
   timeout: 'keine Antwort',
   tool_error: 'Fehler im Werkzeug',
-  unavailable: 'nicht erreichbar'
+  unavailable: 'nicht erreichbar',
+  cancelled: 'abgebrochen'
+}
+
+/** Fähigkeiten, die die Seite nach dem Manifest nutzen darf */
+function capsOf(i: RuntimeInfo | null): string[] {
+  if (!i) return []
+  return [...(i.servers.length ? ['mcp'] : []), ...(i.store ? ['store'] : []), ...(i.downloads ? ['downloads'] : [])]
 }
 
 const toolKey = (server: string, tool: string) => `${server}/${tool}`
@@ -100,8 +107,8 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
       for (const p of ports.current) p.close()
       ports.current = [port]
       void loadInfo().then((i) => {
-        const caps = i && i.servers.length ? ['mcp'] : []
-        port.postMessage({ type: 'hello', capabilities: caps })
+        const caps = capsOf(i)
+        port.postMessage({ type: 'hello', capabilities: caps, ...(i?.store ? { userId: i.userId } : {}) })
         if (!caps.length) return port.close()
         port.onmessage = (ev) => {
           const m = ev.data as { type?: unknown; id?: unknown; body?: unknown } | null
@@ -121,6 +128,16 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
     }
   }, [frame, call, loadInfo])
 
+  // Speicher geändert (diese oder eine andere Seite, ein anderes Fenster, der Abgleich): Seite liest neu (onSnapshot)
+  useEffect(
+    () =>
+      onUiEvent((e) => {
+        if (e.type !== 'artifact.store' || e.artifactId !== key.current.id) return
+        for (const p of ports.current) p.postMessage({ type: 'event', topic: 'store' })
+      }),
+    []
+  )
+
   const overlay = (
     <>
       {asking && (
@@ -139,7 +156,7 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
       {missing && <MissingConnector server={missing} onClose={() => setMissing(null)} />}
     </>
   )
-  const badge: ReactNode = info && info.servers.length ? <LiveBadge info={info} title={artifact.title} onChanged={() => void loadInfo()} /> : null
+  const badge: ReactNode = capsOf(info).length && info ? <LiveBadge info={info} title={artifact.title} onChanged={() => void loadInfo()} /> : null
   return { info, overlay, badge }
 }
 
@@ -266,7 +283,7 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
       <button
         type="button"
         aria-label="Live-Daten"
-        data-tip="Diese Seite liest Daten aus deinen Connectors"
+        data-tip={info.servers.length ? 'Diese Seite liest Daten aus deinen Connectors' : info.store ? 'Diese Seite speichert eigene Daten' : 'Diese Seite kann Dateien speichern'}
         onClick={() => setOpen(true)}
         className="flex h-8 items-center gap-1.5 rounded-lg border border-line2 bg-pop px-2.5 text-[12.5px] text-ink shadow-[0_2px_8px_rgba(0,0,0,0.12)] hover:bg-hover"
       >
@@ -276,8 +293,8 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
         <Modal title={`Live-Daten · ${title}`} onClose={() => setOpen(false)} width={520}>
           <div className="flex flex-col gap-4 text-[13px]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">{state}</span>
-              {c && (
+              <span className="text-muted">{info.servers.length ? state : 'Keine Connectors'}</span>
+              {c && info.servers.length > 0 && (
                 <Button
                   size="sm"
                   onClick={async () => {
@@ -302,6 +319,21 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
                 </div>
               </div>
             ))}
+            {info.store && (
+              <div>
+                <div className="font-medium text-ink">Speicher der Seite</div>
+                <div className="text-muted">
+                  Die Seite legt eigene Einträge an; sie bleiben bei dieser Seite und gleichen sich über deine Geräte ab
+                  {Object.keys(info.store.rules).length ? ` · eigene Regeln für ${Object.keys(info.store.rules).length === 1 ? 'eine Sammlung' : `${Object.keys(info.store.rules).length} Sammlungen`}` : ''}.
+                </div>
+              </div>
+            )}
+            {info.downloads && (
+              <div>
+                <div className="font-medium text-ink">Dateien speichern</div>
+                <div className="text-muted">Nur über den Speichern-Dialog – du wählst jedes Mal den Ort.</div>
+              </div>
+            )}
             <div>
               <div className="mb-1 font-medium text-ink">Letzte Aufrufe</div>
               {!log ? (
@@ -313,7 +345,7 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
                   {log.slice(0, 30).map((e, i) => (
                     <li key={i} className="flex justify-between gap-3">
                       <span className="truncate text-ink">
-                        {e.server} · {e.tool}
+                        {e.server === 'downloads' ? 'Datei' : e.server} · {e.tool}
                       </span>
                       <span className="flex-none text-muted">
                         {STATUS_LABELS[e.status] ?? e.status} · {agoShort(e.at)}

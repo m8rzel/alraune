@@ -11,22 +11,36 @@ import { connectorDisabledTools, connectorUpstream, listConnectors } from '../hu
 import { effectivePermissions } from '../permissions/store'
 import { callRemoteTool, listRemoteTools, TimeoutError, type RemoteTool } from './client'
 import { manifestChecksum, readManifestFor } from './manifest'
+import { storeAdd, storeDelete, storeGet, storeQuery, storeSet, storeUserId, type StoreCtx } from './datastore'
+import { StoreError } from './store-model'
 import { appendLog, cacheKey, getConsent, readCache, revokeConsent, setConsent, writeCache } from './store'
 
 export const LIMITS = {
   callsPerMinute: 30,
   maxInputBytes: 64 * 1024,
   maxResultBytes: 256 * 1024,
-  timeoutMs: 15_000
+  timeoutMs: 15_000,
+  downloadsPerMinute: 10,
+  maxDownloadBytes: 25 * 1024 * 1024
 }
+
+/** Dateiendungen, die eine Seite speichern darf (keine Programme, Skripte oder Verknüpfungen). */
+export const DOWNLOAD_EXTENSIONS = ['txt', 'csv', 'tsv', 'json', 'md', 'xml', 'ics', 'vcf', 'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'xlsx', 'docx', 'pptx']
 
 /** Austauschbar für Tests; sonst die echten Clients aus client.ts. */
 export interface RuntimeDeps {
   listTools: (connectorId: string, projectId: string) => Promise<RemoteTool[]>
   callTool: (connectorId: string, projectId: string, tool: string, input: Record<string, unknown>, timeoutMs: number) => Promise<unknown>
   now: () => number
+  /** Speichern-Dialog und Schreiben (null: abgebrochen) */
+  saveFile?: (filename: string, data: Uint8Array) => Promise<string | null>
 }
-const realDeps: RuntimeDeps = { listTools: listRemoteTools, callTool: callRemoteTool, now: () => Date.now() }
+const realDeps: RuntimeDeps = {
+  listTools: listRemoteTools,
+  callTool: callRemoteTool,
+  now: () => Date.now(),
+  saveFile: async (name, data) => (await import('../hub/download')).savePageFile(name, data)
+}
 
 const err = (code: RuntimeErrorCode, message: string, server?: string): RuntimeReply => ({ ok: false, code, message, ...(server ? { server } : {}) })
 
@@ -173,7 +187,27 @@ export function cleanRequest(raw: unknown): RuntimeRequest | null {
     const cache = raw.cache === 'only' ? 'only' : 'fresh'
     return { op: 'callTool', server: raw.server, tool: raw.tool, input: input as Record<string, unknown>, cache }
   }
+  // Speicher: Pfade, Daten und Abfrage prüft datastore.ts genauer
+  const str = (v: unknown, max = 600): v is string => typeof v === 'string' && v.length <= max
+  if (raw.op === 'store.get' || raw.op === 'store.delete') return str(raw.path) ? { op: raw.op, path: raw.path } : null
+  if (raw.op === 'store.query') return str(raw.collection) ? { op: 'store.query', collection: raw.collection, query: raw.query } : null
+  if (raw.op === 'store.set')
+    return str(raw.path) && isPlainObject(raw.data) ? { op: 'store.set', path: raw.path, data: raw.data, merge: raw.merge === true } : null
+  if (raw.op === 'store.add') return str(raw.collection) && isPlainObject(raw.data) ? { op: 'store.add', collection: raw.collection, data: raw.data } : null
+  if (raw.op === 'download') {
+    if (!str(raw.filename, 120) || !(typeof raw.data === 'string' || raw.data instanceof Uint8Array)) return null
+    if (raw.mimeType !== undefined && !str(raw.mimeType, 100)) return null
+    return { op: 'download', filename: raw.filename, data: raw.data, ...(typeof raw.mimeType === 'string' ? { mimeType: raw.mimeType } : {}) }
+  }
   return null
+}
+
+/** Dateiname aus der Seite: ohne Pfad und Steuerzeichen, erlaubte Endung (sonst null). */
+export function safeDownloadName(name: string): string | null {
+  const base = name.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, '').replace(/^\.+/, '').trim().slice(0, 100)
+  const dot = base.lastIndexOf('.')
+  if (dot < 1) return null
+  return DOWNLOAD_EXTENSIONS.includes(base.slice(dot + 1).toLowerCase()) ? base : null
 }
 
 /** Beschreibungen der erklärten Werkzeuge aus der letzten Prüfung des Connectors (ohne Verbindungsaufbau). */
@@ -203,7 +237,10 @@ export function runtimeInfo(artifactId: string, version: number): RuntimeInfo | 
       descriptions: toolDescriptions(s, c.projectId)
     })),
     ...consentFor(c),
-    fromTeam: c.origin !== 'local'
+    fromTeam: c.origin !== 'local',
+    store: c.manifest.capabilities.store ? { rules: c.manifest.capabilities.store.rules ?? {} } : null,
+    downloads: !!c.manifest.capabilities.downloads,
+    userId: storeUserId(c.projectId)
   }
 }
 
@@ -229,6 +266,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   if (!req) return err('invalid_request', 'Anfrage ungültig (Server, Werkzeug und Eingabe als Objekt angeben; Eingabe höchstens 64 KB)')
   const c = versionCtx(artifactId, version)
   if (!c) return err('no_manifest', 'Diese Seite hat keine erklärten Fähigkeiten')
+  if (req.op.startsWith('store.') || req.op === 'download') return pageOp(c, req, deps)
   const servers = c.manifest.capabilities.mcp?.servers ?? []
   const { consent } = consentFor(c)
 
@@ -256,6 +294,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
     return { ok: true, result: out }
   }
 
+  if (req.op !== 'callTool') return err('invalid_request', 'Unbekannte Anfrage')
   const { server, tool } = req
   const input = req.input ?? {}
   const started = deps.now()
@@ -322,4 +361,51 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   writeCache(artifactId, key, result, deps.now())
   log('ok', bytes)
   return { ok: true, result }
+}
+
+const downloads = new Map<string, number[]>()
+
+/** Speicher und Dateien: keine Zustimmung nötig (Daten der Seite selbst; Speichern nur über den Dialog), aber erklärt. */
+async function pageOp(c: VersionCtx, req: RuntimeRequest, deps: RuntimeDeps): Promise<RuntimeReply> {
+  if (req.op === 'download') {
+    if (!c.manifest.capabilities.downloads) return err('not_declared', 'Dateien speichern ist im Manifest nicht erklärt')
+    const name = safeDownloadName(req.filename)
+    if (!name) return err('invalid_request', `Dateiname nicht erlaubt (erlaubte Endungen: ${DOWNLOAD_EXTENSIONS.join(', ')})`)
+    const data = typeof req.data === 'string' ? Buffer.from(req.data, 'utf8') : Buffer.from(req.data.buffer, req.data.byteOffset, req.data.byteLength)
+    if (data.byteLength > LIMITS.maxDownloadBytes) return err('too_large', `Datei zu groß (höchstens ${LIMITS.maxDownloadBytes / 1024 / 1024} MB)`)
+    const now = deps.now()
+    const recent = (downloads.get(c.artifactId) ?? []).filter((t) => now - t < 60_000)
+    if (recent.length >= LIMITS.downloadsPerMinute) return err('rate_limited', `Zu viele Dateien (höchstens ${LIMITS.downloadsPerMinute} pro Minute)`)
+    recent.push(now)
+    downloads.set(c.artifactId, recent)
+    const saved = await (deps.saveFile ?? realDeps.saveFile!)(name, data)
+    appendLog(c.artifactId, { at: new Date(now).toISOString(), server: 'downloads', tool: name, status: saved ? 'ok' : 'cancelled', ms: Math.max(0, deps.now() - now), bytes: data.byteLength })
+    // Den Speicherort erfährt die Seite nicht
+    return { ok: true, result: { saved: !!saved } }
+  }
+  if (!c.manifest.capabilities.store) return err('not_declared', 'Speicher ist im Manifest nicht erklärt')
+  const sc: StoreCtx = { artifactId: c.artifactId, projectId: c.projectId, rules: c.manifest.capabilities.store.rules }
+  try {
+    switch (req.op) {
+      case 'store.get':
+        return { ok: true, result: storeGet(sc, req.path) }
+      case 'store.query':
+        return { ok: true, result: storeQuery(sc, req.collection, req.query) }
+      case 'store.set':
+        return { ok: true, result: storeSet(sc, req.path, req.data, !!req.merge, deps.now()) }
+      case 'store.add':
+        return { ok: true, result: storeAdd(sc, req.collection, req.data, deps.now()) }
+      case 'store.delete':
+        return { ok: true, result: storeDelete(sc, req.path, deps.now()) }
+      default:
+        return err('invalid_request', 'Unbekannte Anfrage')
+    }
+  } catch (e) {
+    if (e instanceof StoreError) return err(e.code, e.message)
+    throw e
+  }
+}
+
+export function resetDownloadLimits(): void {
+  downloads.clear()
 }

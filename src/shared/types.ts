@@ -373,6 +373,8 @@ export type UiEvent =
   | { type: 'link.incoming' }
   | { type: 'handoff.progress'; projectId: string; phase: string; percent: number; detail?: string; role?: 'send' | 'receive' }
   | { type: 'coordinator.busy'; projectId: string; busy: boolean }
+  /** Speicher einer Live-Seite geändert (runtime/datastore.ts, auch durch den Abgleich) */
+  | { type: 'artifact.store'; artifactId: string }
   /** Angepinntes oder Ordner der Bibliothek geändert (hub/library-prefs.ts). */
   | { type: 'library.updated' }
   /** Marktplätze geändert oder im Hintergrund auf Änderungen geprüft (hub/plugins.ts). */

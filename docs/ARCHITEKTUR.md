@@ -310,7 +310,61 @@ Eine HTML-Seite darf Daten aus den Connectors des Nutzers lesen, ohne selbst ins
   Navigation ist nicht bekannt, aber Bild-URLs bleiben auf `'self' data: blob:` beschränkt und `window.open` ist
   durch die Sandbox gesperrt. `readOnlyHint` ist eine Angabe des Servers – ein Server, der schreibende Werkzeuge als
   lesend ausgibt, wird nicht erkannt. Der Team-Abgleich nimmt `alraune.json` als Nebendatei mit (collab-local.ts);
-  eine fremde Fassung verlangt dann eine eigene Zustimmung. Der Gerätewechsel nimmt den ganzen Versionsordner mit. Schreiben, Speicher, Anwesenheit und KI folgen in späteren Stufen.
+  eine fremde Fassung verlangt dann eine eigene Zustimmung. Der Gerätewechsel nimmt den ganzen Versionsordner mit. Schreiben über Connectors, Anwesenheit und KI folgen in späteren Stufen.
+
+## Live-Artefakte (Stufe 2): Speicher und Dateien
+
+Das Manifest kennt zwei weitere Fähigkeiten; `mcp` ist nicht mehr Pflicht, mindestens eine muss da sein:
+`capabilities.store: {rules?: {"<sammlung>": {read, write}}}` und `capabilities.downloads: true` (gespeichert als `{}`).
+Beide brauchen keinen Zustimmungsdialog: Der Speicher enthält nur, was die Seite selbst schreibt, und Dateien gehen nur
+über den Speichern-Dialog hinaus.
+
+- **Seite:** `use('store')` → `collection(name)` mit `add`, `doc(id)`, `where(feld, op, wert)` (==, !=, <, <=, >, >=, in,
+  array-contains; Punkt-Pfade für verschachtelte Felder), `orderBy(feld, 'asc'|'desc')`, `limit(n ≤ 500)`, `get`,
+  `onSnapshot(cb, onError)`; `doc(pfad)` mit `get`, `set(data, {merge})`, `update(data)` (= set mit merge, Punkt-Pfade),
+  `delete`, `collection(name)` (Unter-Sammlung), `onSnapshot`; `user.id()`. Einträge kommen als
+  `{id, path, data, owner, updatedAt}`. `onSnapshot` liest neu, wenn die Oberfläche `{type:'event', topic:'store'}` schickt
+  (UiEvent `artifact.store`: eigene Änderung, anderes Fenster, Abgleich), und meldet nur geänderte Ergebnisse.
+  `use('downloads').save(name, inhalt)` → `{saved}` (`mimeType` wird angenommen, wirkt aber nicht); Inhalt Text, `Uint8Array`, `ArrayBuffer` oder `Blob`
+  (sonst JSON).
+- **Pfade** `sammlung/id[/sammlung/id…]`, höchstens 4 Ebenen, Teile `[A-Za-z0-9_-]{1,64}`. Eine Abfrage liefert nur
+  direkte Einträge der Sammlung, keine Unter-Sammlungen.
+- **Regeln** je Sammlungspfad mit `*` an den ID-Stellen (`raeume/*/nachrichten`), sonst `"*"`, sonst Standard
+  `read: view, write: interact`. Stufen: `view` (alle, die die Seite sehen) < `interact` (bearbeiten oder kommentieren)
+  < `admin` (Besitzer/Admin im Bereich; lokale, nicht geteilte Projekte: immer); `owner` = wer den Eintrag angelegt hat
+  (oder admin; Anlegen braucht interact; beim Lesen filtern Abfragen auf eigene Einträge). Die Stufe ergibt sich aus
+  `artifactRestriction(projekt, design:<artefakt>)` (`viewer` → view) und `commentAuthority` (moderator → admin) – nie
+  aus der Seite. Maßgeblich sind die Regeln der Fassung, die angezeigt wird.
+- **Ablage** Tabelle `artifact_store` (Migration `hub-12-artifact-store`, Zeile je Pfad, `value` = JSON
+  `{data, owner, by, at}`, `scope` = `store` oder `storeadmin`, gelöscht mit dem Artefakt). Feldnamen `__proto__`,
+  `constructor`, `prototype` sind verboten (Zusammenführen im Hauptprozess). Logik in
+  `runtime/datastore.ts` (Datenbank, Rechte, Grenzen) und `runtime/store-model.ts` (rein: Pfade, Regeln, Abfragen).
+  Grenzen: 64 KB je Eintrag, 5 MB und 10 000 Einträge je Seite, 120 Änderungen pro Minute; Fehlercodes `forbidden`,
+  `too_large`, `rate_limited`, `invalid_request`, `not_declared`.
+- **Abgleich** (`sync/collab-local.ts`, `sync/collab-model.ts`): je Artefakt zwei Yjs-Dokumente `store:<artefakt>` und
+  `storeadmin:<artefakt>` (Sammlungen, deren Schreibregel `admin` ist), Map `records` Pfad → JSON; je Eintrag gewinnt eine
+  Fassung, verschiedene Einträge führen sich zusammen. Eintreffendes wird nur für Artefakte desselben Projekts und nur
+  mit gültigem Pfad und Format übernommen, und nur aus dem Dokument, in das der Pfad nach den Regeln der aktuellen
+  Fassung gehört (Admin-Sammlungen nur aus `storeadmin:`; Schreiben aus der Seite folgt dagegen der angezeigten Fassung).
+  Verworfenes wird nicht gelöscht – gelöscht wird nur, was im eingetroffenen Stand fehlt; nach einem Regelwechsel bleiben
+  Einträge also in ihrem bisherigen Bereich stehen, bis sie neu geschrieben werden. Bekannte Grenze: Kennt ein Gerät die
+  neue Fassung noch nicht, während ein anderes einen Eintrag schon in den neuen Bereich verschoben hat, kann das erste
+  ihn beim nächsten eigenen Schreiben als gelöscht weitergeben. Weil jedes Gerät den Speicher unabhängig anlegt, wird er –
+  anders als Docs – schon vor dem ersten Holen ins Yjs-Dokument übernommen (`collab.ts`, `onlyKnown`). Ohne Konto bleibt der Speicher auf dem Gerät; der Gerätewechsel nimmt ihn nicht
+  mit (`HANDOFF_EXCLUDED_TABLES`).
+- **Dateien** (`broker.ts` → `savePageFile`/`askSavePath` in `hub/download.ts`, derselbe Speichern-Dialog wie
+  „Herunterladen“): Dateiname ohne Pfad und Steuerzeichen, Endungen `txt csv tsv json md xml ics vcf pdf png jpg jpeg gif
+  webp xlsx docx pptx` (kein `zip`: entpackte Programme trügen keine Quarantäne-Markierung), höchstens 25 MB, 10 pro Minute, Eintrag im Protokoll. Den Speicherort erfährt die Seite nicht.
+- **Oberfläche:** „Live“ erscheint auch ohne Connectors und nennt Speicher und Dateien; `hello` trägt die Fähigkeiten
+  und `userId`.
+- **Grenzen (ehrlich), Stufe 3:** Die Regeln setzt in Stufe 2 nur die App durch. Der Server kann heute nur an der Marke
+  (`artifactTag`) unterscheiden: `storeadmin:` ließe sich in `server/src/rights.ts` wie ein Artefakt mit Rolle „nur
+  Admins“ prüfen, `store:` wie das Artefakt selbst (Leser nein, Kommentierende ja). `owner` lässt sich auf dem Server ohne
+  signierte Einträge nicht prüfen. Rechte an einzelnen Artefakten hängen heute an der Marke von `design:<id>`: der Server
+  lässt Einträge in `store:<id>` auch bei „Nur kommentieren“ am Artefakt durch. Hat ein Konto im ganzen Bereich nur
+  Lese- oder Kommentierrechte, nimmt der Abgleich seinen Speicher nicht mit – dann gilt für die Seite `view` (lesen ja,
+  schreiben nein; `engine.refreshRights` sperrt dazu `store:`/`storeadmin:` jeder Seite mit, auch ohne lokale Einträge). Eingetroffene Einträge werden nicht gegen die Grenzen (5 MB, 10 000) geprüft; ein Mitglied kann den
+  Speicher so füllen, dass lokal nichts mehr dazukommt.
 
 ## Koordinator meldet sich von selbst (`src/main/coordinator/auto-reply.ts`)
 

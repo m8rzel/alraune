@@ -12,7 +12,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
   if (window.__lsRuntime) return
   window.__lsRuntime = true
   var parentWin = window.parent
-  var port = null, ready = null, seq = 0, pending = {}, caps = []
+  var port = null, ready = null, seq = 0, pending = {}, caps = [], userId = null, listeners = [], storeTimer = null
   function connect() {
     if (ready) return ready
     ready = new Promise(function (resolve) {
@@ -24,7 +24,8 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
       ch.port1.onmessage = function (ev) {
         var m = ev.data
         if (!m || typeof m !== 'object') return
-        if (m.type === 'hello') { caps = Array.isArray(m.capabilities) ? m.capabilities.slice() : []; port = ch.port1; finish(true); return }
+        if (m.type === 'hello') { caps = Array.isArray(m.capabilities) ? m.capabilities.slice() : []; userId = typeof m.userId === 'string' ? m.userId : null; port = ch.port1; finish(true); return }
+        if (m.type === 'event' && m.topic === 'store') { clearTimeout(storeTimer); storeTimer = setTimeout(refreshListeners, 80); return }
         if (m.type === 'reply' && typeof m.id === 'number' && pending[m.id]) { var p = pending[m.id]; delete pending[m.id]; p(m.reply) }
       }
       ch.port1.start()
@@ -80,7 +81,74 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
       return function unsubscribe() { stopped = true; clearTimeout(timer) }
     }
   })
-  var apis = { mcp: mcp }
+  function unwrap(r) { if (!r || !r.ok) throw toError(r); return r.result }
+  function storeReq(body) { return request(body).then(unwrap) }
+  function seg(v) { return String(v) }
+  // onSnapshot: sofort lesen, danach bei jeder Änderung (eigene Geräte, andere Fenster, Abgleich) erneut – nur Neues melden
+  function listen(read, cb, onError) {
+    var l = { last: null, stopped: false }
+    l.run = function () {
+      read().then(function (v) {
+        if (l.stopped) return
+        var key = JSON.stringify(v)
+        if (key === l.last) return
+        l.last = key
+        try { cb(v) } catch (e) { setTimeout(function () { throw e }) }
+      }, function (e) { if (!l.stopped && typeof onError === 'function') onError(e) })
+    }
+    listeners.push(l)
+    l.run()
+    return function unsubscribe() { l.stopped = true; listeners = listeners.filter(function (x) { return x !== l }) }
+  }
+  function refreshListeners() { listeners.slice().forEach(function (l) { l.run() }) }
+  function docRef(path) {
+    return Object.freeze({
+      id: path.slice(path.lastIndexOf('/') + 1),
+      path: path,
+      collection: function (name) { return collectionRef(path + '/' + seg(name), null) },
+      get: function () { return storeReq({ op: 'store.get', path: path }) },
+      set: function (data, opts) { return storeReq({ op: 'store.set', path: path, data: plain(data), merge: !!(opts && opts.merge) }) },
+      update: function (data) { return storeReq({ op: 'store.set', path: path, data: plain(data), merge: true }) },
+      delete: function () { return storeReq({ op: 'store.delete', path: path }) },
+      onSnapshot: function (cb, onError) { return listen(function () { return storeReq({ op: 'store.get', path: path }) }, cb, onError) }
+    })
+  }
+  function collectionRef(path, q) {
+    q = q || { where: [], orderBy: [], limit: 0 }
+    function next(change) { var n = { where: q.where.slice(), orderBy: q.orderBy.slice(), limit: q.limit }; change(n); return collectionRef(path, n) }
+    function query() { return storeReq({ op: 'store.query', collection: path, query: q }) }
+    return Object.freeze({
+      id: path.slice(path.lastIndexOf('/') + 1),
+      path: path,
+      doc: function (id) { return docRef(path + '/' + seg(id)) },
+      add: function (data) { return storeReq({ op: 'store.add', collection: path, data: plain(data) }) },
+      where: function (field, op, value) { return next(function (n) { n.where.push([String(field), String(op), value]) }) },
+      orderBy: function (field, dir) { return next(function (n) { n.orderBy.push([String(field), dir === 'desc' ? 'desc' : 'asc']) }) },
+      limit: function (k) { return next(function (n) { n.limit = Number(k) || 0 }) },
+      get: query,
+      onSnapshot: function (cb, onError) { return listen(query, cb, onError) }
+    })
+  }
+  var store = Object.freeze({
+    collection: function (name) { return collectionRef(seg(name), null) },
+    doc: function (path) { return docRef(String(path)) },
+    user: Object.freeze({ id: function () { return userId } })
+  })
+  function bytesOf(content) {
+    if (typeof content === 'string') return Promise.resolve(content)
+    if (content instanceof Uint8Array) return Promise.resolve(content)
+    if (content instanceof ArrayBuffer) return Promise.resolve(new Uint8Array(content))
+    if (typeof Blob !== 'undefined' && content instanceof Blob) return content.arrayBuffer().then(function (b) { return new Uint8Array(b) })
+    return Promise.resolve(JSON.stringify(content, null, 2))
+  }
+  var downloads = Object.freeze({
+    save: function (filename, content, opts) {
+      return bytesOf(content).then(function (data) {
+        return storeReq({ op: 'download', filename: String(filename), data: data, mimeType: opts && opts.mimeType ? String(opts.mimeType) : undefined })
+      })
+    }
+  })
+  var apis = { mcp: mcp, store: store, downloads: downloads }
   function use(name) {
     return connect().then(function () { return caps.indexOf(String(name)) >= 0 && apis[name] ? apis[name] : null })
   }

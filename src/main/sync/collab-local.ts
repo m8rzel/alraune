@@ -6,12 +6,28 @@ import { DESIGN_BOARD_ID_RE } from '@shared/api/hub'
 import { cleanAssetPath, cleanAssetRefs } from '@shared/design-assets'
 import { newId, nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
-import type { CollabContent, DesignContent, DesignItem, DocContent, PageContent } from './collab-model'
+import type { CollabContent, DesignContent, DesignItem, DocContent, PageContent, StoreContent } from './collab-model'
 import { assetRefsFor, assetStamp, designVersionDir, pdfVersionDir, recordAssets, stageAssets } from './design-assets'
 
-/** doc:<hub_docs.id> oder design:<artifacts.id> */
-export type DocKey = `doc:${string}` | `design:${string}`
-export const DOC_KEY_RE = /^(doc|design):[A-Za-z0-9_-]{1,80}$/
+/** doc:<hub_docs.id>, design:<artifacts.id> oder Speicher einer Live-Seite: store:<artifacts.id> / storeadmin:<artifacts.id> */
+export type DocKey = `doc:${string}` | `design:${string}` | `store:${string}` | `storeadmin:${string}`
+export const DOC_KEY_RE = /^(doc|design|store|storeadmin):[A-Za-z0-9_-]{1,80}$/
+const isStoreKey = (k: string): k is `store:${string}` | `storeadmin:${string}` => k.startsWith('store:') || k.startsWith('storeadmin:')
+
+/** Benachrichtigung „Speicher einer Seite geändert“ (setzt runtime/datastore.ts; Tests ohne). */
+let storeChanged: (artifactId: string) => void = () => undefined
+export function setStoreChangeListener(fn: ((artifactId: string) => void) | null): void {
+  storeChanged = fn ?? (() => undefined)
+}
+
+/**
+ * Bereich je Pfad nach den Regeln der aktuellen Fassung, einmal je Artefakt aufgelöst (setzt runtime/datastore.ts;
+ * ohne oder null: keine Prüfung).
+ */
+let storeScopeOf: ((artifactId: string) => ((path: string) => 'store' | 'storeadmin') | null) | null = null
+export function setStoreScopeCheck(fn: typeof storeScopeOf): void {
+  storeScopeOf = fn
+}
 const DESIGN_FILE = 'design.json'
 const MAX_BOARD_BYTES = 2 * 1024 * 1024
 const MAX_BOARDS = 60
@@ -102,11 +118,69 @@ export function listLocal(repo: Repo, dataDir: string, projectId: string): Local
     // Dateien (Bilder, Schriften …): hinzugekommen, verändert, gehasht oder noch erwartet → neuer Fingerabdruck
     out.push({ key: `design:${a.id}`, projectId, stamp: `${a.version}|${a.path}|${a.title}|${statKey(join(dir, DESIGN_FILE))}|${boards}|${assetStamp(repo, a.id, dir)}` })
   }
+  // Speicher der Live-Seiten (je Bereich ein Yjs-Dokument)
+  const stores = repo.db
+    .prepare(
+      `SELECT s.artifact_id AS id, s.scope AS scope, COUNT(*) AS n, MAX(s.updated_at) AS at, SUM(LENGTH(s.value)) AS size
+       FROM artifact_store s JOIN artifacts a ON a.id = s.artifact_id WHERE a.project_id = ? GROUP BY s.artifact_id, s.scope`
+    )
+    .all(projectId) as { id: string; scope: string; n: number; at: string; size: number }[]
+  for (const r of stores) {
+    const key = `${r.scope}:${r.id}`
+    if ((r.scope === 'store' || r.scope === 'storeadmin') && DOC_KEY_RE.test(key)) out.push({ key: key as DocKey, projectId, stamp: `store|${r.n}|${r.at}|${r.size}` })
+  }
   return out
+}
+
+function readStore(repo: Repo, key: `store:${string}` | `storeadmin:${string}`, projectId: string): StoreContent | null {
+  const scope = key.slice(0, key.indexOf(':'))
+  const id = key.slice(key.indexOf(':') + 1)
+  if (!repo.db.prepare('SELECT 1 FROM artifacts WHERE id = ? AND project_id = ?').get(id, projectId)) return null
+  const rows = repo.db.prepare('SELECT path, value FROM artifact_store WHERE artifact_id = ? AND scope = ?').all(id, scope) as { path: string; value: string }[]
+  const records: Record<string, string> = {}
+  for (const r of rows) records[r.path] = r.value
+  return { kind: 'store', title: '', records }
+}
+
+const STORE_PATH_RE = /^[A-Za-z0-9_-]{1,64}(\/[A-Za-z0-9_-]{1,64}){1,7}$/
+
+/** Eingetroffenen Speicher-Stand übernehmen: Datensätze dieses Bereichs genau so setzen (nur gültige Pfade und Werte). */
+function writeStore(repo: Repo, key: `store:${string}` | `storeadmin:${string}`, projectId: string, c: StoreContent): boolean {
+  const scope = key.slice(0, key.indexOf(':'))
+  const id = key.slice(key.indexOf(':') + 1)
+  // Seite noch nicht da (Reihenfolge im Abgleich) oder gehört zu einem anderen Projekt: später erneut
+  if (!repo.db.prepare('SELECT 1 FROM artifacts WHERE id = ? AND project_id = ?').get(id, projectId)) return false
+  const scopeOf = storeScopeOf?.(id) ?? null
+  const valid = Object.entries(c.records).filter(([p, v]) => {
+    if (!STORE_PATH_RE.test(p) || p.split('/').length % 2 !== 0 || v.length > 70 * 1024) return false
+    try {
+      const r = JSON.parse(v) as Record<string, unknown>
+      if (!r || typeof r !== 'object' || typeof r.owner !== 'string' || typeof r.at !== 'string' || !r.data || typeof r.data !== 'object' || Array.isArray(r.data)) return false
+    } catch {
+      return false
+    }
+    // Admin-Sammlungen nur aus storeadmin:, die übrigen nur aus store: – sonst ließe sich die Trennung umgehen
+    return !scopeOf || scopeOf(p) === scope
+  })
+  const db = repo.db
+  db.transaction(() => {
+    // Gelöscht wird nur, was im eingetroffenen Stand fehlt – Verworfenes (z. B. nach einem Regelwechsel im anderen
+    // Bereich) bleibt lokal stehen
+    const keep = new Set(Object.keys(c.records))
+    for (const r of db.prepare('SELECT path FROM artifact_store WHERE artifact_id = ? AND scope = ?').all(id, scope) as { path: string }[])
+      if (!keep.has(r.path)) db.prepare('DELETE FROM artifact_store WHERE artifact_id = ? AND path = ?').run(id, r.path)
+    const up = db.prepare(
+      'INSERT INTO artifact_store (artifact_id, path, scope, value, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(artifact_id, path) DO UPDATE SET scope = excluded.scope, value = excluded.value, updated_at = excluded.updated_at WHERE artifact_store.value <> excluded.value OR artifact_store.scope <> excluded.scope'
+    )
+    for (const [p, v] of valid) up.run(id, p, scope, v, (JSON.parse(v) as { at: string }).at)
+  })()
+  storeChanged(id)
+  return true
 }
 
 /** Lokaler Inhalt (null: gibt es hier nicht, gehört zu einem anderen Projekt oder ist kein Design) */
 export function readLocal(repo: Repo, dataDir: string, key: DocKey, projectId: string): CollabContent | null {
+  if (isStoreKey(key)) return readStore(repo, key, projectId)
   const id = key.slice(key.indexOf(':') + 1)
   if (key.startsWith('doc:')) {
     const d = repo.db.prepare('SELECT title, content FROM hub_docs WHERE id = ? AND project_id = ?').get(id, projectId) as { title: string; content: string } | undefined
@@ -205,6 +279,8 @@ export function writeLocal(repo: Repo, dataDir: string, key: DocKey, projectId: 
   const id = key.slice(key.indexOf(':') + 1)
   const db = repo.db
   if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId)) return false
+  if (isStoreKey(key)) return c.kind === 'store' && writeStore(repo, key, projectId, c)
+  if (c.kind === 'store') return false
   const author = opts.author ?? 'Abgleich'
   if (key.startsWith('doc:')) {
     if (c.kind !== 'doc') return false

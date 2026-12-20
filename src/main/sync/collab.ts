@@ -102,7 +102,9 @@ export class CollabSync {
       // Nur lesen/kommentieren an diesem Artefakt (Rechte je Artefakt): lokale Änderungen gehen nicht in den Ausgang
       if (skip?.has(l.key)) continue
       const st = this.db.prepare('SELECT stamp, content_hash FROM sync_crdt WHERE object_id = ? AND doc_key = ?').get(objectId, l.key) as { stamp: string; content_hash: string } | undefined
-      if (!st && onlyKnown) continue
+      // Speicher einer Seite (store:/storeadmin:) legen alle Geräte unabhängig an: vor dem Holen schon übernehmen, sonst
+      // überschriebe der erste eingetroffene Stand die lokalen Einträge
+      if (!st && onlyKnown && !/^store(admin)?:/.test(l.key)) continue
       if (st && st.stamp === l.stamp) continue
       const c = readLocal(this.deps.repo, this.deps.dataDir, l.key, projectId)
       if (!c) continue

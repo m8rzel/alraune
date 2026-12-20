@@ -496,13 +496,20 @@ export function declareArtifactForTool(
   if (!input.remove) {
     let m
     try {
-      m = validateManifest({ runtime: 1, capabilities: input.capabilities })
+      // downloads: false heißt „nicht erklärt“
+      const caps = input.capabilities && typeof input.capabilities === 'object' ? { ...(input.capabilities as Record<string, unknown>) } : input.capabilities
+      if (caps && typeof caps === 'object' && (caps as Record<string, unknown>).downloads === false) delete (caps as Record<string, unknown>).downloads
+      m = validateManifest({ runtime: 1, capabilities: caps })
     } catch (e) {
       if (e instanceof ManifestError) throw new ToolError(`Manifest ungültig: ${e.message}`)
       throw e
     }
     manifestText = JSON.stringify(m, null, 2)
-    summary = (m.capabilities.mcp?.servers ?? []).map((x) => `${x.server}: ${x.tools.join(', ')}${x.write?.length ? ` (schreibend, noch gesperrt: ${x.write.join(', ')})` : ''}`).join('; ')
+    summary = [
+      ...(m.capabilities.mcp?.servers ?? []).map((x) => `${x.server}: ${x.tools.join(', ')}${x.write?.length ? ` (schreibend, noch gesperrt: ${x.write.join(', ')})` : ''}`),
+      ...(m.capabilities.store ? [`Speicher${Object.keys(m.capabilities.store.rules ?? {}).length ? ` mit Regeln für ${Object.keys(m.capabilities.store.rules ?? {}).join(', ')}` : ''}`] : []),
+      ...(m.capabilities.downloads ? ['Dateien speichern'] : [])
+    ].join('; ')
   }
   let html = input.html
   if (!html) {
