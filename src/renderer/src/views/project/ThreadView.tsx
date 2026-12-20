@@ -14,6 +14,7 @@ import {
   Bell,
   Check,
   ChevronDown,
+  ChevronUp,
   Maximize2,
   ChevronLeft,
   ChevronRight,
@@ -113,8 +114,63 @@ function ToolGroup({ list, open, onToggle }: { list: Message[]; open: boolean; o
   )
 }
 
+type ChecklistItem = { id: string; text: string; state: string }
+
+function StepIcon({ state, running }: { state: string; running: boolean }) {
+  if (state === 'done')
+    return (
+      <span className="mt-[2px] flex h-4 w-4 flex-none items-center justify-center rounded-full bg-[#8A8985]">
+        <Check size={10} strokeWidth={3.4} color="#fff" />
+      </span>
+    )
+  if (state === 'doing')
+    return <span title={running ? 'In Arbeit' : 'Angefangen, Lauf ruht'} className={cx('mt-[2px] box-border h-4 w-4 flex-none rounded-full border-2 border-accent border-r-transparent', running && 'animate-spin-slow')} />
+  return <span className="mt-[2px] box-border h-4 w-4 flex-none rounded-full border-[1.5px] border-dashed border-line3" />
+}
+
+/**
+ * Laufende Checkliste wie in der Claude-App: als Leiste direkt über dem Eingabefeld angedockt, damit Thema und
+ * aktueller Schritt sichtbar bleiben, egal wie weit der Verlauf darunter wächst. Zugeklappt eine Zeile
+ * (aktueller Schritt, Zähler), aufgeklappt die ganze Liste.
+ */
+function ChecklistDock({ items, running }: { items: ChecklistItem[]; running: boolean }) {
+  const [open, setOpen] = useState(false)
+  if (items.length === 0) return null
+  const done = items.filter((c) => c.state === 'done').length
+  const allDone = done === items.length
+  const current = items.find((c) => c.state === 'doing') ?? items.find((c) => c.state === 'todo') ?? items[items.length - 1]
+  return (
+    <div className="relative z-0 mx-3 -mb-[9px] overflow-hidden rounded-t-[14px] border border-b-0 border-line2 bg-raised pb-[9px]">
+      {open && (
+        <div className="flex max-h-[38vh] flex-col gap-2 overflow-y-auto border-b border-line-soft px-3.5 pt-3 pb-2.5" aria-label="Alle Schritte">
+          {items.map((c) => (
+            <div key={c.id} className={cx('flex items-start gap-2.5 text-[13.5px]', c.state === 'done' ? 'text-muted line-through decoration-line3' : c.state === 'todo' ? 'text-muted' : 'text-ink')}>
+              <StepIcon state={c.state} running={running} />
+              <span className="min-w-0">{c.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        title={open ? 'Schritte zuklappen' : 'Alle Schritte anzeigen'}
+        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13px] hover:bg-hover"
+      >
+        {allDone ? <StepIcon state="done" running={false} /> : <StepIcon state={current.state === 'todo' && running ? 'doing' : current.state} running={running} />}
+        <span className={cx('min-w-0 flex-1 truncate', allDone ? 'text-muted' : 'text-ink')}>{allDone ? 'Alle Schritte erledigt' : current.text}</span>
+        <span className="flex-none text-xs text-muted tabular-nums">
+          {done}/{items.length}
+        </span>
+        {open ? <ChevronDown size={14} className="flex-none text-muted" /> : <ChevronUp size={14} className="flex-none text-muted" />}
+      </button>
+    </div>
+  )
+}
+
 /** Kompakt wie in der Claude-App: Zähler, aktueller Schritt, Rest hinter „N weitere Schritte anzeigen“. */
-function Checklist({ items, running = true }: { items: { id: string; text: string; state: string }[]; running?: boolean }) {
+function Checklist({ items, running = true }: { items: ChecklistItem[]; running?: boolean }) {
   const [open, setOpen] = useState(false)
   if (items.length === 0) return null
   const done = items.filter((c) => c.state === 'done').length
@@ -128,15 +184,7 @@ function Checklist({ items, running = true }: { items: { id: string; text: strin
       </span>
       {shown.map((c) => (
         <div key={c.id} className={cx('flex items-start gap-2.5 text-[14px]', c.state === 'done' ? 'text-muted line-through decoration-line3' : c.state === 'todo' ? 'text-muted' : 'text-ink')}>
-          {c.state === 'done' ? (
-            <span className="mt-[2px] flex h-4 w-4 flex-none items-center justify-center rounded-full bg-[#8A8985]">
-              <Check size={10} strokeWidth={3.4} color="#fff" />
-            </span>
-          ) : c.state === 'doing' ? (
-            <span title={running ? 'In Arbeit' : 'Angefangen, Lauf ruht'} className={cx('mt-[2px] box-border h-4 w-4 flex-none rounded-full border-2 border-accent border-r-transparent', running && 'animate-spin-slow')} />
-          ) : (
-            <span className="mt-[2px] box-border h-4 w-4 flex-none rounded-full border-[1.5px] border-dashed border-line3" />
-          )}
+          <StepIcon state={c.state} running={running} />
           <span className="min-w-0">{c.text}</span>
         </div>
       ))}
@@ -314,8 +362,6 @@ export function ThreadView({ threadId }: { threadId: string }) {
   for (const m of d.messages) if (m.kind === 'decision_card' && typeof m.meta.decisionId === 'string' && !firstCardFor.has(m.meta.decisionId)) firstCardFor.set(m.meta.decisionId, m.id)
   const looseDecisions = d.decisions.filter((x) => !usedDecisionIds.has(x.id) && x.status === 'open')
   const firstUserIdx = items.findIndex((i) => i.type === 'msg' && i.m.role === 'user')
-  // Die laufende Checkliste gehört zum aktuellen Durchgang: direkt unter die neueste Nutzernachricht
-  const lastUserIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role === 'user')
   const isRunning = t.status === 'running' || t.status === 'queued'
   // Antworten der Harness – nicht die Aufträge des Koordinators
   const lastAnswerIdx = items.findLastIndex((i) => i.type === 'msg' && i.m.role !== 'user' && i.m.role !== 'coordinator' && i.m.kind === 'text')
@@ -422,7 +468,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
     const content = streaming ? live[m.id] : m.content || (live[m.id] ?? '')
     // Abgeschlossene Checkliste eines früheren Durchgangs, an ihrer Stelle im Verlauf
     if (m.kind === 'status' && m.meta.checklistSnapshot && Array.isArray(m.meta.items))
-      return <Checklist key={m.id} items={m.meta.items as { id: string; text: string; state: string }[]} running={false} />
+      return <Checklist key={m.id} items={m.meta.items as ChecklistItem[]} running={false} />
     if (m.kind === 'decision_card') {
       const dec = d.decisions.find((x) => x.id === m.meta.decisionId)
       if (!dec || firstCardFor.get(dec.id) !== m.id) return null
@@ -603,7 +649,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
         >
           <FileMarksProvider files={markFiles} root={t.worktreePath ?? project.path ?? null}>
           <div className="mx-auto flex w-full max-w-[48rem] flex-col gap-4 px-[22px] py-[18px]">
-            {items.length === 0 && d.checklist.length === 0 && <div className="text-[13px] text-muted">Noch kein Verlauf. Der Thread startet gleich.</div>}
+            {items.length === 0 && <div className="text-[13px] text-muted">Noch kein Verlauf. Der Thread startet gleich.</div>}
             {items.length > 0 && (
               <VirtualList
                 key={threadId}
@@ -631,12 +677,10 @@ export function ThreadView({ threadId }: { threadId: string }) {
                     ) : (
                       renderMsg(it.m, i)
                     )}
-                    {i === Math.max(0, lastUserIdx) && <Checklist items={d.checklist} running={t.status === 'running'} />}
                   </div>
                 )}
               />
             )}
-            {items.length === 0 && <Checklist items={d.checklist} running={t.status === 'running'} />}
             {looseDecisions.map((x) => (
               <DecisionCard key={x.id} decision={x} onAnswered={detail.reload} />
             ))}
@@ -683,6 +727,12 @@ export function ThreadView({ threadId }: { threadId: string }) {
               <X size={12} />
             </button>
           </span>
+        )}
+        {/* Fortschritt dockt oben am Eingabefeld an: -mb hebt den Spaltenabstand auf, die 9px des Docks laufen unter den Rand des Composers */}
+        {tab !== 'terminal' && !(tab === 'changes' && !inbox) && d.checklist.length > 0 && (
+          <div className="-mb-1.5">
+            <ChecklistDock key={threadId} items={d.checklist} running={t.status === 'running'} />
+          </div>
         )}
         <Composer
           size="sm"
