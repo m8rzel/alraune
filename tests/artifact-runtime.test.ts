@@ -203,11 +203,62 @@ describe('Vermittler', () => {
     expect(readLog(artifactId)[0]).toMatchObject({ tool: 'delete_all', status: 'write' })
     // nicht erlaubtes Werkzeug lässt sich auch nicht freigeben
     confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'remove_all', input: {}, always: true })
-    expect(runtimeInfo(artifactId, v())?.consent?.alwaysWrite ?? []).toEqual([])
-    // „immer erlauben“
-    confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'delete_all', input: {}, always: true })
+    expect(runtimeInfo(artifactId, v())?.consent?.autoWrite).toBeUndefined()
+    // „künftig ohne Nachfrage“ ohne erlaubende Einstellung: zählt nur als einmalige Freigabe
+    expect(runtimeInfo(artifactId, v())?.autoWrite).toBe(false)
+    confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'delete_all', input: { y: 1 }, always: true })
+    expect(runtimeInfo(artifactId, v())?.consent?.autoWrite).toBeUndefined()
     expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { y: 1 } })).toMatchObject({ ok: true })
+    expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { y: 1 } })).toMatchObject({ code: 'confirm_required' })
     expect(ran).toEqual(['delete_all', 'delete_all'])
+  })
+  it('ohne Nachfrage: nur mit Einstellung und Häkchen, Org-Richtlinie kann es nur strenger machen, alles im Protokoll', async () => {
+    const { HARNESS_POLICY_KEY } = await import('../src/main/sync/harness-policy')
+    const { ARTIFACT_POLICY_KEY, writeLiveWriteSetting } = await import('../src/main/sync/artifact-policy')
+    const repo = getRepo()
+    const del = (n: number) => runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { auto: n } })
+    ran.length = 0
+    resetRuntimeLimits()
+    try {
+      // Häkchen ohne erlaubende Einstellung wird nicht gespeichert
+      expect(saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all'], autoWrite: true })?.consent?.autoWrite).toBeUndefined()
+      expect(await del(1)).toMatchObject({ code: 'confirm_required' })
+      // Einstellung „ohne Nachfrage“, aber Seite ohne Häkchen: fragt weiter
+      writeLiveWriteSetting(repo, 'auto')
+      expect(runtimeInfo(artifactId, v())?.autoWrite).toBe(true)
+      saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all'] })
+      expect(await del(2)).toMatchObject({ code: 'confirm_required' })
+      // mit Häkchen: läuft ohne Bestätigung, nur erlaubte Werkzeuge, alles im Protokoll
+      expect(saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all'], autoWrite: true })?.consent?.autoWrite).toBe(true)
+      expect(await del(3)).toMatchObject({ ok: true })
+      expect(await del(4)).toMatchObject({ ok: true })
+      expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'remove_all', input: {} })).toMatchObject({ code: 'consent_denied' })
+      expect(ran).toEqual(['delete_all', 'delete_all'])
+      expect(readLog(artifactId)[1]).toMatchObject({ tool: 'delete_all', status: 'write' })
+      // Organisation: „mit Bestätigung“ und „nur lesen“ machen es strenger, „ohne Nachfrage“ lässt es
+      repo.setSetting(HARNESS_POLICY_KEY, { orgs: {}, projects: { [projectId]: 'org1' } })
+      repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'on', hosts: null } })
+      expect(runtimeInfo(artifactId, v())?.autoWrite).toBe(false)
+      expect(await del(5)).toMatchObject({ code: 'confirm_required' })
+      repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'read', hosts: null } })
+      expect(await del(5)).toMatchObject({ code: 'write_not_allowed' })
+      repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'auto', hosts: null } })
+      expect(await del(6)).toMatchObject({ ok: true })
+      // eigene Einstellung zurück auf „bestätigen“: auch mit Org „ohne Nachfrage“ wird wieder gefragt
+      writeLiveWriteSetting(repo, 'confirm')
+      expect(await del(7)).toMatchObject({ code: 'confirm_required' })
+      // im Bestätigungsdialog „künftig ohne Nachfrage“ (wenn erlaubt) schaltet es für die Seite ein
+      writeLiveWriteSetting(repo, 'auto')
+      saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all'] })
+      confirmRuntimeWrite(artifactId, v(), { server: 'fake', tool: 'delete_all', input: { auto: 8 }, always: true })
+      expect(runtimeInfo(artifactId, v())?.consent?.autoWrite).toBe(true)
+      expect(await del(9)).toMatchObject({ ok: true })
+    } finally {
+      writeLiveWriteSetting(repo, 'confirm')
+      repo.setSetting(HARNESS_POLICY_KEY, { orgs: {}, projects: {} })
+      repo.setSetting(ARTIFACT_POLICY_KEY, {})
+      saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all', 'fake/big'] })
+    }
   })
   it('Zustimmung gilt je Person', async () => {
     expect(runtimeInfo(artifactId, v())).toMatchObject({ consent: { account: 'local' } })

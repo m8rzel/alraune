@@ -3,6 +3,7 @@
 // Alles hier setzt phase 'ready' voraus; sonst werfen die Aufrufe „Erst Speicherort und Schlüssel einrichten“.
 // Fehlertexte sind Klartext für Menschen. Event bei Änderungen: { type: 'share.updated' }.
 import type { HarnessId } from '../types'
+import type { LiveConnectorPolicy } from '../live-write'
 
 /** guest: Gast – nur dieses eine Projekt, liest und kommentiert, sieht von den Mitgliedern nur die Besitzer */
 export type ShareRole = 'viewer' | 'guest' | 'commenter' | 'editor' | 'admin' | 'owner'
@@ -167,8 +168,8 @@ export interface OrgPolicies {
   allowExternalSharing: boolean
   /** Erlaubte Harnesses für Projekte der Organisation; null = alle */
   allowedHarnesses: HarnessId[] | null
-  /** Connectors in Live-Seiten: aus, nur lesend (Standard), an; hosts null = alle Hosts */
-  artifactConnectors: { mode: 'off' | 'read' | 'on'; hosts: string[] | null }
+  /** Connectors in Live-Seiten: aus, nur lesend (Standard), an (mit Bestätigung), auto (ohne Nachfrage); hosts null = alle */
+  artifactConnectors: LiveConnectorPolicy
 }
 export interface OrgMember { account: string; email: string; role: OrgRole; safetyCode: string | null; verified: boolean; awaitingKeys: boolean; self: boolean }
 export interface OrgTeam { id: string; name: string; memberCount: number; members: { account: string; email: string }[] }

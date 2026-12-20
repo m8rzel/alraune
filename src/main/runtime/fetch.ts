@@ -172,7 +172,7 @@ export function fillSecrets(text: string, entry: RuntimeFetchEntry, host: string
   return text.replace(PLACEHOLDER_RE, (_m, name: string) => {
     if (!(entry.secrets ?? []).includes(name)) throw new FetchError('not_declared', `Geheimnis „${name}“ ist für diese Adresse im Manifest nicht erklärt`)
     const v = secrets.valueFor(name, host)
-    if (v === null) throw new FetchError('secret_missing', `Geheimnis „${name}“ fehlt oder ist für „${host}“ nicht freigegeben – in den Einstellungen unter „Geheimnisse für Live-Seiten“ eintragen`)
+    if (v === null) throw new FetchError('secret_missing', `Geheimnis „${name}“ fehlt oder ist für „${host}“ nicht freigegeben – in den Einstellungen unter „Live-Seiten“ eintragen`)
     used.add(v)
     return v
   })

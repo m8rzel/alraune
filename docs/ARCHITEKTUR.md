@@ -370,9 +370,15 @@ Beide brauchen keinen Zustimmungsdialog: Der Speicher enthält nur, was die Seit
 - **Schreibende Werkzeuge** (nur die unter `write`; Werkzeuge unter `tools` ohne `readOnlyHint` bleiben abgelehnt): Im
   Zustimmungsdialog einzeln anwählbar (Standard: aus), Warnung, wenn die Seite aus einem Connector liest und in einen
   anderen schreibt. Jeder Aufruf antwortet `confirm_required`; die Oberfläche zeigt „Änderung bestätigen“ mit der Eingabe
-  und ruft `hub.runtime.confirmWrite` – das gibt genau diesen Aufruf (Werkzeug + Eingabe) 60 s lang einmal frei. „Für
-  diese Seite immer erlauben“ nur ausdrücklich (`alwaysWrite` in der Zustimmung, fällt mit ihr weg). Schreibaufrufe
+  und ruft `hub.runtime.confirmWrite` – das gibt genau diesen Aufruf (Werkzeug + Eingabe) 60 s lang einmal frei. Schreibaufrufe
   werden nie zwischengespeichert, `cache: 'only'` liefert `null`; im Protokoll Status `write`, ohne Inhalt.
+- **Ändern ohne Nachfrage** (`shared/live-write.ts`): erlaubt nur, wenn die eigene Einstellung `runtime.liveWrites`
+  (Einstellungen › Live-Seiten, Standard `confirm`) auf `auto` steht und – bei Org-Projekten – die Richtlinie auf
+  `auto`; die Richtlinie macht es also nur strenger (`RuntimeInfo.autoWrite`). Dann bietet der Zustimmungsdialog das
+  Häkchen „Änderungen dieser Seite ohne Nachfrage erlauben“ (nur ausdrücklich, `consent.autoWrite`), der Bestätigungsdialog
+  „künftig ohne Nachfrage“. Schreibende Werkzeuge und fetch-Methoden außer GET/HEAD laufen dann ohne `confirm_required`;
+  geprüft wird bei jedem Aufruf, wird Einstellung oder Richtlinie strenger, fragt es wieder. Das ältere `alwaysWrite`
+  je Werkzeug wirkt nur noch unter denselben Bedingungen. iPhone bleibt nur lesend.
 - **Speicher im Team** (`sync/store-sig.ts`): Jeder Eintrag in geteilten Bereichen trägt `sig` = Ed25519 von `by` über
   `alraune-store-v1`, Projekt, Artefakt, Bereich (`store`/`storeadmin`), Pfad, owner, by, at, deleted und BLAKE2b(data).
   Signiert wird beim Senden (`engine.push` → `stampStoreRecords`, nur eigene Einträge, `local` wird zum Konto).
@@ -411,11 +417,12 @@ Beide brauchen keinen Zustimmungsdialog: Der Speicher enthält nur, was die Seit
   `checkStoreAdminWrite`); Artefakt-Rechte gelten an der Marke wie bei `yjs-a` (`crdtTagOf`). Empfänger nehmen unter
   `yjs-s` nur `storeadmin:`-Inhalt an. Für Nicht-Admins sperrt `engine.refreshRights` `storeadmin:` (nicht senden,
   nicht verdichten). Lesende und Kommentierende im Bereich schreiben ohnehin nur `cmt-a` (`checkSpaceWrite`).
-- **Org-Richtlinie „Artefakt-Connectors“** (`OrgPolicies.artifactConnectors {mode: off|read|on, hosts}`, Standard
+- **Org-Richtlinie „Artefakt-Connectors“** (`OrgPolicies.artifactConnectors {mode: off|read|on|auto, hosts}`, Standard
   `read`, ohne Feld vom Server ebenfalls `read`): verteilt wie „Erlaubte Harnesses“, zwischengespeichert in
   `sync.artifactPolicy` (`sync/artifact-policy.ts`, Projekt → Organisation aus `sync.harnessPolicy`). Der Vermittler
   hält sich daran: `off` nimmt der Seite `mcp` (Prüfsumme bleibt die des erklärten Manifests), `read` lehnt
-  `write`-Werkzeuge mit `write_not_allowed` ab, `hosts` lässt nur Connectors mit passender Adresse zu (exakt oder
+  `write`-Werkzeuge mit `write_not_allowed` ab, `on` fragt je Aufruf, `auto` erlaubt Ändern ohne Nachfrage (siehe
+  oben; die App versteht `auto` über `parseLivePolicy`, ein Server ohne `auto` lehnt das Setzen mit 400 ab), `hosts` lässt nur Connectors mit passender Adresse zu (exakt oder
   `*.domain`; lokale nie) – sonst `blocked`. Gilt nur für `mcp`, nicht für Speicher und Dateien. Eingestellt in der
   Org-Verwaltung unter „Richtlinien“. Ehrlich: eine Regel für kooperative Apps, keine Sperre (wie die Harness-Liste).
 
@@ -461,7 +468,7 @@ Beide brauchen keinen Zustimmungsdialog: Der Speicher enthält nur, was die Seit
   Link-Local inkl. Metadaten-Adresse, ULA, Multicast, Doku-Netze, IPv4-in-IPv6 inkl. NAT64/6to4). Die Verbindung geht an
   die geprüfte IP (`lookup` festgenagelt, SNI = Host), kein Agent, kein System-Proxy. Höchstens 5 Weiterleitungen;
   303 (und 301/302 nach POST) werden GET ohne Körper.
-- **Geheimnisse** (`runtime/secrets.ts`, Einstellungen › „Geheimnisse für Live-Seiten“): Name, Wert, Hosts; gespeichert
+- **Geheimnisse** (`runtime/secrets.ts`, Einstellungen › „Live-Seiten“): Name, Wert, Hosts; gespeichert
   verschlüsselt mit dem Cipher der Connector-Geheimnisse (safeStorage), die Oberfläche sieht nur Namen und Hosts. Die
   Seite schreibt `{{secret:NAME}}` nur in Header und Körper (in der Adresse abgelehnt). Eingesetzt wird nur, wenn der
   Manifest-Eintrag das Geheimnis nennt **und** der Tresor es für genau diesen Host freigibt – je Station, eine

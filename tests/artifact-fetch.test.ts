@@ -238,6 +238,23 @@ describe('Vermittler', () => {
     expect(await call({ op: 'fetch', url: 'https://api.example.com/v1/x', method: 'GET', body: 'x' })).toMatchObject({ code: 'invalid_request' })
     expect(await call({ op: 'fetch', url: 'https://cdn.example.com/files/a', method: 'POST', body: 'x' })).toMatchObject({ code: 'not_declared' })
   })
+  it('schreibende Methoden ohne Nachfrage: nur mit Einstellung und Häkchen', async () => {
+    const { writeLiveWriteSetting } = await import('../src/main/sync/artifact-policy')
+    const body = { op: 'fetch', url: 'https://api.example.com/v1/items', method: 'POST', body: '{"b":2}' }
+    sent = []
+    try {
+      writeLiveWriteSetting(getRepo(), 'auto')
+      saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], hosts: ['api.example.com'], autoWrite: true })
+      expect(await call(body)).toMatchObject({ ok: true })
+      expect(readLog(artifactId)[0]).toMatchObject({ server: 'fetch', tool: 'POST api.example.com', status: 'write' })
+      writeLiveWriteSetting(getRepo(), 'confirm')
+      expect(await call(body)).toMatchObject({ code: 'confirm_required' })
+      expect(sent).toHaveLength(1)
+    } finally {
+      writeLiveWriteSetting(getRepo(), 'confirm')
+      saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], hosts: ['api.example.com'] })
+    }
+  })
   it('Weiterleitung auf einen Host aus der Liste, der nicht erlaubt oder von der Organisation gesperrt ist: abgebrochen', async () => {
     saveRuntimeConsent(artifactId, v(), { allow: true, tools: [], hosts: ['api.example.com'] })
     sent = []

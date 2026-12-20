@@ -191,8 +191,8 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
         <ConsentDialog
           info={asking}
           title={artifact.title}
-          onDecide={async (allow, tools, ask, hosts) => {
-            await invoke('hub.runtime.consent', asking.artifactId, asking.version, { allow, tools, ask, hosts }).catch(() => null)
+          onDecide={async (allow, tools, ask, hosts, autoWrite) => {
+            await invoke('hub.runtime.consent', asking.artifactId, asking.version, { allow, tools, ask, hosts, autoWrite }).catch(() => null)
             setAsking(null)
             await loadInfo()
             decide.current?.(allow && (tools.length > 0 || ask || hosts.length > 0))
@@ -212,6 +212,7 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
           }
           tool={confirming.tool}
           input={confirming.input}
+          offerAuto={info?.autoWrite === true}
           onDecide={(a) => confirming.done(a)}
         />
       )}
@@ -228,7 +229,7 @@ function ConsentDialog({
 }: {
   info: RuntimeInfo
   title: string
-  onDecide: (allow: boolean, tools: string[], ask: boolean, hosts: string[]) => Promise<void>
+  onDecide: (allow: boolean, tools: string[], ask: boolean, hosts: string[], autoWrite: boolean) => Promise<void>
 }) {
   // Lesende Werkzeuge vorausgewählt, schreibende nur ausdrücklich
   const all = info.servers.flatMap((s) => s.tools.map((t) => toolKey(s.server, t)))
@@ -256,9 +257,15 @@ function ConsentDialog({
       else n.delete(h)
       return n
     })
+  // Ändert die Seite etwas (Werkzeuge unter write, Methoden außer GET/HEAD)? Dann – wenn Einstellung und Richtlinie es
+  // zulassen – das Häkchen „ohne Nachfrage“ anbieten; nur ausdrücklich (Adressen mit Senden sind vorausgewählt)
+  const changes = info.servers.some((s) => s.write.length > 0) || (info.fetch ?? []).some((h) => h.methods.some((m) => m !== 'GET' && m !== 'HEAD'))
+  const offerAuto = changes && info.autoWrite
+  const [autoWrite, setAutoWrite] = useState(false)
+  const silent = offerAuto && autoWrite
   const done = async (allow: boolean) => {
     setBusy(true)
-    await onDecide(allow, allow ? [...picked] : [], allow && canAsk && ask, allow ? [...hosts] : [])
+    await onDecide(allow, allow ? [...picked] : [], allow && canAsk && ask, allow ? [...hosts] : [], allow && silent)
   }
   const nothing = picked.size === 0 && !(canAsk && ask) && hosts.size === 0
   const harnessName = info.ask?.harness === 'claude-code' ? 'Claude Code' : (info.ask?.harness ?? '')
@@ -282,7 +289,7 @@ function ConsentDialog({
         {info.servers.length > 0 && (
           <p className="text-muted">
             „{title}“ möchte über deine Connectors Daten lesen{writeTo.size ? ' und ändern' : ''}. Die Seite bekommt nur die Antworten, nie deine Zugangsdaten.
-            {writeTo.size ? ' Jede Änderung zeigt dir vorher, was geschickt wird.' : ' Sie kann nichts ändern.'}
+            {writeTo.size ? (silent ? ' Änderungen laufen ohne Rückfrage und stehen im Protokoll.' : ' Jede Änderung zeigt dir vorher, was geschickt wird.') : ' Sie kann nichts ändern.'}
           </p>
         )}
         {canAsk && (
@@ -340,7 +347,7 @@ function ConsentDialog({
                     <Checkbox checked={picked.has(k)} label={`${t} erlauben`} onChange={(v) => toggle(k, v)} />
                     <span className="flex min-w-0 flex-col">
                       <span className="text-ink">{s.descriptions[t] ?? t}</span>
-                      <span className="truncate text-[11.5px] text-muted">{t} · ändert Daten, fragt bei jedem Aufruf</span>
+                      <span className="truncate text-[11.5px] text-muted">{t} · ändert Daten{silent ? ', ohne Rückfrage' : ', fragt bei jedem Aufruf'}</span>
                     </span>
                   </label>
                 )
@@ -363,12 +370,12 @@ function ConsentDialog({
                     <span className="flex min-w-0 flex-col">
                       <span className="text-ink">{h.host}</span>
                       <span className="truncate text-[11.5px] text-muted">
-                        {h.paths.join(', ')} · {writes.length ? `lesen, außerdem ${writes.map(methodLabel).join(', ')} (fragt bei jedem Aufruf)` : 'nur lesen'}
+                        {h.paths.join(', ')} · {writes.length ? `lesen, außerdem ${writes.map(methodLabel).join(', ')} (${silent ? 'ohne Rückfrage' : 'fragt bei jedem Aufruf'})` : 'nur lesen'}
                       </span>
                       {h.secrets.length > 0 && (
                         <span className="text-[11.5px] text-muted">
                           Nutzt {h.secrets.join(', ')}
-                          {h.missing.length ? ` – fehlt noch: ${h.missing.join(', ')} (Einstellungen › Geheimnisse für Live-Seiten)` : ''}
+                          {h.missing.length ? ` – fehlt noch: ${h.missing.join(', ')} (Einstellungen › Live-Seiten)` : ''}
                         </span>
                       )}
                     </span>
@@ -377,6 +384,15 @@ function ConsentDialog({
               })}
             </div>
           </div>
+        )}
+        {offerAuto && (
+          <label className="flex items-start gap-2 rounded-lg border border-line2 p-3">
+            <Checkbox checked={autoWrite} label="Änderungen dieser Seite ohne Nachfrage erlauben" onChange={setAutoWrite} />
+            <span className="flex min-w-0 flex-col">
+              <span className="text-ink">Änderungen dieser Seite ohne Nachfrage erlauben</span>
+              <span className="text-[12px] text-muted">Die oben erlaubten Änderungen laufen ohne Bestätigung je Aufruf. Jeder Aufruf steht im Protokoll unter „Live“.</span>
+            </span>
+          </label>
         )}
         <p className="text-[12px] text-muted">Du kannst die Zustimmung jederzeit über „Live“ oben an der Seite zurücknehmen.</p>
       </div>
@@ -466,7 +482,7 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
                     ? ` · Ändern: ${s.write
                         .map((t) => {
                           const k = toolKey(s.server, t)
-                          return !c?.tools.includes(k) ? `${t} (nicht erlaubt)` : c.alwaysWrite?.includes(k) ? `${t} (ohne Rückfrage)` : `${t} (mit Rückfrage)`
+                          return !c?.tools.includes(k) ? `${t} (nicht erlaubt)` : info.autoWrite && (c.autoWrite || c.alwaysWrite?.includes(k)) ? `${t} (ohne Rückfrage)` : `${t} (mit Rückfrage)`
                         })
                         .join(', ')}`
                     : ''}
@@ -605,6 +621,7 @@ function WriteConfirm({
   description,
   tool,
   input,
+  offerAuto,
   onDecide
 }: {
   title: string
@@ -612,6 +629,8 @@ function WriteConfirm({
   description: string | null
   tool: string
   input: Record<string, unknown>
+  /** Ändern ohne Nachfrage ist erlaubt: Häkchen „künftig ohne Nachfrage“ anbieten */
+  offerAuto: boolean
   onDecide: (a: 'once' | 'always' | null) => void
 }) {
   const [always, setAlways] = useState(false)
@@ -627,13 +646,17 @@ function WriteConfirm({
       width={520}
       footer={
         <div className="flex items-center justify-between gap-2">
-          <label className="flex items-center gap-2 text-[12.5px] text-muted">
-            <Checkbox checked={always} label="Für diese Seite immer erlauben" onChange={setAlways} />
-            Für diese Seite immer erlauben
-          </label>
+          {offerAuto ? (
+            <label className="flex items-center gap-2 text-[12.5px] text-muted">
+              <Checkbox checked={always} label="Änderungen dieser Seite künftig ohne Nachfrage" onChange={setAlways} />
+              Änderungen dieser Seite künftig ohne Nachfrage
+            </label>
+          ) : (
+            <span />
+          )}
           <div className="flex gap-2">
             <Button onClick={() => onDecide(null)}>Abbrechen</Button>
-            <Button variant="primary" onClick={() => onDecide(always ? 'always' : 'once')} data-autofocus>
+            <Button variant="primary" onClick={() => onDecide(offerAuto && always ? 'always' : 'once')} data-autofocus>
               Ausführen
             </Button>
           </div>

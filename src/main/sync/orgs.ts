@@ -3,17 +3,18 @@
 // Notfall-Zugang (eigene Identität der Organisation, 24 Wörter). Namen sind verschlossen, der Server sieht sie nicht.
 import { randomBytes } from 'node:crypto'
 import {
-  b64, createRecovery, deriveIdentity, parseArtifactConnectors, endorseRecovery, entropyToWords, identityId, newKey, normalizeWords, openForPerson, openJson, recoveryToEntropy,
+  b64, createRecovery, deriveIdentity, endorseRecovery, entropyToWords, identityId, newKey, normalizeWords, openForPerson, openJson, recoveryToEntropy,
   safetyCode, sealForPerson, sealJson, signGrant, signRecoveryClaim, unb64, verifyGrant, verifyRecoveryEndorsement, wipe,
   type Identity, type InviteWire, type MemberGrant, type MemberWire, type OrgDetailWire, type OrgPolicies, type OrgRole, type OrgWire,
   type PublicIdentityWire, type RecoveryKeysWire, type SpaceRole
 } from '@protocol'
-import { normalizeArtifactPolicy, writeArtifactPolicies } from './artifact-policy'
-import type { IncomingInvite, OrgDetail, OrgSummary, PendingOrg, ProjectShare } from '@shared/api/share'
+import { normalizeArtifactPolicy, parseLivePolicy, writeArtifactPolicies } from './artifact-policy'
+import type { IncomingInvite, OrgDetail, OrgPolicies as AppOrgPolicies, OrgSummary, PendingOrg, ProjectShare } from '@shared/api/share'
 import { HARNESS_IDS } from '@shared/types'
 import type { Repo } from '../db/repo'
 import type { SyncEngine } from './engine'
 import { normalizeAllowed, readHarnessPolicy, writeHarnessPolicy } from './harness-policy'
+import { SyncHttpError } from './client'
 import { canManage } from './keyring'
 import { combineRecovery, splitRecovery, type RecoveryPart } from './org-shares'
 import { LOCAL_CODE_POLICY, newSpaceId, type ShareService } from './share'
@@ -189,7 +190,7 @@ export class OrgService {
     return server.requireSafetyCode || (this.localCodePolicy()[orgId] ?? true)
   }
 
-  async setPolicies(orgId: string, p: OrgPolicies): Promise<OrgDetail> {
+  async setPolicies(orgId: string, p: AppOrgPolicies): Promise<OrgDetail> {
     let allowedHarnesses: string[] | null = normalizeAllowed(p.allowedHarnesses)
     if (allowedHarnesses && allowedHarnesses.length === 0) throw new Error('Mindestens eine Harness muss erlaubt bleiben')
     // Kennungen, die diese App-Version nicht kennt (neuere Harnesses), bleiben erhalten statt still zu verschwinden
@@ -198,10 +199,17 @@ export class OrgService {
       const known = new Set<string>(HARNESS_IDS)
       allowedHarnesses = [...allowedHarnesses, ...raw.filter((h) => !known.has(h))]
     }
-    const artifactConnectors = parseArtifactConnectors(p.artifactConnectors)
+    const artifactConnectors = parseLivePolicy(p.artifactConnectors)
     if (!artifactConnectors) throw new Error('Ungültige Angabe zu den Connectors in Live-Seiten (Hosts wie mcp.example.com oder *.example.com)')
     const policies = { requireSafetyCode: !!p.requireSafetyCode, allowLinks: !!p.allowLinks, allowExternalSharing: !!p.allowExternalSharing, allowedHarnesses, artifactConnectors }
-    await this.api().req('PATCH', `/v1/orgs/${encodeURIComponent(orgId)}`, { policies })
+    try {
+      await this.api().req('PATCH', `/v1/orgs/${encodeURIComponent(orgId)}`, { policies })
+    } catch (e) {
+      // Server ohne die Stufe „ohne Nachfrage“ (älter als die App): verständlich melden statt seiner Fehlermeldung
+      if (artifactConnectors.mode === 'auto' && e instanceof SyncHttpError && e.status === 400)
+        throw new Error('Der Server kennt „Lesen und ändern ohne Nachfrage“ noch nicht – bitte nach dem nächsten Server-Update erneut wählen')
+      throw e
+    }
     await this.list().catch(() => undefined)
     this.repo.setSetting(LOCAL_CODE_POLICY, { ...this.localCodePolicy(), [orgId]: policies.requireSafetyCode })
     this.emit()

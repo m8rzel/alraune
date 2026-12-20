@@ -5,12 +5,12 @@
 // aus der Datenbank.
 import { join } from 'node:path'
 import { connectorPolicy } from '@shared/connector-policy'
-import type { RuntimeConsent, RuntimeErrorCode, RuntimeInfo, RuntimeLogEntry, RuntimeManifest, RuntimeMcpServer, RuntimePush, RuntimeReply, RuntimeRequest } from '@shared/api/runtime'
+import type { RuntimeConsent, RuntimeConsentDecision, RuntimeErrorCode, RuntimeInfo, RuntimeLogEntry, RuntimeManifest, RuntimeMcpServer, RuntimePush, RuntimeReply, RuntimeRequest } from '@shared/api/runtime'
 import { emitUi } from '../bus'
 import { askAvailability, cancelAsk, cancelAsksOf, cleanAskMessages, runAsk, ASK_LIMITS } from './ask'
 import { emitRoom, joinRoom, leaveAllRooms, leaveRoom, RoomError, setPresence, startRoomTicker } from './room'
 import { getCtx, getRepo } from '../context'
-import { artifactPolicyFor, hostAllowed } from '../sync/artifact-policy'
+import { artifactPolicyFor, autoWriteFor, hostAllowed } from '../sync/artifact-policy'
 import { commentAuthority } from '../sync/artifact-guard'
 import { connectorDisabledTools, connectorUpstream, listConnectors } from '../hub/connectors'
 import { effectivePermissions } from '../permissions/store'
@@ -285,6 +285,7 @@ export function runtimeInfo(artifactId: string, version: number): RuntimeInfo | 
     version,
     checksum: c.checksum,
     author: c.author,
+    autoWrite: autoWriteFor(getRepo(), c.projectId),
     servers: (c.manifest.capabilities.mcp?.servers ?? []).map((s) => ({
       server: s.server,
       ...(s.match ? { match: s.match } : {}),
@@ -320,7 +321,7 @@ function fetchHosts(c: VersionCtx): NonNullable<RuntimeInfo['fetch']> {
 }
 
 /** Zustimmung zum Manifest der Version speichern; nur erklärte, lesende Werkzeuge lassen sich erlauben. */
-export function saveRuntimeConsent(artifactId: string, version: number, decision: { allow: boolean; tools: string[]; ask?: boolean; hosts?: string[] }): RuntimeInfo | null {
+export function saveRuntimeConsent(artifactId: string, version: number, decision: RuntimeConsentDecision): RuntimeInfo | null {
   const c = versionCtx(artifactId, version)
   if (!c) return null
   const declared = new Set((c.manifest.capabilities.mcp?.servers ?? []).flatMap((s) => [...s.tools, ...(s.write ?? [])].map((t) => `${s.server}/${t}`)))
@@ -331,11 +332,14 @@ export function saveRuntimeConsent(artifactId: string, version: number, decision
   const ask = !!decision.allow && decision.ask === true && !!c.manifest.capabilities.ask
   const declaredHosts = new Set((c.manifest.capabilities.fetch?.allow ?? []).map((e) => new URL(e.url).hostname))
   const hosts = decision.allow && Array.isArray(decision.hosts) ? [...new Set(decision.hosts.filter((h) => typeof h === 'string' && declaredHosts.has(h)))] : []
+  // Häkchen „ohne Nachfrage“ nur, wenn es hier gerade erlaubt ist (sonst wird es nicht gespeichert)
+  const autoWrite = !!decision.allow && decision.autoWrite === true && autoWriteFor(getRepo(), c.projectId)
   setConsent(artifactId, c.checksum, {
     allow: !!decision.allow && (tools.length > 0 || ask || hosts.length > 0),
     tools,
     ...(ask ? { ask: true } : {}),
     ...(hosts.length ? { hosts } : {}),
+    ...(autoWrite ? { autoWrite: true } : {}),
     at: new Date().toISOString(),
     origins,
     connectors: resolvedConnectors(c),
@@ -365,7 +369,7 @@ const READONLY_OPS = new Set(['listTools', 'callTool', 'store.get', 'store.query
 
 /**
  * Anfrage aus der iPhone-Vorschau. Nur lesen: erklärte Schreib-Werkzeuge, schreibende Methoden und Speicher-Änderungen
- * werden abgelehnt (auch mit „immer erlauben“ am Mac). Zustimmen geht nur am Mac.
+ * werden abgelehnt (auch mit „ohne Nachfrage“ am Mac). Zustimmen geht nur am Mac.
  */
 export async function remoteRuntimeCall(artifactId: string, version: number, raw: unknown, deps: RuntimeDeps = realDeps): Promise<RuntimeReply> {
   const req = cleanRequest(raw)
@@ -513,7 +517,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   // Org-Richtlinie „Artefakt-Connectors“ (sync/artifact-policy.ts): nur lesend und/oder nur bestimmte Hosts
   const org = artifactPolicyFor(getRepo(), c.projectId)
   if (org?.hosts && !hostAllowed(org.hosts, hostOf(conn.url))) return fail('blocked', `Die Organisation erlaubt „${conn.name}“ in Live-Seiten nicht`)
-  if (declaredWrite && org && org.mode !== 'on') return fail('write_not_allowed', 'Die Organisation erlaubt Live-Seiten nur das Lesen')
+  if (declaredWrite && !orgAllowsWrite(org)) return fail('write_not_allowed', 'Die Organisation erlaubt Live-Seiten nur das Lesen')
   const perms = effectivePermissions(c.projectId)
   if (connectorPolicy({ allowTools: perms.allowTools, denyTools: perms.denyTools }, conn.name, tool).policy === 'deny' || connectorDisabledTools(conn.id).includes(tool))
     return fail('blocked', `„${tool}“ von „${conn.name}“ ist für dieses Projekt gesperrt`)
@@ -540,7 +544,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   if (declaredWrite) {
     if (req.cache === 'only') return { ok: true, result: null }
     const k = `${server}/${tool}`
-    if (!consent.alwaysWrite?.includes(k) && !takeWriteGrant(artifactId, c.checksum, server, tool, input, deps.now()))
+    if (!writesWithoutAsking(c, consent, k) && !takeWriteGrant(artifactId, c.checksum, server, tool, input, deps.now()))
       return err('confirm_required', `„${tool}“ ändert Daten in „${conn.name}“ – bitte bestätigen`, server)
   }
 
@@ -608,14 +612,14 @@ async function fetchOp(c: VersionCtx, req: FetchRequest, deps: RuntimeDeps): Pro
   if (!consent.allow || !consent.hosts?.includes(host)) return fail('consent_denied', `Zugriff auf „${host}“ wurde nicht erlaubt`)
   const org = artifactPolicyFor(getRepo(), c.projectId)
   if (org?.hosts && !hostAllowed(org.hosts, host)) return fail('blocked', `Die Organisation erlaubt „${host}“ in Live-Seiten nicht`)
-  if (write && org && org.mode !== 'on') return fail('write_not_allowed', 'Die Organisation erlaubt Live-Seiten nur das Lesen')
+  if (write && !orgAllowsWrite(org)) return fail('write_not_allowed', 'Die Organisation erlaubt Live-Seiten nur das Lesen')
   if (overLimit(c.artifactId, deps.now())) return fail('rate_limited', `Zu viele Aufrufe (höchstens ${LIMITS.callsPerMinute} pro Minute)`)
   if (write) {
     // wie schreibende Werkzeuge: jeder Aufruf mit Vorschau (Adresse und Körper, Platzhalter statt Werten)
     const tool = `${method} ${host}`
     // mit Query: „?id=5“ und „?id=*“ sind verschiedene Freigaben
     const input = { Adresse: `${url.origin}${url.pathname}${url.search}`, ...(req.body !== undefined ? { Inhalt: req.body } : {}) }
-    if (!consent.alwaysWrite?.includes(`fetch/${tool}`) && !takeWriteGrant(c.artifactId, c.checksum, 'fetch', tool, input, deps.now())) {
+    if (!writesWithoutAsking(c, consent, `fetch/${tool}`) && !takeWriteGrant(c.artifactId, c.checksum, 'fetch', tool, input, deps.now())) {
       return { ok: false, code: 'confirm_required', message: `${method} an „${host}“ ändert womöglich Daten – bitte bestätigen`, server: 'fetch', confirm: { server: 'fetch', tool, input } }
     }
   }
@@ -737,6 +741,21 @@ export function resetDownloadLimits(): void {
   downloads.clear()
 }
 
+/** Org-Richtlinie erlaubt Ändern (mit oder ohne Nachfrage); kein Org-Projekt = ja */
+function orgAllowsWrite(org: { mode: string } | null): boolean {
+  return !org || org.mode === 'on' || org.mode === 'auto'
+}
+
+/**
+ * Darf dieser schreibende Aufruf ohne Bestätigung laufen? Nur mit dem Häkchen bei der Zustimmung (oder dem älteren
+ * „immer erlauben“ je Werkzeug) und nur, solange Einstellung und Org-Richtlinie es gerade zulassen – wird eins davon
+ * strenger, fragt jeder Aufruf wieder. Ins Protokoll kommt der Aufruf so oder so.
+ */
+function writesWithoutAsking(c: VersionCtx, consent: RuntimeConsent, key: string): boolean {
+  if (!consent.autoWrite && !consent.alwaysWrite?.includes(key)) return false
+  return autoWriteFor(getRepo(), c.projectId)
+}
+
 // Einmalige Freigaben für schreibende Aufrufe (Oberfläche → confirmWrite), je Artefakt, Manifest, Werkzeug und Eingabe
 const WRITE_GRANT_MS = 60_000
 const writeGrants = new Map<string, number>()
@@ -751,8 +770,9 @@ function takeWriteGrant(artifactId: string, checksum: string, server: string, to
 }
 
 /**
- * Antwort der Oberfläche auf confirm_required. Nur für Werkzeuge, denen beim Zustimmen erlaubt wurde; „immer“ wird in
- * der Zustimmung gespeichert (Widerruf löscht es mit).
+ * Antwort der Oberfläche auf confirm_required. Nur für Werkzeuge, denen beim Zustimmen erlaubt wurde. „always“ schaltet
+ * für die ganze Seite „ohne Nachfrage“ ein (in der Zustimmung gespeichert, Widerruf löscht es mit) – nur, wenn das hier
+ * erlaubt ist; sonst gilt die Freigabe wie ohne „always“ einmal.
  */
 export function confirmRuntimeWrite(artifactId: string, version: number, d: unknown, now = Date.now()): void {
   const c = versionCtx(artifactId, version)
@@ -762,8 +782,8 @@ export function confirmRuntimeWrite(artifactId: string, version: number, d: unkn
   // fetch: tool = „METHODE host“, der Host muss bei der Zustimmung erlaubt worden sein
   const fetchHost = d.server === 'fetch' ? /^[A-Z]+ ([a-z0-9.-]+)$/.exec(d.tool)?.[1] : null
   if (!consent?.allow || !(fetchHost ? consent.hosts?.includes(fetchHost) : consent.tools.includes(k))) return
-  if (d.always === true) {
-    setConsent(artifactId, c.checksum, { ...consent, alwaysWrite: [...new Set([...(consent.alwaysWrite ?? []), k])] })
+  if (d.always === true && autoWriteFor(getRepo(), c.projectId)) {
+    setConsent(artifactId, c.checksum, { ...consent, autoWrite: true })
     return
   }
   for (const [key, until] of writeGrants) if (until < now) writeGrants.delete(key)

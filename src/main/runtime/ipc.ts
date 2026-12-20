@@ -8,6 +8,8 @@ import { closeRuntimeClients } from './client'
 import { initDatastore } from './datastore'
 import { readLog } from './store'
 import { listSecrets, removeSecret, saveSecret } from './secrets'
+import { getRepo } from '../context'
+import { readLiveWriteSetting, writeLiveWriteSetting } from '../sync/artifact-policy'
 
 // Offene Seiten (Instanzen für Raum und Antworten) je Fenster: Fenster zu, neu geladen oder abgestürzt → Instanzen weg.
 // Das Aufräumen in React allein reicht nicht (Cmd+W lässt die App laufen, ein Reload räumt nicht auf).
@@ -54,6 +56,8 @@ export function registerRuntimeIpc(): void {
   // Geplantes Auffrischen läuft im Takt der Zeitpläne (30 s), nur solange die App läuft
   onSchedulerTick(() => refreshLiveArtifacts())
   handle('hub.runtime.log', (artifactId) => readLog(artifactId))
+  handle('hub.runtime.writeSetting', () => readLiveWriteSetting(getRepo()))
+  handle('hub.runtime.setWriteSetting', (v) => writeLiveWriteSetting(getRepo(), v))
   handle('hub.runtime.secrets.list', () => listSecrets())
   handle('hub.runtime.secrets.save', (input) => saveSecret(input))
   handle('hub.runtime.secrets.remove', (name) => removeSecret(name))

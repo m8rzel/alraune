@@ -19,6 +19,7 @@ import { PluginsView } from '../../views/PluginsView'
 import { SkillsView } from '../../views/SkillsView'
 import { DevicesSettings } from './DevicesSettings'
 import { LiveSecretsSettings } from './LiveSecretsSettings'
+import { LiveWritesSetting } from './LiveWritesSetting'
 import { Button, IconButton, Modal, ProjectIcon } from '../ui'
 import { act, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
@@ -285,7 +286,12 @@ export function SettingsDialog() {
             {sec === 'skills' && <SkillsView />}
             {sec === 'plugins' && <PluginsView />}
             {sec === 'devices' && <DevicesSettings />}
-            {sec === 'secrets' && <LiveSecretsSettings />}
+            {sec === 'secrets' && (
+              <>
+                <LiveWritesSetting />
+                <LiveSecretsSettings />
+              </>
+            )}
           </div>
         </section>
       </div>

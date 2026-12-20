@@ -77,7 +77,7 @@ function mcpServers(v: unknown, kinds: ToolKinds, warn: (w: string) => void): Ru
     const read = known ? tools.filter((t) => known[t] === true) : tools
     const write = known ? tools.filter((t) => known[t] !== true) : []
     if (!known) warn(`Connector „${server}“ ist hier nicht bekannt: alle Werkzeuge als lesend übernommen – ändernde gehören unter „write“, sonst lehnt ${PRODUCT_NAME} sie ab`)
-    else if (write.length) warn(`Connector „${server}“: ${write.join(', ')} ändern Daten und werden bei jedem Aufruf bestätigt`)
+    else if (write.length) warn(`Connector „${server}“: ${write.join(', ')} ändern Daten und werden bei jedem Aufruf bestätigt (außer mit „ohne Nachfrage“)`)
     if (!read.length && !write.length) continue
     // Mindestens ein Werkzeug unter tools (Manifest-Regel): sonst das erste ändernde dort lassen geht nicht – dann nur write
     if (!read.length) {

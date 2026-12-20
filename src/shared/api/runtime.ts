@@ -1,6 +1,7 @@
 // Live-Artefakte (Stufe 1): Verträge zwischen Seite (Laufzeit-Skript), Oberfläche und Hauptprozess.
 // Eine Artefakt-Version mit Manifest (alraune.json neben der Hauptdatei) darf über die Brücke lesende Werkzeuge der
 // Connectors des Nutzers aufrufen – nie direkt ins Netz (CSP connect-src 'none'), immer über den Vermittler.
+import type { LiveWriteSetting } from '../live-write'
 
 /** Dateiname des Manifests im Versionsordner. */
 export const RUNTIME_MANIFEST_FILE = 'alraune.json'
@@ -202,12 +203,23 @@ export interface RuntimeConsent {
   connectors?: Record<string, string>
   /** Wer zugestimmt hat (user.id()); eine andere Person auf diesem Gerät wird selbst gefragt. */
   account?: string
-  /** Schreibende Werkzeuge („server/werkzeug“), die ohne Rückfrage je Aufruf laufen dürfen – nur ausdrücklich gesetzt. */
+  /** Älterer Stand („immer erlauben“ je Werkzeug): wirkt nur noch, wenn Ändern ohne Nachfrage erlaubt ist (autoWrite in RuntimeInfo). */
   alwaysWrite?: string[]
+  /** Häkchen „Änderungen dieser Seite ohne Nachfrage erlauben“: erlaubte schreibende Werkzeuge und Methoden laufen ohne Bestätigung je Aufruf – solange Einstellung und Org-Richtlinie es zulassen */
+  autoWrite?: boolean
   /** Geplantes Auffrischen (ausdrücklich eingeschaltet): beobachtete lesende Aufrufe alle everyMin Minuten, auch ohne offene Seite */
   refresh?: { everyMin: number }
   /** Hosts, die die Seite über fetch erreichen darf (Zustimmung je Host) */
   hosts?: string[]
+}
+
+/** Entscheidung im Zustimmungsdialog; autoWrite = „Änderungen dieser Seite ohne Nachfrage erlauben“ */
+export interface RuntimeConsentDecision {
+  allow: boolean
+  tools: string[]
+  ask?: boolean
+  hosts?: string[]
+  autoWrite?: boolean
 }
 
 /** Antwort der Oberfläche auf „Dieser Aufruf ändert Daten“ */
@@ -215,7 +227,7 @@ export interface RuntimeWriteDecision {
   server: string
   tool: string
   input: Record<string, unknown>
-  /** für dieses Artefakt (diese Fassung des Manifests) nicht mehr fragen */
+  /** Änderungen dieser Seite (dieser Fassung des Manifests) künftig ohne Nachfrage – nur, wenn autoWrite erlaubt ist */
   always?: boolean
 }
 
@@ -226,6 +238,8 @@ export interface RuntimeInfo {
   /** Wer diese Version angelegt hat (Harness oder Person), falls bekannt. */
   author: string | null
   servers: RuntimeServerInfo[]
+  /** Ändern ohne Nachfrage ist hier erlaubt (eigene Einstellung und ggf. Org-Richtlinie); dann bietet die Zustimmung das Häkchen an */
+  autoWrite: boolean
   /** Zustimmung zu genau diesem Manifest, dieser Herkunft und diesen Connectors – oder null = (neu) fragen. */
   consent: RuntimeConsent | null
   /** Warum erneut gefragt wird (es gab schon eine Zustimmung): andere Person hat die Seite geändert, anderer Connector. */
@@ -261,10 +275,10 @@ export interface RuntimeApi {
   /** Aufruf der Seite (die Oberfläche ergänzt Artefakt und Version, der Hauptprozess das Projekt). */
   'hub.runtime.call': (artifactId: string, version: number, req: RuntimeRequest) => RuntimeReply
   /** Zustimmung speichern (je Artefakt und Manifest-Prüfsumme). */
-  'hub.runtime.consent': (artifactId: string, version: number, decision: { allow: boolean; tools: string[]; ask?: boolean; hosts?: string[] }) => RuntimeInfo | null
+  'hub.runtime.consent': (artifactId: string, version: number, decision: RuntimeConsentDecision) => RuntimeInfo | null
   /** Seiten-Instanz geschlossen (Kanal weg): Räume verlassen, laufende Antworten abbrechen */
   'hub.runtime.closeInstance': (instance: string) => void
-  /** Schreibenden Aufruf freigeben (einmal, oder „immer“ für dieses Artefakt); danach ruft die Oberfläche erneut auf. */
+  /** Schreibenden Aufruf freigeben (einmal, oder künftig ohne Nachfrage, wenn erlaubt); danach ruft die Oberfläche erneut auf. */
   'hub.runtime.confirmWrite': (artifactId: string, version: number, decision: RuntimeWriteDecision) => void
   /** Alle Zustimmungen eines Artefakts zurücknehmen und seinen Antwort-Speicher leeren. */
   'hub.runtime.revoke': (artifactId: string) => void
@@ -272,6 +286,9 @@ export interface RuntimeApi {
   'hub.runtime.log': (artifactId: string) => RuntimeLogEntry[]
   /** Geplantes Auffrischen ein (everyMin, mindestens 15) oder aus (null); braucht eine Zustimmung mit allow */
   'hub.runtime.setRefresh': (artifactId: string, version: number, everyMin: number | null) => RuntimeInfo | null
+  /** Einstellungen › Live-Seiten: Änderungen jedes Mal bestätigen (Standard) oder ohne Nachfrage erlauben */
+  'hub.runtime.writeSetting': () => LiveWriteSetting
+  'hub.runtime.setWriteSetting': (v: LiveWriteSetting) => LiveWriteSetting
   /** Tresor „Geheimnisse für Live-Seiten“: nur Namen und Hosts, nie Werte */
   'hub.runtime.secrets.list': () => RuntimeSecretView[]
   /** Anlegen/ändern; value leer = Wert behalten (nur Hosts ändern) */

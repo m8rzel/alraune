@@ -532,10 +532,11 @@ function Policies({ o, admin, onChanged }: { o: OrgDetail; admin: boolean; onCha
 const ARTIFACT_MODES: [OrgPolicies['artifactConnectors']['mode'], string][] = [
   ['off', 'Aus – Live-Seiten nutzen keine Connectors'],
   ['read', 'Nur lesen'],
-  ['on', 'Lesen und ändern (jede Änderung wird vorher bestätigt)']
+  ['on', 'Lesen und ändern (jede Änderung wird vorher bestätigt)'],
+  ['auto', 'Lesen und ändern ohne Nachfrage (einmal je Seite zustimmen)']
 ]
 
-/** Richtlinie „Artefakt-Connectors“: aus / nur lesend (Standard) / an, dazu optional erlaubte Connector-Adressen */
+/** Richtlinie „Artefakt-Connectors“: aus / nur lesend (Standard) / an / ohne Nachfrage, dazu optional erlaubte Connector-Adressen */
 function ArtifactConnectors({ o, admin, busy, setBusy, onChanged }: { o: OrgDetail; admin: boolean; busy: boolean; setBusy: (b: boolean) => void; onChanged: () => void }) {
   const call = useShareAct()
   const p = o.policies.artifactConnectors
@@ -563,6 +564,11 @@ function ArtifactConnectors({ o, admin, busy, setBusy, onChanged }: { o: OrgDeta
           </label>
         ))}
       </RadioGroup>
+      {p.mode === 'auto' && (
+        <span className="text-[12.5px] leading-snug text-muted">
+          Ändern ohne Nachfrage gilt nur, wenn ein Mitglied es auch in seinen Einstellungen unter Live-Seiten erlaubt und beim Zustimmen zu einer Seite ausdrücklich ankreuzt. Jeder Aufruf steht im Protokoll der Seite.
+        </span>
+      )}
       {p.mode !== 'off' && (
         <>
           <div className="flex items-start gap-3 pt-1">
