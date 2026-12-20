@@ -45,8 +45,13 @@ const magicText = (server: string, url: string): string =>
 
 const inviteText = (server: string, invitedBy: string): string =>
   `${invitedBy || 'Jemand'} hat dich in eine Organisation auf ${server} eingeladen.\n\n` +
-  `Öffne Alraune, melde dich mit dieser Adresse an und nimm die Einladung unter Einstellungen → Organisation an. ` +
-  `Sie gilt 7 Tage. Wenn du niemanden dieses Namens kennst, ignoriere diese Nachricht.\n`
+  `So nimmst du an:\n` +
+  `1. Alraune öffnen (Download: https://alraune.work).\n` +
+  `2. Einstellungen → Speicherort & Schlüssel → denselben Dienst wählen (${server}) und mit dieser Adresse anmelden.\n` +
+  `3. Beim ersten Mal „Schlüssel erzeugen“: 24 Wörter sichern. Hast du schon ein Konto, reicht das Anmelden.\n` +
+  `4. Einstellungen → Organisation → Einladung annehmen.\n` +
+  `5. Den Sicherheitscode, den die App dann zeigt, mit ${invitedBy || 'der einladenden Person'} vergleichen. Danach erscheinen die freigegebenen Projekte.\n\n` +
+  `Die Einladung gilt 7 Tage. Wenn du niemanden dieses Namens kennst, ignoriere diese Nachricht.\n`
 
 export interface LogSink {
   info(msg: string): void
