@@ -27,6 +27,11 @@ export function canManage(role: ShareRole): boolean {
   return role === 'admin' || role === 'owner'
 }
 
+/** Richtlinie „Artefakt-Connectors“: was sie ist und was nicht (Regel für die Apps, keine Sperre) */
+export const ARTIFACT_POLICY_HINT =
+  'Ob Live-Seiten in Projekten der Organisation Daten aus den Connectors der Mitglieder lesen oder dort etwas ändern dürfen. ' +
+  'Das ist eine Regel, an die sich die App hält – keine technische Sperre: eine veränderte App hält sie nicht auf.'
+
 /** Richtlinie „Erlaubte Harnesses“: was sie ist und was nicht (Regel für die Apps, keine Sperre) */
 export const HARNESS_POLICY_HINT =
   'Aus: Die Apps der Mitglieder starten Projekte der Organisation nur mit den angehakten Harnesses. ' +

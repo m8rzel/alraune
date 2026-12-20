@@ -405,8 +405,19 @@ Beide brauchen keinen Zustimmungsdialog: Der Speicher enthält nur, was die Seit
   vor Stufe 3 gelten für den Speicher erst, wenn sie neu gesetzt werden; bis dahin sperrt die App lokal. Die drei
   Rechte-Aufrufe je Seite laufen nacheinander, nicht als Einheit (bricht einer ab: erneut setzen). Private Daten, die
   vor der Anmeldung unter `users/local/` entstanden sind, sind danach nicht mehr erreichbar.
-  Serverseitig (Rechte an `store:`-Marken für Lesende/Kommentierende, `yjs-s` nur für Admins) und die Org-Richtlinie
-  „Artefakt-Connectors“ liegen in einem eigenen, noch nicht ausgerollten Paket.
+- **Server: Admin-Speicher** (`yjs-s`, `packages/protocol/src/wire-share.ts`): `storeadmin:` geht als eigenes Präfix
+  hinaus, sobald der Server `features: ['store-admin-entries']` in `/v1/info` meldet (sonst wie bisher `yjs-a`). Der
+  Server nimmt `yjs-s` beim Anhängen und Verdichten nur von owner/admin an (`server/src/rights.ts`
+  `checkStoreAdminWrite`); Artefakt-Rechte gelten an der Marke wie bei `yjs-a` (`crdtTagOf`). Empfänger nehmen unter
+  `yjs-s` nur `storeadmin:`-Inhalt an. Für Nicht-Admins sperrt `engine.refreshRights` `storeadmin:` (nicht senden,
+  nicht verdichten). Lesende und Kommentierende im Bereich schreiben ohnehin nur `cmt-a` (`checkSpaceWrite`).
+- **Org-Richtlinie „Artefakt-Connectors“** (`OrgPolicies.artifactConnectors {mode: off|read|on, hosts}`, Standard
+  `read`, ohne Feld vom Server ebenfalls `read`): verteilt wie „Erlaubte Harnesses“, zwischengespeichert in
+  `sync.artifactPolicy` (`sync/artifact-policy.ts`, Projekt → Organisation aus `sync.harnessPolicy`). Der Vermittler
+  hält sich daran: `off` nimmt der Seite `mcp` (Prüfsumme bleibt die des erklärten Manifests), `read` lehnt
+  `write`-Werkzeuge mit `write_not_allowed` ab, `hosts` lässt nur Connectors mit passender Adresse zu (exakt oder
+  `*.domain`; lokale nie) – sonst `blocked`. Gilt nur für `mcp`, nicht für Speicher und Dateien. Eingestellt in der
+  Org-Verwaltung unter „Richtlinien“. Ehrlich: eine Regel für kooperative Apps, keine Sperre (wie die Harness-Liste).
 
 ## Koordinator meldet sich von selbst (`src/main/coordinator/auto-reply.ts`)
 

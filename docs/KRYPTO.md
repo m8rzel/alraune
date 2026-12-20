@@ -771,6 +771,8 @@ Das S3-Geheimnis und der Geräteschlüssel liegen im Tresor (`safeStorage`, Schl
   Ein fremd überschriebener oder gelöschter `owner`-Eintrag wird verworfen, ebenso Admin-Einträge von Nicht-Admins.
 - Löschen ist ein signierter Grabstein. Fehlen im Yjs-Stand löscht nichts – sonst könnte jedes Mitglied fremde Einträge
   durch Weglassen entfernen.
+- Admin-Speicher läuft unter eigenem Präfix `yjs-s`; der Server nimmt es nur von owner/admin an (Anhängen und
+  Verdichten). Das ist die einzige Prüfung, die er selbst leisten kann – owner-Einträge und Signaturen prüfen die Empfänger.
 - Grenze: Die Prüfung macht die App. Der Server sieht weiter nur Marken; ein Stufe-2-Gerät übernimmt, ohne zu prüfen.
   Unsignierte Einträge werden nur als neue angenommen, nie zum Überschreiben.
 - Private Daten (`users/<ich>/…`) verlassen das Gerät nicht.

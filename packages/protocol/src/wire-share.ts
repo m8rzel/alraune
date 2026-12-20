@@ -308,6 +308,28 @@ export interface OrgPolicies {
    * eines Laufs daran. Regel für kooperative Clients, keine Sperre gegen veränderte Apps. Leere Liste ist unzulässig (400).
    */
   allowedHarnesses: string[] | null
+  /**
+   * Connectors in Live-Seiten (Artefakte mit alraune.json): 'off' = keine, 'read' = nur lesende Werkzeuge (Standard),
+   * 'on' = auch schreibende (mit Bestätigung je Aufruf). hosts: erlaubte Connector-Hosts (exakt oder '*.example.com',
+   * höchstens 50); null = alle, lokale (stdio) Connectors sind bei einer Liste nie erlaubt. Wie allowedHarnesses: nur
+   * gespeichert und verteilt, die App hält sich daran. Fehlt das Feld (älterer Server), gilt 'read' ohne Liste.
+   */
+  artifactConnectors?: ArtifactConnectorPolicy
+}
+export interface ArtifactConnectorPolicy { mode: 'off' | 'read' | 'on'; hosts: string[] | null }
+export const DEFAULT_ARTIFACT_CONNECTORS: ArtifactConnectorPolicy = { mode: 'read', hosts: null }
+/** Host in der Richtlinie: exakt oder *.domain (mindestens zwei Labels nach *.) */
+export const ARTIFACT_HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/
+/** Eingang prüfen; null = ungültig */
+export function parseArtifactConnectors(v: unknown): ArtifactConnectorPolicy | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  if (o.mode !== 'off' && o.mode !== 'read' && o.mode !== 'on') return null
+  if (o.hosts === null || o.hosts === undefined) return { mode: o.mode, hosts: null }
+  if (!Array.isArray(o.hosts) || o.hosts.length === 0 || o.hosts.length > 50) return null
+  const hosts = o.hosts.map((h) => (typeof h === 'string' ? h.trim().toLowerCase() : ''))
+  if (!hosts.every((h) => h.length <= 253 && ARTIFACT_HOST_RE.test(h) && !(h.startsWith('*.') && h.split('.').length < 3))) return null
+  return { mode: o.mode, hosts: [...new Set(hosts)] }
 }
 /** policies auch in der Liste, damit jedes Mitglieds-Gerät die Richtlinien (z. B. allowedHarnesses) kennt */
 export interface OrgWire { id: string; meta: string; role: OrgRole; space: string; createdAt: string; tier: Tier; policies: OrgPolicies }
@@ -380,6 +402,26 @@ export function artifactTagOf(entryId: string): string | null {
   return TAG_RE.test(tag) ? tag : null
 }
 export const isArtifactTag = (v: unknown): v is string => typeof v === 'string' && TAG_RE.test(v)
+
+/**
+ * Speicher von Live-Seiten, nur von Admins beschreibbar (`storeadmin:<artefakt>`): eigenes Präfix, sonst wie oben
+ *   STORE_ADMIN_ENTRY_PREFIX + tag + hash   (tag = artifactTag(Objekt, 'storeadmin:<artefakt>'))
+ * Der Server nimmt solche Einträge (Anhängen und Verdichten) nur von owner/admin an; Artefakt-Rechte gelten an der Marke
+ * wie bei yjs-a. Clients senden das Präfix nur, wenn der Server SERVER_FEATURE_STORE_ADMIN meldet (ServerInfo.features).
+ */
+export const STORE_ADMIN_ENTRY_PREFIX = 'yjs-s'
+export const SERVER_FEATURE_STORE_ADMIN = 'store-admin-entries'
+export function storeAdminEntryId(tag: string, hash: string): string {
+  return STORE_ADMIN_ENTRY_PREFIX + tag + hash
+}
+/** Marke einer Admin-Speicher-Kennung; null bei allen anderen */
+export function storeAdminTagOf(entryId: string): string | null {
+  if (!entryId.startsWith(STORE_ADMIN_ENTRY_PREFIX) || entryId.length !== STORE_ADMIN_ENTRY_PREFIX.length + 2 * ARTIFACT_TAG_LEN) return null
+  const tag = entryId.slice(STORE_ADMIN_ENTRY_PREFIX.length, STORE_ADMIN_ENTRY_PREFIX.length + ARTIFACT_TAG_LEN)
+  return TAG_RE.test(tag) ? tag : null
+}
+/** Marke einer Yjs-Kennung, gleich welches Präfix (yjs-a oder yjs-s); null ohne Marke */
+export const crdtTagOf = (entryId: string): string | null => artifactTagOf(entryId) ?? storeAdminTagOf(entryId)
 
 // =====================================================================
 // Kommentare an Docs, Designs und Whiteboards

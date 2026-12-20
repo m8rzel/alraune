@@ -163,7 +163,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     const p = await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { meta: 'a1.neu', policies: { allowLinks: false } })
     expect(p.statusCode).toBe(200)
     expect(p.json().meta).toBe('a1.neu')
-    expect((await req(ben.s, 'GET', `/v1/orgs/${orgId}`)).json().policies).toEqual({ requireSafetyCode: true, allowLinks: false, allowExternalSharing: false, allowedHarnesses: null })
+    expect((await req(ben.s, 'GET', `/v1/orgs/${orgId}`)).json().policies).toEqual({ requireSafetyCode: true, allowLinks: false, allowExternalSharing: false, allowedHarnesses: null, artifactConnectors: { mode: 'read', hosts: null } })
     expect((await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowLinks: 'ja' } })).statusCode).toBe(400)
   })
 
@@ -239,6 +239,24 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowedHarnesses: null } })).statusCode).toBe(403)
     // zurück auf alle
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowedHarnesses: null } })).json().policies.allowedHarnesses).toBeNull()
+  })
+
+  it('Richtlinie „Artefakt-Connectors“: Standard nur lesend, setzen, prüfen, verteilen', async () => {
+    const anna = await person(h, 'anna@example.org')
+    const ben = await person(h, 'ben@example.org')
+    const { orgId } = await org(anna)
+    await join(anna, orgId, ben)
+    expect((await req(anna.s, 'GET', `/v1/orgs/${orgId}`)).json().policies.artifactConnectors).toEqual({ mode: 'read', hosts: null })
+    const set = await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { artifactConnectors: { mode: 'on', hosts: ['MCP.Example.com', '*.linear.app', 'mcp.example.com'] } } })
+    expect(set.statusCode).toBe(200)
+    expect(set.json().policies.artifactConnectors).toEqual({ mode: 'on', hosts: ['mcp.example.com', '*.linear.app'] })
+    expect((await req(ben.s, 'GET', '/v1/orgs')).json()[0].policies.artifactConnectors).toEqual({ mode: 'on', hosts: ['mcp.example.com', '*.linear.app'] })
+    // andere Richtlinien lassen sie stehen
+    expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowLinks: false } })).json().policies.artifactConnectors.mode).toBe('on')
+    for (const bad of [null, 'off', { mode: 'alles' }, { mode: 'on', hosts: [] }, { mode: 'on', hosts: ['*.com'] }, { mode: 'on', hosts: ['http://x.de'] }, { mode: 'read', hosts: [1] }])
+      expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { artifactConnectors: bad } })).statusCode).toBe(400)
+    expect((await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { artifactConnectors: { mode: 'off', hosts: null } } })).statusCode).toBe(403)
+    expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { artifactConnectors: { mode: 'off' } } })).json().policies.artifactConnectors).toEqual({ mode: 'off', hosts: null })
   })
 
   it('Gast gibt es nicht in Org- und Team-Bereichen', async () => {

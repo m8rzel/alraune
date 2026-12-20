@@ -14,7 +14,7 @@ import { Button, IconButton, Spinner, Switch, inputCls } from '../ui'
 import { WordCheck, WordGrid, WordsInput, cleanWords, wordsReady } from '../sync/RecoveryWords'
 import { NeedsSetup, SafetyStatus, SettingsRow } from './parts'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
-import { HARNESS_POLICY_HINT, LEAVE_ORG_BLOCKED, ORG_ROLE_LABELS, dateText, isOrgAdmin, moveErrorText } from './shareModel'
+import { ARTIFACT_POLICY_HINT, HARNESS_POLICY_HINT, LEAVE_ORG_BLOCKED, ORG_ROLE_LABELS, dateText, isOrgAdmin, moveErrorText } from './shareModel'
 
 const INVITE_ROLES: OrgRole[] = ['member', 'admin']
 const roleOptions = INVITE_ROLES.map((r) => ({ value: r, label: ORG_ROLE_LABELS[r] }))
@@ -494,7 +494,7 @@ function Teams({ o, admin, onChanged }: { o: OrgDetail; admin: boolean; onChange
   )
 }
 
-const POLICY_LABELS: { key: Exclude<keyof OrgPolicies, 'allowedHarnesses'>; label: string; hint: string }[] = [
+const POLICY_LABELS: { key: Exclude<keyof OrgPolicies, 'allowedHarnesses' | 'artifactConnectors'>; label: string; hint: string }[] = [
   { key: 'requireSafetyCode', label: 'Sicherheitscode Pflicht', hint: 'Neue Mitglieder bekommen Schlüssel erst, wenn ihr Code verglichen wurde.' },
   { key: 'allowLinks', label: 'Lese-Links erlauben', hint: 'Momentaufnahmen, die jeder mit der Adresse lesen kann.' },
   { key: 'allowExternalSharing', label: 'Teilen nach außen erlauben', hint: 'Projekte auch mit Personen außerhalb der Organisation teilen.' }
@@ -524,6 +524,86 @@ function Policies({ o, admin, onChanged }: { o: OrgDetail; admin: boolean; onCha
         </div>
       ))}
       <AllowedHarnesses o={o} admin={admin} busy={busy} setBusy={setBusy} onChanged={onChanged} />
+      <ArtifactConnectors o={o} admin={admin} busy={busy} setBusy={setBusy} onChanged={onChanged} />
+    </div>
+  )
+}
+
+const ARTIFACT_MODES: [OrgPolicies['artifactConnectors']['mode'], string][] = [
+  ['off', 'Aus – Live-Seiten nutzen keine Connectors'],
+  ['read', 'Nur lesen'],
+  ['on', 'Lesen und ändern (jede Änderung wird vorher bestätigt)']
+]
+
+/** Richtlinie „Artefakt-Connectors“: aus / nur lesend (Standard) / an, dazu optional erlaubte Connector-Adressen */
+function ArtifactConnectors({ o, admin, busy, setBusy, onChanged }: { o: OrgDetail; admin: boolean; busy: boolean; setBusy: (b: boolean) => void; onChanged: () => void }) {
+  const call = useShareAct()
+  const p = o.policies.artifactConnectors
+  const [draft, setDraft] = useState('')
+  const save = async (next: OrgPolicies['artifactConnectors']) => {
+    setBusy(true)
+    const ok = await call('org.setPolicies', o.id, { ...o.policies, artifactConnectors: next })
+    setBusy(false)
+    if (ok) onChanged()
+    return !!ok
+  }
+  const disabled = !admin || busy
+  const hosts = p.hosts ?? []
+  return (
+    <div className="flex flex-col gap-2 border-t border-line-soft py-2">
+      <span className="flex min-w-0 flex-col">
+        <span className="text-[14px]">Connectors in Live-Seiten</span>
+        <span className="text-[12.5px] leading-snug text-muted">{ARTIFACT_POLICY_HINT}</span>
+      </span>
+      <RadioGroup label="Connectors in Live-Seiten" className="flex flex-col gap-1.5">
+        {ARTIFACT_MODES.map(([id, label]) => (
+          <label key={id} className={cx('flex items-center gap-2 text-[13.5px]', disabled ? 'text-muted' : 'cursor-pointer')}>
+            <Radio checked={p.mode === id} onSelect={() => !disabled && void save({ ...p, mode: id })} label={label} />
+            {label}
+          </label>
+        ))}
+      </RadioGroup>
+      {p.mode !== 'off' && (
+        <>
+          <div className="flex items-start gap-3 pt-1">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[14px]">Alle Connectors erlaubt</span>
+              <span className="text-[12.5px] leading-snug text-muted">Aus: nur Connectors mit diesen Adressen. Lokale Connectors (Programme auf dem Gerät) sind dann nicht erlaubt.</span>
+            </span>
+            <Switch checked={p.hosts === null} label="Alle Connectors erlaubt" disabled={disabled || (p.hosts === null && !draft.trim())} onChange={(on) => void (on ? save({ ...p, hosts: null }) : save({ ...p, hosts: [draft.trim().toLowerCase()] }).then((ok) => ok && setDraft('')))} />
+          </div>
+          {p.hosts !== null && (
+            <div className="flex flex-col gap-1">
+              {hosts.map((h) => (
+                <div key={h} className="flex items-center gap-2 text-[13.5px]">
+                  <span className="min-w-0 flex-1 truncate">{h}</span>
+                  {hosts.length > 1 && (
+                    <IconButton label={`${h} entfernen`} disabled={disabled} onClick={() => void save({ ...p, hosts: hosts.filter((x) => x !== h) })}>
+                      <Trash2 size={14} />
+                    </IconButton>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {admin && (
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const h = draft.trim().toLowerCase()
+                if (!h) return
+                void save({ ...p, hosts: [...new Set([...(p.hosts ?? []), h])] }).then((ok) => ok && setDraft(''))
+              }}
+            >
+              <input className={cx(inputCls, 'flex-1')} placeholder="mcp.example.com oder *.example.com" value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} aria-label="Connector-Adresse" />
+              <Button type="submit" size="sm" disabled={busy || !draft.trim()}>
+                {p.hosts === null ? 'Nur diese erlauben' : 'Hinzufügen'}
+              </Button>
+            </form>
+          )}
+        </>
+      )}
     </div>
   )
 }

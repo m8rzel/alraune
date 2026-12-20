@@ -224,6 +224,34 @@ describe('Vermittler', () => {
       saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all', 'fake/big'] })
     }
   })
+  it('Org-Richtlinie „Artefakt-Connectors“: aus, nur lesend, Hosts', async () => {
+    const { HARNESS_POLICY_KEY } = await import('../src/main/sync/harness-policy')
+    const { ARTIFACT_POLICY_KEY } = await import('../src/main/sync/artifact-policy')
+    const repo = getRepo()
+    saveRuntimeConsent(artifactId, v(), { allow: true, tools: ['fake/echo', 'fake/delete_all', 'fake/big'] })
+    resetRuntimeLimits()
+    try {
+      repo.setSetting(HARNESS_POLICY_KEY, { orgs: {}, projects: { [projectId]: 'org1' } })
+      // ohne Eintrag (älterer Server): nur lesend
+      repo.setSetting(ARTIFACT_POLICY_KEY, {})
+      expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'p' } })).toMatchObject({ ok: true })
+      expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: {} })).toMatchObject({ code: 'write_not_allowed' })
+      // an: schreibend mit Bestätigung
+      repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'on', hosts: null } })
+      expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'delete_all', input: { z: 1 } })).toMatchObject({ code: 'confirm_required' })
+      // Hosts: der Testserver läuft auf 127.0.0.1 – nicht in der Liste
+      repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'on', hosts: ['mcp.example.com'] } })
+      expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'p' } })).toMatchObject({ code: 'blocked' })
+      // aus: keine Connectors – die Seite hat dann keine Fähigkeit mehr (nur mcp erklärt)
+      repo.setSetting(ARTIFACT_POLICY_KEY, { org1: { mode: 'off', hosts: null } })
+      expect(runtimeInfo(artifactId, v())).toBeNull()
+      expect(await runtimeCall(artifactId, v(), { op: 'callTool', server: 'fake', tool: 'echo', input: { text: 'p' } })).toMatchObject({ ok: false, code: 'no_manifest' })
+    } finally {
+      repo.setSetting(HARNESS_POLICY_KEY, { orgs: {}, projects: {} })
+      repo.setSetting(ARTIFACT_POLICY_KEY, {})
+    }
+  })
+
   it('Gäste und Seiten aus Lese-Links: keine Fähigkeiten', async () => {
     setCommentAuthority(() => ({ me: 'gast', moderator: false, guest: true }))
     try {

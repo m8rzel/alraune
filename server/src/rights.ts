@@ -6,8 +6,9 @@ import {
   ARTIFACT_ALL,
   COMPACTABLE_PREFIX,
   ROLE_RANK,
-  artifactTagOf,
   commentTagOf,
+  crdtTagOf,
+  storeAdminTagOf,
   isArtifactTag,
   type ArtifactRightWire,
   type ArtifactRole,
@@ -40,6 +41,16 @@ export function checkSpaceWrite(role: SpaceRole, entryIds: string[]): void {
 }
 
 /**
+ * Speicher von Live-Seiten, der nur Admins gehört (yjs-s, wire-share.ts): anhängen und verdichten nur owner/admin.
+ * Wirft 403.
+ */
+export function checkStoreAdminWrite(role: SpaceRole, entryIds: string[]): void {
+  if (exempt(role)) return
+  // genau die Form mit Marke: ältere Yjs-Kennungen ('yjs-' + 22 Zeichen) beginnen zufällig auch mit 'yjs-s'
+  if (entryIds.some((e) => storeAdminTagOf(e) !== null)) throw forbidden('Diesen Speicher dürfen nur Besitzer und Admins ändern')
+}
+
+/**
  * Darf dieses Konto diese Einträge anhängen bzw. diese Kennungen verdichten? Wirft 403, wenn eine Yjs-Kennung die Marke
  * eines Artefakts trägt, an dem das Konto (oder '*') nur lesen/kommentieren darf – oder eine Yjs-Kennung ohne Marke ist,
  * während das Konto an irgendeinem Artefakt des Objekts eingeschränkt ist (sonst ließe sich die Sperre mit einer
@@ -59,7 +70,7 @@ export async function checkArtifactWrite(store: Store, objectId: string, account
       continue
     }
     if (!e.startsWith(COMPACTABLE_PREFIX)) continue
-    const tag = artifactTagOf(e)
+    const tag = crdtTagOf(e)
     if (tag === null) throw forbidden('Änderungen an Docs und Designs brauchen eine aktuelle App-Version (Artefakt-Rechte in diesem Projekt)')
     if (restricted.has(tag)) throw forbidden('An diesem Artefakt hast du nur Lese- oder Kommentierrecht')
   }

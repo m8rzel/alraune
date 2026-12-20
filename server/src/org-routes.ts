@@ -18,6 +18,7 @@ import {
   type OrgDetailWire,
   type OrgMemberWire,
   type OrgPolicies,
+  parseArtifactConnectors,
   type OrgRole,
   type OrgWire,
   type TeamWire,
@@ -173,6 +174,11 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
         else if (!Array.isArray(list) || list.length === 0 || list.length > 32 || !list.every((x) => typeof x === 'string' && HARNESS_ID.test(x)))
           throw invalid('„allowedHarnesses“ muss null (alle) oder eine nicht-leere Liste von Harness-Kennungen sein')
         else next.allowedHarnesses = [...new Set(list as string[])]
+      }
+      if (p.artifactConnectors !== undefined) {
+        const ac = parseArtifactConnectors(p.artifactConnectors)
+        if (!ac) throw invalid('„artifactConnectors“ braucht mode off, read oder on und hosts null oder eine Liste von 1–50 Hosts')
+        next.artifactConnectors = ac
       }
       patch.policies = JSON.stringify(next)
     }

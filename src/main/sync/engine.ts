@@ -9,7 +9,7 @@ import {
   type PairingAnswer, type PairingNonce, type PairingOffer, type PairingSecret, type SpaceWire,
   type LiveShareMessage, type MemberWire, type ObjectKeyWire, type SignerWire, type SpaceShareInfo,
   type OidcBegin, type OidcPollResult, type ServerInfo, COMPACT_MAX_REMOVE,
-  ARTIFACT_ALL, ROLE_RANK, artifactEntryId, artifactTag, artifactTagOf, COMPACTABLE_PREFIX, type ArtifactRightWire, type ArtifactRole,
+  ARTIFACT_ALL, ROLE_RANK, artifactEntryId, artifactTag, crdtTagOf, COMPACTABLE_PREFIX, SERVER_FEATURE_STORE_ADMIN, storeAdminEntryId, storeAdminTagOf, type ArtifactRightWire, type ArtifactRole,
   LIVE_CLOSE_DELETION_PENDING,
   commentEntryId, commentTagOf
 } from '@protocol'
@@ -1400,7 +1400,32 @@ export class SyncEngine {
   private async crdtEntryId(objectId: string, doc: DocKey, update: Uint8Array, key: Uint8Array): Promise<string> {
     const s = await sodium()
     const input = new Uint8Array([...new TextEncoder().encode(`${doc}\n`), ...update])
-    return artifactEntryId(await this.tagFor(objectId, doc), b64(s.crypto_generichash(16, input, key)))
+    const tag = await this.tagFor(objectId, doc)
+    const hash = b64(s.crypto_generichash(16, input, key))
+    // Admin-Speicher von Live-Seiten: eigenes Präfix, das der Server nur von owner/admin annimmt – nur, wenn er es kennt
+    return doc.startsWith('storeadmin:') && (await this.serverHasFeature(SERVER_FEATURE_STORE_ADMIN)) ? storeAdminEntryId(tag, hash) : artifactEntryId(tag, hash)
+  }
+
+  /** Eigene Rolle im Bereich: owner oder admin; privater Bereich: immer; Rolle noch unbekannt: nein (lieber nicht senden als ein 403) */
+  private isSpaceAdmin(spaceId: string): boolean {
+    if (spaceId === this.spaceCache?.id) return true
+    const role = this.spaceStates.get(spaceId)?.role
+    return role === 'owner' || role === 'admin'
+  }
+
+  /** Fähigkeiten des Servers (ServerInfo.features), 10 min zwischengespeichert; nicht erreichbar = keine */
+  private features: { at: number; url: string; list: string[] } | null = null
+  private async serverHasFeature(f: string): Promise<boolean> {
+    const url = this.serverUrl() ?? ''
+    if (!this.features || this.features.url !== url || Date.now() - this.features.at > 10 * 60_000) {
+      const info = await this.api()
+        .info()
+        .catch(() => null)
+      // nur Antworten merken: ein Fehler soll nicht 10 min lang „kann der Server nicht“ bedeuten
+      if (!info) return false
+      this.features = { at: Date.now(), url, list: Array.isArray(info.features) ? info.features.filter((x): x is string => typeof x === 'string') : [] }
+    }
+    return this.features.list.includes(f)
   }
 
   private async sealCrdt(o: ObjectRow, rec: CrdtRecord, update: Uint8Array, key: Uint8Array): Promise<{ id: string; body: string }> {
@@ -1445,7 +1470,10 @@ export class SyncEngine {
       if (c.snapshot.length > MAX_UPDATE_BYTES || locked.has(c.doc)) continue
       // Eingeschränkt in diesem Projekt: Verlauf von vor den Artefakt-Marken lehnt der Server beim Verdichten ab
       // (rights.ts) – solche Docs überlässt dieses Gerät Besitzern/Admins, statt jede Runde ein 403 zu holen
-      if (locked.size > 0 && c.remove.some((id) => id.startsWith(COMPACTABLE_PREFIX) && artifactTagOf(id) === null)) continue
+      // (die Sperre des Admin-Speichers für Nicht-Admins zählt nicht als Einschränkung – der Server prüft das nicht so)
+      if ([...locked.keys()].some((k) => !k.startsWith('storeadmin:')) && c.remove.some((id) => id.startsWith(COMPACTABLE_PREFIX) && crdtTagOf(id) === null)) continue
+      // Admin-Speicher (yjs-s) verdichten nur Besitzer/Admins – der Server lehnt es sonst ab
+      if ((c.doc.startsWith('storeadmin:') || c.remove.some((id) => storeAdminTagOf(id) !== null)) && !this.isSpaceAdmin(o.space_id)) continue
       const rec: CrdtRecord = { t: 'crdt', v: { project_id: o.local_id, doc: c.doc, u: b64(c.snapshot), snap: true } }
       try {
         for (let attempt = 0; ; attempt++) {
@@ -1657,8 +1685,11 @@ export class SyncEngine {
       // Die Marke muss zum Artefakt im Inhalt passen: sonst schriebe ein eingeschränktes Mitglied unter der Marke eines
       // freien Artefakts in ein gesperrtes. Einträge ohne Marke (ältere Clients, ältere Geschichte) nimmt der Server von
       // eingeschränkten Konten nicht an – sie bleiben gültig, damit Nachladen nach einer Einschränkung nichts verliert.
-      const tag = artifactTagOf(e.id)
-      if (tag !== null && tag !== (await this.tagFor(row.object_id, (rec as unknown as CrdtRecord).v.doc))) return
+      const tag = crdtTagOf(e.id)
+      const doc = (rec as unknown as CrdtRecord).v.doc
+      if (tag !== null && tag !== (await this.tagFor(row.object_id, doc))) return
+      // yjs-s trägt nur den Admin-Speicher (sonst ließe sich die Prüfung des Servers für andere Docs nutzen)
+      if (storeAdminTagOf(e.id) !== null && !String(doc).startsWith('storeadmin:')) return
       this.collab.receive(row.object_id, row.local_id, e, rec, true)
       return
     }
@@ -1968,6 +1999,11 @@ export class SyncEngine {
         if (spaceLock && l.key.startsWith('design:')) {
           const id = l.key.slice('design:'.length)
           for (const k of [`store:${id}`, `storeadmin:${id}`] as DocKey[]) if (!locked.has(k)) locked.set(k, spaceLock)
+        }
+        // Admin-Speicher: nur Besitzer/Admins senden ihn (der Server nimmt yjs-s sonst nicht an)
+        if (l.key.startsWith('design:') && !this.isSpaceAdmin(o.space_id)) {
+          const k = `storeadmin:${l.key.slice('design:'.length)}` as DocKey
+          if (!locked.has(k)) locked.set(k, 'commenter')
         }
       }
       if (locked.size) next.set(o.local_id, locked)
