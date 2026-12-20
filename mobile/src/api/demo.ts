@@ -217,6 +217,10 @@ function devicesFor(selfName: string): Device[] {
 
 const COORDINATOR_REPLY = 'Verstanden. Ich schaue, welcher Thread dafür passt, und melde mich, sobald ich etwas von dir brauche.'
 
+const DEMO_CHAT_REPLY =
+  'Das ist eine Beispielantwort: Die App läuft im Demo-Modus und ist noch mit keinem Mac verbunden. ' +
+  'Trag unter Einstellungen → Macs deinen Mac ein (Tailscale auf dem iPhone an), dann antwortet hier Claude von deinem Mac.'
+
 const DEMO_RULES: RoutingRule[] = [
   { id: 'r1', projectId: null, taskKind: 'frontend', harness: 'claude-code', model: 'sonnet', effort: 'medium', enabled: true, appliedCount: 42, label: 'Oberflächen-Arbeit' },
   { id: 'r2', projectId: null, taskKind: 'review', harness: 'codex', model: 'gpt-5.5', effort: 'high', enabled: true, appliedCount: 17, label: 'Reviews' },
@@ -412,7 +416,10 @@ export class DemoTransport implements Transport {
         setTimeout(() => {
           const reply = msg({ id: newId('m'), projectId: t.projectId, threadId: t.id, role: 'thread', content: '', createdAt: new Date().toISOString() })
           this.addMessage(reply)
-          this.stream(reply, 'Ich sehe mir das Repo an und lege einen Plan an.', () => this.touchThread(t, { stepText: 'plant die Schritte' }))
+          // Ein Chat ohne Projekt hat kein Repo: dort antwortet die Demo wie ein normaler Chat und wird fertig
+          if (t.projectId === INBOX_PROJECT_ID)
+            this.stream(reply, DEMO_CHAT_REPLY, () => this.touchThread(t, { status: 'done', stepText: null }))
+          else this.stream(reply, 'Ich sehe mir das Repo an und lege einen Plan an.', () => this.touchThread(t, { stepText: 'plant die Schritte' }))
         }, 1200)
         return t
       }

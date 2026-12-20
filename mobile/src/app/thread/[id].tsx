@@ -23,7 +23,7 @@ import { useTheme } from '@/theme'
 export default function ThreadScreen() {
   const { c } = useTheme()
   const { id, mac } = useLocalSearchParams<{ id: string; mac: string }>()
-  const { conn } = useRemote()
+  const { conn, demo } = useRemote()
   const cn = conn(mac)
   const t = cn?.transport
   const act = useAction()
@@ -60,7 +60,7 @@ export default function ThreadScreen() {
   const markRead = () => t && void act(() => t.call('threads.markRead', id)).then((ok) => ok && void detail.reload())
 
   const model = th ? [harnessMeta(th.harness).label, th.model, th.effort ? effortLabel(th.effort) : null].filter(Boolean).join(' · ') : ''
-  const where = [project?.name, cn?.mac.name].filter(Boolean).join(' · ')
+  const where = [project?.name, cn?.mac.name, demo ? 'Demo' : null].filter(Boolean).join(' · ')
 
   // Gemeinsame Aktionen für „+“ und „…“; das zweite Sheet erst öffnen, wenn das erste zu ist
   const threadActions = [
