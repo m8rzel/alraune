@@ -310,13 +310,14 @@ export interface OrgPolicies {
   allowedHarnesses: string[] | null
   /**
    * Connectors in Live-Seiten (Artefakte mit alraune.json): 'off' = keine, 'read' = nur lesende Werkzeuge (Standard),
-   * 'on' = auch schreibende (mit Bestätigung je Aufruf). hosts: erlaubte Connector-Hosts (exakt oder '*.example.com',
+   * 'on' = auch schreibende (mit Bestätigung je Aufruf), 'auto' = auch schreibende ohne Bestätigung je Aufruf (nur die
+   * einmalige Zustimmung je Seite; die App verlangt zusätzlich die Einstellung des Mitglieds). hosts: erlaubte Connector-Hosts (exakt oder '*.example.com',
    * höchstens 50); null = alle, lokale (stdio) Connectors sind bei einer Liste nie erlaubt. Wie allowedHarnesses: nur
    * gespeichert und verteilt, die App hält sich daran. Fehlt das Feld (älterer Server), gilt 'read' ohne Liste.
    */
   artifactConnectors?: ArtifactConnectorPolicy
 }
-export interface ArtifactConnectorPolicy { mode: 'off' | 'read' | 'on'; hosts: string[] | null }
+export interface ArtifactConnectorPolicy { mode: 'off' | 'read' | 'on' | 'auto'; hosts: string[] | null }
 export const DEFAULT_ARTIFACT_CONNECTORS: ArtifactConnectorPolicy = { mode: 'read', hosts: null }
 /** Host in der Richtlinie: exakt oder *.domain (mindestens zwei Labels nach *.) */
 export const ARTIFACT_HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/
@@ -324,7 +325,7 @@ export const ARTIFACT_HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a
 export function parseArtifactConnectors(v: unknown): ArtifactConnectorPolicy | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
   const o = v as Record<string, unknown>
-  if (o.mode !== 'off' && o.mode !== 'read' && o.mode !== 'on') return null
+  if (o.mode !== 'off' && o.mode !== 'read' && o.mode !== 'on' && o.mode !== 'auto') return null
   if (o.hosts === null || o.hosts === undefined) return { mode: o.mode, hosts: null }
   if (!Array.isArray(o.hosts) || o.hosts.length === 0 || o.hosts.length > 50) return null
   const hosts = o.hosts.map((h) => (typeof h === 'string' ? h.trim().toLowerCase() : ''))

@@ -253,6 +253,10 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(ben.s, 'GET', '/v1/orgs')).json()[0].policies.artifactConnectors).toEqual({ mode: 'on', hosts: ['mcp.example.com', '*.linear.app'] })
     // andere Richtlinien lassen sie stehen
     expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { allowLinks: false } })).json().policies.artifactConnectors.mode).toBe('on')
+    // ändern ohne Nachfrage
+    const auto = await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { artifactConnectors: { mode: 'auto', hosts: null } } })
+    expect(auto.statusCode).toBe(200)
+    expect((await req(ben.s, 'GET', `/v1/orgs/${orgId}`)).json().policies.artifactConnectors).toEqual({ mode: 'auto', hosts: null })
     for (const bad of [null, 'off', { mode: 'alles' }, { mode: 'on', hosts: [] }, { mode: 'on', hosts: ['*.com'] }, { mode: 'on', hosts: ['http://x.de'] }, { mode: 'read', hosts: [1] }])
       expect((await req(anna.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { artifactConnectors: bad } })).statusCode).toBe(400)
     expect((await req(ben.s, 'PATCH', `/v1/orgs/${orgId}`, { policies: { artifactConnectors: { mode: 'off', hosts: null } } })).statusCode).toBe(403)

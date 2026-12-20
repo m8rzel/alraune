@@ -177,7 +177,7 @@ export function registerOrgRoutes(app: FastifyInstance, rc: RouteContext): void 
       }
       if (p.artifactConnectors !== undefined) {
         const ac = parseArtifactConnectors(p.artifactConnectors)
-        if (!ac) throw invalid('„artifactConnectors“ braucht mode off, read oder on und hosts null oder eine Liste von 1–50 Hosts')
+        if (!ac) throw invalid('„artifactConnectors“ braucht mode off, read, on oder auto und hosts null oder eine Liste von 1–50 Hosts')
         next.artifactConnectors = ac
       }
       patch.policies = JSON.stringify(next)
