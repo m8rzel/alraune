@@ -167,6 +167,8 @@ export interface OrgPolicies {
   allowExternalSharing: boolean
   /** Erlaubte Harnesses für Projekte der Organisation; null = alle */
   allowedHarnesses: HarnessId[] | null
+  /** Connectors in Live-Seiten: aus, nur lesend (Standard), an; hosts null = alle Hosts */
+  artifactConnectors: { mode: 'off' | 'read' | 'on'; hosts: string[] | null }
 }
 export interface OrgMember { account: string; email: string; role: OrgRole; safetyCode: string | null; verified: boolean; awaitingKeys: boolean; self: boolean }
 export interface OrgTeam { id: string; name: string; memberCount: number; members: { account: string; email: string }[] }

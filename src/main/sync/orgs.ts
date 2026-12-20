@@ -3,11 +3,12 @@
 // Notfall-Zugang (eigene Identität der Organisation, 24 Wörter). Namen sind verschlossen, der Server sieht sie nicht.
 import { randomBytes } from 'node:crypto'
 import {
-  b64, createRecovery, deriveIdentity, endorseRecovery, entropyToWords, identityId, newKey, normalizeWords, openForPerson, openJson, recoveryToEntropy,
+  b64, createRecovery, deriveIdentity, parseArtifactConnectors, endorseRecovery, entropyToWords, identityId, newKey, normalizeWords, openForPerson, openJson, recoveryToEntropy,
   safetyCode, sealForPerson, sealJson, signGrant, signRecoveryClaim, unb64, verifyGrant, verifyRecoveryEndorsement, wipe,
   type Identity, type InviteWire, type MemberGrant, type MemberWire, type OrgDetailWire, type OrgPolicies, type OrgRole, type OrgWire,
   type PublicIdentityWire, type RecoveryKeysWire, type SpaceRole
 } from '@protocol'
+import { normalizeArtifactPolicy, writeArtifactPolicies } from './artifact-policy'
 import type { IncomingInvite, OrgDetail, OrgSummary, PendingOrg, ProjectShare } from '@shared/api/share'
 import { HARNESS_IDS } from '@shared/types'
 import type { Repo } from '../db/repo'
@@ -102,7 +103,8 @@ export class OrgService {
       for (const r of this.engine.objectRowsIn(sp.id)) if (r.local_kind === 'project' && r.active) projects[r.local_id] = sp.org
     }
     const next = { orgs: Object.fromEntries(orgs.map((o) => [o.id, normalizeAllowed(o.policies?.allowedHarnesses)])), projects }
-    if (JSON.stringify(next) === JSON.stringify(readHarnessPolicy(this.repo))) return false
+    const artifacts = writeArtifactPolicies(this.repo, Object.fromEntries(orgs.map((o) => [o.id, normalizeArtifactPolicy(o.policies?.artifactConnectors)])))
+    if (JSON.stringify(next) === JSON.stringify(readHarnessPolicy(this.repo))) return artifacts
     writeHarnessPolicy(this.repo, next)
     return true
   }
@@ -147,7 +149,7 @@ export class OrgService {
     // Admins geben der Notfall-Identität Schlüssel – vorher muss sie hier als vom Besitzer signiert gelten
     let recoveryProblem: string | null = null
     if (d.hasRecovery && d.role !== 'member') recoveryProblem = await this.trustedRecovery(d).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)))
-    return { ...this.summary(d, name), memberCount: d.members.length, members, teams, invites: d.invites.map((i) => ({ id: i.id, email: i.email, role: i.role, createdAt: i.createdAt, expiresAt: i.expiresAt })), policies: { ...d.policies, allowedHarnesses: normalizeAllowed(d.policies.allowedHarnesses) }, hasRecovery: d.hasRecovery, recoveryProblem, seats: d.seats, projects }
+    return { ...this.summary(d, name), memberCount: d.members.length, members, teams, invites: d.invites.map((i) => ({ id: i.id, email: i.email, role: i.role, createdAt: i.createdAt, expiresAt: i.expiresAt })), policies: { ...d.policies, allowedHarnesses: normalizeAllowed(d.policies.allowedHarnesses), artifactConnectors: normalizeArtifactPolicy(d.policies.artifactConnectors) }, hasRecovery: d.hasRecovery, recoveryProblem, seats: d.seats, projects }
   }
 
   async create(name: string): Promise<OrgSummary> {
@@ -196,7 +198,9 @@ export class OrgService {
       const known = new Set<string>(HARNESS_IDS)
       allowedHarnesses = [...allowedHarnesses, ...raw.filter((h) => !known.has(h))]
     }
-    const policies = { requireSafetyCode: !!p.requireSafetyCode, allowLinks: !!p.allowLinks, allowExternalSharing: !!p.allowExternalSharing, allowedHarnesses }
+    const artifactConnectors = parseArtifactConnectors(p.artifactConnectors)
+    if (!artifactConnectors) throw new Error('Ungültige Angabe zu den Connectors in Live-Seiten (Hosts wie mcp.example.com oder *.example.com)')
+    const policies = { requireSafetyCode: !!p.requireSafetyCode, allowLinks: !!p.allowLinks, allowExternalSharing: !!p.allowExternalSharing, allowedHarnesses, artifactConnectors }
     await this.api().req('PATCH', `/v1/orgs/${encodeURIComponent(orgId)}`, { policies })
     await this.list().catch(() => undefined)
     this.repo.setSetting(LOCAL_CODE_POLICY, { ...this.localCodePolicy(), [orgId]: policies.requireSafetyCode })

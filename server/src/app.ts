@@ -13,6 +13,7 @@ import {
   PROTOCOL_MIN,
   LIVE_CLOSE_DELETION_PENDING,
   PROTOCOL_VERSION,
+  SERVER_FEATURE_STORE_ADMIN,
   appOutdatedMessage,
   compareVersions,
   identityId,
@@ -80,7 +81,7 @@ import { createWebAuth, deletionPendingError, registerAccountRoutes } from './ro
 import { registerBillingRoutes } from './routes/billing'
 import type { FetchLike } from './billing/stripe-api'
 import { guestBlocksObject, parseGrant, registerShareRoutes } from './share-routes'
-import { checkArtifactWrite, checkSpaceWrite, registerRightsRoutes } from './rights'
+import { checkArtifactWrite, checkSpaceWrite, checkStoreAdminWrite, registerRightsRoutes } from './rights'
 import type { AccountRow, DeviceRow, LogRow, MembershipRow, ObjectRow, PairingField, Store } from './store/types'
 
 export { HttpError, limitReached, type LimitKind, type LimitsHook } from './http'
@@ -376,7 +377,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---------- Info ----------
   const authMethods: ServerInfo['auth'] = config.oidc ? ['email', 'oidc'] : ['email']
   app.get('/v1/info', async () =>
-    ({ name: config.name, protocol: PROTOCOL_VERSION, protocolMin, minApp: config.minAppVersion, hosted: config.hosted, auth: authMethods }) satisfies ServerInfo,
+    ({ name: config.name, protocol: PROTOCOL_VERSION, protocolMin, minApp: config.minAppVersion, hosted: config.hosted, auth: authMethods, features: [SERVER_FEATURE_STORE_ADMIN] }) satisfies ServerInfo,
   )
 
   // ---------- Anmeldung ----------
@@ -623,6 +624,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       keyVersion = b.keyVersion as number
     }
     checkSpaceWrite(m.role, entries.map((e) => e.id))
+    checkStoreAdminWrite(m.role, entries.map((e) => e.id))
     await checkArtifactWrite(store, o.id, c.accountId, m.role, entries.map((e) => e.id))
     const quota = await limits.storageQuota(o.space_id, config.quotaBytes)
     const seqs = await store.appendLog(o.id, c.deviceId, entries, now(), quota.bytes, keyVersion)
@@ -657,6 +659,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       keyVersion = b.keyVersion as number
     }
     // Momentaufnahme und gelöschte Einträge: nur an Artefakten, an denen das Konto schreiben darf
+    checkStoreAdminWrite(m.role, [entryId, ...remove])
     await checkArtifactWrite(store, o.id, c.accountId, m.role, [entryId, ...remove])
     const quota = await limits.storageQuota(o.space_id, config.quotaBytes)
     const r = await store.compactLog(o.id, c.deviceId, { id: entryId, body, size: Buffer.byteLength(body, 'utf8') }, remove, now(), quota.bytes, keyVersion)

@@ -10,6 +10,7 @@ import { emitUi } from '../bus'
 import { askAvailability, cancelAsk, cancelAsksOf, cleanAskMessages, runAsk, ASK_LIMITS } from './ask'
 import { emitRoom, joinRoom, leaveAllRooms, leaveRoom, RoomError, setPresence, startRoomTicker } from './room'
 import { getCtx, getRepo } from '../context'
+import { artifactPolicyFor, hostAllowed } from '../sync/artifact-policy'
 import { commentAuthority } from '../sync/artifact-guard'
 import { connectorDisabledTools, connectorUpstream, listConnectors } from '../hub/connectors'
 import { effectivePermissions } from '../permissions/store'
@@ -81,10 +82,19 @@ function versionCtx(artifactId: string, version: number): VersionCtx | null {
   const root = join(getCtx().dataDir, 'artifacts')
   const file = join(root, row.path)
   if (!file.startsWith(root)) return null
-  const manifest = readManifestFor(file)
+  const declared = readManifestFor(file)
+  if (!declared) return null
+  // Org-Richtlinie „aus“: keine Connectors (use('mcp') → null); Prüfsumme bleibt die des erklärten Manifests
+  const policy = artifactPolicyFor(repo, a.projectId)
+  const manifest = policy?.mode === 'off' ? withoutMcp(declared) : declared
   if (!manifest) return null
   const origin = originOf(artifactId, row)
-  return { artifactId, version, projectId: a.projectId, manifest, checksum: manifestChecksum(manifest), author: row.author ?? null, origin }
+  return { artifactId, version, projectId: a.projectId, manifest, checksum: manifestChecksum(declared), author: row.author ?? null, origin }
+}
+
+function withoutMcp(m: RuntimeManifest): RuntimeManifest | null {
+  const { mcp: _mcp, ...rest } = m.capabilities
+  return Object.keys(rest).length ? { ...m, capabilities: rest } : null
 }
 
 /**
@@ -142,7 +152,7 @@ const hostOf = (url: string | null): string | null => {
 }
 
 /** Passender, im Projekt aktiver Connector: zuerst nach Namen, dann über match (Host der Adresse). */
-export function resolveConnector(entry: RuntimeMcpServer, projectId: string): { id: string; name: string } | null {
+export function resolveConnector(entry: RuntimeMcpServer, projectId: string): { id: string; name: string; url: string | null } | null {
   return findConnector(entry, listConnectors().filter((c) => connectorUpstream(c.id, projectId)))
 }
 
@@ -151,9 +161,9 @@ function connectorInactive(entry: RuntimeMcpServer): boolean {
   return !!findConnector(entry, listConnectors())
 }
 
-function findConnector(entry: RuntimeMcpServer, active: ReturnType<typeof listConnectors>): { id: string; name: string } | null {
+function findConnector(entry: RuntimeMcpServer, active: ReturnType<typeof listConnectors>): { id: string; name: string; url: string | null } | null {
   const byName = active.find((c) => c.name === entry.server)
-  if (byName) return { id: byName.id, name: byName.name }
+  if (byName) return { id: byName.id, name: byName.name, url: byName.url ?? null }
   if (!entry.match) return null
   const m = entry.match.toLowerCase()
   const hit = active.find((c) => {
@@ -161,7 +171,7 @@ function findConnector(entry: RuntimeMcpServer, active: ReturnType<typeof listCo
     if (!h) return false
     return m.startsWith('*.') ? h.endsWith(m.slice(1)) : h === m
   })
-  return hit ? { id: hit.id, name: hit.name } : null
+  return hit ? { id: hit.id, name: hit.name, url: hit.url ?? null } : null
 }
 
 // Aufrufe je Artefakt in der letzten Minute (nur im Speicher)
@@ -367,6 +377,10 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
     }
     return fail('server_not_connected', `„${server}“ ist in diesem Projekt nicht verbunden`)
   }
+  // Org-Richtlinie „Artefakt-Connectors“ (sync/artifact-policy.ts): nur lesend und/oder nur bestimmte Hosts
+  const org = artifactPolicyFor(getRepo(), c.projectId)
+  if (org?.hosts && !hostAllowed(org.hosts, hostOf(conn.url))) return fail('blocked', `Die Organisation erlaubt „${conn.name}“ in Live-Seiten nicht`)
+  if (declaredWrite && org && org.mode !== 'on') return fail('write_not_allowed', 'Die Organisation erlaubt Live-Seiten nur das Lesen')
   const perms = effectivePermissions(c.projectId)
   if (connectorPolicy({ allowTools: perms.allowTools, denyTools: perms.denyTools }, conn.name, tool).policy === 'deny' || connectorDisabledTools(conn.id).includes(tool))
     return fail('blocked', `„${tool}“ von „${conn.name}“ ist für dieses Projekt gesperrt`)

@@ -28,6 +28,8 @@ export interface ServerInfo {
   /** Gehosteter Dienst (Stufen und Grenzen); selbst gehostet immer false */
   hosted: boolean
   auth: ('email' | 'oidc' | 'passkey')[]
+  /** Fähigkeiten über das Protokoll hinaus (z. B. SERVER_FEATURE_STORE_ADMIN); fehlt = keine */
+  features?: string[]
 }
 
 // ---------- Anmeldung ----------

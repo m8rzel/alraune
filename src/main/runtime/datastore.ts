@@ -41,7 +41,8 @@ export function storeLevel(projectId: string, artifactId: string): Level {
   if (r === 'viewer' || r === 'commenter') return 'view'
   // Der Abgleich nimmt den Speicher dieses Kontos nicht mit (Rolle im Bereich nur lesen/kommentieren): nicht lokal
   // schreiben lassen, sonst verschwänden die Einträge beim nächsten eingetroffenen Stand
-  if (artifactRestriction(projectId, `store:${artifactId}`) || artifactRestriction(projectId, `storeadmin:${artifactId}`)) return 'view'
+  // (storeadmin: ist für Nicht-Admins immer gesperrt – Admin-Sammlungen schreiben ohnehin nur Admins)
+  if (artifactRestriction(projectId, `store:${artifactId}`)) return 'view'
   if (!r && commentAuthority(projectId).moderator) return 'admin'
   return 'interact'
 }

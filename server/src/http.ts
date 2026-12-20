@@ -1,7 +1,7 @@
 // Gemeinsame HTTP-Bausteine der Routen: Fehler (→ ErrorWire) und Eingabeprüfung.
 import { createHash, randomBytes } from 'node:crypto'
 import type { FastifyRequest } from 'fastify'
-import { ROLE_RANK, unb64, type ErrorWire, type ObjectWire, type OrgPolicies, type OrgRole, type SpaceRole, type Tier } from '@alraune/protocol'
+import { DEFAULT_ARTIFACT_CONNECTORS, ROLE_RANK, parseArtifactConnectors, unb64, type ErrorWire, type ObjectWire, type OrgPolicies, type OrgRole, type SpaceRole, type Tier } from '@alraune/protocol'
 import type { Config } from './config'
 import type { LiveHub } from './live'
 import type { Mailer } from './mailer'
@@ -144,7 +144,7 @@ export const recoveryAccount = (orgId: string): string => RECOVERY_PREFIX + orgI
 /** E-Mail für die Ausgabe: Pseudo-Konten haben keine */
 export const publicEmail = (accountId: string, email: string): string => (accountId.startsWith(RECOVERY_PREFIX) ? '' : email)
 
-export const DEFAULT_POLICIES: OrgPolicies = { requireSafetyCode: true, allowLinks: true, allowExternalSharing: false, allowedHarnesses: null }
+export const DEFAULT_POLICIES: OrgPolicies = { requireSafetyCode: true, allowLinks: true, allowExternalSharing: false, allowedHarnesses: null, artifactConnectors: DEFAULT_ARTIFACT_CONNECTORS }
 /** Kennung einer Harness in der Richtlinie (der Server kennt die Liste der Harnesses nicht, nur die Form) */
 export const HARNESS_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
 const harnessList = (v: unknown): string[] | null =>
@@ -161,5 +161,6 @@ export function policiesOf(json: string | null | undefined): OrgPolicies {
     allowLinks: typeof p.allowLinks === 'boolean' ? p.allowLinks : DEFAULT_POLICIES.allowLinks,
     allowExternalSharing: typeof p.allowExternalSharing === 'boolean' ? p.allowExternalSharing : DEFAULT_POLICIES.allowExternalSharing,
     allowedHarnesses: harnessList(p.allowedHarnesses),
+    artifactConnectors: parseArtifactConnectors(p.artifactConnectors) ?? DEFAULT_ARTIFACT_CONNECTORS,
   }
 }

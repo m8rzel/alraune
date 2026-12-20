@@ -110,6 +110,11 @@ describe.skipIf(!existsSync(SERVER))('Speicher der Live-Seiten im Abgleich (echt
     await settle(a, b)
     expect(Object.keys(store(b, `store:${ART}`, p.id))).toEqual(['notizen/n1'])
     expect(Object.keys(store(b, `storeadmin:${ART}`, p.id))).toEqual(['ankuendigungen/a1'])
+    // Admin-Speicher geht als yjs-s hinaus (der Server nimmt es nur von owner/admin an), der übrige als yjs-a
+    const ids = (q: Person, doc: string) => (q.d.repo.db.prepare('SELECT entry_id FROM sync_crdt_entries WHERE doc_key = ?').all(doc) as { entry_id: string }[]).map((r) => r.entry_id)
+    expect(ids(a, `storeadmin:${ART}`).length).toBeGreaterThan(0)
+    expect(ids(a, `storeadmin:${ART}`).every((id) => id.startsWith('yjs-s'))).toBe(true)
+    expect(ids(a, `store:${ART}`).every((id) => id.startsWith('yjs-a'))).toBe(true)
 
     // beide ändern ohne Abgleich dazwischen
     put(a, 'notizen/n2', rec('Zwei von Alice', idOf(a)))

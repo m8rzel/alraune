@@ -1,6 +1,18 @@
 // Rechte je Artefakt (Doc/Design/Whiteboard) im Log eines geteilten Projekts – gegen SQLite und mit ALRAUNE_TEST_PG gegen Postgres.
 // Mutationsprobe: ohne checkArtifactWrite in POST …/log bzw. …/compact schlagen „sperrt Schreiben …“ und „Verdichten …“ fehl.
-import { ARTIFACT_ENTRY_PREFIX, artifactEntryId, artifactTag, artifactTagOf, commentEntryId, commentTagOf, type MemberGrant } from '@alraune/protocol'
+import {
+  ARTIFACT_ENTRY_PREFIX,
+  SERVER_FEATURE_STORE_ADMIN,
+  artifactEntryId,
+  artifactTag,
+  artifactTagOf,
+  commentEntryId,
+  commentTagOf,
+  crdtTagOf,
+  storeAdminEntryId,
+  storeAdminTagOf,
+  type MemberGrant,
+} from '@alraune/protocol'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { harness, PG_URL, type Harness } from './helpers'
 import { grantFor, person, requester, rid, sharedSpace, target, type Person } from './share-helpers'
@@ -122,6 +134,46 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect((await req(anna.s, 'GET', `/v1/objects/${object}/log`)).json().entries.map((e: { id: string }) => e.id)).toContain(a1)
     // eigenes, freies Artefakt verdichten geht
     expect((await compact(artifactEntryId(docB, hash()), [b1])).statusCode).toBe(200)
+  })
+
+  it('Admin-Speicher von Live-Seiten (yjs-s): nur owner/admin, Anhängen und Verdichten', async () => {
+    const { anna, ben, cleo, space, object, key } = await team()
+    expect((await req(anna.s, 'GET', '/v1/info')).json().features).toContain(SERVER_FEATURE_STORE_ADMIN)
+    const adm = await artifactTag(object, 'storeadmin:art_bbbbbbbbbbbb')
+    const st = await artifactTag(object, 'store:art_bbbbbbbbbbbb')
+    const s1 = storeAdminEntryId(adm, hash())
+    expect(storeAdminTagOf(s1)).toBe(adm)
+    expect(artifactTagOf(s1)).toBeNull()
+    expect(crdtTagOf(s1)).toBe(adm)
+    // ältere Yjs-Kennungen, die zufällig mit 'yjs-s' beginnen, sind keine Admin-Kennungen (editor darf sie anhängen)
+    expect(storeAdminTagOf('yjs-s' + 'x'.repeat(21))).toBeNull()
+    expect((await append(ben, object, ['yjs-s' + 'x'.repeat(21)])).statusCode).toBe(200)
+    // owner darf, editor nicht (auch nicht gemischt im Stapel)
+    expect((await append(anna, object, [s1])).statusCode).toBe(200)
+    expect((await append(ben, object, [storeAdminEntryId(adm, hash())])).statusCode).toBe(403)
+    expect((await append(ben, object, [artifactEntryId(st, hash()), storeAdminEntryId(adm, hash())])).statusCode).toBe(403)
+    // gewöhnlicher Speicher (yjs-a) bleibt für editor offen
+    expect((await append(ben, object, [artifactEntryId(st, hash())])).statusCode).toBe(200)
+    // admin darf
+    const dora = await person(h, 'dora@example.org')
+    expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, await grantFor(anna.id, space, target(dora), 'admin', 1, key))).statusCode).toBe(201)
+    expect((await append(dora, object, [storeAdminEntryId(adm, hash())])).statusCode).toBe(200)
+    // Verdichten: editor weder Momentaufnahme noch Löschen von yjs-s
+    const compact = (p: Person, entry: string, remove: string[]) => req(p.s, 'POST', `/v1/objects/${object}/compact`, { entry: { id: entry, body: 'a1.snap' }, remove, keyVersion: 1 })
+    expect((await compact(ben, storeAdminEntryId(adm, hash()), [])).statusCode).toBe(403)
+    expect((await compact(ben, artifactEntryId(st, hash()), [s1])).statusCode).toBe(403)
+    expect((await compact(anna, storeAdminEntryId(adm, hash()), [s1])).statusCode).toBe(200)
+    // Einschränkung an der Marke gilt auch für yjs-s (eingeschränktes Konto bekommt nicht „aktuelle App-Version“)
+    expect((await req(anna.s, 'PUT', `/v1/objects/${object}/rights`, { tag: st, account: cleo.s.accountId, role: 'viewer' })).statusCode).toBe(200)
+    expect((await append(cleo, object, [artifactEntryId(st, hash())])).statusCode).toBe(403)
+    const r = await append(cleo, object, [storeAdminEntryId(adm, hash())])
+    expect(r.statusCode).toBe(403)
+    expect(r.json().error).toMatch(/Besitzer und Admins/)
+    // Viewer/Commenter im Bereich schreiben auch hier nicht
+    const emil = await person(h, 'emil@example.org')
+    expect((await req(anna.s, 'POST', `/v1/spaces/${space}/members`, await grantFor(anna.id, space, target(emil), 'commenter', 1, key))).statusCode).toBe(201)
+    expect((await append(emil, object, [artifactEntryId(st, hash())])).statusCode).toBe(403)
+    expect((await append(emil, object, [storeAdminEntryId(adm, hash())])).statusCode).toBe(403)
   })
 
   it('Verwalten: nur owner/admin, keine Einschränkung von owner/admin, Mitglieder sehen nur ihre', async () => {
