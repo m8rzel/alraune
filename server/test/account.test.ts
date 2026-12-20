@@ -11,6 +11,7 @@ import { FRESH_AUTH_MS, MAGIC_TTL_MS, WEB_COOKIE } from '../src/routes/account'
 import { readZip } from '../src/zip'
 import { bearer, harness, login, PG_URL, type Harness } from './helpers'
 import { grantFor, person, requester, rid, sharedSpace, target, type Person } from './share-helpers'
+import { BRAND_ASSETS, BRAND_ASSET_PREFIX } from '../src/brand-page'
 
 const PUBLIC = 'https://cloud.example.invalid'
 const RP_ID = 'cloud.example.invalid'
@@ -385,6 +386,15 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(r.headers['cache-control']).toBe('no-store')
     expect(r.body).toContain('/konto/assets/account.js')
     expect((await h.app.inject({ method: 'GET', url: '/konto/assets/account.js' })).statusCode).toBe(200)
+  })
+
+  it('Alraune-Look: jede Datei der festen Liste wird mit ihrem Typ ausgeliefert', async () => {
+    for (const [name, type] of Object.entries(BRAND_ASSETS)) {
+      const r = await h.app.inject({ method: 'GET', url: `${BRAND_ASSET_PREFIX}${name}` })
+      expect(r.statusCode, name).toBe(200)
+      expect(r.headers['content-type'], name).toBe(type)
+    }
+    expect((await h.app.inject({ method: 'GET', url: `${BRAND_ASSET_PREFIX}..%2Faccount.js` })).statusCode).toBe(404)
   })
 }
 

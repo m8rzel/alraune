@@ -23,6 +23,8 @@ COPY --from=build /repo/server/web/link.html /repo/server/web/link.css ./web/
 # Konto-Seiten (/konto): ohne Build, eigene Skripte unter strenger CSP
 COPY --from=build /repo/server/web/account.html /repo/server/web/account.css /repo/server/web/account.js ./web/
 COPY --from=build /repo/server/web/dist/ ./web/dist/
+# Look von alraune.work: Stile, Schriften, Bilder (Konto, Bezahlen, Anmelden)
+COPY --from=build /repo/server/web/brand/ ./web/brand/
 COPY server/LICENSE server/README.md ./
 RUN mkdir -p /data && chown node:node /data
 USER node

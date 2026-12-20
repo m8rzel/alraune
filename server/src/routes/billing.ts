@@ -14,6 +14,7 @@ import { HttpError } from '../http'
 import type { LiveHub } from '../live'
 import type { InvoiceRow } from '../store/billing-store'
 import type { Store } from '../store/types'
+import { BRAND_PAGE_CSP, brandPage, type BrandMark } from '../brand-page'
 
 export interface BillingRouteDeps {
   config: Config
@@ -75,14 +76,8 @@ const invoiceWire = (r: InvoiceRow): InvoiceWire => ({
 const noBilling = (): HttpError => new HttpError(404, 'not_found', 'Dieser Server bietet kein Abo an')
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-function page(title: string, body: string, testMode = true): string {
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)}</title><style>
-body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#1d1d1f}
-.hint{background:#fff4d6;border:1px solid #e8c766;border-radius:8px;padding:.6rem .8rem;margin:1rem 0}
-button{font:inherit;padding:.5rem 1rem;border-radius:6px;border:1px solid #888;background:#fff;cursor:pointer;margin:0 .5rem .5rem 0}
-button.primary{background:#1d1d1f;color:#fff;border-color:#1d1d1f}
-</style></head><body><h1>${esc(title)}</h1>${testMode ? '<p class="hint">Testzahlung – es fließt kein Geld.</p>' : ''}${body}</body></html>`
+function page(title: string, body: string, testMode = true, mark: BrandMark = null): string {
+  return brandPage({ title, body, testMode, mark })
 }
 
 export async function registerBillingRoutes(app: FastifyInstance, deps: BillingRouteDeps): Promise<void> {
@@ -222,11 +217,16 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
 
   // Rücksprung von der Zahlungsseite (Stripe success_url/cancel_url/return_url)
   app.get<{ Querystring: { status?: string } }>('/billing/return', async (req, reply) => {
-    reply.type('text/html; charset=utf-8').header('cache-control', 'no-store')
+    reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('content-security-policy', BRAND_PAGE_CSP).header('x-frame-options', 'DENY').header('referrer-policy', 'no-referrer')
     const st = req.query.status
     const title = st === 'success' ? 'Danke – Zahlung eingegangen' : st === 'cancel' ? 'Abgebrochen' : 'Fertig'
     const text = st === 'cancel' ? 'Es wurde nichts gebucht.' : 'Die Änderung erscheint in wenigen Sekunden in der App.'
-    return page(title, `<p>${esc(text)} Du kannst das Fenster schließen und zurückkehren.</p>`, false)
+    return page(
+      title,
+      `<p>${esc(text)} Du kannst das Fenster schließen und zurückkehren.</p><div class="actions"><a class="button secondary" href="/konto">Konto ansehen</a></div>`,
+      false,
+      st === 'cancel' ? 'off' : 'done',
+    )
   })
 
   // Webhook ohne Anmeldung: die Signatur braucht den unveränderten Rohbody, daher eigener Parser in diesem Teilbereich
@@ -266,40 +266,40 @@ export async function registerBillingRoutes(app: FastifyInstance, deps: BillingR
     )
     sub.get<{ Params: { id: string } }>('/billing/mock/:id', async (req, reply) => {
       const s = mock.session(req.params.id)
-      reply.type('text/html; charset=utf-8').header('cache-control', 'no-store')
+      reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('content-security-policy', BRAND_PAGE_CSP).header('x-frame-options', 'DENY').header('referrer-policy', 'no-referrer')
       if (!s) return reply.status(404).send(page('Sitzung abgelaufen', '<p>Bitte in Alraune neu starten.</p>'))
       const plan = planFor(plans, s.tier)
       const name = plan?.name ?? s.tier
       const action = `/billing/mock/${encodeURIComponent(s.id)}`
       const btn = (value: MockAction, label: string, primary = false): string =>
-        `<button${primary ? ' class="primary"' : ''} name="action" value="${value}">${esc(label)}</button>`
+        `<button${primary ? '' : ' class="secondary"'} name="action" value="${value}">${esc(label)}</button>`
       if (s.kind === 'checkout') {
         const price = plan ? (s.interval === 'year' ? plan.priceYearly : plan.priceMonthly) : null
         const seats = plan?.perSeat ? ` × ${s.seats} ${s.seats === 1 ? 'Platz' : 'Plätze'}` : ''
         const priceText = price === null ? '' : ` – ${price} ${plan!.currency} je ${s.interval === 'year' ? 'Jahr' : 'Monat'}${plan!.perSeat ? ' und Platz' : ''}${seats}`
         return page(
           `${name} buchen`,
-          `<p>Stufe <b>${esc(name)}</b>${esc(priceText)}</p><form method="post" action="${action}">${btn('pay', 'Bezahlen', true)}<button name="action" value="abort">Abbrechen</button></form>`,
+          `<p>Stufe <b>${esc(name)}</b>${esc(priceText)}</p><form method="post" action="${action}"><div class="actions">${btn('pay', 'Bezahlen', true)}<button class="secondary" name="action" value="abort">Abbrechen</button></div></form>`,
         )
       }
       const end = s.periodEnd === null ? '' : ` bis ${new Date(s.periodEnd).toISOString().slice(0, 10)}`
       return page(
         'Abo verwalten',
-        `<p>Gebucht: <b>${esc(name)}</b>${esc(end)}${s.cancelAtPeriodEnd ? ' (gekündigt zum Periodenende)' : ''}</p><form method="post" action="${action}">
+        `<p>Gebucht: <b>${esc(name)}</b>${esc(end)}${s.cancelAtPeriodEnd ? ' (gekündigt zum Periodenende)' : ''}</p><form method="post" action="${action}"><div class="actions">
 ${s.cancelAtPeriodEnd ? btn('resume', 'Kündigung zurücknehmen', true) : btn('cancel', 'Zum Periodenende kündigen', true)}
-${btn('fail', 'Zahlung scheitern lassen (Test)')}${btn('settle', 'Offene Zahlung begleichen (Test)')}</form>`,
+${btn('fail', 'Zahlung scheitern lassen (Test)')}${btn('settle', 'Offene Zahlung begleichen (Test)')}</div></form>`,
       )
     })
     sub.post<{ Params: { id: string } }>('/billing/mock/:id', async (req, reply) => {
       const b = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
       const actions: MockAction[] = ['pay', 'cancel', 'resume', 'fail', 'settle']
-      reply.type('text/html; charset=utf-8').header('cache-control', 'no-store')
+      reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('content-security-policy', BRAND_PAGE_CSP).header('x-frame-options', 'DENY').header('referrer-policy', 'no-referrer')
       const s = mock.session(req.params.id)
       if (!s) return reply.status(404).send(page('Sitzung abgelaufen', '<p>Bitte in Alraune neu starten.</p>'))
       const done = actions.includes(b.action as MockAction) ? mock.complete(s.id, b.action as MockAction) : null
       if (!done) {
         if (s.kind === 'checkout') mock.discard(s.id) // Abbrechen auf der Zahlungsseite verbraucht die Sitzung
-        return page('Abgebrochen', '<p>Nichts geändert. Du kannst das Fenster schließen.</p>')
+        return page('Abgebrochen', '<p>Nichts geändert. Du kannst das Fenster schließen.</p>', true, 'off')
       }
       const r = await app.inject({
         method: 'POST',
@@ -315,7 +315,7 @@ ${btn('fail', 'Zahlung scheitern lassen (Test)')}${btn('settle', 'Offene Zahlung
         fail: 'Zahlung fehlgeschlagen (Test)',
         settle: 'Zahlung beglichen',
       }
-      return page(titles[b.action as MockAction], '<p>Fertig. Du kannst das Fenster schließen und zu Alraune zurückkehren.</p>')
+      return page(titles[b.action as MockAction], '<p>Fertig. Du kannst das Fenster schließen und zu Alraune zurückkehren.</p>', true, 'done')
     })
   })
 }

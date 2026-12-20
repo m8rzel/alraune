@@ -16,6 +16,7 @@ import type { AuthSession, OidcBegin, OidcPollResult } from '@alraune/protocol'
 import { isEmailAllowed, type OidcConfig } from './config'
 import { EMAIL, bodyOf, invalid, isoReq, limited, sha256, str, unauth } from './http'
 import type { OidcFlowPatch, OidcFlowRow, Store } from './store/types'
+import { BRAND_PAGE_CSP, brandPage, type BrandMark } from './brand-page'
 
 export const OIDC_FLOW_TTL_MS = 10 * 60_000
 const CLOCK_SKEW_S = 60
@@ -263,23 +264,16 @@ export interface OidcRouteDeps {
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-function page(reply: FastifyReply, status: number, title: string, body: string): FastifyReply {
+function page(reply: FastifyReply, status: number, title: string, body: string, mark: BrandMark = null): FastifyReply {
   return reply
     .status(status)
     .type('text/html; charset=utf-8')
     .header('cache-control', 'no-store')
     .header('referrer-policy', 'no-referrer')
     .header('x-frame-options', 'DENY') // Formular nicht in fremde Rahmen (Clickjacking)
-    .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+    .header('content-security-policy', BRAND_PAGE_CSP)
     .header('x-robots-tag', 'noindex')
-    .send(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>` +
-        `<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;line-height:1.5;color:#1d2a20}` +
-        `input.code{font:600 1.4rem ui-monospace,monospace;letter-spacing:.15em;padding:.4rem .8rem;border:1px solid #9bb3a0;border-radius:.5rem;width:12rem;text-transform:uppercase}` +
-        `.err{color:#a3261b}` +
-        `button{font:inherit;padding:.5rem 1.2rem;border-radius:.4rem;border:1px solid #2f6b3c;background:#2f6b3c;color:#fff;cursor:pointer;margin:.8rem .5rem 0 0}` +
-        `button.secondary{background:#fff;color:#2f6b3c}</style></head><body><h1>${esc(title)}</h1>${body}</body></html>`,
-    )
+    .send(brandPage({ title, body, kicker: 'Anmeldung', mark }))
 }
 
 /** Eingabeseite nach dem Anbieter: Code aus der App abtippen (nicht nur „Bestätigen“ klicken) */
@@ -291,10 +285,10 @@ function codePage(reply: FastifyReply, status: number, f: { id: string; email: s
     `<p>Angemeldet beim Identitätsanbieter als <strong>${esc(f.email)}</strong>.</p>` +
       `<p>Tippe den Code ein, den die App gerade anzeigt. Hast du die Anmeldung nicht selbst in der App gestartet, ` +
       `brich ab – auch wenn dich jemand bittet, einen Code einzugeben.</p>` +
-      (error ? `<p class="err">${esc(error)}</p>` : '') +
+      (error ? `<p class="err" role="alert">${esc(error)}</p>` : '') +
       `<form method="post" action="confirm"><input type="hidden" name="flow" value="${esc(f.id)}"><input type="hidden" name="confirm" value="${esc(f.confirm)}">` +
-      `<p><label>Code aus der App<br><input class="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" placeholder="XXXX-XXXX" autofocus></label></p>` +
-      `<button type="submit" name="answer" value="yes">App anmelden</button><button class="secondary" type="submit" name="answer" value="no">Abbrechen</button></form>`,
+      `<p><label class="code-label">Code aus der App<input class="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" placeholder="XXXX-XXXX" autofocus></label></p>` +
+      `<div class="actions"><button type="submit" name="answer" value="yes">App anmelden</button><button class="secondary" type="submit" name="answer" value="no">Abbrechen</button></div></form>`,
   )
 }
 
@@ -446,7 +440,7 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
       if (b.answer !== 'yes') {
         await failFlow(f, 'Die Anmeldung wurde im Browser abgebrochen')
         reply.header('set-cookie', clearCookie)
-        return page(reply, 200, 'Abgebrochen', '<p>Die Anmeldung wurde abgebrochen. Du kannst dieses Fenster schließen.</p>')
+        return page(reply, 200, 'Abgebrochen', '<p>Die Anmeldung wurde abgebrochen. Du kannst dieses Fenster schließen.</p>', 'off')
       }
       const typed = typeof b.code === 'string' && b.code.length <= 32 ? normalizeUserCode(b.code) : ''
       if (!/^[A-Z2-9]{8}$/.test(typed) || !safeEq(sha256(typed), f.user_code_hash)) {
@@ -463,7 +457,7 @@ export function registerOidcRoutes(app: FastifyInstance, deps: OidcRouteDeps): O
       if (!(await store.updateOidcFlow(f.id, { confirmed: 1, confirm_hash: null }, { confirm_hash: f.confirm_hash, error: null }, deps.now())))
         return failPage(reply, 'Unbekannter oder abgelaufener Anmeldevorgang.')
       reply.header('set-cookie', clearCookie)
-      return page(reply, 200, 'Angemeldet', '<p>Fertig. Du kannst dieses Fenster schließen und zur App zurückkehren.</p>')
+      return page(reply, 200, 'Angemeldet', '<p>Fertig. Du kannst dieses Fenster schließen und zur App zurückkehren.</p>', 'done')
     })
   })
 

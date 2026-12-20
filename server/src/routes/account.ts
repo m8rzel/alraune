@@ -26,6 +26,7 @@ import type { Store } from '../store/types'
 import type { DeletionBlocker, WebAuthMethod, WebSessionRow } from '../store/web-store'
 import { ALGS, WebAuthnError, b64u, rpFromPublicUrl, verifyAssertion, verifyRegistration, type RpInfo } from '../webauthn'
 import { zipStream, type ZipEntry } from '../zip'
+import { BRAND_ASSETS, BRAND_ASSET_PREFIX } from '../brand-page'
 
 export const WEB_COOKIE = '__Host-alraune_web'
 export const WEB_SESSION_MS = 12 * 60 * 60_000
@@ -41,7 +42,7 @@ const CRED_ID = /^[A-Za-z0-9_-]{16,1400}$/
 
 /** Content-Security-Policy der Konto-Seiten: nur eigene Skripte und Stile, kein WebAssembly, kein Einbetten */
 export const ACCOUNT_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; " +
   "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 /** Konto zum Löschen vorgemerkt: klare Meldung für App und Konto-Seiten (403, Code deletion_pending) */
@@ -194,6 +195,10 @@ export async function registerAccountRoutes(app: FastifyInstance, deps: AccountR
   app.get('/konto/assets/account.js', serve('account.js', 'text/javascript; charset=utf-8', 'no-cache'))
   app.get('/konto/assets/account.css', serve('account.css', 'text/css; charset=utf-8', 'no-cache'))
   app.get('/konto/assets/link.css', serve('link.css', 'text/css; charset=utf-8', 'no-cache'))
+  // Look von alraune.work (auch für Bezahl- und Anmeldeseiten); feste Liste, kein Pfad aus der Anfrage
+  for (const [name, type] of Object.entries(BRAND_ASSETS)) {
+    app.get(`${BRAND_ASSET_PREFIX}${name}`, serve(`brand/${name}`, type, name.endsWith('.css') ? 'no-cache' : 'public, max-age=86400'))
+  }
   const page = serve('account.html', 'text/html; charset=utf-8', 'no-store')
   app.get('/konto', page)
   app.get('/konto/', page)
