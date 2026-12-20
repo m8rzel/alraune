@@ -15,10 +15,11 @@ services:
       SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
 
   caddy:
+    # BIND_IP: öffentliche Adresse von crew; 0.0.0.0 scheitert dort, weil tailscaled 443 auf der Tailnet-Adresse belegt
     ports: !override
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "${BIND_IP:-0.0.0.0}:80:80"
+      - "${BIND_IP:-0.0.0.0}:443:443"
+      - "${BIND_IP:-0.0.0.0}:443:443/udp"
     volumes: !override
       - ./Caddyfile.crew:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
