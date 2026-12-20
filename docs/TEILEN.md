@@ -16,7 +16,7 @@ Einstellungen → **Speicherort & Schlüssel**:
 | Nur lokal | Nichts verlässt das Gerät. |
 | Nur Speicher | Eigene Geräte über einen Ordner (iCloud Drive, Dropbox, Netzlaufwerk) oder einen S3-Bucket. Kein Server, kein Konto. |
 | Eigener Server | Ein selbst betriebener Sync-Server (Docker, `server/`). Ohne Grenzen, alle Funktionen. |
-| Alraune Cloud | Dieselbe Technik als Abo-Dienst. Adresse zentral in `src/shared/cloud.ts` (`CLOUD_URL_DEFAULT`, noch leer – die Domain gibt es noch nicht); ohne Adresse ist der Knopf sichtbar, aber gesperrt. Mit `LEITSTAND_CLOUD_URL` (Tests, Staging) wählbar: Anmelden wie beim eigenen Server, Stufe unter „Konto“, „Upgrade“/„Konto verwalten“ öffnen die Konto-Seiten des Servers im Browser, schon angemeldet. |
+| Alraune Cloud | Dieselbe Technik als Abo-Dienst. Adresse zentral in `src/shared/cloud.ts` (`CLOUD_URL_DEFAULT` = `https://cloud.alraune.work`, Bezahlen vorerst über die Stripe-Sandbox); ohne Adresse wäre der Knopf sichtbar, aber gesperrt. `LEITSTAND_CLOUD_URL` (Tests, lokale Cloud) ersetzt die Adresse. Ablauf: Anmelden wie beim eigenen Server, Stufe unter „Konto“, „Upgrade“/„Konto verwalten“ öffnen die Konto-Seiten des Servers im Browser, schon angemeldet. |
 
 Zurück auf **Nur lokal** trennt die Verbindung und vergisst Konto, Schlüssel und Abgleich-Stand auf diesem Gerät.
 Projekte, Chats und Nachrichten bleiben vollständig erhalten.

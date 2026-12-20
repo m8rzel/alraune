@@ -1,13 +1,14 @@
-// Alraune Cloud in der App: zentrale Adresse (noch keine fest verdrahtete Domain), Einmal-Link zu den Konto-Seiten
+// Alraune Cloud in der App: zentrale Adresse (cloud.alraune.work), Einmal-Link zu den Konto-Seiten
 // nur für den eingestellten Server.
 import { describe, expect, test } from 'vitest'
 import { CLOUD_URL_DEFAULT, resolveCloudUrl } from '@shared/cloud'
 import { accountUrl } from '../src/main/sync/billing'
 
 describe('Adresse der Cloud', () => {
-  test('ohne Konfiguration gesperrt – keine Domain, die es noch nicht gibt', () => {
-    expect(CLOUD_URL_DEFAULT).toBeNull()
-    expect(resolveCloudUrl({})).toBeNull()
+  test('ohne Konfiguration die gehostete Cloud, ohne Vorgabe gesperrt', () => {
+    expect(CLOUD_URL_DEFAULT).toBe('https://cloud.alraune.work')
+    expect(resolveCloudUrl({})).toBe('https://cloud.alraune.work')
+    expect(resolveCloudUrl({}, null)).toBeNull()
   })
   test('LEITSTAND_CLOUD_URL setzt sie; nur https, http allein für localhost', () => {
     expect(resolveCloudUrl({ LEITSTAND_CLOUD_URL: 'https://localhost:8443/' })).toBe('https://localhost:8443')

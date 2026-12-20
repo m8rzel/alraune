@@ -1,11 +1,10 @@
 // Adresse der gehosteten PRODUCT_NAME Cloud an einer Stelle.
-// Die Cloud ist noch nicht in Betrieb und ihre Domain noch nicht registriert. Solange
-// CLOUD_URL_DEFAULT null ist, bleibt „Alraune Cloud“ in den Einstellungen gesperrt („Startet bald“) – es wird keine
-// Adresse angesprochen, die es noch nicht gibt. Zum Testen (lokale Cloud aus server/deploy/compose.cloud.yml) und für
+// Die Cloud läuft unter cloud.alraune.work (crew, Bezahlen noch über die Stripe-Sandbox). Ist CLOUD_URL_DEFAULT
+// null, bleibt „Alraune Cloud“ in den Einstellungen gesperrt („Startet bald“). Zum Testen (lokale Cloud aus server/deploy/compose.cloud.yml) und für
 // Staging setzt LEITSTAND_CLOUD_URL die Adresse, z. B. LEITSTAND_CLOUD_URL=https://localhost:8443.
 
-/** Adresse im Betrieb; null = noch nicht verfügbar. Erst setzen, wenn Domain und Dienst live sind. */
-export const CLOUD_URL_DEFAULT: string | null = null
+/** Adresse im Betrieb; null = noch nicht verfügbar (sperrt die Option in den Einstellungen) */
+export const CLOUD_URL_DEFAULT: string | null = 'https://cloud.alraune.work'
 
 /** Pfad der Konto-Seiten (Abo, Rechnungen, Organisation, Passkeys, Export, Löschen) beim Server */
 export const CLOUD_ACCOUNT_PATH = '/konto'

@@ -554,11 +554,12 @@ Bezahlt wird lokal über die **Attrappe** (`BILLING_PROVIDER=mock`, `BILLING_MOC
 mit `NODE_ENV=production` läuft). Für den Stripe-Testmodus `BILLING_PROVIDER=stripe`, `STRIPE_SECRET_KEY`,
 `STRIPE_WEBHOOK_SECRET` und `BILLING_MOCK_UNSAFE=false` setzen. App gegen die lokale Cloud:
 `LEITSTAND_CLOUD_URL=https://localhost:8443 NODE_EXTRA_CA_CERTS=root.crt` (Adresse zentral in `src/shared/cloud.ts`;
-ohne Variable bleibt „Alraune Cloud“ gesperrt, solange `CLOUD_URL_DEFAULT` leer ist).
+ohne Variable nutzt die App `CLOUD_URL_DEFAULT`, also https://cloud.alraune.work).
 
-Für den echten Betrieb fehlen: Domain und DNS (dann `CLOUD_HOST` setzen und `tls internal` aus `Caddyfile.cloud`
-nehmen), echter SMTP-Versand statt Mailpit, S3 mit TLS (dann ohne `BLOB_S3_ALLOW_HTTP`), Stripe-Konto,
-Sicherungen der Volumes, Rechtstexte (Impressum, Datenschutz, AGB).
+Gehostet läuft die Cloud unter https://cloud.alraune.work auf crew (`deploy/compose.crew.yml`, Ausrollen über
+`sync-deploy.yml`), mit Mailversand über das Netcup-Webhosting und Bezahlen über die Stripe-Sandbox. Für den echten
+Betrieb fehlen noch: Stripe-Live-Schlüssel, S3 mit TLS (dann ohne `BLOB_S3_ALLOW_HTTP`), Sicherungen der Volumes,
+Rechtstexte (Impressum, Datenschutz, AGB).
 
 ## Konto-Seiten im Web (`/konto`)
 
