@@ -28,9 +28,18 @@ export function findTailscaleCli(env: NodeJS.ProcessEnv = process.env): string |
   return null
 }
 
+/**
+ * Umgebung für die CLI. Die Tailscale-App (App Store/Standalone) hat nur ihr Bundle-Binary; das startet ohne
+ * Terminal (kein TERM, wie bei einer per Finder/Login geöffneten App) als GUI und scheitert mit „CLIError 3“.
+ * TAILSCALE_BE_CLI=1 erzwingt den CLI-Modus – sonst sieht die installierte App nie das Tailnet.
+ */
+export function cliEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return { ...env, TAILSCALE_BE_CLI: '1' }
+}
+
 function run(cli: string, args: string[], timeoutMs = 8000): Promise<string> {
   return new Promise((res, rej) => {
-    execFile(cli, args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(cli, args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: cliEnv() }, (err, stdout, stderr) => {
       if (err) rej(new Error(`tailscale ${args[0]}: ${String(stderr || err.message).trim()}`))
       else res(stdout)
     })

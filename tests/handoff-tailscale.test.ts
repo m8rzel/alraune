@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openDatabase } from '../src/main/db/db'
 import { Repo } from '../src/main/db/repo'
-import { findTailscaleCli, parseStatus, readStatus, refreshDevices } from '../src/main/handoff/tailscale'
+import { cliEnv, findTailscaleCli, parseStatus, readStatus, refreshDevices } from '../src/main/handoff/tailscale'
 
 const STATUS = {
   BackendState: 'Running',
@@ -19,6 +19,12 @@ const STATUS = {
 }
 
 describe('Tailscale', () => {
+  it('erzwingt den CLI-Modus des App-Bundles, auch ohne Terminal-Umgebung', () => {
+    const env = cliEnv({ PATH: '/usr/bin:/bin', HOME: '/Users/x' })
+    expect(env.TAILSCALE_BE_CLI).toBe('1')
+    expect(env.PATH).toBe('/usr/bin:/bin')
+  })
+
   it('liest Self, Peers und Login', () => {
     const s = parseStatus(STATUS)
     expect(s.self).toMatchObject({ id: 'nSelf', name: 'MacBook Pro', ipv4: '100.1.1.1', hostname: 'macbook-pro' })
