@@ -25,7 +25,7 @@ import {
   Users,
   WifiOff
 } from 'lucide-react'
-import { UpdateNotice, useUpdateState } from './UpdateNotice'
+import { toastUpdateResult, UpdateNotice, useUpdateState } from './UpdateNotice'
 import { INBOX_PROJECT_ID, type Project } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
 import { activityOf, useProjectActivity, type ProjectActivity } from '../lib/activity'
@@ -275,7 +275,8 @@ function AccountRow() {
           icon: <Download size={15} />,
           onSelect: () => {
             s.openSettings('general')
-            void act('update.check')
+            toast.info('Suche nach Updates …')
+            void act('update.check').then((r) => r && toastUpdateResult(r))
           }
         },
     {

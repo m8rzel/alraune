@@ -215,7 +215,7 @@ app.whenReady().then(async () => {
   registerProjectToolsIpc()
   registerDictationIpc()
   registerSyncIpc()
-  void initUpdater({ enabled: !IS_TEST_INSTANCE })
+  initUpdater({ enabled: !IS_TEST_INSTANCE }).catch((err) => console.error('[update]', err))
   // Module mit Hintergrunddiensten hängen sich über startServices ein (siehe services/startup.ts)
   const { startServices } = await import('./services/startup')
   await startServices()

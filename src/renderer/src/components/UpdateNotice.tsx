@@ -4,6 +4,7 @@ import { Download, RefreshCw } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
 import type { UpdateState } from '@shared/ipc'
 import { act, useApi } from '../lib/api'
+import { toast } from '../lib/toast'
 import { Button, Spinner } from './ui'
 
 export function useUpdateState(): UpdateState | null {
@@ -31,6 +32,16 @@ export function UpdateNotice() {
       </div>
     </div>
   )
+}
+
+/** Ergebnis eines Klicks auf „Nach Updates suchen“ als Toast (Sidebar-Menü, dort ist die Einstellungszeile evtl. nicht sichtbar) */
+export function toastUpdateResult(u: UpdateState): void {
+  if (u.status === 'none') toast.success(`${PRODUCT_NAME} ${u.current} ist aktuell`)
+  else if (u.status === 'downloading') toast.info(`Version ${u.version} wird geladen …`)
+  else if (u.status === 'ready') toast.info(`Version ${u.version} ist geladen – Neustart spielt sie ein`)
+  else if (u.status === 'error') toast.error(`Prüfen fehlgeschlagen: ${u.error ?? 'unbekannter Fehler'}`)
+  else if (u.status === 'unsupported') toast.info('Updates gibt es nur in der installierten App')
+  else toast.info('Suche nach Updates läuft')
 }
 
 const when = (iso?: string): string => (iso ? new Date(iso).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '')
