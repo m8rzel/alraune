@@ -18,6 +18,7 @@ import { fetchHello, peerUrl, requestReturn } from './transfer'
 import { DEFAULT_EXCLUDE_DIRS, peerPort } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
 import { readArtifactForRemote } from '../artifact-protocol'
+import { remoteRuntimeCall, remoteRuntimeOpen } from '../runtime/broker'
 
 const statuses = new Map<string, HandoffStatus>()
 /** So lange darf das andere Gerät nach einer Rückhol-Anfrage brauchen, bis sein Angebot ankommt. */
@@ -208,6 +209,7 @@ export async function startHandoffServices(): Promise<void> {
         status: remoteStatus,
         enabled: isRemoteEnabled,
         artifactFile: readArtifactForRemote,
+        artifactRuntime: { open: remoteRuntimeOpen, call: remoteRuntimeCall },
         audit: (channel, who) => repo.addEvent('remote.call', { channel, node: who.nodeName ?? who.nodeId ?? null })
       })
       server = await startPeerServer({

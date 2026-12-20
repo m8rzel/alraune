@@ -793,6 +793,17 @@ Das S3-Geheimnis und der Geräteschlüssel liegen im Tresor (`safeStorage`, Schl
   sind gegen den Server nicht geschützt). Lesen kann er die Inhalte nicht. Wer aus dem Bereich entfernt wird, hört
   höchstens noch bis zur nächsten Prüfung (≤ 3 Minuten) mit; neue Schlüssel nach dem Entfernen schließen ihn ohnehin aus.
 
+## Live-Artefakte (Stufe 5): Geheimnisse für Live-Seiten
+
+- Werte liegen in der Einstellung `runtime.secrets`, verschlüsselt mit `secretCipher()` (safeStorage, wie
+  Connector-Geheimnisse); nie abgeglichen, nie an die Oberfläche (nur Namen, Hosts, Datum). Beobachtete Aufrufe für das
+  Auffrischen (`runtime/watch/`) und Antworten (`runtime/cache/`) sind ebenso verschlüsselt.
+- Die Seite sieht nie einen Wert: Platzhalter werden erst im Hauptprozess eingesetzt, nur für Hosts, die der Tresor
+  freigibt, und nie in der Adresse. Bestätigungen zeigen den Platzhalter. Antworten werden geschwärzt (Klartext,
+  URL-/Base64-Form, JSON-Maskierung, ganze eingesetzte Header). Nicht erkannt werden umgerechnete oder neu kodierte
+  Echos – ein freigegebener Dienst kann den Wert also in veränderter Form zurückgeben.
+- Das iPhone bekommt nur, was die Seite auch am Mac bekäme (geschwärzte Antworten); ausgeführt wird auf dem Mac.
+
 ## Tests
 
 - `tests/store-format.test.ts`: Segmentformat und Manipulation (Signatur, Stelle, Kette, Zwilling, Rücksetzung, fremdes

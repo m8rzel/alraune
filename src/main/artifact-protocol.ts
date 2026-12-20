@@ -125,7 +125,7 @@ export function urlHasRuntimeManifest(url: string): boolean {
  * Datei eines Artefakts für die Vorschau in der iPhone-App (remote.ts): dieselbe Auflösung und CSP wie das eigene
  * Schema, ohne Editor-, Abspiel- und Druck-Zusätze. rel: Pfad im Artefakt, leer = Hauptdatei; @v<n>/… für ältere Stände.
  */
-export async function readArtifactForRemote(artifactId: string, rel: string): Promise<{ body: Buffer; contentType: string; csp: string } | null> {
+export async function readArtifactForRemote(artifactId: string, rel: string, runtimeVersion: number | null = null): Promise<{ body: Buffer; contentType: string; csp: string } | null> {
   if (!/^[\w-]{1,80}$/.test(artifactId)) return null
   const url = `${ARTIFACT_SCHEME}://${artifactId}/${rel.split('/').map(encodeURIComponent).join('/')}`
   const root = join(getCtx().dataDir, 'artifacts')
@@ -136,8 +136,12 @@ export async function readArtifactForRemote(artifactId: string, rel: string): Pr
   const real = await realpath(file).catch(() => null)
   const realRoot = await realpath(root).catch(() => null)
   if (!real || !realRoot || !real.startsWith(realRoot + sep)) return null
-  const body = await readFile(real).catch(() => null)
+  let body = await readFile(real).catch(() => null)
   if (!body) return null
+  // Live-Seite in der iPhone-Vorschau: dasselbe Laufzeit-Skript; die App beantwortet es über die Fernsteuerung (nur lesend)
+  // nur die Fassung, an die das Token gebunden ist (keine ältere unter @v<n>/, keine inzwischen neuere)
+  const runtime = runtimeVersion !== null && getRepo().getArtifact(artifactId)?.version === runtimeVersion
+  if (runtime && !/^@v\d+(\/|$)/.test(rel) && /\.html?$/i.test(file) && urlHasRuntimeManifest(url)) body = Buffer.from(withRuntime(body.toString('utf8')), 'utf8')
   return { body, contentType: mimeFor(file), csp: cspFor(file) }
 }
 

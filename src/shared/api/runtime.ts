@@ -35,7 +35,24 @@ export interface RuntimeManifest {
     room?: { topics?: Record<string, RoomLevel> }
     /** Kurze, gedächtnislose Antworten über die Harness des Betrachters, ohne Werkzeuge (Stufe 4) */
     ask?: Record<string, never>
+    /** Netzzugang über den Vermittler: nur diese https-Adressen (Stufe 5) */
+    fetch?: { allow: RuntimeFetchEntry[] }
   }
+}
+
+/** Erlaubte Adresse: https://host/pfadpräfix; methods Standard ['GET']; secrets = Platzhalter {{secret:NAME}}, die hier eingesetzt werden dürfen */
+export interface RuntimeFetchEntry {
+  url: string
+  methods?: ('GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE')[]
+  secrets?: string[]
+}
+
+/** Geheimnis im Tresor des Betrachters (der Wert verlässt den Hauptprozess nie) */
+export interface RuntimeSecretView {
+  name: string
+  /** Hosts, an die der Wert gehen darf */
+  hosts: string[]
+  updatedAt: string
 }
 
 /** Wer ein Ereignis-Thema senden darf: interact = wer die Seite bearbeiten darf (Standard), admin = Besitzer/Admins */
@@ -109,11 +126,16 @@ export type RuntimeErrorCode =
   | 'cancelled'
   /** sample.json: die Antwort war kein gültiges JSON */
   | 'invalid_json'
+  /** fetch: Geheimnis fehlt im Tresor oder ist für diesen Host nicht freigegeben */
+  | 'secret_missing'
 
 export type RuntimeRequest =
   | { op: 'listTools'; server?: string }
-  /** cache: 'fresh' = immer neu holen; 'only' = nur den gespeicherten Stand (für den ersten Anblick von watchTool). */
-  | { op: 'callTool'; server: string; tool: string; input?: Record<string, unknown>; cache?: 'fresh' | 'only' }
+  /**
+   * cache: 'fresh' = immer neu holen; 'only' = nur den gespeicherten Stand (für den ersten Anblick von watchTool);
+   * 'watch' = wie fresh, aus watchTool – der Aufruf wird (verschlüsselt) gemerkt, damit geplantes Auffrischen ihn wiederholen kann.
+   */
+  | { op: 'callTool'; server: string; tool: string; input?: Record<string, unknown>; cache?: 'fresh' | 'only' | 'watch' }
   | { op: 'store.get'; path: string }
   | { op: 'store.query'; collection: string; query?: unknown }
   | { op: 'store.set'; path: string; data: Record<string, unknown>; merge?: boolean }
@@ -130,6 +152,8 @@ export type RuntimeRequest =
   | { op: 'ask'; instance: string; askId: string; messages: AskMessage[]; system?: string }
   | { op: 'ask.cancel'; instance: string; askId: string }
   | { op: 'ask.limits' }
+  /** Netz: Adresse aus der Liste; Platzhalter {{secret:NAME}} nur in Headern und Körper (nie in der Adresse) setzt der Vermittler ein */
+  | { op: 'fetch'; url: string; method: string; headers?: Record<string, string>; body?: string }
 
 export interface AskMessage {
   role: 'user' | 'assistant'
@@ -144,7 +168,15 @@ export interface RuntimeToolResult {
 
 export type RuntimeReply =
   | { ok: true; result: unknown; cachedAt?: string }
-  | { ok: false; code: RuntimeErrorCode; message: string; server?: string; /** Connector ist da, aber in diesem Projekt aus */ inactive?: true; /** ask: Teilantwort bis zum Abbruch */ text?: string }
+  | {
+      ok: false
+      code: RuntimeErrorCode
+      message: string
+      server?: string
+      /** Connector ist da, aber in diesem Projekt aus */ inactive?: true
+      /** ask: Teilantwort bis zum Abbruch */ text?: string
+      /** confirm_required: was die Oberfläche zur Bestätigung zeigt und zurückgibt (fetch) */ confirm?: Omit<RuntimeWriteDecision, 'always'>
+    }
 
 export interface RuntimeServerInfo {
   server: string
@@ -172,6 +204,10 @@ export interface RuntimeConsent {
   account?: string
   /** Schreibende Werkzeuge („server/werkzeug“), die ohne Rückfrage je Aufruf laufen dürfen – nur ausdrücklich gesetzt. */
   alwaysWrite?: string[]
+  /** Geplantes Auffrischen (ausdrücklich eingeschaltet): beobachtete lesende Aufrufe alle everyMin Minuten, auch ohne offene Seite */
+  refresh?: { everyMin: number }
+  /** Hosts, die die Seite über fetch erreichen darf (Zustimmung je Host) */
+  hosts?: string[]
 }
 
 /** Antwort der Oberfläche auf „Dieser Aufruf ändert Daten“ */
@@ -202,6 +238,10 @@ export interface RuntimeInfo {
   room: { topics: Record<string, RoomLevel> } | null
   /** ask erklärt; harness = womit geantwortet würde (null: hier keine passende Harness) */
   ask: { harness: string | null; reason: string | null } | null
+  /** fetch erklärt: je Host Pfade, Methoden, Geheimnisse; missing = Geheimnisse, die im Tresor für den Host fehlen */
+  fetch: { host: string; paths: string[]; methods: string[]; secrets: string[]; missing: string[] }[] | null
+  /** Geplantes Auffrischen: wie viele Aufrufe die Seite beobachtet (watchTool), eingeschaltet in consent.refresh */
+  watched: number
   /** user.id() in der Seite: Konto im Abgleich, sonst „local“ */
   userId: string
 }
@@ -221,7 +261,7 @@ export interface RuntimeApi {
   /** Aufruf der Seite (die Oberfläche ergänzt Artefakt und Version, der Hauptprozess das Projekt). */
   'hub.runtime.call': (artifactId: string, version: number, req: RuntimeRequest) => RuntimeReply
   /** Zustimmung speichern (je Artefakt und Manifest-Prüfsumme). */
-  'hub.runtime.consent': (artifactId: string, version: number, decision: { allow: boolean; tools: string[]; ask?: boolean }) => RuntimeInfo | null
+  'hub.runtime.consent': (artifactId: string, version: number, decision: { allow: boolean; tools: string[]; ask?: boolean; hosts?: string[] }) => RuntimeInfo | null
   /** Seiten-Instanz geschlossen (Kanal weg): Räume verlassen, laufende Antworten abbrechen */
   'hub.runtime.closeInstance': (instance: string) => void
   /** Schreibenden Aufruf freigeben (einmal, oder „immer“ für dieses Artefakt); danach ruft die Oberfläche erneut auf. */
@@ -230,4 +270,11 @@ export interface RuntimeApi {
   'hub.runtime.revoke': (artifactId: string) => void
   /** Letzte Aufrufe (neueste zuerst). */
   'hub.runtime.log': (artifactId: string) => RuntimeLogEntry[]
+  /** Geplantes Auffrischen ein (everyMin, mindestens 15) oder aus (null); braucht eine Zustimmung mit allow */
+  'hub.runtime.setRefresh': (artifactId: string, version: number, everyMin: number | null) => RuntimeInfo | null
+  /** Tresor „Geheimnisse für Live-Seiten“: nur Namen und Hosts, nie Werte */
+  'hub.runtime.secrets.list': () => RuntimeSecretView[]
+  /** Anlegen/ändern; value leer = Wert behalten (nur Hosts ändern) */
+  'hub.runtime.secrets.save': (input: { name: string; value?: string; hosts: string[] }) => RuntimeSecretView[]
+  'hub.runtime.secrets.remove': (name: string) => RuntimeSecretView[]
 }

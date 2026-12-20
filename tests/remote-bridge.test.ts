@@ -341,4 +341,38 @@ describe('Erweiterte Kanäle der App', () => {
     expect((await t.bridge.artifact(path, who)).status).toBe(200)
     expect((await t.bridge.artifact(path, { ...who, nodeId: 'anderer' })).status).toBe(403)
   })
+
+  it('Live-Seite: Token mit Fassung, Anfragen nur mit Token desselben Geräts, Laufzeit-Skript nur dann', async () => {
+    const seen: { rel: string; runtime: number | null | undefined; call?: unknown }[] = []
+    const bridge = createRemoteBridge({
+      handler: () => null,
+      subscribe: () => () => undefined,
+      status: () => status,
+      artifactFile: async (_id, rel, runtime) => {
+        seen.push({ rel, runtime })
+        return { body: Buffer.from('<html></html>'), contentType: 'text/html', csp: "default-src 'none'" }
+      },
+      artifactRuntime: {
+        open: (id) => (id === 'live' ? { version: 3, capabilities: ['mcp'], userId: 'u1' } : null),
+        call: async (id, version, req) => ({ ok: true, result: { id, version, req } })
+      }
+    })
+    bridges.push(bridge)
+    const tokenFor = async (artifactId: string) =>
+      (await bridge.handle('POST', '/leitstand/remote/artifact-token', new URLSearchParams(), async () => ({ artifactId }), who)).body as {
+        result: { token: string; path: string; runtime: unknown }
+      }
+    const live = await tokenFor('live')
+    expect(live.result.runtime).toEqual({ capabilities: ['mcp'], userId: 'u1' })
+    await bridge.artifact(live.result.path, who)
+    const plain = await tokenFor('statisch')
+    expect(plain.result.runtime).toBeNull()
+    await bridge.artifact(plain.result.path, who)
+    expect(seen.map((x) => x.runtime)).toEqual([3, null])
+    const call = (token: string, w = who) => bridge.handle('POST', '/leitstand/remote/artifact-call', new URLSearchParams(), async () => ({ token, req: { op: 'listTools' } }), w)
+    expect((await call(live.result.token)).body).toEqual({ result: { ok: true, result: { id: 'live', version: 3, req: { op: 'listTools' } } } })
+    expect((await call(live.result.token, { ...who, nodeId: 'anderer' })).status).toBe(403)
+    expect((await call(plain.result.token)).status).toBe(403)
+    expect((await call('erfunden')).status).toBe(403)
+  })
 })

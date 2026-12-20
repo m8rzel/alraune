@@ -27,4 +27,8 @@ export class SyncTransport implements Transport {
   async artifactPreview(): Promise<null> {
     throw new UnreachableError(NOT_YET)
   }
+
+  async artifactCall(): Promise<unknown> {
+    throw new UnreachableError(NOT_YET)
+  }
 }

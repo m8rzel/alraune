@@ -18,6 +18,7 @@ import { HarnessView, RoutingView } from '../../views/HarnessView'
 import { PluginsView } from '../../views/PluginsView'
 import { SkillsView } from '../../views/SkillsView'
 import { DevicesSettings } from './DevicesSettings'
+import { LiveSecretsSettings } from './LiveSecretsSettings'
 import { Button, IconButton, Modal, ProjectIcon } from '../ui'
 import { act, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
@@ -40,6 +41,7 @@ const ICONS: Record<SettingsSection, ReactNode> = {
   connectors: <Plug size={16} />,
   skills: <BookOpen size={16} />,
   plugins: <Puzzle size={16} />,
+  secrets: <KeyRound size={16} />,
   devices: <Laptop size={16} />,
   shortcuts: <Keyboard size={16} />,
   data: <Database size={16} />
@@ -283,6 +285,7 @@ export function SettingsDialog() {
             {sec === 'skills' && <SkillsView />}
             {sec === 'plugins' && <PluginsView />}
             {sec === 'devices' && <DevicesSettings />}
+            {sec === 'secrets' && <LiveSecretsSettings />}
           </div>
         </section>
       </div>

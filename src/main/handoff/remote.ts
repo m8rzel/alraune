@@ -122,7 +122,15 @@ export interface RemoteDeps {
    * Datei eines Artefakts lesen (rel: Pfad innerhalb des Artefakts, leer = Hauptdatei). null = gibt es nicht oder
    * bricht aus dem Artefakt-Ordner aus. Ohne: keine Vorschau.
    */
-  artifactFile?: (artifactId: string, rel: string) => Promise<ArtifactFile | null>
+  artifactFile?: (artifactId: string, rel: string, runtimeVersion?: number | null) => Promise<ArtifactFile | null>
+  /**
+   * Live-Teile in der Vorschau (runtime/broker.ts): open = aktuelle Fassung und was die Seite nutzen darf (nur lesend),
+   * null = keine Live-Seite; call = eine Anfrage nur lesend auf dem Mac ausführen. Ohne: Vorschau ohne Live-Teile.
+   */
+  artifactRuntime?: {
+    open: (artifactId: string) => { version: number; capabilities: string[]; userId: string | null } | null
+    call: (artifactId: string, version: number, req: unknown) => Promise<unknown>
+  }
 }
 
 export interface ArtifactFile {
@@ -325,7 +333,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
   const waiters = new Set<() => void>()
   const allowed = new Set<string>(REMOTE_CHANNELS)
   /** Vorschau-Tokens: token → Artefakt, Ablauf und Tailscale-Knoten, der es geholt hat. */
-  const tokens = new Map<string, { artifactId: string; expires: number; node: string }>()
+  const tokens = new Map<string, { artifactId: string; expires: number; node: string; version: number | null }>()
   const pruneTokens = (): void => {
     const now = Date.now()
     for (const [k, v] of tokens) if (v.expires <= now) tokens.delete(k)
@@ -407,8 +415,21 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
           // höchstens MAX_TOKENS gleichzeitig; das älteste fällt zuerst (Map behält die Einfügereihenfolge)
           while (tokens.size >= MAX_TOKENS) tokens.delete(tokens.keys().next().value as string)
           const token = randomUUID()
-          tokens.set(token, { artifactId, expires: Date.now() + ARTIFACT_TOKEN_MS, node: who.nodeId })
-          return { status: 200, body: { result: { token, path: `${ARTIFACT_PREVIEW_PREFIX}${token}/` } } }
+          // Live-Seite: Fassung ans Token binden (spätere Fassungen brauchen ein neues Token und damit neue Prüfung)
+          const live = deps.artifactRuntime?.open(artifactId) ?? null
+          tokens.set(token, { artifactId, expires: Date.now() + ARTIFACT_TOKEN_MS, node: who.nodeId, version: live?.version ?? null })
+          const runtime = live ? { capabilities: live.capabilities, userId: live.userId } : null
+          return { status: 200, body: { result: { token, path: `${ARTIFACT_PREVIEW_PREFIX}${token}/`, runtime } } }
+        }
+        // Anfrage einer Live-Seite aus der Vorschau: nur mit gültigem Token desselben Geräts, nur lesend (prüft der Vermittler)
+        if (method === 'POST' && path === '/leitstand/remote/artifact-call') {
+          const body = (await readJson()) as { token?: unknown; req?: unknown }
+          const token = str(body?.token, 'token')
+          pruneTokens()
+          const t = tokens.get(token)
+          if (!t || !who.nodeId || t.node !== who.nodeId) throw new RemoteError(403, 'Vorschau abgelaufen')
+          if (!deps.artifactRuntime || t.version === null) throw new RemoteError(403, 'Diese Seite hat keine Live-Teile')
+          return { status: 200, body: { result: await deps.artifactRuntime.call(t.artifactId, t.version, body?.req) } }
         }
         if (method === 'GET' && path === '/leitstand/remote/events') {
           const after = Number(query.get('after') ?? 0)
@@ -443,7 +464,7 @@ export function createRemoteBridge(deps: RemoteDeps): RemoteBridge {
       } catch {
         return notFound
       }
-      const file = await deps.artifactFile(t.artifactId, rel)
+      const file = await deps.artifactFile(t.artifactId, rel, t.version)
       if (!file) return notFound
       return {
         status: 200,

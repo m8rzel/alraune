@@ -2,7 +2,8 @@
 // Es stellt window.alraune.use(name) (und gleichförmig window.claude.use, falls die Seite das nicht selbst belegt) bereit.
 // Kein Netz: Die Seite spricht über einen MessageChannel mit der Oberfläche, die jede Anfrage an den Vermittler im
 // Hauptprozess gibt. Je Seitenaufruf ein neuer Kanal – nach einer Navigation gilt der alte nicht mehr.
-// Antwortet niemand (Vorschaubild, Leinwand, iPhone), liefert use() nach kurzer Zeit null.
+// Antwortet niemand (Vorschaubild, Leinwand), liefert use() nach kurzer Zeit null. In der iPhone-Vorschau antwortet
+// die App (mobile/src/lib/artifactRuntime.ts) und reicht nur lesende Anfragen an den Mac.
 import { PRODUCT_NAME } from '@shared/brand'
 import { EDITOR_MARK } from '../hub/design-editor'
 
@@ -70,7 +71,7 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
       }
       function tick() {
         if (stopped) return
-        call(server, tool, input, 'fresh').then(function (r) {
+        call(server, tool, input, 'watch').then(function (r) {
           if (stopped) return
           if (r && r.ok) emit(r.result, { stale: false, cachedAt: null, error: null })
           else emit(null, { stale: true, cachedAt: null, error: toError(r) })
@@ -298,7 +299,46 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
     doc: function (p) { return dbDoc(String(p)) }
   })
   var user = Object.freeze({ id: function () { return Promise.resolve(userId) } })
-  var apis = { mcp: mcp, store: store, db: db, downloads: downloads, room: makeRoom(''), ask: sample, sample: sample, user: user }
+  // ---- fetch: über den Vermittler, nur Adressen aus dem Manifest; Geheimnisse als {{secret:NAME}} in Headern/Körper ----
+  function headersIn(h) {
+    var out = {}
+    if (!h) return out
+    if (typeof h.forEach === 'function' && !Array.isArray(h)) { h.forEach(function (v, k) { out[String(k)] = String(v) }); return out }
+    if (Array.isArray(h)) { h.forEach(function (p) { if (p && p.length === 2) out[String(p[0])] = String(p[1]) }); return out }
+    Object.keys(h).forEach(function (k) { out[k] = String(h[k]) })
+    return out
+  }
+  function makeResponse(r) {
+    var hdrs = r.headers || {}
+    var bytes = function () {
+      if (r.encoding !== 'base64') return new TextEncoder().encode(r.body)
+      var bin = atob(r.body), u = new Uint8Array(bin.length)
+      for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i)
+      return u
+    }
+    return Object.freeze({
+      ok: r.status >= 200 && r.status < 300,
+      status: r.status,
+      statusText: r.statusText,
+      url: r.url,
+      redacted: r.redacted || 0,
+      headers: Object.freeze({ get: function (n) { var v = hdrs[String(n).toLowerCase()]; return v === undefined ? null : v }, has: function (n) { return String(n).toLowerCase() in hdrs } }),
+      text: function () { return Promise.resolve(r.encoding === 'base64' ? new TextDecoder().decode(bytes()) : r.body) },
+      json: function () { return this.text().then(function (t) { return JSON.parse(t) }) },
+      arrayBuffer: function () { return Promise.resolve(bytes().buffer) }
+    })
+  }
+  var net = Object.freeze({
+    fetch: function (url, init) {
+      init = init || {}
+      var body = init.body
+      if (body !== undefined && body !== null && typeof body !== 'string') return Promise.reject(toError({ code: 'invalid_request', message: 'body: nur Text (JSON.stringify für Objekte)' }))
+      var req = { op: 'fetch', url: String(url), method: String(init.method || 'GET').toUpperCase(), headers: headersIn(init.headers) }
+      if (typeof body === 'string') req.body = body
+      return request(req).then(function (r) { if (!r || !r.ok) throw toError(r); return makeResponse(r.result) })
+    }
+  })
+  var apis = { mcp: mcp, store: store, db: db, downloads: downloads, room: makeRoom(''), ask: sample, sample: sample, user: user, fetch: net }
   // Name in der Seite → Fähigkeit im Manifest (db und sample sind Claudes Namen)
   var CAP_OF = { db: 'store', sample: 'ask', user: '*' }
   function use(name) {

@@ -18,7 +18,9 @@ import { callRemoteTool, listRemoteTools, TimeoutError, type RemoteTool } from '
 import { manifestChecksum, readManifestFor } from './manifest'
 import { storeAdd, storeDelete, storeGet, storeLevel, storeQuery, storeSet, storeUserId, type StoreCtx } from './datastore'
 import { StoreError } from './store-model'
-import { appendLog, cacheKey, getConsent, readCache, revokeConsent, setConsent, writeCache } from './store'
+import { cleanHeaders, doFetch, entryFor, FETCH_LIMITS, FETCH_METHODS, FetchError, READ_METHODS, type FetchDeps, type FetchMethod } from './fetch'
+import { missingSecrets, vaultSource } from './secrets'
+import { allConsents, appendLog, cacheKey, getConsent, readCache, readWatched, recordWatched, revokeConsent, setConsent, writeCache } from './store'
 
 export const LIMITS = {
   callsPerMinute: 30,
@@ -39,6 +41,8 @@ export interface RuntimeDeps {
   now: () => number
   /** Speichern-Dialog und Schreiben (null: abgebrochen) */
   saveFile?: (filename: string, data: Uint8Array) => Promise<string | null>
+  /** Netz für fetch (Tests: DNS und Antworten nachgestellt) */
+  fetch?: FetchDeps
 }
 const realDeps: RuntimeDeps = {
   listTools: listRemoteTools,
@@ -84,7 +88,7 @@ function versionCtx(artifactId: string, version: number): VersionCtx | null {
   if (!file.startsWith(root)) return null
   const declared = readManifestFor(file)
   if (!declared) return null
-  // Org-Richtlinie „aus“: keine Connectors (use('mcp') → null); Prüfsumme bleibt die des erklärten Manifests
+  // Org-Richtlinie „aus“: keine Connectors und kein Netz (use('mcp'/'fetch') → null); Prüfsumme bleibt die des erklärten Manifests
   const policy = artifactPolicyFor(repo, a.projectId)
   const manifest = policy?.mode === 'off' ? withoutMcp(declared) : declared
   if (!manifest) return null
@@ -93,7 +97,7 @@ function versionCtx(artifactId: string, version: number): VersionCtx | null {
 }
 
 function withoutMcp(m: RuntimeManifest): RuntimeManifest | null {
-  const { mcp: _mcp, ...rest } = m.capabilities
+  const { mcp: _mcp, fetch: _fetch, ...rest } = m.capabilities
   return Object.keys(rest).length ? { ...m, capabilities: rest } : null
 }
 
@@ -212,7 +216,7 @@ export function cleanRequest(raw: unknown): RuntimeRequest | null {
       return null
     }
     if (size > LIMITS.maxInputBytes) return null
-    const cache = raw.cache === 'only' ? 'only' : 'fresh'
+    const cache = raw.cache === 'only' ? 'only' : raw.cache === 'watch' ? 'watch' : 'fresh'
     return { op: 'callTool', server: raw.server, tool: raw.tool, input: input as Record<string, unknown>, cache }
   }
   // Speicher: Pfade, Daten und Abfrage prüft datastore.ts genauer
@@ -237,6 +241,16 @@ export function cleanRequest(raw: unknown): RuntimeRequest | null {
   }
   if (raw.op === 'ask.cancel') return inst(raw.instance) && str(raw.askId, 64) ? { op: 'ask.cancel', instance: raw.instance, askId: raw.askId } : null
   if (raw.op === 'ask.limits') return { op: 'ask.limits' }
+  if (raw.op === 'fetch') {
+    if (!str(raw.url, FETCH_LIMITS.maxUrlLength) || typeof raw.method !== 'string') return null
+    const method = raw.method.toUpperCase()
+    if (!(FETCH_METHODS as readonly string[]).includes(method)) return null
+    const headers = cleanHeaders(raw.headers)
+    if (!headers) return null
+    if (raw.body !== undefined && (typeof raw.body !== 'string' || Buffer.byteLength(raw.body) > FETCH_LIMITS.maxBodyBytes)) return null
+    if (raw.body !== undefined && (method === 'GET' || method === 'HEAD')) return null
+    return { op: 'fetch', url: raw.url, method, headers, ...(typeof raw.body === 'string' ? { body: raw.body } : {}) }
+  }
   if (raw.op === 'download') {
     if (!str(raw.filename, 120) || !(typeof raw.data === 'string' || raw.data instanceof Uint8Array)) return null
     if (raw.mimeType !== undefined && !str(raw.mimeType, 100)) return null
@@ -285,12 +299,28 @@ export function runtimeInfo(artifactId: string, version: number): RuntimeInfo | 
     downloads: !!c.manifest.capabilities.downloads,
     room: c.manifest.capabilities.room ? { topics: c.manifest.capabilities.room.topics ?? {} } : null,
     ask: c.manifest.capabilities.ask ? askAvailability(c.projectId) : null,
+    fetch: c.manifest.capabilities.fetch ? fetchHosts(c) : null,
+    watched: readWatched(artifactId, c.checksum).length,
     userId: storeUserId(c.projectId)
   }
 }
 
+/** fetch je Host gebündelt (für den Zustimmungsdialog) */
+function fetchHosts(c: VersionCtx): NonNullable<RuntimeInfo['fetch']> {
+  const by = new Map<string, { host: string; paths: string[]; methods: Set<string>; secrets: Set<string> }>()
+  for (const e of c.manifest.capabilities.fetch?.allow ?? []) {
+    const u = new URL(e.url)
+    const h = by.get(u.hostname) ?? { host: u.hostname, paths: [], methods: new Set<string>(), secrets: new Set<string>() }
+    h.paths.push(u.pathname)
+    for (const m of e.methods ?? ['GET']) h.methods.add(m)
+    for (const s of e.secrets ?? []) h.secrets.add(s)
+    by.set(u.hostname, h)
+  }
+  return [...by.values()].map((h) => ({ host: h.host, paths: h.paths, methods: [...h.methods], secrets: [...h.secrets], missing: missingSecrets([...h.secrets], h.host) }))
+}
+
 /** Zustimmung zum Manifest der Version speichern; nur erklärte, lesende Werkzeuge lassen sich erlauben. */
-export function saveRuntimeConsent(artifactId: string, version: number, decision: { allow: boolean; tools: string[]; ask?: boolean }): RuntimeInfo | null {
+export function saveRuntimeConsent(artifactId: string, version: number, decision: { allow: boolean; tools: string[]; ask?: boolean; hosts?: string[] }): RuntimeInfo | null {
   const c = versionCtx(artifactId, version)
   if (!c) return null
   const declared = new Set((c.manifest.capabilities.mcp?.servers ?? []).flatMap((s) => [...s.tools, ...(s.write ?? [])].map((t) => `${s.server}/${t}`)))
@@ -299,10 +329,13 @@ export function saveRuntimeConsent(artifactId: string, version: number, decision
   const prev = getConsent(artifactId, c.checksum)
   const origins = [...new Set([...(prev?.origins ?? []), c.origin])]
   const ask = !!decision.allow && decision.ask === true && !!c.manifest.capabilities.ask
+  const declaredHosts = new Set((c.manifest.capabilities.fetch?.allow ?? []).map((e) => new URL(e.url).hostname))
+  const hosts = decision.allow && Array.isArray(decision.hosts) ? [...new Set(decision.hosts.filter((h) => typeof h === 'string' && declaredHosts.has(h)))] : []
   setConsent(artifactId, c.checksum, {
-    allow: !!decision.allow && (tools.length > 0 || ask),
+    allow: !!decision.allow && (tools.length > 0 || ask || hosts.length > 0),
     tools,
     ...(ask ? { ask: true } : {}),
+    ...(hosts.length ? { hosts } : {}),
     at: new Date().toISOString(),
     origins,
     connectors: resolvedConnectors(c),
@@ -313,6 +346,105 @@ export function saveRuntimeConsent(artifactId: string, version: number, decision
 
 export function revokeRuntimeConsent(artifactId: string): void {
   revokeConsent(artifactId)
+  lastRefresh.delete(artifactId)
+}
+
+// ---------- iPhone (Fernsteuerung, handoff/remote.ts): nur lesend, ausgeführt auf dem Mac ----------
+
+/** Fähigkeiten einer Live-Seite in der iPhone-Vorschau: nur die lesenden (keine Downloads, Räume, Antworten). */
+export function remoteRuntimeOpen(artifactId: string): { version: number; capabilities: string[]; userId: string | null } | null {
+  const a = getRepo().getArtifact(artifactId)
+  if (!a) return null
+  const info = runtimeInfo(artifactId, a.version)
+  if (!info) return null
+  const capabilities = [...(info.servers.length ? ['mcp'] : []), ...(info.store ? ['store'] : []), ...(info.fetch?.length ? ['fetch'] : [])]
+  return capabilities.length ? { version: a.version, capabilities, userId: info.userId } : null
+}
+
+const READONLY_OPS = new Set(['listTools', 'callTool', 'store.get', 'store.query', 'fetch'])
+
+/**
+ * Anfrage aus der iPhone-Vorschau. Nur lesen: erklärte Schreib-Werkzeuge, schreibende Methoden und Speicher-Änderungen
+ * werden abgelehnt (auch mit „immer erlauben“ am Mac). Zustimmen geht nur am Mac.
+ */
+export async function remoteRuntimeCall(artifactId: string, version: number, raw: unknown, deps: RuntimeDeps = realDeps): Promise<RuntimeReply> {
+  const req = cleanRequest(raw)
+  if (!req) return err('invalid_request', 'Anfrage ungültig')
+  if (!READONLY_OPS.has(req.op)) return err('not_granted', 'Auf dem iPhone nur lesend – Ändern geht am Mac')
+  const c = versionCtx(artifactId, version)
+  if (!c) return err('no_manifest', 'Diese Seite hat keine erklärten Fähigkeiten')
+  if (req.op === 'callTool') {
+    const entry = (c.manifest.capabilities.mcp?.servers ?? []).find((s) => s.server === req.server)
+    if (entry?.write?.includes(req.tool)) return err('write_not_allowed', 'Auf dem iPhone nur lesend – Ändern geht am Mac', req.server)
+  }
+  if (req.op === 'fetch' && !(READ_METHODS as readonly string[]).includes(req.method)) return err('write_not_allowed', 'Auf dem iPhone nur lesend – Senden geht am Mac')
+  // 'watch' nur am Mac merken (das Auffrischen gehört zur Zustimmung dort)
+  const r = await runtimeCall(artifactId, version, req.op === 'callTool' && req.cache === 'watch' ? { ...req, cache: 'fresh' } : req, deps)
+  if (!r.ok && r.code === 'consent_required') return { ...r, message: 'Öffne die Seite einmal am Mac und stimme dort zu' }
+  return r
+}
+
+// ---------- Geplantes Auffrischen ----------
+
+export const REFRESH_MIN_MINUTES = 15
+export const REFRESH_MAX_MINUTES = 24 * 60
+const lastRefresh = new Map<string, number>()
+
+/** Auffrischen ein/aus. Nur mit gültiger Zustimmung (allow) zu dieser Fassung; gilt bis zum Widerruf oder einem neuen Manifest. */
+export function setRuntimeRefresh(artifactId: string, version: number, everyMin: number | null, now = Date.now()): RuntimeInfo | null {
+  const c = versionCtx(artifactId, version)
+  if (!c) return null
+  const { consent } = consentFor(c)
+  if (!consent?.allow) throw new Error('Erst den Live-Daten zustimmen')
+  const { refresh: _old, ...rest } = consent
+  if (everyMin === null) setConsent(artifactId, c.checksum, rest)
+  else {
+    if (!Number.isInteger(everyMin) || everyMin < REFRESH_MIN_MINUTES || everyMin > REFRESH_MAX_MINUTES)
+      throw new Error(`Intervall zwischen ${REFRESH_MIN_MINUTES} Minuten und 24 Stunden`)
+    setConsent(artifactId, c.checksum, { ...rest, refresh: { everyMin } })
+    lastRefresh.set(artifactId, now)
+  }
+  return runtimeInfo(artifactId, version)
+}
+
+/** Projekt gerade auf einem anderen Gerät (übergeben): dort frischt es auf, hier nicht. */
+function lockedElsewhere(projectId: string): boolean {
+  return !!getRepo().getProject(projectId)?.lockedByDevice
+}
+
+/**
+ * Ein Takt (aus hub/scheduler.ts): Für jedes Artefakt mit eingeschaltetem Auffrischen und fälligem Intervall die
+ * beobachteten Aufrufe der aktuellen Fassung über runtimeCall wiederholen – mit allen Prüfungen (Zustimmung, Org,
+ * Sperren, nur lesend, Grenzen); Ergebnisse landen nur im verschlüsselten Speicher. Kein Nachholen: Das erste Intervall
+ * läuft ab dem Einschalten bzw. App-Start.
+ */
+export async function refreshLiveArtifacts(now = Date.now(), deps: RuntimeDeps = realDeps): Promise<string[]> {
+  const done: string[] = []
+  for (const [artifactId, byChecksum] of Object.entries(allConsents())) {
+    if (!Object.values(byChecksum).some((x) => x.refresh)) continue
+    const a = getRepo().getArtifact(artifactId)
+    if (!a) continue
+    const c = versionCtx(artifactId, a.version)
+    if (!c || lockedElsewhere(c.projectId)) continue
+    const { consent } = consentFor(c)
+    if (!consent?.allow || !consent.refresh) continue
+    const last = lastRefresh.get(artifactId)
+    if (last === undefined) {
+      lastRefresh.set(artifactId, now)
+      continue
+    }
+    if (now - last < consent.refresh.everyMin * 60_000) continue
+    lastRefresh.set(artifactId, now)
+    for (const w of readWatched(artifactId, c.checksum)) {
+      await runtimeCall(artifactId, a.version, { op: 'callTool', server: w.server, tool: w.tool, input: w.input, cache: 'fresh' }, deps).catch(() => null)
+    }
+    done.push(artifactId)
+  }
+  return done
+}
+
+export function resetRefreshState(): void {
+  lastRefresh.clear()
 }
 
 export async function runtimeCall(artifactId: string, version: number, rawReq: unknown, deps: RuntimeDeps = realDeps): Promise<RuntimeReply> {
@@ -323,6 +455,7 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
   if (req.op.startsWith('store.') || req.op === 'download') return pageOp(c, req, deps)
   if (req.op.startsWith('room.')) return roomOp(c, req as RoomRequest, deps)
   if (req.op === 'ask' || req.op === 'ask.cancel' || req.op === 'ask.limits') return askOp(c, req as AskRequest, deps)
+  if (req.op === 'fetch') return fetchOp(c, req as FetchRequest, deps)
   const servers = c.manifest.capabilities.mcp?.servers ?? []
   const { consent } = consentFor(c)
 
@@ -431,9 +564,72 @@ export async function runtimeCall(artifactId: string, version: number, rawReq: u
     log('tool_error', bytes)
     return { ok: true, result }
   }
-  if (!declaredWrite) writeCache(artifactId, key, result, deps.now())
+  if (!declaredWrite) {
+    writeCache(artifactId, key, result, deps.now())
+    // watchTool: Aufruf merken, damit geplantes Auffrischen ihn wiederholen kann (nur lesende, nur mit Zustimmung bis hier)
+    if (req.cache === 'watch') recordWatched(artifactId, c.checksum, { server, tool, input })
+  }
   log(declaredWrite ? 'write' : 'ok', bytes)
   return { ok: true, result }
+}
+
+type FetchRequest = Extract<RuntimeRequest, { op: 'fetch' }>
+
+/**
+ * Netz: Liste im Manifest → Zustimmung je Host → Org-Richtlinie (aus/nur lesend/Hosts) → Grenzen → schreibende
+ * Methoden einzeln bestätigen → Anfrage (runtime/fetch.ts: SSRF, Weiterleitungen, Geheimnisse, Schwärzen).
+ * Antworten werden nicht zwischengespeichert; ins Protokoll kommen Methode und Host, nie Pfad oder Query.
+ */
+async function fetchOp(c: VersionCtx, req: FetchRequest, deps: RuntimeDeps): Promise<RuntimeReply> {
+  const entries = c.manifest.capabilities.fetch?.allow
+  if (!entries) return err('not_declared', 'Netzzugang ist im Manifest nicht erklärt')
+  let url: URL
+  try {
+    url = new URL(req.url)
+  } catch {
+    return err('invalid_request', 'Ungültige Adresse')
+  }
+  const host = url.hostname.toLowerCase()
+  const method = req.method as FetchMethod
+  const started = deps.now()
+  const log = (status: RuntimeLogEntry['status'], bytes = 0) =>
+    appendLog(c.artifactId, { at: new Date(started).toISOString(), server: 'fetch', tool: `${method} ${host}`, status, ms: Math.max(0, deps.now() - started), bytes })
+  const fail = (code: RuntimeErrorCode, message: string): RuntimeReply => {
+    log(code)
+    return err(code, message)
+  }
+  const write = !READ_METHODS.includes(method)
+  // erst die Liste: nicht erklärte Adresse oder Methode fragt nie nach Zustimmung oder Bestätigung
+  const entry = entryFor(entries, url)
+  if (!entry) return fail('not_declared', `„${host}${url.pathname}“ ist im Manifest nicht erklärt`)
+  if (!(entry.methods ?? ['GET']).includes(method)) return fail('not_declared', `${method} ist für diese Adresse im Manifest nicht erklärt`)
+  const { consent } = consentFor(c)
+  if (!consent) return err('consent_required', 'Zustimmung fehlt')
+  if (!consent.allow || !consent.hosts?.includes(host)) return fail('consent_denied', `Zugriff auf „${host}“ wurde nicht erlaubt`)
+  const org = artifactPolicyFor(getRepo(), c.projectId)
+  if (org?.hosts && !hostAllowed(org.hosts, host)) return fail('blocked', `Die Organisation erlaubt „${host}“ in Live-Seiten nicht`)
+  if (write && org && org.mode !== 'on') return fail('write_not_allowed', 'Die Organisation erlaubt Live-Seiten nur das Lesen')
+  if (overLimit(c.artifactId, deps.now())) return fail('rate_limited', `Zu viele Aufrufe (höchstens ${LIMITS.callsPerMinute} pro Minute)`)
+  if (write) {
+    // wie schreibende Werkzeuge: jeder Aufruf mit Vorschau (Adresse und Körper, Platzhalter statt Werten)
+    const tool = `${method} ${host}`
+    // mit Query: „?id=5“ und „?id=*“ sind verschiedene Freigaben
+    const input = { Adresse: `${url.origin}${url.pathname}${url.search}`, ...(req.body !== undefined ? { Inhalt: req.body } : {}) }
+    if (!consent.alwaysWrite?.includes(`fetch/${tool}`) && !takeWriteGrant(c.artifactId, c.checksum, 'fetch', tool, input, deps.now())) {
+      return { ok: false, code: 'confirm_required', message: `${method} an „${host}“ ändert womöglich Daten – bitte bestätigen`, server: 'fetch', confirm: { server: 'fetch', tool, input } }
+    }
+  }
+  try {
+    // Zustimmung und Org-Hosts gelten für jede Station, auch nach Weiterleitungen
+    const hostCheck = (h: string): string | null =>
+      !consent.hosts?.includes(h) ? `Zugriff auf „${h}“ wurde nicht erlaubt` : org?.hosts && !hostAllowed(org.hosts, h) ? `Die Organisation erlaubt „${h}“ in Live-Seiten nicht` : null
+    const r = await doFetch(entries, { url: req.url, method, headers: req.headers ?? {}, ...(req.body !== undefined ? { body: req.body } : {}) }, vaultSource(), deps.fetch, hostCheck)
+    log(r.status >= 400 ? 'tool_error' : write ? 'write' : 'ok', Buffer.byteLength(r.body))
+    return { ok: true, result: r }
+  } catch (e) {
+    if (e instanceof FetchError) return fail(e.code, e.message)
+    return fail('unavailable', (e as Error).message)
+  }
 }
 
 const downloads = new Map<string, number[]>()
@@ -563,7 +759,9 @@ export function confirmRuntimeWrite(artifactId: string, version: number, d: unkn
   if (!c || !isPlainObject(d) || typeof d.server !== 'string' || typeof d.tool !== 'string' || !isPlainObject(d.input ?? {})) return
   const { consent } = consentFor(c)
   const k = `${d.server}/${d.tool}`
-  if (!consent?.allow || !consent.tools.includes(k)) return
+  // fetch: tool = „METHODE host“, der Host muss bei der Zustimmung erlaubt worden sein
+  const fetchHost = d.server === 'fetch' ? /^[A-Z]+ ([a-z0-9.-]+)$/.exec(d.tool)?.[1] : null
+  if (!consent?.allow || !(fetchHost ? consent.hosts?.includes(fetchHost) : consent.tools.includes(k))) return
   if (d.always === true) {
     setConsent(artifactId, c.checksum, { ...consent, alwaysWrite: [...new Set([...(consent.alwaysWrite ?? []), k])] })
     return

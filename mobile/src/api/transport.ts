@@ -22,7 +22,16 @@ export interface Transport {
    * Adresse für die Vorschau eines Artefakts in einer WebView (http-URL mit kurzlebigem Token) oder fertiges HTML
    * (Demo). null = keine Vorschau möglich.
    */
-  artifactPreview(artifactId: string): Promise<{ uri: string } | { html: string } | null>
+  artifactPreview(artifactId: string): Promise<{ uri: string; runtime?: ArtifactRuntime | null } | { html: string } | null>
+  /** Anfrage einer Live-Seite aus der Vorschau; läuft auf dem Mac, nur lesend. Liefert die Antwort des Vermittlers. */
+  artifactCall(token: string, req: unknown): Promise<unknown>
+}
+
+/** Live-Teile einer Vorschau: Token für Anfragen und was die Seite nutzen darf (nur lesend). */
+export interface ArtifactRuntime {
+  token: string
+  capabilities: string[]
+  userId: string | null
 }
 
 /** Weg zum Mac nicht erreichbar (Netz, Zeitüberschreitung, kein Alraune) – hier darf auf einen anderen Weg gewechselt werden. */

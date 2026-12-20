@@ -3,7 +3,8 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { RUNTIME_MANIFEST_FILE, type RoomLevel, type RuntimeManifest, type RuntimeMcpServer, type StoreRule } from '@shared/api/runtime'
+import { RUNTIME_MANIFEST_FILE, type RoomLevel, type RuntimeFetchEntry, type RuntimeManifest, type RuntimeMcpServer, type StoreRule } from '@shared/api/runtime'
+import { FETCH_METHODS, normalizeEntryUrl, SECRET_NAME_RE } from './fetch'
 
 export const MAX_MANIFEST_BYTES = 16 * 1024
 const MAX_SERVERS = 10
@@ -46,8 +47,8 @@ export function validateManifest(raw: unknown): RuntimeManifest {
   if (m.runtime !== 1) fail('runtime muss 1 sein')
   if (!isPlain(m.capabilities)) fail('capabilities fehlt')
   const caps = m.capabilities as Record<string, unknown>
-  onlyKeys(caps, ['mcp', 'store', 'downloads', 'room', 'ask'], 'capabilities')
-  if (Object.keys(caps).length === 0) fail('capabilities: mindestens eine Fähigkeit (mcp, store, downloads, room, ask)')
+  onlyKeys(caps, ['mcp', 'store', 'downloads', 'room', 'ask', 'fetch'], 'capabilities')
+  if (Object.keys(caps).length === 0) fail('capabilities: mindestens eine Fähigkeit (mcp, store, downloads, room, ask, fetch)')
   const out: RuntimeManifest = { runtime: 1, capabilities: {} }
   if (caps.mcp !== undefined) out.capabilities.mcp = { servers: mcpServers(caps.mcp) }
   if (caps.store !== undefined) out.capabilities.store = storeCap(caps.store)
@@ -60,8 +61,44 @@ export function validateManifest(raw: unknown): RuntimeManifest {
     if (caps.ask !== true && !(isPlain(caps.ask) && Object.keys(caps.ask).length === 0)) fail('capabilities.ask: true oder {}')
     out.capabilities.ask = {}
   }
+  if (caps.fetch !== undefined) out.capabilities.fetch = { allow: fetchCap(caps.fetch) }
   if (Buffer.byteLength(JSON.stringify(out)) > MAX_MANIFEST_BYTES) fail('Manifest ist zu groß (höchstens 16 KB)')
   return out
+}
+
+const MAX_FETCH = 20
+
+function fetchCap(v: unknown): RuntimeFetchEntry[] {
+  if (!isPlain(v)) fail('capabilities.fetch: Objekt mit allow erwartet')
+  const o = v as Record<string, unknown>
+  onlyKeys(o, ['allow'], 'capabilities.fetch')
+  if (!Array.isArray(o.allow) || o.allow.length < 1 || o.allow.length > MAX_FETCH) fail(`capabilities.fetch.allow: 1–${MAX_FETCH} Adressen`)
+  const seen = new Set<string>()
+  return (o.allow as unknown[]).map((e, i) => {
+    const where = `Adresse ${i + 1}`
+    const entry = typeof e === 'string' ? { url: e } : e
+    if (!isPlain(entry)) fail(`${where}: Adresse oder {url, methods, secrets}`)
+    const x = entry as Record<string, unknown>
+    onlyKeys(x, ['url', 'methods', 'secrets'], where)
+    const n = typeof x.url === 'string' && x.url.length <= 500 ? normalizeEntryUrl(x.url) : null
+    if (!n) fail(`${where}: https://host/pfad ohne Port, Zugangsdaten, ? und # – keine IP-Adressen, localhost oder .local`)
+    const url = `https://${n!.host}${n!.prefix}`
+    if (seen.has(url)) fail(`${where}: doppelt`)
+    seen.add(url)
+    let methods: RuntimeFetchEntry['methods']
+    if (x.methods !== undefined) {
+      if (!Array.isArray(x.methods) || !x.methods.length || x.methods.length > FETCH_METHODS.length) fail(`${where}: methods – Liste aus ${FETCH_METHODS.join(', ')}`)
+      const list = (x.methods as unknown[]).map((m) => (typeof m === 'string' ? m.toUpperCase() : ''))
+      if (!list.every((m) => (FETCH_METHODS as readonly string[]).includes(m)) || new Set(list).size !== list.length) fail(`${where}: methods – Liste aus ${FETCH_METHODS.join(', ')}`)
+      methods = list as RuntimeFetchEntry['methods']
+    }
+    let secrets: string[] | undefined
+    if (x.secrets !== undefined) {
+      if (!Array.isArray(x.secrets) || x.secrets.length > 10 || !x.secrets.every((s) => typeof s === 'string' && SECRET_NAME_RE.test(s))) fail(`${where}: secrets – bis zu 10 Namen wie „GITHUB_TOKEN“`)
+      secrets = [...new Set(x.secrets as string[])]
+    }
+    return { url, ...(methods ? { methods } : {}), ...(secrets?.length ? { secrets } : {}) }
+  })
 }
 
 const TOPIC_RE = /^[A-Za-z0-9_.:-]{1,64}$/

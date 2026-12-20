@@ -13,6 +13,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'connectors', label: 'Connectors', group: 'Erweiterungen' },
   { id: 'skills', label: 'Skills', group: 'Erweiterungen' },
   { id: 'plugins', label: 'Plugins', group: 'Erweiterungen' },
+  { id: 'secrets', label: 'Geheimnisse für Live-Seiten', group: 'Erweiterungen' },
   { id: 'devices', label: 'Geräte', group: 'Diese App' },
   { id: 'sync', label: 'Speicherort & Schlüssel', group: 'Diese App' },
   { id: 'data', label: 'Daten', group: 'Diese App' },

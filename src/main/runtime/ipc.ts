@@ -2,10 +2,12 @@
 // aus dem die Nachricht kam; das Projekt bestimmt der Vermittler selbst.
 import { app, type WebContents } from 'electron'
 import { handle, handleWithSender } from '../ipc/handle'
-import { closeRuntimeInstance, confirmRuntimeWrite, revokeRuntimeConsent, runtimeCall, runtimeInfo, saveRuntimeConsent } from './broker'
+import { closeRuntimeInstance, confirmRuntimeWrite, refreshLiveArtifacts, revokeRuntimeConsent, runtimeCall, runtimeInfo, saveRuntimeConsent, setRuntimeRefresh } from './broker'
+import { onSchedulerTick } from '../hub/scheduler'
 import { closeRuntimeClients } from './client'
 import { initDatastore } from './datastore'
 import { readLog } from './store'
+import { listSecrets, removeSecret, saveSecret } from './secrets'
 
 // Offene Seiten (Instanzen für Raum und Antworten) je Fenster: Fenster zu, neu geladen oder abgestürzt → Instanzen weg.
 // Das Aufräumen in React allein reicht nicht (Cmd+W lässt die App laufen, ein Reload räumt nicht auf).
@@ -48,6 +50,12 @@ export function registerRuntimeIpc(): void {
     closeRuntimeInstance(instance)
   })
   handle('hub.runtime.revoke', (artifactId) => revokeRuntimeConsent(artifactId))
+  handle('hub.runtime.setRefresh', (artifactId, version, everyMin) => setRuntimeRefresh(artifactId, version, everyMin))
+  // Geplantes Auffrischen läuft im Takt der Zeitpläne (30 s), nur solange die App läuft
+  onSchedulerTick(() => refreshLiveArtifacts())
   handle('hub.runtime.log', (artifactId) => readLog(artifactId))
+  handle('hub.runtime.secrets.list', () => listSecrets())
+  handle('hub.runtime.secrets.save', (input) => saveSecret(input))
+  handle('hub.runtime.secrets.remove', (name) => removeSecret(name))
   app.on('will-quit', () => void closeRuntimeClients())
 }

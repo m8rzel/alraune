@@ -200,8 +200,28 @@ export async function runScheduleNow(id: string, now = new Date()): Promise<Sche
 
 let timer: ReturnType<typeof setInterval> | null = null
 let ticking = false
+/** Weitere Arbeit im selben Takt (z. B. Auffrischen der Live-Seiten, runtime/broker.ts), angemeldet von außen */
+// Jede Zusatz-Arbeit hat ihren eigenen Riegel: Eine langsame (z. B. viele Aufrufe) hält weder die Zeitpläne noch die anderen auf
+const extraTicks: { fn: () => Promise<unknown>; busy: boolean }[] = []
+export function onSchedulerTick(fn: () => Promise<unknown>): void {
+  extraTicks.push({ fn, busy: false })
+}
+
+function runExtraTicks(): void {
+  for (const x of extraTicks) {
+    if (x.busy) continue
+    x.busy = true
+    void x
+      .fn()
+      .catch((err: unknown) => console.error('[zeitplan] Zusatz-Takt fehlgeschlagen:', err instanceof Error ? err.message : err))
+      .finally(() => {
+        x.busy = false
+      })
+  }
+}
 
 async function safeTick(): Promise<void> {
+  runExtraTicks()
   if (ticking) return
   ticking = true
   try {

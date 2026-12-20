@@ -1,7 +1,7 @@
 // Direkter Weg im Tailnet: http zum Peer-Server von Alraune auf dem Mac (WireGuard verschlüsselt den Weg).
 // Ohne Origin-Header, mit x-leitstand: 1 – so erkennt der Mac die App; wer zugreifen darf, prüft er per tailscale whois.
 import { DEFAULT_PEER_PORT, type EventsResponse, type Hello, type RemoteChannel } from './contract'
-import { ABORTED, RemoteCallError, UnreachableError, type Args, type PollOptions, type Result, type Transport } from './transport'
+import { ABORTED, RemoteCallError, UnreachableError, type Args, type ArtifactRuntime, type PollOptions, type Result, type Transport } from './transport'
 
 const CALL_TIMEOUT_MS = 15_000
 const HELLO_TIMEOUT_MS = 6_000
@@ -79,12 +79,23 @@ export class TailnetTransport implements Transport {
     return (body?.result ?? null) as Result<C>
   }
 
-  async artifactPreview(artifactId: string): Promise<{ uri: string } | null> {
+  async artifactPreview(artifactId: string): Promise<{ uri: string; runtime: ArtifactRuntime | null } | null> {
     const body = (await this.request('/leitstand/remote/artifact-token', { method: 'POST', body: JSON.stringify({ artifactId }) }, CALL_TIMEOUT_MS)) as {
-      result?: { path?: string }
+      result?: { path?: string; token?: string; runtime?: { capabilities?: unknown; userId?: unknown } | null }
     } | null
     const path = body?.result?.path
-    return path ? { uri: `${this.baseUrl}${path}` } : null
+    if (!path) return null
+    const rt = body?.result?.runtime
+    const runtime =
+      rt && typeof body?.result?.token === 'string' && Array.isArray(rt.capabilities)
+        ? { token: body.result.token, capabilities: rt.capabilities.filter((x): x is string => typeof x === 'string'), userId: typeof rt.userId === 'string' ? rt.userId : null }
+        : null
+    return { uri: `${this.baseUrl}${path}`, runtime }
+  }
+
+  async artifactCall(token: string, req: unknown): Promise<unknown> {
+    const body = (await this.request('/leitstand/remote/artifact-call', { method: 'POST', body: JSON.stringify({ token, req }) }, CALL_TIMEOUT_MS)) as { result?: unknown } | null
+    return body?.result ?? null
   }
 
   async poll(after: number, wait: number, opts?: PollOptions): Promise<EventsResponse> {

@@ -275,8 +275,8 @@ Eine HTML-Seite darf Daten aus den Connectors des Nutzers lesen, ohne selbst ins
   die Zustimmung gilt weiter). Die Werkzeugbeschreibung ist die Anleitung für Harnesses (`runtime/declare-tool.ts`),
   die Thread-Regeln verweisen darauf.
 - **Protokoll** (`artifact-protocol.ts`): Nur wenn die Version hinter der Adresse ein gültiges Manifest hat, setzt es
-  `runtime/page-script.ts` an den Anfang jeder HTML-Datei der Version (nicht im Board-Editor, nicht auf der Druckseite,
-  nicht in der iPhone-Vorschau). Ohne Manifest bleibt die Antwort byte-gleich.
+  `runtime/page-script.ts` an den Anfang jeder HTML-Datei der Version (nicht im Board-Editor, nicht auf der Druckseite;
+  in der iPhone-Vorschau seit Stufe 5 nur lesend, siehe dort). Ohne Manifest bleibt die Antwort byte-gleich.
 - **Seite:** `window.alraune.use('mcp')` (und `window.claude.use`, falls frei) → eingefrorenes Objekt mit `callTool`,
   `listTools`, `watchTool(server, tool, input, handler, {refetchInterval ≥ 10 s})` oder `null` (keine Fähigkeit, keine
   Antwort der Oberfläche nach 4 s). Je Seitenaufruf ein neuer `MessageChannel`; der Port geht per `postMessage` an die
@@ -446,6 +446,62 @@ Beide brauchen keinen Zustimmungsdialog: Der Speicher enthält nur, was die Seit
   liegen unter `users/<id>/data/…`. `artifact_declare` nimmt `claude_capabilities` und bildet sie ab
   (`runtime/claude-import.ts`): db-Regeln (`{x}` → `*`, `self` → `owner`), room, sample → ask, mcp (Werkzeuge nach
   lesend/schreibend des eigenen Connectors), downloads; was nicht passt, steht als Hinweis in der Antwort.
+
+## Live-Artefakte (Stufe 5): Netz, Auffrischen, iPhone
+
+- **Netz** (`runtime/fetch.ts`, Fähigkeit `fetch: { allow: [url | { url, methods?, secrets? }] }`, höchstens 20):
+  Einträge sind `https://host/pfadpräfix` ohne Port, Zugangsdaten, Query, IP-Literal, `localhost`, `.local` oder
+  einteilige Namen. Ein Ziel passt nur, wenn Host gleich ist und der Pfad am Präfix (an einer Grenze) beginnt; kodierte
+  Schrägstriche und `..` gelten nicht. Methoden: Standard GET; GET/HEAD laufen nach der Zustimmung frei, alle anderen
+  fragen bei **jedem** Aufruf (`confirm_required` mit `confirm` = Methode, Host, Adresse, Körper wie in der Seite – mit
+  Platzhalter, nie mit Wert; „immer“ wie bei schreibenden Werkzeugen). Zustimmung je Host (Häkchen im Dialog,
+  `consent.hosts`). Org-Richtlinie: `off` → kein fetch, `read` → nur GET/HEAD, `hosts` → nur diese Ziele.
+- **SSRF:** Jede Station (auch jede Weiterleitung) wird neu gegen die Liste, die Methode und die Geheimnis-Freigabe
+  geprüft, der Name aufgelöst, und **alle** Antworten müssen öffentlich sein (kein Loopback, RFC 1918, CGNAT/Tailscale,
+  Link-Local inkl. Metadaten-Adresse, ULA, Multicast, Doku-Netze, IPv4-in-IPv6 inkl. NAT64/6to4). Die Verbindung geht an
+  die geprüfte IP (`lookup` festgenagelt, SNI = Host), kein Agent, kein System-Proxy. Höchstens 5 Weiterleitungen;
+  303 (und 301/302 nach POST) werden GET ohne Körper.
+- **Geheimnisse** (`runtime/secrets.ts`, Einstellungen › „Geheimnisse für Live-Seiten“): Name, Wert, Hosts; gespeichert
+  verschlüsselt mit dem Cipher der Connector-Geheimnisse (safeStorage), die Oberfläche sieht nur Namen und Hosts. Die
+  Seite schreibt `{{secret:NAME}}` nur in Header und Körper (in der Adresse abgelehnt). Eingesetzt wird nur, wenn der
+  Manifest-Eintrag das Geheimnis nennt **und** der Tresor es für genau diesen Host freigibt – je Station, eine
+  Weiterleitung auf einen Host, für den das Geheimnis nicht freigegeben ist, bricht ab. Schreibende Methoden folgen
+  307/308 nur auf demselben Host. Antworten (Körper und erlaubte Header) werden nach dem Wert, seiner
+  URL- und Base64-Form, JSON-Maskierung und ganzen eingesetzten Header-Werten durchsucht und geschwärzt
+  (`[geschwärzt]`, Zähler `redacted`); Binärantworten nach einem Aufruf mit Geheimnis werden abgelehnt.
+- **Grenzen und Protokoll** wie mcp: zusammen 30/min, Körper 64 KB, Antwort 256 KB, 15 s, 20 Header. Protokoll mit
+  `server: 'fetch'`, `tool: '<METHODE> <host>'` – kein Pfad, keine Query. fetch wird nicht zwischengespeichert.
+- **Seite:** `const net = await window.alraune.use('fetch')` → `net.fetch(url, { method, headers, body })` → Objekt mit
+  `ok`, `status`, `headers.get()`, `text()`, `json()`, `arrayBuffer()`, `redacted`.
+- **Geplantes Auffrischen:** `watchTool` ruft mit `cache: 'watch'`; der Vermittler merkt sich solche lesenden Aufrufe
+  verschlüsselt (`runtime/watch/<artefakt>.json`, höchstens 20, je Manifest-Prüfsumme). Im „Live“-Fenster lässt sich
+  „Regelmäßig auffrischen“ (15 Min., 1 Std., 4 Std.) einschalten – mit eigener Bestätigung, gespeichert als
+  `consent.refresh`; Widerruf oder neues Manifest schaltet es ab. Der 30-s-Takt der Zeitpläne (`hub/scheduler.ts`,
+  `onSchedulerTick`) ruft `refreshLiveArtifacts`: nur aktuelle Fassung mit gültiger Zustimmung, nicht wenn das Projekt
+  an ein anderes Gerät übergeben ist, über `runtimeCall` mit allen Prüfungen; Ergebnisse nur in den verschlüsselten
+  Speicher. Kein Nachholen: das erste Intervall läuft ab Einschalten bzw. App-Start, nur solange die App läuft.
+- **iPhone** (`handoff/remote.ts`): Das Vorschau-Token bindet jetzt auch die Fassung; `remoteRuntimeOpen` meldet die
+  lesenden Fähigkeiten (mcp, store, fetch). Die Vorschau bekommt dasselbe Laufzeit-Skript; in der App nimmt
+  `mobile/src/lib/artifactRuntime.ts` (vor dem Inhalt eingesetzt) die Verbindung an und reicht jede Anfrage über
+  `POST /leitstand/remote/artifact-call {token, req}` an den Mac. `remoteRuntimeCall` lässt nur `listTools`, `callTool`
+  (keine erklärten Schreib-Werkzeuge, auch nicht mit „immer“), `store.get`/`store.query` und `fetch` GET/HEAD zu;
+  Zustimmen geht nur am Mac („Öffne die Seite einmal am Mac und stimme dort zu“). Keine Räume, Antworten, Downloads,
+  keine Pushes (Speicher-Ereignisse) auf dem iPhone. Das Token gilt 10 Minuten; danach liefert die Seite „Vorschau
+  abgelaufen“ und „Vorschau neu laden“ holt ein frisches.
+- **Zustimmung je Host gilt je Station:** Auch eine Weiterleitung auf einen Host, der in der Liste steht, aber abgewählt
+  oder von der Organisation gesperrt ist, bricht mit `blocked` ab.
+- **Bekannte Grenzen:** Schwärzen erkennt nur die genannten Formen – ein umgerechnetes, gekürztes oder anders kodiertes
+  Echo des Geheimnisses bleibt sichtbar; ein Dienst, dem man ein Geheimnis gibt, kann es also zurückspielen. Ältere Apps
+  (Stufe 4) kennen `fetch` nicht und halten Manifeste damit für ungültig (die Seite verliert dort alle Fähigkeiten).
+- **Konzept: geteilte Verbindung über das Besitzer-Gerät** (nicht gebaut). Ziel: Wer im Team keinen eigenen Connector
+  bzw. kein eigenes Geheimnis hat, liest über das Gerät der Person, die die Seite besitzt. Weg: der Raum-Relay aus
+  Stufe 4 (verschlossen mit dem Objekt-Schlüssel, Nachrichten bis 24 KB, größere Antworten in Stücken). Ablauf:
+  Anfrage mit Artefakt, Fassung, Werkzeug/Adresse und Eingabe → Besitzer-App prüft Mitgliedschaft und Rolle des
+  Absenders, eigene Zustimmung des Besitzers **je anfragender Person** (einmal bestätigt, jederzeit widerrufbar), nur
+  lesende Aufrufe, eigene Grenzen je Person → führt mit eigenen Zugangsdaten aus und antwortet verschlossen. Geheimnisse
+  des Besitzers werden nie für andere eingesetzt (fetch mit `{{secret:…}}` bleibt beim Besitzer). Braucht keinen neuen
+  Server-Dienst, nur einen Nachrichtentyp im Raum; offen: Besitzer-Gerät muss online sein, Antworten über den Relay
+  zählen gegen dessen Grenzen, und der Server sieht Größe und Zeitpunkt der Anfragen.
 
 ## Koordinator meldet sich von selbst (`src/main/coordinator/auto-reply.ts`)
 

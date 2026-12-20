@@ -28,7 +28,8 @@ const STATUS_LABELS: Record<string, string> = {
   unavailable: 'nicht erreichbar',
   cancelled: 'abgebrochen',
   not_granted: 'nicht verfügbar',
-  invalid_request: 'ungültige Anfrage'
+  invalid_request: 'ungültige Anfrage',
+  secret_missing: 'Geheimnis fehlt'
 }
 
 /** Fähigkeiten, die die Seite nach dem Manifest nutzen darf */
@@ -40,7 +41,8 @@ function capsOf(i: RuntimeInfo | null): string[] {
     ...(i.downloads ? ['downloads'] : []),
     ...(i.room ? ['room'] : []),
     // ohne passende Harness (oder von der Organisation gesperrt) gibt es ask nicht: use('ask') → null
-    ...(i.ask?.harness ? ['ask'] : [])
+    ...(i.ask?.harness ? ['ask'] : []),
+    ...(i.fetch?.length ? ['fetch'] : [])
   ]
 }
 
@@ -113,7 +115,8 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
       // Schreibender Aufruf: jedes Mal mit Vorschau fragen (nacheinander, nie zwei Dialoge zugleich)
       if (!r.ok && r.code === 'confirm_required') {
         const b = (body ?? {}) as { server?: unknown; tool?: unknown; input?: unknown }
-        const req = { server: String(b.server ?? ''), tool: String(b.tool ?? ''), input: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }
+        // fetch: was zu bestätigen ist, sagt der Vermittler (Methode, Host, Adresse, Körper)
+        const req = r.confirm ?? { server: String(b.server ?? ''), tool: String(b.tool ?? ''), input: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }
         const ask = confirmQueue.current.then(() => new Promise<'once' | 'always' | null>((resolve) => setConfirming({ ...req, done: resolve })))
         confirmQueue.current = ask.catch(() => null)
         const answer = await ask
@@ -188,11 +191,11 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
         <ConsentDialog
           info={asking}
           title={artifact.title}
-          onDecide={async (allow, tools, ask) => {
-            await invoke('hub.runtime.consent', asking.artifactId, asking.version, { allow, tools, ask }).catch(() => null)
+          onDecide={async (allow, tools, ask, hosts) => {
+            await invoke('hub.runtime.consent', asking.artifactId, asking.version, { allow, tools, ask, hosts }).catch(() => null)
             setAsking(null)
             await loadInfo()
-            decide.current?.(allow && (tools.length > 0 || ask))
+            decide.current?.(allow && (tools.length > 0 || ask || hosts.length > 0))
             decide.current = null
           }}
         />
@@ -201,8 +204,12 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
       {confirming && (
         <WriteConfirm
           title={artifact.title}
-          connector={info?.servers.find((s) => s.server === confirming.server)?.connector ?? confirming.server}
-          description={info?.servers.find((s) => s.server === confirming.server)?.descriptions[confirming.tool] ?? null}
+          connector={confirming.server === 'fetch' ? `„${confirming.tool.split(' ')[1] ?? ''}“` : (info?.servers.find((s) => s.server === confirming.server)?.connector ?? confirming.server)}
+          description={
+            confirming.server === 'fetch'
+              ? `Daten ${methodLabel(confirming.tool.split(' ')[0] ?? '')}`
+              : (info?.servers.find((s) => s.server === confirming.server)?.descriptions[confirming.tool] ?? null)
+          }
           tool={confirming.tool}
           input={confirming.input}
           onDecide={(a) => confirming.done(a)}
@@ -214,7 +221,15 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
   return { info, overlay, badge }
 }
 
-function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: string; onDecide: (allow: boolean, tools: string[], ask: boolean) => Promise<void> }) {
+function ConsentDialog({
+  info,
+  title,
+  onDecide
+}: {
+  info: RuntimeInfo
+  title: string
+  onDecide: (allow: boolean, tools: string[], ask: boolean, hosts: string[]) => Promise<void>
+}) {
   // Lesende Werkzeuge vorausgewählt, schreibende nur ausdrücklich
   const all = info.servers.flatMap((s) => s.tools.map((t) => toolKey(s.server, t)))
   const [picked, setPicked] = useState<Set<string>>(() => new Set(all))
@@ -232,11 +247,20 @@ function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: st
   const canAsk = !!info.ask?.harness
   // Antworten kosten Kontingent: nur auf ausdrückliches Häkchen
   const [ask, setAsk] = useState(false)
+  // Adressen je Host, einzeln abwählbar (vorausgewählt wie lesende Werkzeuge)
+  const [hosts, setHosts] = useState<Set<string>>(() => new Set((info.fetch ?? []).map((h) => h.host)))
+  const toggleHost = (h: string, v: boolean) =>
+    setHosts((p) => {
+      const n = new Set(p)
+      if (v) n.add(h)
+      else n.delete(h)
+      return n
+    })
   const done = async (allow: boolean) => {
     setBusy(true)
-    await onDecide(allow, allow ? [...picked] : [], allow && canAsk && ask)
+    await onDecide(allow, allow ? [...picked] : [], allow && canAsk && ask, allow ? [...hosts] : [])
   }
-  const nothing = picked.size === 0 && !(canAsk && ask)
+  const nothing = picked.size === 0 && !(canAsk && ask) && hosts.size === 0
   const harnessName = info.ask?.harness === 'claude-code' ? 'Claude Code' : (info.ask?.harness ?? '')
   return (
     <Modal
@@ -324,6 +348,36 @@ function ConsentDialog({ info, title, onDecide }: { info: RuntimeInfo; title: st
             </div>
           </div>
         ))}
+        {(info.fetch ?? []).length > 0 && (
+          <div className="rounded-lg border border-line2 p-3">
+            <div className="mb-2 font-medium text-ink">Internet-Adressen</div>
+            <p className="mb-2 text-[12px] text-muted">
+              Die Seite ruft diese Adressen über die App ab. Geheimnisse aus deinem Tresor werden erst dort eingesetzt und in den Antworten geschwärzt – die Seite sieht sie nie.
+            </p>
+            <div className="flex flex-col gap-1.5">
+              {(info.fetch ?? []).map((h) => {
+                const writes = h.methods.filter((m) => m !== 'GET' && m !== 'HEAD')
+                return (
+                  <label key={h.host} className="flex items-start gap-2">
+                    <Checkbox checked={hosts.has(h.host)} label={`${h.host} erlauben`} onChange={(v) => toggleHost(h.host, v)} />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-ink">{h.host}</span>
+                      <span className="truncate text-[11.5px] text-muted">
+                        {h.paths.join(', ')} · {writes.length ? `lesen, außerdem ${writes.map(methodLabel).join(', ')} (fragt bei jedem Aufruf)` : 'nur lesen'}
+                      </span>
+                      {h.secrets.length > 0 && (
+                        <span className="text-[11.5px] text-muted">
+                          Nutzt {h.secrets.join(', ')}
+                          {h.missing.length ? ` – fehlt noch: ${h.missing.join(', ')} (Einstellungen › Geheimnisse für Live-Seiten)` : ''}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+        )}
         <p className="text-[12px] text-muted">Du kannst die Zustimmung jederzeit über „Live“ oben an der Seite zurücknehmen.</p>
       </div>
     </Modal>
@@ -386,8 +440,8 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
         <Modal title={`Live-Daten · ${title}`} onClose={() => setOpen(false)} width={520}>
           <div className="flex flex-col gap-4 text-[13px]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted">{info.servers.length ? state : 'Keine Connectors'}</span>
-              {c && info.servers.length > 0 && (
+              <span className="text-muted">{info.servers.length || info.fetch?.length ? state : 'Keine Connectors'}</span>
+              {c && (info.servers.length > 0 || (info.fetch ?? []).length > 0) && (
                 <Button
                   size="sm"
                   onClick={async () => {
@@ -428,6 +482,15 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
                 </div>
               </div>
             )}
+            {(info.fetch ?? []).length > 0 && (
+              <div>
+                <div className="font-medium text-ink">Internet-Adressen</div>
+                <div className="text-muted">
+                  {(info.fetch ?? []).map((h) => (c?.hosts?.includes(h.host) || !c ? h.host : `${h.host} (nicht erlaubt)`)).join(', ')}
+                </div>
+              </div>
+            )}
+            {c?.allow && info.servers.length > 0 && <RefreshSetting info={info} onChanged={onChanged} />}
             {info.downloads && (
               <div>
                 <div className="font-medium text-ink">Dateien speichern</div>
@@ -445,7 +508,7 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
                   {log.slice(0, 30).map((e, i) => (
                     <li key={i} className="flex justify-between gap-3">
                       <span className="truncate text-ink">
-                        {e.server === 'downloads' ? `Datei · ${e.tool}` : e.server === 'ask' ? `Antwort · ${e.tool === 'claude-code' ? 'Claude Code' : e.tool}` : `${e.server} · ${e.tool}`}
+                        {e.server === 'downloads' ? `Datei · ${e.tool}` : e.server === 'fetch' ? `Internet · ${fetchToolLabel(e.tool)}` : e.server === 'ask' ? `Antwort · ${e.tool === 'claude-code' ? 'Claude Code' : e.tool}` : `${e.server} · ${e.tool}`}
                       </span>
                       <span className="flex-none text-muted">
                         {STATUS_LABELS[e.status] ?? e.status} · {agoShort(e.at)}
@@ -459,6 +522,79 @@ function LiveBadge({ info, title, onChanged }: { info: RuntimeInfo; title: strin
         </Modal>
       )}
     </>
+  )
+}
+
+/** Methode für Menschen: „abrufen“ statt GET */
+const METHOD_LABELS: Record<string, string> = { GET: 'abrufen', HEAD: 'prüfen', POST: 'senden', PUT: 'ersetzen', PATCH: 'ändern', DELETE: 'löschen' }
+const methodLabel = (m: string) => METHOD_LABELS[m] ?? m.toLowerCase()
+/** „POST api.example.com“ (Protokoll, Bestätigung) → „api.example.com · senden“ */
+const fetchToolLabel = (tool: string) => {
+  const [m, h] = tool.split(' ')
+  return `${h ?? ''} · ${methodLabel(m ?? '')}`
+}
+
+const REFRESH_CHOICES = [
+  { min: 15, label: '15 Min.' },
+  { min: 60, label: '1 Std.' },
+  { min: 240, label: '4 Std.' }
+]
+
+/**
+ * Geplantes Auffrischen: ausdrücklich einschalten (mit eigener Zustimmung, was dann ohne offene Seite passiert). Die App
+ * wiederholt nur die beobachteten, lesenden Aufrufe und legt die Antworten in den verschlüsselten Speicher.
+ */
+function RefreshSetting({ info, onChanged }: { info: RuntimeInfo; onChanged: () => void }) {
+  const current = info.consent?.refresh?.everyMin ?? null
+  const [pick, setPick] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const set = async (everyMin: number | null) => {
+    setBusy(true)
+    await invoke('hub.runtime.setRefresh', info.artifactId, info.version, everyMin).catch(() => null)
+    setBusy(false)
+    setPick(null)
+    onChanged()
+  }
+  return (
+    <div>
+      <div className="font-medium text-ink">Regelmäßig auffrischen</div>
+      {current ? (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-muted">
+            Alle {REFRESH_CHOICES.find((x) => x.min === current)?.label ?? `${current} Min.`} – {info.watched === 1 ? 'ein Aufruf' : `${info.watched} Aufrufe`}, auch wenn die Seite zu ist.
+          </span>
+          <Button size="sm" disabled={busy} onClick={() => void set(null)}>
+            Ausschalten
+          </Button>
+        </div>
+      ) : pick ? (
+        <div className="flex flex-col gap-2 rounded-lg bg-hover px-3 py-2">
+          <span className="text-ink">
+            Die App ruft alle {REFRESH_CHOICES.find((x) => x.min === pick)?.label} die Daten ab, die diese Seite beobachtet ({info.watched === 1 ? 'ein Aufruf' : `${info.watched} Aufrufe`}) – nur
+            lesend, über deine Connectors, solange die App läuft und auch ohne offene Seite. Beim Öffnen siehst du dann gleich den neuen Stand.
+          </span>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" disabled={busy} onClick={() => setPick(null)}>
+              Abbrechen
+            </Button>
+            <Button size="sm" variant="primary" disabled={busy} onClick={() => void set(pick)}>
+              Erlauben
+            </Button>
+          </div>
+        </div>
+      ) : info.watched === 0 ? (
+        <div className="text-muted">Die Seite beobachtet noch keine Daten. Öffne sie einmal, dann lässt sich das einschalten.</div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <span className="text-muted">Aus · einschalten für</span>
+          {REFRESH_CHOICES.map((x) => (
+            <Button key={x.min} size="sm" onClick={() => setPick(x.min)}>
+              {x.label}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 

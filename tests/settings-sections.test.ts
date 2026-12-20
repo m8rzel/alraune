@@ -7,7 +7,7 @@ describe('Bereiche der Einstellungen', () => {
     expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual([
       'general', 'account', 'billing', 'org', 'usage',
       'harness', 'routing', 'permissions',
-      'connectors', 'skills', 'plugins',
+      'connectors', 'skills', 'plugins', 'secrets',
       'devices', 'sync', 'data', 'shortcuts'
     ])
     expect(new Set(SETTINGS_SECTIONS.map((s) => s.label)).size).toBe(SETTINGS_SECTIONS.length)

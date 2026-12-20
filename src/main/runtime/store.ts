@@ -2,6 +2,7 @@
 // - consent.json: Zustimmung je Artefakt und Manifest-Prüfsumme
 // - log/<artefakt>.jsonl: Protokoll der Aufrufe (Werkzeug, Zeit, Status – keine Inhalte)
 // - cache/<artefakt>.json: letzte Antworten je Aufruf, verschlüsselt mit dem Cipher der Connector-Geheimnisse
+// - watch/<artefakt>.json: von watchTool beobachtete Aufrufe (für geplantes Auffrischen), ebenso verschlüsselt
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -59,6 +60,12 @@ export function revokeConsent(artifactId: string): void {
     writeAtomic(consentFile(), JSON.stringify(all))
   }
   clearCache(artifactId)
+  clearWatched(artifactId)
+}
+
+/** Alle Zustimmungen (für das geplante Auffrischen). */
+export function allConsents(): ConsentFile {
+  return readJson<ConsentFile>(consentFile(), {})
 }
 
 // ---------- Protokoll ----------
@@ -130,4 +137,38 @@ export function writeCache(artifactId: string, key: string, result: unknown, now
 
 export function clearCache(artifactId: string): void {
   rmSync(cacheFile(artifactId), { force: true })
+}
+
+// ---------- Beobachtete Aufrufe (verschlüsselt) ----------
+
+export interface WatchedCall {
+  server: string
+  tool: string
+  input: Record<string, unknown>
+}
+export const MAX_WATCHED = 20
+const watchFile = (id: string) => join(root(), 'watch', `${safeId(id)}.json`)
+
+/** Beobachtete Aufrufe einer Manifest-Fassung (andere Prüfsumme → keine). */
+export function readWatched(artifactId: string, checksum: string): WatchedCall[] {
+  const f = readJson<{ checksum?: string; enc?: string }>(watchFile(artifactId), {})
+  if (f.checksum !== checksum || !f.enc) return []
+  try {
+    const list = JSON.parse(secretCipher().decrypt(f.enc)) as unknown
+    return Array.isArray(list) ? (list as WatchedCall[]) : []
+  } catch {
+    return []
+  }
+}
+
+/** Aufruf merken (neuester vorn, höchstens MAX_WATCHED, gleicher Aufruf nur einmal). */
+export function recordWatched(artifactId: string, checksum: string, call: WatchedCall): void {
+  const key = cacheKey(call.server, call.tool, call.input)
+  const list = readWatched(artifactId, checksum).filter((c) => cacheKey(c.server, c.tool, c.input) !== key)
+  const next = [call, ...list].slice(0, MAX_WATCHED)
+  writeAtomic(watchFile(artifactId), JSON.stringify({ checksum, enc: secretCipher().encrypt(JSON.stringify(next)) }))
+}
+
+export function clearWatched(artifactId: string): void {
+  rmSync(watchFile(artifactId), { force: true })
 }

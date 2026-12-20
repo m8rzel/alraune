@@ -1,14 +1,15 @@
 // Artefakt als Vollbild-Modal wie in der Claude-iOS-App: X links, rechts eine Pille aus Teilen und „…“.
 // Die Vorschau läuft in einer WebView (Adresse am Mac mit kurzlebigem Token, im Demo-Modus fertiges HTML).
 // Im „…“-Sheet: Versionen, Kommentare und „Ändern lassen“ (geht als Kommentar an den Thread bzw. Koordinator).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { ActivityIndicator, Alert, Linking, Share, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Ellipsis, Share as ShareIcon } from 'lucide-react-native'
 import { INBOX_NAME, INBOX_PROJECT_ID, type Artifact, type ArtifactComment, type ArtifactVersion, type Project } from '@/api/contract'
-import { errorText } from '@/api/transport'
+import { errorText, type ArtifactRuntime } from '@/api/transport'
+import { runtimeBridgeScript } from '@/lib/artifactRuntime'
 import { ArtifactThumb, KIND_LABEL } from '@/components/ArtifactThumb'
 import { FormSheet } from '@/components/FormSheet'
 import { FloatPill, Header, Screen } from '@/components/Screen'
@@ -21,7 +22,11 @@ import { useMacData } from '@/state/data'
 import { useRemote } from '@/state/remote'
 import { fonts, useTheme } from '@/theme'
 
-type Preview = { state: 'loading' } | { state: 'ready'; source: { uri: string } | { html: string } } | { state: 'none' } | { state: 'error'; message: string }
+type Preview =
+  | { state: 'loading' }
+  | { state: 'ready'; source: { uri: string } | { html: string }; runtime: ArtifactRuntime | null }
+  | { state: 'none' }
+  | { state: 'error'; message: string }
 type Sub = 'versions' | 'comments' | 'edit' | null
 
 export default function ArtifactScreen() {
@@ -51,7 +56,14 @@ export default function ArtifactScreen() {
     const key = `${id}:${attempt}`
     transport
       .artifactPreview(id)
-      .then((p) => alive && setLoaded({ key, preview: p ? { state: 'ready', source: p } : { state: 'none' } }))
+      .then(
+        (p) =>
+          alive &&
+          setLoaded({
+            key,
+            preview: p ? { state: 'ready', source: 'uri' in p ? { uri: p.uri } : p, runtime: 'uri' in p ? (p.runtime ?? null) : null } : { state: 'none' },
+          })
+      )
       .catch((err: unknown) => alive && setLoaded({ key, preview: { state: 'error', message: errorText(err) } }))
     return () => {
       alive = false
@@ -73,6 +85,26 @@ export default function ArtifactScreen() {
       { text: 'Abbrechen', style: 'cancel' },
       { text: 'In Safari öffnen', onPress: () => void Linking.openURL(u).catch(() => {}) },
     ])
+  }
+
+  // Live-Teile: Anfragen der Seite gehen über die Fernsteuerung an den Mac (nur lesend); Antworten zurück in die Seite
+  const web = useRef<ComponentRef<typeof WebView>>(null)
+  const runtime = preview.state === 'ready' ? preview.runtime : null
+  const onRuntimeMessage = (data: string) => {
+    if (!runtime || !transport) return
+    let m: { __lsMobile?: unknown; id?: unknown; body?: unknown }
+    try {
+      m = JSON.parse(data) as typeof m
+    } catch {
+      return
+    }
+    if (m.__lsMobile !== 1 || typeof m.id !== 'number' || !Number.isInteger(m.id)) return
+    const id = m.id
+    const answer = (reply: unknown) => web.current?.injectJavaScript(`window.__lsMobileReply && window.__lsMobileReply(${id}, ${JSON.stringify(reply ?? null)}); true;`)
+    transport
+      .artifactCall(runtime.token, m.body)
+      .then(answer)
+      .catch((err: unknown) => answer({ ok: false, code: 'unavailable', message: errorText(err) }))
   }
 
   const share = () => {
@@ -119,7 +151,10 @@ export default function ArtifactScreen() {
           {preview.state === 'ready' && !webError ? (
             <WebView
               key={attempt}
+              ref={web}
               source={preview.source}
+              {...(preview.runtime ? { injectedJavaScriptBeforeContentLoaded: runtimeBridgeScript(preview.runtime) } : {})}
+              onMessage={(e) => onRuntimeMessage(e.nativeEvent.data)}
               // Alles läuft durch onShouldStartLoadWithRequest: Mit enger Liste öffnete die Bibliothek fremde URLs selbst und ungefragt
               originWhitelist={['*']}
               javaScriptCanOpenWindowsAutomatically={false}

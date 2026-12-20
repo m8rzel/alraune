@@ -273,6 +273,10 @@ export class DemoTransport implements Transport {
     this.world = name === 'MacBook Pro' ? macBookWorld() : macMiniWorld()
   }
 
+  async artifactCall(): Promise<unknown> {
+    return { ok: false, code: 'unavailable', message: 'Im Demo-Modus gibt es keine Live-Daten' }
+  }
+
   async artifactPreview(artifactId: string): Promise<{ html: string } | null> {
     const art = this.world.artifacts.find((x) => x.id === artifactId)
     if (!art) return null
