@@ -14,6 +14,11 @@ services:
         required: false
     ports:
       - "127.0.0.1:${SYNC_PORT:-8787}:8787"
+    # alle Zeilen der .env in den Container (PUBLIC_URL, BLOB_*, OIDC_*, MIN_APP_VERSION …);
+    # die Einträge unter environment gewinnen bei gleichem Namen und lesen dieselbe .env
+    env_file:
+      - path: .env
+        required: false
     environment:
       SERVER_NAME: ${SERVER_NAME:-Alraune Sync}
       # smtp = Versand über SMTP_URL; log = Anmeldecodes im Server-Log (nur Entwicklung/Einzelbetrieb).
@@ -32,6 +37,11 @@ services:
       # hinter nginx/Caddy: 1 (Zahl der Proxy-Stufen) oder die Adressen des Proxys; leer = kein Proxy
       TRUST_PROXY: ${TRUST_PROXY:-}
       HOSTED: "false"
+      # fest wie im Image, damit eine Zeile in der .env Port, Datenpfad oder Modus nicht verstellt
+      PORT: "8787"
+      HOST: 0.0.0.0
+      SQLITE_PATH: /data/alraune.db
+      NODE_ENV: production
     volumes:
       - sync-data:/data
 

@@ -11,7 +11,7 @@ Lizenz: AGPL-3.0 (siehe `LICENSE`). Das gemeinsame Protokoll-Paket `packages/pro
 
 ## 1. Starten (SQLite, ohne weitere Dienste)
 
-Voraussetzung: Docker mit `docker compose` (Version 2.20 oder neuer) und `git`.
+Voraussetzung: Docker mit `docker compose` (Version 2.24 oder neuer) und `git`.
 
 ```sh
 git clone https://github.com/m8rzel/alraune.git
@@ -19,7 +19,7 @@ cd alraune/server
 ```
 
 Die Einstellungen kommen in eine Datei **`server/.env`** (neben `docker-compose.yml`). Compose liest sie bei jedem
-Befehl von selbst – so gelten sie auch nach Neustarts und Updates. Variablen nur vor den Befehl zu schreiben
+Befehl von selbst und reicht alle Zeilen an den Sync-Dienst weiter (`env_file`) – so gelten sie auch nach Neustarts und Updates. Variablen nur vor den Befehl zu schreiben
 (`MAIL_MODE=log docker compose up -d`) reicht nicht: beim nächsten `docker compose up -d` ohne sie ist der Mailversand
 aus bzw. der Server fällt still auf SQLite zurück. Die `.env` ist per `.gitignore` ausgeschlossen.
 
