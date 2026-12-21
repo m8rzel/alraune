@@ -48,6 +48,7 @@ import { threadDiff } from '../review/diff'
 import { stripArtifactLinks } from '@shared/artifact-links'
 import { type DeliveryState, deliveryOf, nextDelivery } from '@shared/delivery'
 import { withReactionHints } from '../messages/reactions'
+import { OWN_BROWSER_TEST_RULE } from '../browser/own-browser-rule'
 import { PRODUCT_NAME } from '@shared/brand'
 import { collectResultFiles, forgetAccessCache, resultFilesMeta, takeSnapshot } from './result-files'
 import { hadArtifactWorkSince } from './artifact-activity'
@@ -269,6 +270,7 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
 - Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Reaktionen des Nutzers auf deine Antworten), nicht als neue Aufgabe.
 - Reaktionen wie bei Claude: Schreibt der Nutzer im Thread etwas, das erst Arbeit braucht, reagierst du mit message_react 👀 und nimmst es mit
   message_unreact zurück, sobald deine Antwort da ist. Braucht eine Nachricht keine Antwort (Danke, ok), reicht eine Reaktion wie 👍.
+${OWN_BROWSER_TEST_RULE}
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
 
@@ -277,6 +279,7 @@ const THREAD_RULES_NO_MCP = `# Regeln für diesen Thread (${PRODUCT_NAME})
 - Die ${PRODUCT_NAME}-Werkzeuge (mcp__leitstand__*) sind in diesem Lauf nicht verfügbar. Führe deine Checkliste mit deinem eigenen Todo-Werkzeug, falls vorhanden.
 {ABLAGE}
 - Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Reaktionen des Nutzers auf deine Antworten), nicht als neue Aufgabe.
+${OWN_BROWSER_TEST_RULE}
 - Beende deine Arbeit mit einer kurzen Zusammenfassung (2–5 Sätze): was erledigt ist, was offen bleibt.
 - Antworte auf Deutsch.`
 

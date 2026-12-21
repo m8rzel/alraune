@@ -1,4 +1,5 @@
-// Google Chrome finden, mit eigenem Profil starten (Pipe) oder mit dem laufenden Chrome des Nutzers verbinden.
+// Google Chrome des Nutzers finden und verbinden („Mein Chrome“) sowie das eigene Test-Chrome (Chrome for Testing,
+// chrome-for-testing.ts) mit eigenem Profil starten (Pipe). Das installierte Google Chrome wird hier nie gestartet.
 // Ohne Electron, damit testbar. Die Fehlermeldungen gehen so an die Threads (und damit an den Nutzer) weiter.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -22,7 +23,7 @@ export function chromeCandidates(platform: NodeJS.Platform = process.platform, e
   return ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/opt/google/chrome/chrome']
 }
 
-/** Pfad zu Google Chrome oder null. LEITSTAND_CHROME_PATH überschreibt (für Tests). */
+/** Pfad zu Google Chrome (nur für „Mein Chrome“) oder null. LEITSTAND_CHROME_PATH überschreibt (für Tests). */
 export function findChrome(exists: (p: string) => boolean = existsSync): string | null {
   const override = process.env.LEITSTAND_CHROME_PATH
   if (override) return exists(override) ? override : null
@@ -36,8 +37,29 @@ export function defaultChromeProfileDir(platform: NodeJS.Platform = process.plat
   return join(home, '.config', 'google-chrome')
 }
 
-export const CHROME_NOT_INSTALLED =
-  'Google Chrome ist auf diesem Rechner nicht installiert. In den Einstellungen unter Rechte › Browser für Tests „Eingebaut“ wählen oder Chrome installieren.'
+/** Von Alraune gestartete Test-Chrome-Prozesse: werden beim Ende des Prozesses in jedem Fall beendet. */
+const launched = new Set<ChildProcess>()
+let exitHook = false
+
+function track(proc: ChildProcess): void {
+  launched.add(proc)
+  proc.once('exit', () => launched.delete(proc))
+  if (exitHook) return
+  exitHook = true
+  // will-quit wartet nicht auf das saubere Browser.close – hier bleibt nur noch das synchrone kill
+  process.once('exit', killLaunchedChromes)
+}
+
+/** Beendet alle noch laufenden, von hier gestarteten Test-Chrome-Prozesse (synchron). */
+export function killLaunchedChromes(): void {
+  for (const p of launched) if (p.exitCode === null && p.signalCode === null) p.kill()
+  launched.clear()
+}
+
+/** Anzahl laufender, von hier gestarteter Test-Chrome-Prozesse (Tests). */
+export function launchedChromeCount(): number {
+  return [...launched].filter((p) => p.exitCode === null && p.signalCode === null).length
+}
 
 /** Meldung, wenn „Mein Chrome“ keine Verbindung bekommt. */
 export function userChromeHelp(reason: 'no-port' | 'refused' | 'timeout'): string {
@@ -52,7 +74,7 @@ export function userChromeHelp(reason: 'no-port' | 'refused' | 'timeout'): strin
   return `Keine Verbindung zu deinem Chrome: Chrome läuft nicht oder „Remote debugging“ ist nicht eingeschaltet. ${steps} Nicht selbst erneut versuchen, sondern den Nutzer bitten.`
 }
 
-/** Startargumente für Chrome mit eigenem Profil. */
+/** Startargumente für das Test-Chrome mit eigenem Profil (ohne --use-mock-keychain, siehe chrome-for-testing.ts). */
 export function profileChromeArgs(profileDir: string): string[] {
   return [
     `--user-data-dir=${profileDir}`,
@@ -74,7 +96,7 @@ export interface LaunchedChrome {
 }
 
 /**
- * Startet Chrome mit eigenem Profil und verbindet über die Pipe. Läuft dasselbe Profil schon (ohne Verbindung zu uns),
+ * Startet das Test-Chrome mit eigenem Profil und verbindet über die Pipe. Läuft dasselbe Profil schon (ohne Verbindung zu uns),
  * reicht Chrome den Start an die laufende Instanz weiter und beendet sich gleich – dann gibt es eine klare Meldung.
  */
 export async function launchProfileChrome(chromePath: string, profileDir: string, extraArgs: string[] = [], timeoutMs = 20_000): Promise<LaunchedChrome> {
@@ -83,6 +105,7 @@ export async function launchProfileChrome(chromePath: string, profileDir: string
     stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
     detached: false
   })
+  track(proc)
   const toChrome = proc.stdio[3] as Writable
   const fromChrome = proc.stdio[4] as Readable
   const conn = new CdpConnection(pipeTransport(toChrome, fromChrome))

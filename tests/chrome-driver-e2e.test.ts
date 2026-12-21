@@ -1,19 +1,41 @@
 // Integrationstest des Chrome-Treibers im Modus „Chrome mit Alraune-Profil“ gegen eine lokale Testseite.
-// Läuft nur, wenn Google Chrome installiert ist. Eigener temporärer Profilordner, headless – nie das echte Profil,
-// nie das laufende Chrome des Nutzers.
-import { mkdtempSync, rmSync } from 'node:fs'
+// Läuft mit einem Chrome for Testing, das schon auf dem Rechner liegt (Playwright-Chromium oder LEITSTAND_TEST_CHROME_PATH) –
+// nie mit dem installierten Google Chrome. Eigener temporärer Profilordner, headless – nie das echte Profil, nie das
+// laufende Chrome des Nutzers. Am Ende läuft kein von hier gestarteter Prozess mehr.
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ChromeDriver } from '../src/main/browser/chrome-driver'
-import { findChrome } from '../src/main/browser/chrome-launch'
+import { launchedChromeCount } from '../src/main/browser/chrome-launch'
+import { cftExecutableRelPath, cftPlatform } from '../src/main/browser/chrome-for-testing'
 import type { WindowOptions } from '../src/main/browser/driver'
 import { buildOverlayScript, CURSOR_MOVE_MIN_MS, OVERLAY_TAG, TIP_X, TIP_Y } from '../src/main/browser/overlay'
 import { buildElementScript, buildSnapshotScript, sanitizeRawSnapshot, formatSnapshot, type ElementInfo } from '../src/main/browser/snapshot'
 
-const chrome = findChrome()
+/** Chrome for Testing aus dem Playwright-Zwischenspeicher (neueste chromium-NNNN), nie Google Chrome. */
+function testChromePath(): string | null {
+  const env = process.env.LEITSTAND_TEST_CHROME_PATH
+  if (env) return existsSync(env) ? env : null
+  const p = cftPlatform()
+  if (!p) return null
+  const caches = [process.env.PLAYWRIGHT_BROWSERS_PATH, join(homedir(), 'Library', 'Caches', 'ms-playwright'), join(homedir(), '.cache', 'ms-playwright')].filter((x): x is string => !!x)
+  for (const dir of caches) {
+    if (!existsSync(dir)) continue
+    const builds = readdirSync(dir)
+      .filter((n) => /^chromium-\d+$/.test(n))
+      .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
+    for (const b of builds) {
+      const exe = join(dir, b, cftExecutableRelPath(p))
+      if (existsSync(exe)) return exe
+    }
+  }
+  return null
+}
+
+const chrome = testChromePath()
 
 const PAGES: Record<string, string> = {
   '/': `<!doctype html><title>Start</title><h1>Hallo Test</h1>
@@ -75,13 +97,15 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     profile = mkdtempSync(join(tmpdir(), 'alraune-chrome-test-'))
-    driver = new ChromeDriver({ mode: 'profile', profileDir: profile, extraArgs: ['--headless=new', '--window-size=1280,900'] })
+    driver = new ChromeDriver({ mode: 'profile', profileDir: profile, chromePath: () => chrome, extraArgs: ['--headless=new', '--window-size=1280,900'] })
   }, 30_000)
 
   afterAll(async () => {
     await driver?.shutdown()
     await new Promise<void>((r) => server?.close(() => r()))
-    if (profile) rmSync(profile, { recursive: true, force: true })
+    for (let i = 0; i < 50 && launchedChromeCount() > 0; i++) await new Promise((r) => setTimeout(r, 100))
+    if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    expect(launchedChromeCount()).toBe(0)
   })
 
   it('öffnet eine Seite, liest sie in der isolierten Welt und klickt', async () => {
@@ -210,4 +234,40 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     await driver.open(opts('t2'), `${base}/zwei`, 25_000)
     expect(driver.keys()).toEqual(['t2'])
   })
+})
+
+describe.skipIf(!chrome)('Test-Chrome: Leerlauf', () => {
+  it('beendet sich nach der eingestellten Zeit ohne Werkzeug-Aufruf und startet beim nächsten open neu', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alraune-chrome-idle-'))
+    const srv = createServer((_req, res) => res.end('<title>Leer</title>'))
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()))
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`
+    let closedCount = 0
+    const o: WindowOptions = { key: 'idle', projectId: 'p', title: 'x', isUrlAllowed: () => true, isNetworkDenied: () => false, onClosed: () => closedCount++ }
+    const d = new ChromeDriver({ mode: 'profile', profileDir: dir, chromePath: () => chrome, idleMs: () => 1_500, extraArgs: ['--headless=new'] })
+    try {
+      await d.open(o, url, 20_000)
+      expect(d.running()).toBe(true)
+      // Leerlauf 1,5 s; danach schließt Chrome sich (Browser.close, unter Last etwas später)
+      for (let i = 0; i < 100 && (d.running() || launchedChromeCount() > 0 || d.has('idle')); i++) await new Promise((r) => setTimeout(r, 100))
+      expect(d.running()).toBe(false)
+      expect(d.has('idle')).toBe(false)
+      expect(closedCount).toBe(1)
+      expect(launchedChromeCount()).toBe(0)
+      // nächster Aufruf startet wieder
+      await d.open(o, url, 20_000)
+      expect(d.running()).toBe(true)
+    } finally {
+      await d.shutdown()
+      await new Promise<void>((r) => srv.close(() => r()))
+      // Chrome schreibt beim Beenden noch ins Profil: Aufräumen erst danach, Fehler dabei sind egal
+      for (let i = 0; i < 50 && launchedChromeCount() > 0; i++) await new Promise((r) => setTimeout(r, 100))
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      } catch {
+        /* temporärer Ordner */
+      }
+    }
+    expect(launchedChromeCount()).toBe(0)
+  }, 60_000)
 })

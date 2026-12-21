@@ -728,8 +728,13 @@ Peer-Server des Gerätewechsels (eigene Tailscale-IP, Port 47821, `x-leitstand: 
 ## Browser für Tests (`src/main/browser/router.ts`)
 
 Einstellung `browser.engine` (Einstellungen › Rechte): `builtin` (Standard, eigenes Electron-Fenster je Thread),
-`chrome-profile` (Alraune startet Google Chrome mit eigenem Profil `userData/chrome-profile` über
-`--remote-debugging-pipe` und beendet es wieder) oder `chrome-user` (laufendes Chrome des Nutzers, Chrome 144+: Port aus
+`chrome-profile` (eigenes Test-Chrome: Chrome for Testing, ein eigenes Programm mit eigenem Dock-Symbol, nie das
+installierte Google Chrome; `chrome-for-testing.ts` lädt es bei Bedarf von den offiziellen CfT-Endpunkten nach
+`userData/chrome-for-testing`, nur von `storage.googleapis.com/chrome-for-testing-public/`, MD5 aus `x-goog-hash` geprüft,
+ohne Weiterleitungen, Abbruch nach 30 s Stillstand. Profil `userData/test-chrome-profile`, Start über
+`--remote-debugging-pipe`, ohne `--use-mock-keychain` – CfT nutzt den eigenen Schlüsselbund-Eintrag „Chromium Safe
+Storage“. Beendet nach `browser.testChromeIdleMinutes` (Standard 10) ohne Browser-Werkzeug, beim Wechsel der Einstellung
+und beim Beenden von Alraune, zur Not per `kill` in `process 'exit'`. Das alte `userData/chrome-profile` bleibt liegen) oder `chrome-user` (laufendes Chrome des Nutzers, Chrome 144+: Port aus
 `DevToolsActivePort` im Standard-Profilordner, WebSocket, Zustimmungsdialog in Chrome). Eigene CDP-Anbindung ohne
 Abhängigkeit (`cdp.ts`). Alraune öffnet je Fensterschlüssel ein eigenes Chrome-Fenster und fasst andere Tabs nie an
 (keine Target-Erkennung); beim Beenden schließt es nur eigene Tabs.

@@ -1,5 +1,7 @@
-// Browser-Treiber über Google Chrome (Chrome DevTools Protocol), ohne Electron. Zwei Betriebsarten:
-// - 'profile': Alraune startet Chrome mit eigenem, dauerhaftem Profil (Anmeldungen bleiben dort) und beendet es wieder.
+// Browser-Treiber über Chrome (Chrome DevTools Protocol), ohne Electron. Zwei Betriebsarten:
+// - 'profile': Alraune startet sein eigenes Test-Chrome (Chrome for Testing, eigenes Programm – nie das installierte
+//   Google Chrome) mit eigenem, dauerhaftem Profil (Anmeldungen bleiben dort). Beendet wird es, sobald eine einstellbare
+//   Zeit lang kein Browser-Werkzeug mehr kam (idleMs), beim Wechsel der Einstellung und beim Beenden von Alraune.
 // - 'user':    Verbindung zum laufenden Chrome des Nutzers (Chrome 144+, chrome://inspect/#remote-debugging).
 //
 // Je Fensterschlüssel (Thread bzw. project:<id>) ein eigenes Chrome-Fenster mit einem Tab, den Alraune selbst angelegt
@@ -21,7 +23,7 @@
 import type { ChildProcess } from 'node:child_process'
 import type { BrowserDriver, CaptureResult, PageState, WindowOptions } from './driver'
 import { CdpConnection, CdpError } from './cdp'
-import { CHROME_NOT_INSTALLED, connectUserChrome, findChrome, launchProfileChrome } from './chrome-launch'
+import { connectUserChrome, launchProfileChrome } from './chrome-launch'
 
 export type ChromeMode = 'profile' | 'user'
 
@@ -105,8 +107,13 @@ export interface ChromeDriverOptions {
   userProfileDir?: string
   /** Zusätzliche Startargumente (Tests: --headless=new). */
   extraArgs?: string[]
-  chromePath?: () => string | null
+  /** Programm für 'profile': das Test-Chrome (lädt es bei Bedarf). Nie das installierte Google Chrome. */
+  chromePath?: () => string | null | Promise<string | null>
+  /** 'profile': nach so vielen ms ohne Werkzeug-Aufruf das Test-Chrome beenden (Standard 10 Min.). */
+  idleMs?: () => number
 }
+
+const DEFAULT_IDLE_MS = 10 * 60_000
 
 export class ChromeDriver implements BrowserDriver {
   private conn: CdpConnection | null = null
@@ -115,21 +122,57 @@ export class ChromeDriver implements BrowserDriver {
   private tabs = new Map<string, Tab>()
   private bySession = new Map<string, Tab>()
   private opening = new Map<string, Promise<Tab>>()
+  private idleTimer: NodeJS.Timeout | null = null
+  /** Zählt shutdown(): ein Start, der währenddessen lief, verwirft sein Chrome gleich wieder. */
+  private generation = 0
+  private opensInFlight = 0
+  /** Läuft gerade shutdown(): ein neuer Start wartet, bis das alte Chrome das Profil freigegeben hat. */
+  private closing: Promise<void> | null = null
 
   constructor(private o: ChromeDriverOptions) {}
+
+  // ── Leerlauf (nur eigenes Test-Chrome) ────────────────────────────────────
+
+  /** Jeder Werkzeug-Aufruf schiebt das automatische Beenden hinaus. */
+  private touch(): void {
+    if (this.o.mode !== 'profile') return
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    const ms = Math.max(1_000, this.o.idleMs?.() ?? DEFAULT_IDLE_MS)
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null
+      // Start oder Seitenaufruf läuft noch: das ist kein Leerlauf
+      if (this.connecting || this.opensInFlight > 0) return this.touch()
+      if (this.conn || this.proc) void this.shutdown().catch(() => {})
+    }, ms)
+    this.idleTimer.unref?.()
+  }
+
+  /** Läuft gerade ein von Alraune gestartetes Test-Chrome? (Tests, Anzeige) */
+  running(): boolean {
+    return !!this.proc && this.proc.exitCode === null
+  }
 
   // ── Verbindung ────────────────────────────────────────────────────────────
 
   private async connection(): Promise<CdpConnection> {
     if (this.conn && !this.conn.closed) return this.conn
     if (this.connecting) return this.connecting
+    const gen = this.generation
     this.connecting = (async () => {
       let conn: CdpConnection
+      if (this.closing) await this.closing
       if (this.o.mode === 'profile') {
-        const path = (this.o.chromePath ?? findChrome)()
-        if (!path) throw new Error(CHROME_NOT_INSTALLED)
+        const path = this.o.chromePath ? await this.o.chromePath() : null
+        if (!path) throw new Error('Das eigene Test-Chrome (Chrome for Testing) ist nicht eingerichtet. In den Einstellungen unter Rechte › Browser für Tests laden.')
         if (!this.o.profileDir) throw new Error('Kein Profilordner für Chrome festgelegt.')
         const launched = await launchProfileChrome(path, this.o.profileDir, this.o.extraArgs ?? [])
+        if (gen !== this.generation) {
+          // Während des Starts beendet (Leerlauf, Einstellung gewechselt, App endet): nicht stehen lassen
+          await launched.conn.send('Browser.close', {}, undefined, 3_000).catch(() => {})
+          launched.conn.close()
+          if (launched.proc.exitCode === null) launched.proc.kill()
+          throw new Error('Das Test-Chrome wurde während des Starts beendet. browser_open erneut aufrufen.')
+        }
         conn = launched.conn
         this.proc = launched.proc
         launched.proc.once('exit', () => {
@@ -325,6 +368,7 @@ export class ChromeDriver implements BrowserDriver {
   private getTab(key: string): Tab {
     const t = this.tabs.get(key)
     if (!t || t.closed || !this.conn || this.conn.closed) throw new Error('Kein Browser-Fenster offen. Zuerst browser_open aufrufen.')
+    this.touch()
     return t
   }
 
@@ -394,6 +438,17 @@ export class ChromeDriver implements BrowserDriver {
   // ── BrowserDriver ─────────────────────────────────────────────────────────
 
   async open(opts: WindowOptions, url: string, timeoutMs: number): Promise<PageState> {
+    this.touch()
+    this.opensInFlight++
+    try {
+      return await this.openTab(opts, url, timeoutMs)
+    } finally {
+      this.opensInFlight--
+      this.touch()
+    }
+  }
+
+  private async openTab(opts: WindowOptions, url: string, timeoutMs: number): Promise<PageState> {
     let tab = this.tabs.get(opts.key)
     if (!tab || tab.closed || !this.conn || this.conn.closed) {
       // parallele open() für denselben Key legen nur einen Tab an
@@ -495,6 +550,7 @@ export class ChromeDriver implements BrowserDriver {
 
   focus(key: string): boolean {
     if (!this.has(key)) return false
+    this.touch()
     const tab = this.tabs.get(key)!
     void this.conn!.send('Target.activateTarget', { targetId: tab.targetId }).catch(() => {})
     void this.conn!.send('Page.bringToFront', {}, tab.sessionId).catch(() => {})
@@ -530,7 +586,27 @@ export class ChromeDriver implements BrowserDriver {
    * Nutzers läuft weiter, nur die Verbindung wird getrennt.
    */
   async shutdown(): Promise<void> {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+    // Ein noch laufender Start (Test-Chrome wird geladen oder startet) beendet sein Chrome selbst, sobald er fertig ist
+    this.generation++
     const conn = this.conn
+    const proc = this.proc
+    // gleich lösen; ein open() während des Schließens wartet auf closing und startet dann ein neues Chrome
+    this.conn = null
+    this.proc = null
+    let done = () => {}
+    const closing = new Promise<void>((r) => (done = r))
+    this.closing = closing
+    try {
+      await this.closeOld(conn, proc)
+    } finally {
+      if (this.closing === closing) this.closing = null
+      done()
+    }
+  }
+
+  private async closeOld(conn: CdpConnection | null, proc: ChildProcess | null): Promise<void> {
     const tabs = [...this.tabs.values()]
     // Eigenes Chrome: gleich als Ganzes schließen (geht noch durch, auch wenn die App direkt danach endet)
     const browserClose = this.o.mode === 'profile' && conn && !conn.closed ? conn.send('Browser.close', {}, undefined, 3_000).catch(() => {}) : null
@@ -545,9 +621,6 @@ export class ChromeDriver implements BrowserDriver {
     await Promise.all(closing)
     if (browserClose) await browserClose
     if (conn && !conn.closed) conn.close()
-    this.conn = null
-    const proc = this.proc
-    this.proc = null
     if (proc && proc.exitCode === null) {
       await Promise.race([new Promise((r) => proc.once('exit', r)), sleep(3_000)])
       if (proc.exitCode === null) proc.kill()

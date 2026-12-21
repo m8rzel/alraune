@@ -4,7 +4,16 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, shell, systemPreferences } from 'electron'
-import { BROWSER_ENGINE_SETTING_KEY, BROWSER_OVERLAY_SETTING_KEY, normalizeBrowserEngine, normalizeOverlaySetting, type BrowserEngine, type BrowserEngineInfo } from '@shared/browser-engine'
+import {
+  BROWSER_ENGINE_SETTING_KEY,
+  BROWSER_OVERLAY_SETTING_KEY,
+  TEST_CHROME_IDLE_SETTING_KEY,
+  normalizeBrowserEngine,
+  normalizeOverlaySetting,
+  normalizeTestChromeIdleMinutes,
+  type BrowserEngine,
+  type BrowserEngineInfo
+} from '@shared/browser-engine'
 import type { UiEvent } from '@shared/types'
 import { internal } from '../bus'
 import { getRepo } from '../context'
@@ -16,6 +25,7 @@ import { overlayEnabled, removeOverlays, revokeSite } from './service'
 import { electronBrowserDriver } from './window'
 import { ChromeDriver } from './chrome-driver'
 import { CHROME_INSPECT_URL, findChrome } from './chrome-launch'
+import { TestChromeInstaller } from './chrome-for-testing'
 import { RoutingBrowserDriver } from './router'
 import type { ExtensionStatus } from '@shared/extension-bridge'
 import { copyExtension, createBridgeHandlers, hostInstalled, installNativeHost, readBridgeConfig, startBridgeServer, writeHostProgram, type BridgeServer } from './extension-bridge'
@@ -23,14 +33,40 @@ import { listLive, onLiveChange, setLiveField } from './live'
 import { sendToThread, stopThread } from '../threads/manager'
 
 const readEngine = (): BrowserEngine => normalizeBrowserEngine(getRepo().getSetting<unknown>(BROWSER_ENGINE_SETTING_KEY, null))
-const engineInfo = (): BrowserEngineInfo => ({ engine: readEngine(), chromeInstalled: !!findChrome(), overlay: overlayEnabled() })
+const readIdleMinutes = (): number => normalizeTestChromeIdleMinutes(getRepo().getSetting<unknown>(TEST_CHROME_IDLE_SETTING_KEY, null))
+
+/**
+ * Profilordner des eigenen Test-Chrome. Neu statt des früheren „chrome-profile“: das alte Profil stammt vom installierten
+ * Google Chrome (dessen Schlüsselbund-Eintrag), Chrome for Testing könnte seine Anmeldungen nicht lesen. Es bleibt liegen.
+ */
+const testChromeProfileDir = () => join(app.getPath('userData'), 'test-chrome-profile')
+
+let installer: TestChromeInstaller | null = null
+/** userData zeigt in Test-Instanzen (LEITSTAND_DATA_DIR) schon auf deren eigenen Ordner (index.ts) */
+const testChrome = (): TestChromeInstaller => (installer ??= new TestChromeInstaller({ rootDir: join(app.getPath('userData'), 'chrome-for-testing') }))
+
+const engineInfo = (): BrowserEngineInfo => ({
+  engine: readEngine(),
+  chromeInstalled: !!findChrome(),
+  testChrome: testChrome().status(),
+  testChromeIdleMinutes: readIdleMinutes(),
+  overlay: overlayEnabled()
+})
+
+/** Test-Chrome im Hintergrund laden; der Fehler steht dann im Status (Einstellungen zeigen ihn). */
+const installInBackground = () => void testChrome().ensure().catch(() => {})
 
 export function registerBrowserIpc(): void {
   const router = new RoutingBrowserDriver(
     {
       builtin: () => electronBrowserDriver,
-      // userData zeigt in Test-Instanzen (LEITSTAND_DATA_DIR) schon auf deren eigenen Ordner (index.ts)
-      'chrome-profile': () => new ChromeDriver({ mode: 'profile', profileDir: join(app.getPath('userData'), 'chrome-profile') }),
+      'chrome-profile': () =>
+        new ChromeDriver({
+          mode: 'profile',
+          profileDir: testChromeProfileDir(),
+          chromePath: () => testChrome().ensure(),
+          idleMs: () => readIdleMinutes() * 60_000
+        }),
       'chrome-user': () => new ChromeDriver({ mode: 'user' })
     },
     readEngine
@@ -40,7 +76,8 @@ export function registerBrowserIpc(): void {
   internal.on('ui', (ev: UiEvent) => {
     if (ev.type === 'project.updated') router.enforceNetwork()
   })
-  // Beim Beenden nur eigene Tabs schließen; das von Alraune gestartete Chrome (eigenes Profil) beenden, das des Nutzers nicht
+  // Beim Beenden nur eigene Tabs schließen; das eigene Test-Chrome immer beenden (zur Not per kill in chrome-launch.ts),
+  // das Chrome des Nutzers nicht
   app.on('will-quit', () => void router.shutdown())
   handle('browser.engine', () => engineInfo())
   handle('browser.setEngine', async (v) => {
@@ -49,6 +86,15 @@ export function registerBrowserIpc(): void {
       getRepo().setSetting(BROWSER_ENGINE_SETTING_KEY, next)
       await router.switchEngine(next)
     }
+    if (next === 'chrome-profile') installInBackground()
+    return engineInfo()
+  })
+  handle('browser.installTestChrome', () => {
+    installInBackground()
+    return engineInfo()
+  })
+  handle('browser.setTestChromeIdle', (v) => {
+    getRepo().setSetting(TEST_CHROME_IDLE_SETTING_KEY, normalizeTestChromeIdleMinutes(v))
     return engineInfo()
   })
   handle('browser.setOverlay', async (v) => {
@@ -92,7 +138,7 @@ const hostSource = () => join(extensionsRoot(), 'native-host', 'alraune-bridge-h
  * das normale Chrome des Nutzers. Test-Instanzen schreiben nie in das echte Chrome (LEITSTAND_NATIVE_HOST_DIRS für Prüfläufe).
  */
 function nativeHostDirs(): string[] {
-  const own = join(app.getPath('userData'), 'chrome-profile', 'NativeMessagingHosts')
+  const own = join(testChromeProfileDir(), 'NativeMessagingHosts')
   const extra = (process.env.LEITSTAND_NATIVE_HOST_DIRS ?? '').split(':').filter(Boolean)
   if (process.env.LEITSTAND_TEST === '1' || process.env.LEITSTAND_DATA_DIR) return [own, ...extra]
   const user = process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts') : join(homedir(), '.config', 'google-chrome', 'NativeMessagingHosts')

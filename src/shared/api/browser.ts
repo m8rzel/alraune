@@ -94,6 +94,10 @@ export interface BrowserApi {
   'browser.engine': () => BrowserEngineInfo
   /** Wechsel schließt alle offenen Browser-Fenster und -Tabs. */
   'browser.setEngine': (engine: BrowserEngine) => BrowserEngineInfo
+  /** Eigenes Test-Chrome laden (Chrome for Testing), falls es fehlt; Fortschritt über browser.engine. */
+  'browser.installTestChrome': () => BrowserEngineInfo
+  /** Minuten ohne Browser-Werkzeug, nach denen das Test-Chrome beendet wird. */
+  'browser.setTestChromeIdle': (minutes: number) => BrowserEngineInfo
   /** Cursor und Statusleiste in der gesteuerten Seite an/aus; aus entfernt sie aus offenen Fenstern. */
   'browser.setOverlay': (on: boolean) => BrowserEngineInfo
   /** Öffnet chrome://inspect/#remote-debugging in Chrome. false = Chrome fehlt oder ließ sich nicht öffnen. */
