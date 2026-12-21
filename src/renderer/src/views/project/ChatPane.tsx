@@ -179,7 +179,6 @@ export function ChatPane() {
                       m={live[m.id] !== undefined ? { ...m, content: live[m.id] } : m}
                       streaming={live[m.id] !== undefined}
                       locked={locked}
-                      onEdit={locked ? undefined : (text, tags) => setDraft({ text, tags })}
                       onReply={locked ? undefined : setQuote}
                       onRetry={
                         locked || m.role !== 'coordinator'

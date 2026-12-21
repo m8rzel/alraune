@@ -732,6 +732,11 @@ Peer-Server des Gerätewechsels (eigene Tailscale-IP, Port 47821, `x-leitstand: 
   `role = user`, nicht während des Schreibens, nicht wenn Projekt oder Chat auf einem anderen Gerät liegen. Die Zeile verschwindet
   aus `messages`; die Sitzung der Harness bzw. des Koordinators kennt den Text weiterhin. Ereignis `message.deleted` (vorläufige
   Listen), dazu `thread.updated` bzw. `chat.changed`; Löschmarke `deleted_messages` wie bei Threads.
+- **Eigene Nachricht bearbeiten** (`messages/edit.ts`, `messages.edit`; Stift in der Hover-Leiste öffnet ein Feld an Stelle der
+  Blase mit „Abbrechen“/„Speichern“, Enter speichert, Escape bricht ab): nur `role = user`/`kind = text`, gleiche Sperren wie
+  Löschen. Nur der sichtbare Text ändert sich, Aufträge und Anhänge bleiben. Die Sitzung lässt sich nicht zurückspulen und es
+  startet kein neuer Lauf: `meta.edit` (erste Fassung, `noted`) geht beim nächsten Zug einmal als Hinweis mit
+  (`takeEditHints`, angehängt an `takeReactionHints`). Die Leiste zeigt „· bearbeitet“.
 - **Angeheftete Dateien** (`pins.ts`, Tabelle `project_pins`, wandert beim Gerätewechsel mit): Pfad relativ zum Projektordner,
   geprüft per realpath (kein Symlink-Ausbruch, nicht `.git`). `buildProjectContext` nennt die Pfade (keine Inhalte) als Abschnitt
   „Angeheftete Dateien“ – damit sehen Koordinator und Threads sie.

@@ -7,6 +7,10 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { applyRecord, collectProject } from '../src/main/sync/records'
 import { deleteUserMessage } from '../src/main/messages/delete'
+import { editUserMessage, visibleText } from '../src/main/messages/edit'
+import { takeReactionHints } from '../src/main/messages/reactions'
+import { joinAttachments } from '../src/shared/attachments'
+import { joinTags } from '../src/shared/tags'
 import { deleteBlocker, deleteThread } from '../src/main/threads/delete-thread'
 import { ensureInbox, scratchDir } from '../src/main/threads/inbox'
 import { prepareWorkdir } from '../src/main/threads/worktree'
@@ -122,5 +126,24 @@ describe('Thread löschen', () => {
     repo.db.prepare('UPDATE threads SET locked_by_device = ? WHERE id = ?').run('MacBook', t.id)
     expect(() => deleteUserMessage(other.id)).toThrow()
     expect(repo.getMessage(other.id)).not.toBeNull()
+  })
+
+  it('eigene Nachricht bearbeiten: nur der Text ändert sich, Anhänge und Aufträge bleiben, Hinweis geht einmal mit', () => {
+    const repo = getRepo()
+    const inbox = ensureInbox()
+    const t = repo.createThread({ projectId: inbox.id, title: 'Chat', harness: 'claude-code', status: 'review' })
+    const content = joinAttachments(joinTags('Alter Text', [{ kind: 'create', label: 'Design', id: 'd1', instruction: 'Mach ein Design' }]), [{ kind: 'image', path: '/tmp/bild.png' }])
+    const m = repo.addMessage({ projectId: inbox.id, threadId: t.id, role: 'user', content })
+    const answer = repo.addMessage({ projectId: inbox.id, threadId: t.id, role: 'thread', content: 'Antwort' })
+    expect(() => editUserMessage(answer.id, 'x')).toThrow(/eigenen Nachrichten/)
+    expect(() => editUserMessage(m.id, '   ')).toThrow(/leer/)
+    editUserMessage(m.id, 'Zwischenstand')
+    const next = editUserMessage(m.id, 'Neuer Text')
+    expect(visibleText(next.content)).toBe('Neuer Text')
+    expect(next.content).toContain('/tmp/bild.png')
+    expect(next.content).toContain('Mach ein Design')
+    const hints = takeReactionHints(inbox.id, t.id)
+    expect(hints).toEqual([expect.stringContaining('„Alter Text“ nachträglich geändert in „Neuer Text“')])
+    expect(takeReactionHints(inbox.id, t.id)).toEqual([])
   })
 })

@@ -9,6 +9,7 @@ import { routedThreadsOf } from '@shared/thread-routing'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { reactionsOf } from '@shared/reactions'
+import { takeEditHints } from './edit'
 import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
 
 const MAX_EMOJI = 16
@@ -166,7 +167,8 @@ export function takeReactionHints(projectId: string, threadId: string | null): s
         out.push(`Der Nutzer hat auf deine Antwort „${snippet.slice(0, 80)}${snippet.length > 80 ? '…' : ''}“ mit ${r.emoji} reagiert (${meaning(r.emoji)}).`)
     repo.updateMessage(m.id, { meta: { ...m.meta, reactions: list.map((r) => (r.by === 'user' && meaning(r.emoji) ? { ...r, noted: true } : r)) } })
   }
-  return out.reverse()
+  // Nachträglich bearbeitete eigene Nachrichten (messages/edit.ts) gehen auf demselben Weg mit
+  return [...out.reverse(), ...takeEditHints(projectId, threadId)]
 }
 
 /** Stellt Reaktions-Hinweise vor einen Prompt (Thread-Zug). */

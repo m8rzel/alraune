@@ -2,7 +2,7 @@
 // Leiste (Zeit, Reaktion, Antworten, Kopieren, Bearbeiten, Mehr). Sie nimmt keinen Platz im Verlauf ein, nichts springt. Reaktionen stehen als Pillen
 // unter der Nachricht, gespeichert an der Nachricht selbst (ziehen beim Gerätewechsel mit); Klick auf die eigene nimmt
 // sie zurück, der Hinweis zeigt, von wem sie ist. Harness und Koordinator reagieren über das Werkzeug message_react.
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, Copy, CornerUpLeft, MessageSquarePlus, MoreHorizontal, Pencil, RotateCcw, Search, SmilePlus, Trash2 } from 'lucide-react'
 import { reactionsOf } from '@shared/reactions'
 import type { Message, MessageReaction } from '@shared/types'
@@ -206,6 +206,10 @@ export function MessageShell({
   children: ReactNode
 }) {
   const [copied, setCopied] = useState(false)
+  const [editing, setEditing] = useState(false)
+  // Eigene Textnachricht: Stift bearbeitet an Ort und Stelle wie bei claude.ai (nicht mehr über das Eingabefeld)
+  const inlineEdit = m.role === 'user' && m.kind === 'text' && !locked && m.meta.streaming !== true && !!text.trim()
+  const startEdit = inlineEdit ? () => setEditing(true) : onEdit
   const [picker, setPicker] = useState<{ rect: DOMRect; from: HTMLElement } | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const pickerFrom = useRef<HTMLElement | null>(null)
@@ -234,6 +238,25 @@ export function MessageShell({
   // Leiste bleibt sichtbar, solange die Emoji-Auswahl oder das Menü offen ist
   const pinned = !!picker || menuOpen
   const when = relTime(m.createdAt)
+  const edited = !!m.meta.edit
+  if (editing)
+    return (
+      <div className={cx('msg-shell relative flex flex-col gap-1.5', align === 'end' ? 'items-end' : 'items-stretch')}>
+        <InlineEditor
+          initial={text}
+          onCancel={() => setEditing(false)}
+          onSave={async (next) => {
+            if (next === text) return setEditing(false)
+            try {
+              await invoke('messages.edit', m.id, next)
+              setEditing(false)
+            } catch (err) {
+              toast.error(friendlyError(err))
+            }
+          }}
+        />
+      </div>
+    )
   return (
     <div className={cx('msg-shell group/msg relative flex flex-col gap-1.5', align === 'end' ? 'items-end' : 'items-stretch')}>
       {/* Jede Rolle: auch Agent- und Koordinator-Nachrichten anderer Personen bekommen Zeile und Warnungen (eigene zeigen nichts) */}
@@ -251,6 +274,7 @@ export function MessageShell({
         {when && (
           <span className="px-1.5 text-[11.5px] text-faint" title={new Date(m.createdAt).toLocaleString('de-DE')}>
             {when}
+            {edited && ' · bearbeitet'}
           </span>
         )}
         {!locked && (
@@ -266,8 +290,8 @@ export function MessageShell({
         <button aria-label={copied ? 'Kopiert' : 'Kopieren'} title={copied ? 'Kopiert' : 'Kopieren'} onClick={() => copy(markdown ? plainText(text) : text)} className={ICON_BTN}>
           {copied ? <Check size={14} /> : <Copy size={14} />}
         </button>
-        {onEdit && !locked && (
-          <button aria-label="Bearbeiten" title="Bearbeiten" onClick={onEdit} className={ICON_BTN}>
+        {startEdit && !locked && (
+          <button aria-label="Bearbeiten" title="Bearbeiten" onClick={startEdit} className={ICON_BTN}>
             <Pencil size={14} />
           </button>
         )}
@@ -292,6 +316,66 @@ export function MessageShell({
           }}
         />
       )}
+    </div>
+  )
+}
+
+/** Bearbeitungsfeld an Stelle der Blase: Enter speichert, Umschalt+Enter neue Zeile, Escape bricht ab. */
+function InlineEditor({ initial, onCancel, onSave }: { initial: string; onCancel: () => void; onSave: (text: string) => Promise<void> }) {
+  const [value, setValue] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  // Höhe an den Inhalt anpassen (bis 50 % der Fensterhöhe, dann scrollt das Feld)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.5)}px`
+  }, [value])
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [])
+  const save = async () => {
+    if (!value.trim() || busy) return
+    setBusy(true)
+    await onSave(value)
+    setBusy(false)
+  }
+  return (
+    <div className="flex w-full max-w-[640px] flex-col items-end gap-2">
+      <textarea
+        ref={ref}
+        aria-label="Nachricht bearbeiten"
+        value={value}
+        rows={1}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            onCancel()
+          } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            void save()
+          }
+        }}
+        className="w-full resize-none rounded-[18px] border border-accent bg-raised px-4 py-[11px] text-[15px] leading-[1.55] text-ink outline-none"
+      />
+      <div className="flex items-center gap-1.5">
+        <button type="button" onClick={onCancel} className="h-7 rounded-lg bg-hover px-3 text-[13px] text-ink hover:bg-active">
+          Abbrechen
+        </button>
+        <button
+          type="button"
+          disabled={!value.trim() || busy}
+          onClick={() => void save()}
+          className="h-7 rounded-lg bg-ink px-3 text-[13px] text-surface hover:opacity-90 disabled:opacity-40"
+        >
+          Speichern
+        </button>
+      </div>
     </div>
   )
 }

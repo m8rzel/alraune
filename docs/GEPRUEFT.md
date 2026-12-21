@@ -175,6 +175,7 @@ Modell: ob Claude Code, Codex & Co. den Parameter `user_words` wirklich setzen u
 | Abgleich/Teilen | – | `routedThreads`/`userWords` gehen nicht in den Datensatz, ein empfangenes Update behält sie (bewusst lokal) | auf einem zweiten Gerät nicht angesehen (dort fehlt die Zeile, wie die Thread-Karte) |
 | Chat löschen (Seitenleiste „···“, Rechtsklick, Titelmenü) | – | Daten weg, Artefakt bleibt, Chat-Ordner in den Papierkorb, Sperren bei Lauf/anderem Gerät/eigenem Worktree, Abgleich legt den Chat nicht neu an (`thread-delete.test.ts`); Typecheck | Menü und Rückfrage nicht in der App durchgeklickt; auf anderen Geräten bleibt der Chat bewusst bestehen |
 | Eigene Nachricht löschen („···“ in der Hover-Leiste) | – | nur eigene Nachrichten, andere bleiben, Sperre bei anderem Gerät, Abgleich legt sie nicht neu an (`thread-delete.test.ts`); Typecheck | nicht in der App durchgeklickt; Harness/Koordinator behalten den Text in ihrer Sitzung |
+| Eigene Nachricht an Ort und Stelle bearbeiten (Stift) | – | nur eigener Text ändert sich, Aufträge und Anhänge bleiben, Hinweis an den Agenten genau einmal (`thread-delete.test.ts`); Typecheck | Feld nicht in der App durchgeklickt; kein neuer Lauf nach dem Speichern |
 
 ## Robustheit des Abgleichs
 

@@ -119,6 +119,8 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubAp
   'messages.react': (messageId: string, emoji: string) => Message
   /** Eigene Nachricht löschen (nur role user, nicht auf einem anderen Gerät). */
   'messages.delete': (messageId: string) => void
+  /** Sichtbaren Text einer eigenen Nachricht ändern (Aufträge und Anhänge bleiben); geht beim nächsten Zug als Hinweis mit. */
+  'messages.edit': (messageId: string, text: string) => Message
 
   /** Koordinator: Harness, Modell, Aufwand. Jede installierte und angemeldete Harness ist wählbar. */
   'coordinator.effective': (projectId: string) => CoordinatorChoice & { inherited: boolean }
