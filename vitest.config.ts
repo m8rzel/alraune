@@ -5,6 +5,7 @@ export default defineConfig({
   resolve: { alias: { '@shared': resolve('src/shared'), '@protocol': resolve('packages/protocol/src') } },
   test: {
     include: ['tests/**/*.test.ts'],
+    setupFiles: ['tests/setup-locale.ts'],
     environment: 'node',
     pool: 'forks',
     testTimeout: 30000,

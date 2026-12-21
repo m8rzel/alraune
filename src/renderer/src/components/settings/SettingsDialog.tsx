@@ -28,6 +28,9 @@ import { SETTINGS_SECTIONS, settingsLabel, type SettingsSection } from '../../li
 import { useStore } from '../../lib/store'
 import { useTheme } from '../../lib/theme'
 import { toast } from '../../lib/toast'
+import { Select } from '../controls'
+import { LOCALES, getLocale, t, type Locale } from '@shared/i18n'
+import { changeLocale } from '../../lib/locale'
 import { UpdateSettings } from '../UpdateNotice'
 
 const ICONS: Record<SettingsSection, ReactNode> = {
@@ -132,6 +135,9 @@ function General() {
     <>
       <Row label="Software-Update" hint="Neue Versionen werden nach dem Start und alle 30 Minuten gesucht und im Hintergrund geladen.">
         <UpdateSettings />
+      </Row>
+      <Row label={t('Language')} hint={t('Choose the language of the app. Agents answer in this language too.')}>
+        <Select<Locale> label={t('Language')} value={getLocale()} onChange={changeLocale} options={LOCALES.map((l) => ({ value: l.id, label: l.label }))} width={220} />
       </Row>
       <CoordinatorDefault />
       <Row label="Darstellung" hint="System folgt der macOS-Einstellung.">

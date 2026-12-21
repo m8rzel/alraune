@@ -1,6 +1,7 @@
 // IPC-Kanäle für Oberflächen-Funktionen: Darstellung, Konto, Dateiauswahl, Finder, kürzlich genutzte Repos, Projekt löschen.
 // Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
 import type { Project } from '../types'
+import type { Locale } from '../i18n'
 
 export type ThemeSource = 'system' | 'light' | 'dark'
 
@@ -41,6 +42,8 @@ export type AttachmentPreview = { type: 'image'; dataUrl: string } | { type: 'te
 export interface UiApi {
   /** Setzt nativeTheme.themeSource, damit prefers-color-scheme und native Elemente folgen. */
   'ui.setThemeSource': (source: ThemeSource) => void
+  /** Language of the app (Settings → General); the main process stores it for menus, notifications and agents. */
+  'ui.setLocale': (locale: Locale) => Locale
   'ui.account': () => AccountInfo
   /** Dateiauswahl für Anhänge im Composer. Leere Liste = abgebrochen. */
   'ui.pickFiles': (kind: 'files' | 'images') => string[]

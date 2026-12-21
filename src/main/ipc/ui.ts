@@ -11,6 +11,7 @@ import { discardWarmRuns, runningThreadIds } from '../threads/manager'
 import { removeToolImages } from '../threads/tool-images'
 import { isCoordinatorBusy } from '../coordinator/coordinator'
 import { handle } from './handle'
+import { saveLocale } from '../locale'
 
 const THEMES: ThemeSource[] = ['system', 'light', 'dark']
 /** Übliche Ordner für Repos; nur eine Ebene tief, nur gelesen. */
@@ -93,6 +94,8 @@ export function registerUiIpc(): void {
     const bg = nativeTheme.shouldUseDarkColors ? '#0E0E10' : '#FFFFFF'
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.setBackgroundColor(bg)
   })
+
+  handle('ui.setLocale', (locale) => saveLocale(locale))
 
   handle('ui.account', () => ({ userName: userInfo().username, fullName: fullName() }))
 

@@ -12,6 +12,7 @@ import { handleArtifactProtocol, registerArtifactScheme, urlHasRuntimeManifest }
 import { blockRuntimeNavigation } from './runtime/page-script'
 import { registerRuntimeIpc } from './runtime/ipc'
 import { installAppMenu } from './app-menu'
+import { loadLocale } from './locale'
 import { appLinkFromArgv, isOpenAppLink, receiveAppLink } from './app-link'
 import { addUiSink, addWindowSink, emitUi } from './bus'
 import { initContext } from './context'
@@ -224,6 +225,8 @@ app.whenReady().then(async () => {
   if (IS_TEST_INSTANCE && process.platform === 'darwin') app.setActivationPolicy('accessory')
   nativeTheme.themeSource = 'light'
   initContext({ dataDir, deviceName: deviceName() })
+  // Language before anything shows text (menus, notifications, agent prompts); the UI pushes changes via ui.setLocale
+  loadLocale()
   handleArtifactProtocol()
   handleAttachmentProtocol()
   registerCoreIpc()
