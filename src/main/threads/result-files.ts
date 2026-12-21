@@ -273,12 +273,12 @@ export async function thumbnail(path: string, size = 480): Promise<string | null
   return `data:image/png;base64,${readFileSync(out).toString('base64')}`
 }
 
-/** Anfang einer Textdatei (Vorschau) */
-export function textHead(path: string, maxBytes = 4000): string | null {
+/** Anfang einer Textdatei (Vorschau); Markdown deutlich länger, weil die Vorschau es gerendert als Ganzes zeigt */
+export function textHead(path: string, maxBytes?: number): string | null {
   const abs = requireAccess(path)
   const f = fileOf(abs)
   if (!f || f.kind !== 'text') return null
-  const buf = readFileSync(abs).subarray(0, maxBytes)
+  const buf = readFileSync(abs).subarray(0, maxBytes ?? (/\.(md|markdown)$/i.test(abs) ? 256 * 1024 : 4000))
   return buf.toString('utf8')
 }
 

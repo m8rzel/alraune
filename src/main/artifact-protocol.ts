@@ -15,6 +15,7 @@ import { assetPlaceholder, expectedAsset } from './sync/design-assets'
 import { DESIGN_BOARD_ID_RE, DRAFT_BOARD_ID } from '@shared/api/hub'
 import { readManifestFor } from './runtime/manifest'
 import { withRuntime } from './runtime/page-script'
+import { upgradeLegacyMarkdownPage } from './hub/markdown-page'
 
 export const ARTIFACT_SCHEME = 'leitstand-artifact'
 
@@ -138,6 +139,8 @@ export async function readArtifactForRemote(artifactId: string, rel: string, run
   if (!real || !realRoot || !real.startsWith(realRoot + sep)) return null
   let body = await readFile(real).catch(() => null)
   if (!body) return null
+  const md = upgradeLegacyMarkdownPage(real, body)
+  if (md) body = Buffer.from(md, 'utf8')
   // Live-Seite in der iPhone-Vorschau: dasselbe Laufzeit-Skript; die App beantwortet es über die Fernsteuerung (nur lesend)
   // nur die Fassung, an die das Token gebunden ist (keine ältere unter @v<n>/, keine inzwischen neuere)
   const runtime = runtimeVersion !== null && getRepo().getArtifact(artifactId)?.version === runtimeVersion
@@ -155,6 +158,8 @@ export function handleArtifactProtocol(): void {
       if (ph) return new Response(ph, { status: 200, headers: { 'Content-Type': 'image/svg+xml', 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } })
       return new Response('Nicht gefunden', { status: 404 })
     }
+    // Ältere Markdown-Artefakte: Rohtext-Vorschau gerendert ausliefern
+    body = upgradeLegacyMarkdownPage(file, body) ?? body
     // Board-Editor: nur aktuelle Boards eines Designs, nur auf Wunsch der Oberfläche
     const u = new URL(req.url)
     if (u.searchParams.get('ls-edit') === '1' && isEditableBoard(u.pathname, file)) body = withEditor(body.toString('utf8'))

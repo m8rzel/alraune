@@ -16,6 +16,7 @@ import { deleteCommentLocal } from '../sync/comments'
 import { getDispatcher } from './dispatch'
 import { PRODUCT_NAME } from '@shared/brand'
 import { RUNTIME_MANIFEST_FILE } from '@shared/api/runtime'
+import { markdownPage } from './markdown-page'
 
 type Row = Record<string, any>
 const MAX_FILE_BYTES = 50 * 1024 * 1024
@@ -156,9 +157,9 @@ function storeFile(projectId: string, artifactId: string, version: number, srcFi
   const name = safeName(srcFile)
   copyFileSync(srcFile, join(dir, name))
   if (kind === 'markdown') {
-    // Vorschau als einfache Textseite, wie beim Veröffentlichen per MCP
+    // Vorschau als gerenderte Seite, wie beim Veröffentlichen per MCP
     const html = name === 'index.html' ? 'vorschau.html' : 'index.html'
-    writeFileSync(join(dir, html), textPage(title, readFileSync(srcFile, 'utf8')))
+    writeFileSync(join(dir, html), markdownPage(title, readFileSync(srcFile, 'utf8')))
     return { path: join(rel, html), kind }
   }
   return { path: join(rel, name), kind }

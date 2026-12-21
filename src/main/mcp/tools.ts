@@ -27,6 +27,7 @@ import { resolveConnector } from '../runtime/broker'
 import { listConnectors } from '../hub/connectors'
 import { inlineLocalAssets, missingAssetsMessage } from './inline-assets'
 import { noteArtifactWork } from '../threads/artifact-activity'
+import { markdownPage } from '../hub/markdown-page'
 
 export class ToolError extends Error {}
 
@@ -340,19 +341,6 @@ export function messageCoordinator(projectId: string, threadId: string, text: st
 }
 
 // ---------- Artefakte ----------
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-}
-
-function markdownPage(title: string, md: string): string {
-  return `<!DOCTYPE html>
-<html lang="de"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
-<style>body{font:15px/1.6 -apple-system,system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#1f1f1f}
-pre{white-space:pre-wrap;word-wrap:break-word;font:inherit}</style></head>
-<body><pre>${escapeHtml(md)}</pre></body></html>
-`
-}
-
 /** Arbeitsordner, relativ zu dem eine Harness Pfade angibt: Arbeitskopie des Threads, sonst Projektordner */
 function workRootOf(scope: { projectId: string; threadId: string | null }): string | null {
   const repo = getRepo()

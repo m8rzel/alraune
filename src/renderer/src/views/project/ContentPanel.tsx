@@ -7,6 +7,7 @@ import { AttachmentContent } from '../../components/Attachments'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { ArtifactDetail } from '../../components/hub/ArtifactDetail'
 import { DesignViewer } from '../../components/hub/DesignViewer'
+import { CurrentMarkdown } from '../../components/hub/DocPins'
 import { IconButton, Spinner } from '../../components/ui'
 import { friendlyError, invoke } from '../../lib/api'
 import { KIND_TINT } from '../../lib/artifacts'
@@ -104,7 +105,9 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
       {url && design && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} showBoard={board} />}
       {/* Alter HTML-Entwurf: dieselbe Bearbeitungsfläche, die erste Änderung wandelt ihn um */}
       {url && a.kind === 'html' && design === false && <DesignViewer key={nonce} artifactId={a.id} version={a.version} hasThread={!!a.threadId} asDraft />}
-      {url && a.kind !== 'link' && a.kind !== 'html' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
+      {/* Markdown gerendert wie im Chat (mit Kommentar-Pins) statt der Vorschauseite im iframe */}
+      {url && a.kind === 'markdown' && <CurrentMarkdown key={`${a.id}#${nonce}`} artifact={a} />}
+      {url && a.kind !== 'link' && a.kind !== 'html' && a.kind !== 'markdown' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
       {detail && <ArtifactDetail artifact={detail} onClose={() => setDetail(null)} onChanged={() => setNonce((n) => n + 1)} />}
     </div>
   )
