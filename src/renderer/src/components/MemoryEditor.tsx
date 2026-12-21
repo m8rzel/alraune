@@ -81,7 +81,7 @@ export function MemoryEditor({ doc, onClose, onSaved }: { doc: MemoryDoc; onClos
               readOnly={!!viewing}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 's' && e.metaKey) {
+                if (e.key === 's' && (e.metaKey || e.ctrlKey)) {
                   e.preventDefault()
                   if (dirty) void save()
                 }

@@ -64,9 +64,10 @@ adoptLoginShellPath()
  * liegen aber oft in Ordnern, die erst die Login-Shell setzt. Deshalb deren PATH einmal übernehmen.
  */
 function adoptLoginShellPath(): void {
-  if (process.platform !== 'darwin' || !app.isPackaged) return
+  // Linux: aus dem Startmenü gestartet fehlt ebenso, was erst .zshrc/.bashrc setzt; Windows hat keinen Login-Shell-PATH
+  if (process.platform === 'win32' || !app.isPackaged) return
   try {
-    const shellBin = process.env.SHELL || '/bin/zsh'
+    const shellBin = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
     const out = execFileSync(shellBin, ['-ilc', 'printf "__PATH__%s" "$PATH"'], { encoding: 'utf8', timeout: 5000 })
     const p = out.split('__PATH__').pop()?.trim()
     if (p) process.env.PATH = [...new Set([...p.split(':'), ...(process.env.PATH ?? '').split(':')])].filter(Boolean).join(':')
@@ -130,9 +131,11 @@ function createWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     title: IS_TEST_INSTANCE ? `${PRODUCT_NAME} Test` : PRODUCT_NAME,
-    titleBarStyle: 'hiddenInset',
-    // Ampel mittig in der 48 px hohen Titelleiste; rechts daneben Umschalter, Zurück/Vor, Projekt (TitleBar.tsx)
-    trafficLightPosition: { x: 16, y: 18 },
+    // macOS: Ampel mittig in der 48 px hohen Titelleiste; rechts daneben Umschalter, Zurück/Vor, Projekt (TitleBar.tsx).
+    // Windows/Linux: normaler Fensterrahmen mit den Knöpfen des Systems, Menüleiste erst mit Alt.
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } }
+      : { autoHideMenuBar: true }),
     backgroundColor: '#FFFFFF',
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
@@ -215,7 +218,9 @@ app.whenReady().then(async () => {
   registerProjectToolsIpc()
   registerDictationIpc()
   registerSyncIpc()
-  initUpdater({ enabled: !IS_TEST_INSTANCE }).catch((err) => console.error('[update]', err))
+  // Linux: nur das AppImage spielt Updates selbst ein; die .deb (ohne APPIMAGE) aktualisiert man mit der neuen .deb
+  const selfUpdating = process.platform !== 'linux' || !!process.env.APPIMAGE
+  initUpdater({ enabled: !IS_TEST_INSTANCE && selfUpdating }).catch((err) => console.error('[update]', err))
   // Module mit Hintergrunddiensten hängen sich über startServices ein (siehe services/startup.ts)
   const { startServices } = await import('./services/startup')
   await startServices()

@@ -1,4 +1,4 @@
-# Paketierung als macOS-App
+# Paketierung als macOS-, Windows- und Linux-App
 
 ## Lokal bauen
 
@@ -49,3 +49,48 @@ Das Mikrofon im Composer nutzt einen kleinen Swift-Helfer (`native/dictation/mai
   nicht und wird auch nicht gebraucht. Mit Developer-ID und Hardened Runtime ist sie Pflicht, sonst bleibt das Mikrofon stumm.
 - Verweigerte Erlaubnis: Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon bzw. Spracherkennung → Alraune.
 - `leitstand-dictation --probe` zeigt den Stand der Erlaubnisse, ohne Dialog und ohne Aufnahme.
+
+## Windows und Linux
+
+Seit Dezember 2026 baut derselbe Workflow (`.github/workflows/release-mac.yml`, Name „App-Build“) bei jedem Push auf
+main neben der Mac-App auch Windows (x64) und Linux (x64), mit derselben Versionsnummer. Die beiden Jobs laufen auf dem
+eigenen Linux-Runner (netcup) im Bau-Image `electronuserland/builder:wine`; GitHub-Runner werden nicht gebraucht.
+
+| Datei im Bucket | Was |
+| --- | --- |
+| `latest/Alraune-x64-setup.exe` | Windows-Installer (NSIS, je Nutzer, ohne Admin-Rechte) |
+| `latest/Alraune-x86_64.AppImage` | Linux, läuft auf fast jeder Distribution, aktualisiert sich selbst |
+| `latest/Alraune-amd64.deb` | Debian/Ubuntu (`sudo apt install ./Alraune-amd64.deb`), Update über die neue .deb |
+| `updates/latest.yml`, `updates/latest-linux.yml` | Auto-Update für Windows bzw. AppImage |
+
+`releases.json` führt je Version zusätzlich `downloads` mit allen Plattformen (`macos-arm64`, `windows-x64`,
+`linux-x64-appimage`, `linux-x64-deb`); `latest.downloads[].stableUrl` ist der feste Link. Die bisherigen Felder (`url`,
+`size`, `sha256`, `signed`) bleiben die der Mac-DMG. Geschrieben wird die Liste im Job `manifest`, sobald die Mac-App oben
+liegt; scheitert Windows oder Linux, erscheint die Version trotzdem, nur ohne diese Downloads.
+
+**Native Module ohne Windows-Rechner:** better-sqlite3 bringt fertige N-API-Binärdateien für alle Plattformen mit, node-pty
+für Windows und macOS. Nur node-pty für Linux wird im Job gebaut (gegen die Node-Header, N-API läuft so auch in Electron).
+`electron-builder.yml` packt je Plattform nur die passende Binärdatei ein.
+
+Lokal bauen:
+
+```bash
+npm run dist:linux   # dist/Alraune-<version>-x86_64.AppImage und -amd64.deb (auf Linux)
+npm run dist:win     # dist/Alraune-<version>-x64-setup.exe (auf Windows, oder auf Linux mit Wine)
+```
+
+Was unter Windows und Linux anders ist:
+
+- **Unsigniert.** Windows SmartScreen warnt beim ersten Start („Weitere Informationen“ → „Trotzdem ausführen“). Das
+  Auto-Update für Windows prüft ohne `publisherName` keine Signatur und läuft trotzdem.
+- **Fenster:** Rahmen und Knöpfe des Systems, die Menüleiste erscheint mit Alt. Kürzel mit Strg statt ⌘
+  (`src/renderer/src/lib/shortcuts.ts`); die Windows-Taste bleibt dem System.
+- **CLIs:** gesucht wird auch unter `%APPDATA%\npm` und `%USERPROFILE%\.local\bin`, mit den Endungen .exe, .cmd, .bat.
+  npm-Shims (`codex.cmd`, `gemini.cmd`) startet Alraune direkt mit node statt über cmd.exe (`launchable` in
+  `src/main/harness/util.ts`). Unter Linux übernimmt die App wie auf dem Mac den PATH der Login-Shell.
+- **Terminal im Thread:** Windows PowerShell, Linux die Login-Shell (`$SHELL`, sonst bash).
+- **Nur auf dem Mac:** Diktat, App-Steuerung (Bedienungshilfen), Vorschaubilder über Quick Look.
+- **Schlüssel:** `safeStorage` nutzt unter Windows DPAPI, unter Linux den Schlüsselbund der Sitzung (libsecret/kwallet).
+  Ohne laufenden Schlüsselbund lassen sich Connector-Werte und Sync-Schlüssel nicht sicher speichern.
+- **Plugins aus Zip-Archiven** brauchen unter Linux `bsdtar` (Paket `libarchive-tools`); .tgz geht immer.
+- Daten liegen unter `%APPDATA%\leitstand` bzw. `~/.config/leitstand`.

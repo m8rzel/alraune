@@ -2,9 +2,9 @@
 // Suche nach CLI-Binärdateien und kurze Zusammenfassungen von Werkzeug-Aufrufen.
 // Keine Electron-Abhängigkeit (wird in Tests geladen).
 import { type ChildProcess, execFile, spawn } from 'node:child_process'
-import { accessSync, constants, realpathSync } from 'node:fs'
+import { accessSync, constants, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, delimiter, isAbsolute, join, sep } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, sep } from 'node:path'
 import { planRemoteRun, type RemoteRunPlan, targetOf } from '../locations/remote'
 import type { HarnessEvent, HarnessRun, ToolImage, WorkLocation } from './types'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -88,7 +88,50 @@ export function searchPath(): string[] {
     '/bin'
   ]
   const fromEnv = (process.env.PATH ?? '').split(delimiter).filter(Boolean)
+  if (process.platform === 'win32') {
+    // Windows: npm-Shims (%APPDATA%\npm), Nutzer-Installationen (Claude-Installer: %USERPROFILE%\.local\bin)
+    const appData = process.env.APPDATA ?? join(home, 'AppData', 'Roaming')
+    const local = process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local')
+    const win = [join(home, '.local', 'bin'), join(appData, 'npm'), join(home, '.bun', 'bin'), join(home, '.opencode', 'bin'), join(home, '.grok', 'bin'), join(local, 'Volta', 'bin'), join(local, 'pnpm')]
+    return [...new Set([...fromEnv, ...win])]
+  }
   return [...new Set([...fromEnv, ...extra])]
+}
+
+/** Endungen, unter denen Windows ein Programm findet (.exe vor npm-Shims .cmd); sonst nur der Name selbst. */
+export function binaryNames(name: string, platform: NodeJS.Platform = process.platform): string[] {
+  if (platform !== 'win32' || /\.(exe|cmd|bat|com)$/i.test(name)) return [name]
+  return ['.exe', '.cmd', '.bat', '.com'].map((e) => name + e)
+}
+
+/** Ziel-Skript eines npm-Shims (cmd-shim: "%_prog%" "%dp0%\node_modules\…\cli.js" %*), sonst null. */
+export function npmShimTarget(shimPath: string, read: (p: string) => string = (p) => readFileSync(p, 'utf8')): string | null {
+  let text: string
+  try {
+    text = read(shimPath)
+  } catch {
+    return null
+  }
+  const m = /"%(?:~)?dp0%\\?([^"%]+\.(?:js|cjs|mjs))"\s+%\*/i.exec(text)
+  return m ? join(dirname(shimPath), m[1].replace(/\\/g, sep)) : null
+}
+
+/** Ein Argument für cmd.exe /s /c in Anführungszeichen setzen. */
+function cmdQuote(a: string): string {
+  return `"${a.replace(/"/g, '""')}"`
+}
+
+/**
+ * Startbarer Befehl. Windows startet .cmd/.bat (npm-Shims wie codex.cmd, gemini.cmd) nicht ohne Shell (Node: EINVAL).
+ * Ein npm-Shim läuft daher direkt mit node (sauberer Prozessbaum, kein Quoting über cmd.exe); ohne node über cmd.exe.
+ * Auf macOS und Linux unverändert.
+ */
+export function launchable(cmd: string, args: string[], platform: NodeJS.Platform = process.platform): { cmd: string; args: string[]; windowsVerbatimArguments?: boolean } {
+  if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(cmd)) return { cmd, args }
+  const script = npmShimTarget(cmd)
+  const node = script ? findBinary('node') : null
+  if (script && node) return { cmd: node, args: [script, ...args] }
+  return { cmd: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${[cmd, ...args].map(cmdQuote).join(' ')}"`], windowsVerbatimArguments: true }
 }
 
 /** PATH-Wert für Kindprozesse (damit z. B. node/git/npx gefunden werden). */
@@ -164,12 +207,14 @@ export function findBinary(name: string): string | null {
     }
   }
   for (const dir of searchPath()) {
-    const p = join(dir, name)
-    try {
-      accessSync(p, constants.X_OK)
-      return p
-    } catch {
-      /* weiter */
+    for (const n of binaryNames(name)) {
+      const p = join(dir, n)
+      try {
+        accessSync(p, constants.X_OK)
+        return p
+      } catch {
+        /* weiter */
+      }
     }
   }
   return null
@@ -178,7 +223,8 @@ export function findBinary(name: string): string | null {
 /** Führt einen kurzen Befehl aus und liefert stdout (oder null bei Fehler/Timeout). Nur für Erkennung. */
 export function runQuiet(cmd: string, args: string[], timeoutMs = 8000): Promise<{ stdout: string; stderr: string; code: number } | null> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: timeoutMs, env: { ...process.env, PATH: childPathEnv() }, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+    const l = launchable(cmd, args)
+    execFile(l.cmd, l.args, { timeout: timeoutMs, env: { ...process.env, PATH: childPathEnv() }, maxBuffer: 1024 * 1024, windowsVerbatimArguments: l.windowsVerbatimArguments, windowsHide: true }, (err, stdout, stderr) => {
       if (err && (err as NodeJS.ErrnoException).code === 'ENOENT') return resolve(null)
       if (err && err.killed) return resolve(null)
       const code = err ? (typeof (err as any).code === 'number' ? (err as any).code : 1) : 0
@@ -440,10 +486,13 @@ export function spawnJsonlRun(o: JsonlRunOptions): JsonlRun {
         stdio: ['pipe', 'pipe', 'pipe']
       })
     } else {
-      child = spawn(guardHarnessCmd(o.cmd), o.args, {
+      const l = launchable(guardHarnessCmd(o.cmd), o.args)
+      child = spawn(l.cmd, l.args, {
         cwd: o.cwd,
         env: { ...process.env, PATH: childPathEnv(), ...o.env } as NodeJS.ProcessEnv,
-        stdio: [o.stdin !== undefined || o.deferStdin ? 'pipe' : 'ignore', 'pipe', 'pipe']
+        stdio: [o.stdin !== undefined || o.deferStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+        windowsVerbatimArguments: l.windowsVerbatimArguments,
+        windowsHide: true
       })
     }
   } catch (err) {

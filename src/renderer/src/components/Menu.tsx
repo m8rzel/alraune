@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { createPortal } from 'react-dom'
 import { Check, ChevronRight } from 'lucide-react'
 import { cx } from '../lib/format'
+import { keyLabel } from '../lib/shortcuts'
 
 export type Placement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end' | 'right-start' | 'left-start'
 
@@ -291,7 +292,7 @@ export function Menu({
               </span>
               {e.hint !== undefined && <span className="flex-none pl-1 text-xs text-muted">{e.hint}</span>}
               {e.checked && <Check size={15} className="flex-none text-ink" />}
-              {e.shortcut && <span className="flex-none pl-2 text-xs text-faint">{e.shortcut}</span>}
+              {e.shortcut && <span className="flex-none pl-2 text-xs text-faint">{keyLabel(e.shortcut)}</span>}
               {e.submenu && <ChevronRight size={14} className="flex-none text-muted" />}
             </button>
           )

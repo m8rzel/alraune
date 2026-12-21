@@ -32,7 +32,7 @@ import type { SearchHit } from '@shared/api/search'
 import { invoke } from '../lib/api'
 import { agoShort, cx } from '../lib/format'
 import { PREF, setPref } from '../lib/prefs'
-import { keysOf, pinnedKey, pinnedOrder, type ShortcutId } from '../lib/shortcuts'
+import { keyLabel, keysOf, pinnedKey, pinnedOrder, type ShortcutId } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { setTheme, useIsDark } from '../lib/theme'
 import { ProjectIcon } from './ui'
@@ -301,7 +301,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                       it.sub && <span className="truncate text-xs text-muted">{it.sub}</span>
                     )}
                   </span>
-                  {it.keys && <kbd className="flex-none rounded-md border border-line2 bg-raised px-1.5 py-0.5 font-sans text-[11px] text-muted">{it.keys}</kbd>}
+                  {it.keys && <kbd className="flex-none rounded-md border border-line2 bg-raised px-1.5 py-0.5 font-sans text-[11px] text-muted">{keyLabel(it.keys)}</kbd>}
                   {i === sel && <CornerDownLeft size={13} className="flex-none text-faint" />}
                 </div>
               </Fragment>

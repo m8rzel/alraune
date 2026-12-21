@@ -1,5 +1,5 @@
 // IPC der Projekt-Werkzeuge: Thread verschieben, angeheftete Dateien, Speicher, Harness verbinden, Artefakte nachschlagen.
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { BrowserWindow, clipboard, dialog, type OpenDialogOptions } from 'electron'
 import type { ArtifactLookup } from '@shared/api/project-tools'
@@ -72,13 +72,13 @@ export function registerProjectToolsIpc(): void {
     const command = LOGIN_COMMANDS[id].command
     // Nur Terminal öffnen und den Befehl bereitlegen – ausgeführt wird er vom Nutzer selbst.
     clipboard.writeText(command)
-    const opened = await new Promise<boolean>((resolve) => execFile('open', ['-a', 'Terminal', homedir()], { timeout: 10000 }, (err) => resolve(!err)))
+    const opened = await openTerminal(homedir())
     return { opened, command }
   })
   handle('harness.binaryPaths', () => binaryStates())
   handle('harness.pickBinary', async (id) => {
     if (!isHarnessId(id)) throw new Error('Unbekannte Harness')
-    const [file] = await openDialog({ title: `Pfad zur ${HARNESS_LABELS[id]} wählen`, defaultPath: '/usr/local/bin', properties: ['openFile', 'showHiddenFiles', 'treatPackageAsDirectory'] })
+    const [file] = await openDialog({ title: `Pfad zur ${HARNESS_LABELS[id]} wählen`, defaultPath: process.platform === 'win32' ? homedir() : '/usr/local/bin', properties: ['openFile', 'showHiddenFiles', 'treatPackageAsDirectory'] })
     if (!file) return null
     setCustomBinary(id, file)
     return refreshHarnesses()
@@ -90,4 +90,30 @@ export function registerProjectToolsIpc(): void {
   })
 
   handle('artifacts.lookup', (ids) => lookupArtifacts(ids))
+}
+
+/** Terminal im Ordner öffnen: macOS Terminal.app, Windows PowerShell im eigenen Fenster, Linux das Standard-Terminal. */
+function openTerminal(dir: string): Promise<boolean> {
+  const tries: [string, string[]][] =
+    process.platform === 'darwin'
+      ? [['open', ['-a', 'Terminal', dir]]]
+      : process.platform === 'win32'
+        ? [['cmd.exe', ['/d', '/c', 'start', '""', '/D', dir, 'powershell.exe', '-NoLogo']]]
+        : [['x-terminal-emulator', []], ['gnome-terminal', ['--working-directory=' + dir]], ['konsole', ['--workdir', dir]], ['xfce4-terminal', ['--working-directory=' + dir]], ['xterm', []]]
+  return tries.reduce<Promise<boolean>>(
+    (prev, [cmd, args]) =>
+      prev.then((ok) => ok || new Promise<boolean>((resolve) => {
+        try {
+          const child = spawn(cmd, args, { cwd: dir, detached: true, stdio: 'ignore', windowsHide: false })
+          child.once('error', () => resolve(false))
+          child.once('spawn', () => {
+            child.unref()
+            resolve(true)
+          })
+        } catch {
+          resolve(false)
+        }
+      })),
+    Promise.resolve(false)
+  )
 }

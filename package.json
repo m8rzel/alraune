@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
+  "desktopName": "alraune.desktop",
   "description": "Leitstand – Orchestrator-Desktop-App für mehrere Agent-Harnesses",
   "main": "out/main/index.js",
   "type": "module",
@@ -18,7 +19,9 @@
     "rebuild": "electron-rebuild -f -w better-sqlite3,node-pty",
     "postinstall": "electron-rebuild -f -w better-sqlite3,node-pty",
     "dist:mac": "npm run build:native && electron-vite build && electron-builder --mac",
-    "dist:dir": "npm run build:native && electron-vite build && electron-builder --mac dir"
+    "dist:dir": "npm run build:native && electron-vite build && electron-builder --mac dir",
+    "dist:win": "electron-vite build && electron-builder --win nsis --x64",
+    "dist:linux": "electron-vite build && electron-builder --linux AppImage deb --x64"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",

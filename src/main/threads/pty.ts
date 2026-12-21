@@ -2,6 +2,7 @@
 // Docker-Ort: `docker exec -it <container>` (bash oder sh), SSH-Ort: `ssh -t <host>` mit cd in den Arbeitsordner am Ziel.
 // Ausgabe geht an alle Fenster über PTY_DATA_CHANNEL; ein Backlog (~200 KB) liefert pty.open beim erneuten Öffnen.
 import { BrowserWindow } from 'electron'
+import { homedir } from 'node:os'
 import type { IPty } from 'node-pty'
 import { PTY_DATA_CHANNEL, type PtyDataEvent } from '@shared/ipc'
 import { newId } from '../db/db'
@@ -30,6 +31,12 @@ function broadcast(e: PtyDataEvent): void {
   }
 }
 
+/** Shell des Terminals: macOS/Linux die Login-Shell des Nutzers, Windows PowerShell (sonst cmd.exe). */
+export function localShell(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): { cmd: string; args: string[] } {
+  if (platform === 'win32') return { cmd: 'powershell.exe', args: ['-NoLogo'] }
+  return { cmd: env.SHELL || (platform === 'darwin' ? '/bin/zsh' : '/bin/bash'), args: ['-l'] }
+}
+
 export async function openPty(threadId: string): Promise<{ ptyId: string; backlog: string }> {
   const existing = byThread.get(threadId)
   if (existing) {
@@ -40,15 +47,15 @@ export async function openPty(threadId: string): Promise<{ ptyId: string; backlo
   const t = repo.getThread(threadId)
   if (!t) throw new Error('Thread nicht gefunden')
   const project = repo.getProject(t.projectId)
-  const cwd = t.worktreePath ?? project?.path ?? process.env.HOME ?? '/'
+  const cwd = t.worktreePath ?? project?.path ?? homedir()
   const { spawn } = await import('node-pty')
   const env = { ...process.env, PATH: childPathEnv(), TERM: 'xterm-256color', COLORTERM: 'truecolor', LEITSTAND_THREAD_ID: threadId } as Record<string, string>
   const remote = terminalCommand(workLocationFor(project?.location ?? 'local', cwd))
   // node-pty 1.1.0 lässt unter macOS je Start ein /dev/ptmx offen – spawnWithoutLeak schließt es (siehe pty-leak.ts)
   const proc = spawnWithoutLeak(() =>
     remote
-      ? spawn(remote.cmd, remote.args, { name: 'xterm-256color', cols: 100, rows: 30, cwd: process.env.HOME ?? '/', env })
-      : spawn(process.env.SHELL || '/bin/zsh', ['-l'], { name: 'xterm-256color', cols: 100, rows: 30, cwd, env })
+      ? spawn(remote.cmd, remote.args, { name: 'xterm-256color', cols: 100, rows: 30, cwd: homedir(), env })
+      : spawn(localShell().cmd, localShell().args, { name: 'xterm-256color', cols: 100, rows: 30, cwd, env })
   )
   const s: PtySession = { id: newId('pty'), threadId, proc, backlog: '', exited: false }
   sessions.set(s.id, s)

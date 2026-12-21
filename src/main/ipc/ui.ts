@@ -40,7 +40,12 @@ let cachedFullName: string | null | undefined
 function fullName(): string | null {
   if (cachedFullName !== undefined) return cachedFullName
   try {
-    cachedFullName = execFileSync('/usr/bin/id', ['-F'], { encoding: 'utf8', timeout: 2000 }).trim() || null
+    if (process.platform === 'darwin') cachedFullName = execFileSync('/usr/bin/id', ['-F'], { encoding: 'utf8', timeout: 2000 }).trim() || null
+    else if (process.platform === 'linux') {
+      // GECOS-Feld aus passwd („Vorname Nachname,Raum,…“)
+      const line = execFileSync('getent', ['passwd', userInfo().username], { encoding: 'utf8', timeout: 2000 })
+      cachedFullName = line.split(':')[4]?.split(',')[0]?.trim() || null
+    } else cachedFullName = null
   } catch {
     cachedFullName = null
   }
