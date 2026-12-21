@@ -28,7 +28,7 @@ on:
 # kein Actions-Budget nötig. aws liegt dort unter /opt/homebrew/bin (steht in der .path des Runners).
 # ein Lauf zur Zeit; ein neuer Push bricht den älteren Bau ab
 concurrency:
-  group: release-mac
+  group: release-mac-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
