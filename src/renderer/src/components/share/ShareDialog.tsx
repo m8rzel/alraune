@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { Copy, Link2, LogOut, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
+import { INBOX_PROJECT_ID } from '@shared/types'
 import type { OrgDetail, ProjectShare, ShareLink, ShareMember, ShareRole } from '@shared/api/share'
 import { useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
@@ -25,9 +26,24 @@ const ownerRoleOptions: { value: ShareRole; label: string; description: string }
   { value: 'owner', label: ROLE_LABELS.owner, description: 'Verwaltet alles, auch andere Besitzer.' }
 ]
 
-/** Knopf im Projekt-, Thread- oder Artefaktkopf; im schmalen Kopf nur das Symbol. threadId: bietet „Als Kopie teilen“ an */
-export function ShareButton({ projectId, threadId, compact }: { projectId: string; threadId?: string | null; compact?: boolean }) {
+/**
+ * Knopf im Projekt-, Thread- oder Artefaktkopf; im schmalen Kopf nur das Symbol. threadId: bietet „Als Kopie teilen“ an.
+ * Liegt das Stück in „Ohne Projekt“ (projectId leer oder Eingang), fragt der Dialog zuerst nach einem Projekt und
+ * verschiebt es mit moveTo dorthin – geteilt wird immer ein Projekt.
+ */
+export function ShareButton({
+  projectId,
+  threadId,
+  compact,
+  moveTo
+}: {
+  projectId: string | null
+  threadId?: string | null
+  compact?: boolean
+  moveTo?: (projectId: string) => Promise<boolean>
+}) {
   const [open, setOpen] = useState(false)
+  if (isUnshareable(projectId) && !moveTo) return null
   return (
     <>
       <button
@@ -39,21 +55,82 @@ export function ShareButton({ projectId, threadId, compact }: { projectId: strin
         <Users size={15} strokeWidth={1.8} className="flex-none" />
         {!compact && <span className="hidden @[560px]:inline">Teilen</span>}
       </button>
-      {open && <ShareDialog projectId={projectId} threadId={threadId} onClose={() => setOpen(false)} />}
+      {open && <ShareDialog projectId={projectId} threadId={threadId} moveTo={moveTo} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-export function ShareDialog({ projectId, threadId, onClose }: { projectId: string; threadId?: string | null; onClose: () => void }) {
+/** „Ohne Projekt“ (Eingang) oder gar kein Projekt: lässt sich nicht teilen, erst in ein Projekt legen */
+function isUnshareable(projectId: string | null | undefined): boolean {
+  return !projectId || projectId === INBOX_PROJECT_ID
+}
+
+export function ShareDialog({
+  projectId,
+  threadId,
+  moveTo,
+  onClose
+}: {
+  projectId: string | null
+  threadId?: string | null
+  moveTo?: (projectId: string) => Promise<boolean>
+  onClose: () => void
+}) {
   const s = useStore()
-  const name = s.projects.find((p) => p.id === projectId)?.name
+  // Nach dem Verschieben aus „Ohne Projekt“ gilt der Dialog dem neuen Projekt
+  const [moved, setMoved] = useState<string | null>(null)
+  const pid = moved ?? projectId
+  const name = s.projects.find((p) => p.id === pid)?.name
   const sync = useSyncReady()
   return (
-    <Modal title={name ? `„${name}“ teilen` : 'Projekt teilen'} onClose={onClose} width={600}>
+    <Modal title={isUnshareable(pid) ? 'Teilen' : name ? `„${name}“ teilen` : 'Projekt teilen'} onClose={onClose} width={600}>
       <div className="@container flex flex-col gap-5 pb-1">
-        {!sync.loaded ? <Spinner /> : !sync.ready ? <NeedsSetup /> : <ShareBody projectId={projectId} threadId={threadId ?? null} onClose={onClose} />}
+        {isUnshareable(pid) || !pid ? (
+          moveTo ? <PickProject moveTo={moveTo} onMoved={setMoved} /> : null
+        ) : !sync.loaded ? (
+          <Spinner />
+        ) : !sync.ready ? (
+          <NeedsSetup />
+        ) : (
+          <ShareBody projectId={pid} threadId={moved ? null : (threadId ?? null)} onClose={onClose} />
+        )}
       </div>
     </Modal>
+  )
+}
+
+/** Stück aus „Ohne Projekt“: erst in ein Projekt legen, dann teilen */
+function PickProject({ moveTo, onMoved }: { moveTo: (projectId: string) => Promise<boolean>; onMoved: (projectId: string) => void }) {
+  const s = useStore()
+  const [dest, setDest] = useState('')
+  const [busy, setBusy] = useState(false)
+  const options = s.projects.filter((p) => p.id !== INBOX_PROJECT_ID && !p.archived).map((p) => ({ value: p.id, label: p.name }))
+  return (
+    <div className="flex flex-col gap-2.5">
+      <span className="text-[13px] leading-relaxed text-text2">
+        Das liegt gerade in „Ohne Projekt“. Geteilt wird in {PRODUCT_NAME} immer ein Projekt: Leg es in ein Projekt, dann teilst du es dort mit einzelnen Personen, der ganzen
+        Organisation, einem Team oder per Link.
+      </span>
+      {options.length === 0 ? (
+        <span className="text-[12.5px] leading-relaxed text-muted">Es gibt noch kein Projekt. Leg zuerst eines an, dann kannst du es hierher verschieben und teilen.</span>
+      ) : (
+        <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
+          <Select label="Projekt" placeholder="Projekt wählen …" value={dest} onChange={setDest} options={options} searchable={options.length > 9} width={280} className="@[480px]:max-w-[280px]" />
+          <Button
+            variant="primary"
+            className="self-start @[480px]:self-auto"
+            disabled={!dest || busy}
+            onClick={async () => {
+              setBusy(true)
+              const ok = await moveTo(dest).finally(() => setBusy(false))
+              if (ok) onMoved(dest)
+            }}
+          >
+            {busy ? <Spinner /> : null} Verschieben und teilen
+          </Button>
+        </div>
+      )}
+    </div>
   )
 }
 

@@ -593,8 +593,20 @@ export function ThreadView({ threadId }: { threadId: string }) {
           </Chip>
         )}
         {lockedBy && <span className="flex-none text-xs text-muted">Auf {lockedBy}</span>}
-        {/* Teilen gilt dem ganzen Projekt; aus dem Thread heraus zusätzlich „Als Kopie teilen“ (Chat ohne Projekt: nicht teilbar) */}
-        {!inbox && <ShareButton projectId={project.id} threadId={t.id} compact />}
+        {/* Teilen gilt dem ganzen Projekt; aus dem Thread heraus zusätzlich „Als Kopie teilen“. Chat ohne Projekt: der Dialog
+            fragt zuerst nach einem Projekt und verschiebt den Chat dorthin */}
+        <ShareButton
+          projectId={project.id}
+          threadId={t.id}
+          compact
+          moveTo={async (pid) => {
+            const res = await act('threads.move', t.id, pid)
+            if (!res) return false
+            s.reloadProjects()
+            s.openThread(pid, t.id, t.title)
+            return true
+          }}
+        />
         {inbox && fileCount > 0 && (
           <IconButton label={`Dateien dieses Chats (${fileCount})`} className="h-7 w-7" onClick={() => setFilesOpen(true)}>
             <Files size={15} />

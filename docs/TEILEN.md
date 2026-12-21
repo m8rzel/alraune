@@ -306,6 +306,9 @@ Die Kryptografie ist **noch nicht extern geprüft**.
   hat und wer ihn verliert. Ersetzt den früheren Abschnitt „Organisation → Verschieben nach“ am Ende des Dialogs. Aus
   Thread und Artefakt gilt das für das ganze Projekt; nur ein einzelnes Artefakt mit der Organisation zu teilen, ist
   noch nicht gebaut (Plan „mehrere Organisationen“, Stufe 1b).
+- Teilen-Knopf überall: auch Artefakte, Docs und Chats in „Ohne Projekt“ haben ihn. Der Dialog fragt dort zuerst nach
+  einem Projekt, verschiebt das Stück dorthin (`hub.artifacts.move`, `hub.docs.move`, `threads.move`) und zeigt dann den
+  normalen Teilen-Dialog des Projekts.
 - Übernommene Links mit schon vorhandenem Projektnamen heißen „… (Kopie)“.
 - Geteilte Projekte tragen in „Projekte“, „Angepinnt“ und „Letzte Elemente“ ein kleines, gedämpftes Symbol (Personen;
   Gebäude bei Organisationsprojekten) mit Tooltip „Geteilt mit …“ (zwei bis drei Adressen, dann „und N weiteren“),

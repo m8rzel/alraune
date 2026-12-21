@@ -246,8 +246,19 @@ export function ArtifactPage({
           {viewing !== null ? <Eye size={11} /> : null}v{viewing ?? artifact.version} <ChevronDown size={11} />
         </MenuButton>
         <span className="flex-1" />
-        {/* Teilen gilt dem ganzen Projekt des Artefakts; aus dem Thread, in dem es entstand, auch „Als Kopie teilen“ */}
-        {project && project.id !== INBOX_PROJECT_ID && <ShareButton projectId={project.id} threadId={artifact.threadId} />}
+        {/* Teilen gilt dem ganzen Projekt des Artefakts; aus dem Thread, in dem es entstand, auch „Als Kopie teilen“.
+            Aus „Ohne Projekt“ fragt der Dialog zuerst nach einem Projekt und verschiebt das Artefakt dorthin. */}
+        <ShareButton
+          projectId={artifact.projectId}
+          threadId={artifact.threadId}
+          moveTo={async (pid) => {
+            const moved = await act('hub.artifacts.move', artifact.id, pid)
+            if (!moved) return false
+            setArtifact(moved)
+            onChanged()
+            return true
+          }}
+        />
         {/* Rechte je Artefakt: alles, was gemeinsam abgeglichen wird – Designs, Whiteboards und einfache Seiten (HTML, Markdown, PDF) */}
         {project && project.id !== INBOX_PROJECT_ID && (artifact.isDesign || artifact.kind === 'html' || artifact.kind === 'markdown' || (artifact.kind === 'file' && isPdfPath(artifact.path))) && <ArtifactRightsButton projectId={project.id} artifact={`design:${artifact.id}`} title={artifact.title} />}
         <button

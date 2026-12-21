@@ -378,12 +378,19 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
             </Button>
           )}
           {/* Teilen und Rechte wie im Kopf von Designs und Artefakten: rechts, Teilen gilt dem ganzen Projekt */}
-          {doc.projectId && doc.projectId !== INBOX_PROJECT_ID && (
-            <span className="ml-auto flex flex-none items-center gap-1">
-              <ShareButton projectId={doc.projectId} />
-              <ArtifactRightsButton projectId={doc.projectId} artifact={`doc:${doc.id}`} title={doc.title} />
-            </span>
-          )}
+          {/* Aus „Ohne Projekt“ fragt der Teilen-Dialog zuerst nach einem Projekt und verschiebt das Doc dorthin */}
+          <span className="ml-auto flex flex-none items-center gap-1">
+            <ShareButton
+              projectId={doc.projectId}
+              moveTo={async (pid) => {
+                const moved = await act('hub.docs.move', doc.id, pid)
+                if (!moved) return false
+                onSaved(moved)
+                return true
+              }}
+            />
+            {doc.projectId && doc.projectId !== INBOX_PROJECT_ID && <ArtifactRightsButton projectId={doc.projectId} artifact={`doc:${doc.id}`} title={doc.title} />}
+          </span>
         </div>
         <div className="text-xs text-muted">
           Version {doc.version} · {agoShort(doc.updatedAt)}
