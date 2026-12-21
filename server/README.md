@@ -290,7 +290,7 @@ Skripte, eigener Origin, nichts wird nachgeladen). Unten bietet sie „In Alraun
 „In Alraune öffnen“ (`alraune://link/…`, `web/app-link.js`; die App füllt die Adresse nur vor) oder Adresse kopieren und
 in der App einfügen. Für `/l/*` gilt eine strenge CSP
 (`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
-frame-src 'none'; …` – Inline-Stile und `data:`-Bilder brauchen die Boards, die die CSP erben; Skripte bleiben streng)
+frame-src blob:; object-src blob:; …` – PDF-Rahmen nur aus blob:, Inline-Stile und `data:`-Bilder brauchen die Boards, die die CSP erben; Skripte bleiben streng)
 und `Referrer-Policy: no-referrer`. Eine Momentaufnahme mit Docs und Designs bleibt unter 4 MB (App-Grenze 3 000 000
 Byte JSON); wer `MAX_ENTRY_BYTES` kleiner setzt, bekommt große Links mit 413 abgelehnt. Links legen nur
 Mitglieder mit Schreibrecht an; endet ihre Mitgliedschaft, endet der Link.

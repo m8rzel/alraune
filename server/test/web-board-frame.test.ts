@@ -65,8 +65,9 @@ describe('Board-Rahmen der Link-Ansicht', () => {
     const d = directives(LINK_CSP)
     expect(d.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"])
     expect(d.get('default-src')).toEqual(["'self'"])
-    expect(d.get('frame-src')).toEqual(["'none'"])
-    expect(d.get('object-src')).toEqual(["'none'"])
+    // nur blob:-Rahmen (geteiltes PDF, von der Web-Ansicht selbst erzeugt), keine fremden Seiten
+    expect(d.get('frame-src')).toEqual(['blob:'])
+    expect(d.get('object-src')).toEqual(['blob:'])
     expect(d.get('base-uri')).toEqual(["'none'"])
     expect(d.get('form-action')).toEqual(["'none'"])
     expect(d.get('frame-ancestors')).toEqual(["'none'"])

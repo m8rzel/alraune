@@ -66,7 +66,7 @@ function importBox(snap, withPassword) {
     el(
       'p',
       'meta',
-      `Du kannst ${snap.scope === 'doc' ? 'dieses Doc' : snap.scope === 'design' ? 'dieses Design' : snap.copy ? 'diese Kopie' : 'diese Momentaufnahme'} als eigenes Projekt in ${PRODUCT} übernehmen – unabhängig vom Original, ohne Konto. ` +
+      `Du kannst ${snap.scope === 'doc' || snap.scope === 'artifact' ? 'dieses Doc' : snap.scope === 'design' ? 'dieses Design' : snap.copy ? 'diese Kopie' : 'diese Momentaufnahme'} als eigenes Projekt in ${PRODUCT} übernehmen – unabhängig vom Original, ohne Konto. ` +
         `„In ${PRODUCT} öffnen“ füllt die Adresse dort vor, übernommen wird erst nach deiner Bestätigung. ` +
         `Ohne installierte App: Adresse kopieren und in ${PRODUCT} unter „Mit mir geteilt“ → „Aus Link übernehmen“ einfügen${withPassword ? ' (dort wird auch das Passwort abgefragt)' : ''}.`,
     ),
@@ -176,10 +176,110 @@ function showBoard(viewer, b, close) {
   viewer.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
 
+/** Größte Datei, die als data:/blob:-Adresse gezeigt wird (Schutz vor präparierten Riesen-Links; die App bleibt weit darunter) */
+const ARTIFACT_DATA_MAX = 8_000_000
+
+/** base64 → Bytes (ohne atob-Grenzen bei großen Dateien) */
+function bytesOf(b64) {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+function downloadButton(a, bytes) {
+  const link = el('a', 'button secondary', 'Herunterladen')
+  // neutraler Typ: der Blob wird nur heruntergeladen, nie hier als Seite oder Bild geöffnet
+  link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+  link.download = a.fileName || a.title || 'Datei'
+  link.rel = 'noreferrer'
+  return link
+}
+
+/** Hinweiszeile über der Seite: woher der Stand kommt */
+function sourceNote(a) {
+  if (a.source === 'rendered') {
+    const t = a.renderedAt ? new Date(a.renderedAt) : null
+    const time = t && !Number.isNaN(t.getTime()) ? t.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : ''
+    return `Stand von ${time || 'unbekannt'} – so, wie die Seite in ${PRODUCT} aussah. Interaktive Teile laufen hier nicht.`
+  }
+  if (a.source === 'source') return 'Diese Seite braucht Skripte oder Live-Daten. Hier steht ihr Aufbau ohne Skripte – Inhalte, die erst beim Laufen entstehen, fehlen.'
+  return 'Vorschau ohne Skripte – interaktive Teile laufen hier nicht.'
+}
+
+/**
+ * Einzelnes Artefakt: Seite (nur <iframe sandbox> ohne Skripte), Markdown, Text, Bild (data:), PDF (blob:-Rahmen plus
+ * Herunterladen – manche Browser zeigen PDFs nicht eingebettet).
+ */
+function artifactSection(a) {
+  const section = el('section', 'artifact')
+  if (a.type === 'html') {
+    const facts = [sourceNote(a)]
+    if (a.imagesOmitted) facts.push(a.imagesOmitted === 1 ? '1 Bild nur als Platzhalter' : `${a.imagesOmitted} Bilder nur als Platzhalter`)
+    section.append(el('p', 'meta', facts.join(' · ')))
+    const stage = el('div', 'page-stage')
+    const frame = boardFrame(document, a.html, a.title || 'Seite')
+    frame.className = 'page-frame'
+    stage.append(frame)
+    section.append(stage)
+    return section
+  }
+  if (a.type === 'markdown') {
+    const body = markdown(a.text)
+    body.classList.add('doc-body')
+    section.append(body)
+    return section
+  }
+  if (a.type === 'text') {
+    section.append(el('pre', 'text-file', a.text))
+    return section
+  }
+  if ((a.type === 'image' || a.type === 'pdf') && a.data.length > (ARTIFACT_DATA_MAX * 4) / 3) {
+    section.append(el('p', 'status error', 'Die Datei ist zu groß, um sie hier zu zeigen.'))
+    return section
+  }
+  if (a.type === 'image') {
+    const img = el('img', 'artifact-image')
+    img.alt = a.title || 'Bild'
+    img.src = `data:${a.mime};base64,${a.data}`
+    section.append(img)
+    const actions = el('div', 'actions')
+    actions.append(downloadButton(a, bytesOf(a.data)))
+    section.append(actions)
+    return section
+  }
+  if (a.type === 'pdf') {
+    const bytes = bytesOf(a.data)
+    // nur echte PDFs: der Rahmen zeigt die Datei mit dem PDF-Betrachter des Browsers, nie als Seite
+    if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') {
+      section.append(el('p', 'status error', 'Die Datei ist kein gültiges PDF.'))
+      return section
+    }
+    section.append(el('p', 'meta', 'Zeigt dein Browser das PDF hier nicht an, lade es herunter.'))
+    const frame = el('iframe', 'pdf-frame')
+    frame.setAttribute('title', a.title || 'PDF')
+    frame.setAttribute('referrerpolicy', 'no-referrer')
+    frame.src = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+    section.append(frame)
+    const actions = el('div', 'actions')
+    actions.append(downloadButton(a, bytes))
+    section.append(actions)
+    return section
+  }
+  section.append(el('p', 'status', 'Diese Art Inhalt kann die Web-Ansicht nicht zeigen.'))
+  return section
+}
+
 const KICKER = { doc: 'Geteiltes Doc', design: 'Geteiltes Design' }
+const ARTIFACT_KICKER = { html: 'Geteilte Seite', markdown: 'Geteiltes Dokument', pdf: 'Geteiltes PDF', image: 'Geteiltes Bild', text: 'Geteilte Datei' }
+/** Bekannte Arten; ein neuerer Link mit unbekannter Art bekommt einen klaren Hinweis statt einer leeren Seite */
+const KNOWN_SCOPES = ['project', 'thread', 'doc', 'design', 'artifact']
 
 function render(snap, expiresAt, withPassword) {
   document.title = `${snap.title || 'Ohne Titel'} – ${PRODUCT}`
+  if (snap.scope !== undefined && !KNOWN_SCOPES.includes(snap.scope))
+    return showNotice('Neuere Art von Link', 'Dieser Link enthält einen Inhalt, den diese Ansicht noch nicht kennt. Bitte den Server aktualisieren oder den Link in der App öffnen.')
+  if (snap.scope === 'artifact') return renderArtifact(snap, expiresAt, withPassword)
   const count = snap.threads.length
   const docs = Array.isArray(snap.docs) ? snap.docs : []
   const designs = Array.isArray(snap.designs) ? snap.designs : []
@@ -217,6 +317,22 @@ function render(snap, expiresAt, withPassword) {
   if (designs.length && !single) parts.push(el('h2', 'part', designs.length === 1 ? 'Design' : 'Designs'))
   for (const d of designs) parts.push(designSection(d, single))
   parts.push(importBox(snap, withPassword))
+  app.replaceChildren(...parts)
+}
+
+function renderArtifact(snap, expiresAt, withPassword) {
+  const a = snap.artifact
+  const facts = []
+  if (a.source !== 'rendered') facts.push(`Stand vom ${when(snap.createdAt)}`)
+  if (expiresAt) facts.push(`Link läuft am ${day(expiresAt)} ab`)
+  const head = el('header', 'page-head')
+  head.append(el('p', 'kicker', ARTIFACT_KICKER[a.type] ?? 'Geteilter Inhalt'), el('h1', '', snap.title || 'Ohne Titel'))
+  if (facts.length) head.append(el('p', 'meta', facts.join(' · ')))
+  // Seiten und PDFs brauchen Breite; Text, Markdown und Bilder bleiben in der Lesebreite
+  app.classList.toggle('wide', a.type === 'html' || a.type === 'pdf')
+  const parts = [head, artifactSection(a)]
+  // Übernehmen geht nur für Markdown (wird ein Doc); Seiten, PDFs und Bilder bleiben Ansicht
+  if (a.type === 'markdown') parts.push(importBox(snap, withPassword))
   app.replaceChildren(...parts)
 }
 

@@ -265,7 +265,22 @@ function checkSnapshot(snap: LinkSnapshot): LinkSnapshot {
   }
   const str = (v: unknown): boolean => typeof v === 'string'
   const num = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v)
-  if (snap.scope !== undefined && !['project', 'thread', 'doc', 'design'].includes(snap.scope)) bad()
+  // 'artifact' kennen ältere Apps und Web-Ansichten nicht: dort endet es hier mit „Unbekanntes Format“ statt leer
+  if (snap.scope !== undefined && !['project', 'thread', 'doc', 'design', 'artifact'].includes(snap.scope)) bad()
+  if (snap.artifact !== undefined || snap.scope === 'artifact') {
+    const a = snap.artifact
+    if (!a || snap.scope !== 'artifact' || !str(a.id) || !str(a.title) || !['html', 'markdown', 'pdf', 'image', 'text'].includes(a.type)) bad()
+    const opt = (v: unknown): boolean => v === undefined || str(v)
+    if (!opt(a!.html) || !opt(a!.text) || !opt(a!.data) || !opt(a!.mime) || !opt(a!.fileName) || !opt(a!.renderedAt)) bad()
+    if (a!.source !== undefined && !['page', 'rendered', 'source'].includes(a!.source)) bad()
+    if (a!.imagesOmitted !== undefined && !num(a!.imagesOmitted)) bad()
+    if (a!.type === 'html' && !str(a!.html)) bad()
+    if ((a!.type === 'markdown' || a!.type === 'text') && !str(a!.text)) bad()
+    if ((a!.type === 'pdf' || a!.type === 'image') && (!str(a!.data) || !str(a!.mime))) bad()
+    // nur Bildtypen bzw. PDF: die Web-Ansicht baut daraus data:- und blob:-Adressen
+    if (a!.type === 'image' && !/^image\/(png|jpeg|gif|webp|avif|svg\+xml)$/.test(a!.mime!)) bad()
+    if (a!.type === 'pdf' && a!.mime !== 'application/pdf') bad()
+  }
   if (snap.docs !== undefined) {
     if (!Array.isArray(snap.docs)) bad()
     for (const d of snap.docs) if (!d || !str(d.id) || !str(d.title) || !str(d.markdown) || !str(d.updatedAt)) bad()

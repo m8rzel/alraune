@@ -68,11 +68,13 @@ export const LINK_ID_MAX = 600
  * Content-Security-Policy der Web-Ansicht: nur eigene Skripte (libsodium braucht WebAssembly), kein Nachladen von außen.
  * Board-HTML aus Designs läuft in <iframe sandbox srcdoc> (ohne Skripte, eigener Origin) und erbt diese Richtlinie:
  * deshalb Inline-Stile und data:-Bilder/-Schriften (eingebettete Bilder der Boards), aber nie Inline-Skripte und keine
- * fremden Adressen. frame-src 'none': Boards können keine weiteren Seiten einbetten (srcdoc lädt nichts und bleibt erlaubt).
+ * fremden Adressen. frame-src/object-src nur blob:: die Web-Ansicht zeigt ein geteiltes PDF als blob:-Adresse im Rahmen
+ * (Typ fest application/pdf, vorher auf %PDF- geprüft); Boards ohne Skripte können keine blob:-Adressen erzeugen und keine
+ * fremden Seiten einbetten (srcdoc lädt nichts und bleibt erlaubt).
  */
 export const LINK_CSP =
   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
-  "connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  "connect-src 'self'; frame-src blob:; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 export function parseGrant(json: string | null | undefined): MemberGrant | null {
   if (!json) return null

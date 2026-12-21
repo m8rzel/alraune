@@ -279,8 +279,11 @@ function suite(kind: 'sqlite' | 'postgres'): void {
     expect(page.headers['content-type']).toContain('text/html')
     expect(page.headers['content-security-policy']).toContain("script-src 'self' 'wasm-unsafe-eval'")
     expect(page.headers['content-security-policy']).toContain("default-src 'self'")
-    // Board-HTML aus Designs läuft nur in <iframe sandbox srcdoc>: keine Inline-Skripte, keine eingebetteten Seiten
-    expect(page.headers['content-security-policy']).toContain("frame-src 'none'")
+    // Board-HTML aus Designs läuft nur in <iframe sandbox srcdoc>: keine Inline-Skripte, keine fremden Seiten;
+    // Rahmen nur aus blob:-Adressen (geteiltes PDF), nichts von anderen Adressen
+    expect(page.headers['content-security-policy']).toContain('frame-src blob:;')
+    expect(page.headers['content-security-policy']).toContain('object-src blob:;')
+    expect(page.headers['content-security-policy']).not.toMatch(/frame-src[^;]*(https?:|\*|'self')/)
     expect(page.headers['content-security-policy']).not.toMatch(/script-src[^;]*unsafe-inline/)
     expect(page.headers['x-frame-options']).toBe('DENY')
     expect(page.headers['referrer-policy']).toBe('no-referrer')

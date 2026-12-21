@@ -15,6 +15,7 @@ import {
   PROTOCOL_VERSION,
   SERVER_FEATURE_STORE_ADMIN,
   SERVER_FEATURE_ROOM_RELAY,
+  SERVER_FEATURE_ARTIFACT_LINKS,
   appOutdatedMessage,
   compareVersions,
   identityId,
@@ -379,7 +380,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---------- Info ----------
   const authMethods: ServerInfo['auth'] = config.oidc ? ['email', 'oidc'] : ['email']
   app.get('/v1/info', async () =>
-    ({ name: config.name, protocol: PROTOCOL_VERSION, protocolMin, minApp: config.minAppVersion, hosted: config.hosted, auth: authMethods, features: [SERVER_FEATURE_STORE_ADMIN, SERVER_FEATURE_ROOM_RELAY] }) satisfies ServerInfo,
+    ({ name: config.name, protocol: PROTOCOL_VERSION, protocolMin, minApp: config.minAppVersion, hosted: config.hosted, auth: authMethods, features: [SERVER_FEATURE_STORE_ADMIN, SERVER_FEATURE_ROOM_RELAY, SERVER_FEATURE_ARTIFACT_LINKS] }) satisfies ServerInfo,
   )
 
   // ---------- Anmeldung ----------

@@ -138,3 +138,13 @@ footer { max-width: 780px; margin: 0 auto; padding: 16px 20px 40px; }
   h1 { font-size: 1.4rem; }
   .notice { margin-top: 3vh; padding: 18px 16px; }
 }
+
+/* Einzelnes Artefakt: Seite im Rahmen ohne Skripte, PDF, Bild, Textdatei */
+.artifact { display: flex; flex-direction: column; gap: 12px; }
+.artifact .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.page-stage { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.page-frame { display: block; width: 100%; height: max(480px, calc(100vh - 220px)); border: 0; background: #fff; }
+.pdf-frame { display: block; width: 100%; height: max(520px, calc(100vh - 240px)); border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.artifact-image { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 8px; background: var(--card); }
+.text-file { margin: 0; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: auto; max-height: 75vh; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+main.wide { max-width: 1280px; }

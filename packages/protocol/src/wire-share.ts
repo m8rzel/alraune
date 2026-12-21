@@ -136,9 +136,45 @@ export interface LinkSnapshot {
   docs?: LinkDoc[]
   /** Designs: Manifest-Auszug und Board-HTML (nur, wenn welche dabei sind). Die Web-Ansicht zeigt Boards nur in <iframe sandbox>. */
   designs?: LinkDesign[]
+  /** Ein einzelnes Artefakt (scope 'artifact'): Seite, Markdown, PDF, Bild oder Textdatei. Ältere Web-Ansichten kennen es nicht. */
+  artifact?: LinkArtifact
 }
 
-export type LinkScope = 'project' | 'thread' | 'doc' | 'design'
+/** 'artifact': einzelnes Artefakt ohne design.json (Designs bleiben 'design'); nur Server mit SERVER_FEATURE_ARTIFACT_LINKS */
+export type LinkScope = 'project' | 'thread' | 'doc' | 'design' | 'artifact'
+
+/**
+ * Web-Ansicht (/l/:id) kennt Links auf einzelne Artefakte (scope 'artifact': Seite, Markdown, PDF, Bild, Text) und
+ * erlaubt PDF-Rahmen aus blob:-Adressen. Ältere Server zeigen solche Links nicht – die App legt sie dort nicht an.
+ */
+export const SERVER_FEATURE_ARTIFACT_LINKS = 'artifact-links'
+
+/** Art des Inhalts eines Artefakt-Links */
+export type LinkArtifactType = 'html' | 'markdown' | 'pdf' | 'image' | 'text'
+
+export interface LinkArtifact {
+  id: string
+  title: string
+  type: LinkArtifactType
+  /** html: Seite ohne Skripte, eigene Bilder und Stylesheets eingebettet. Die Web-Ansicht zeigt sie nur in <iframe sandbox>. */
+  html?: string
+  /** markdown, text: der Text */
+  text?: string
+  /** pdf, image: Inhalt base64 (ohne data:-Vorspann) und MIME-Typ */
+  data?: string
+  mime?: string
+  /** Dateiname (zum Herunterladen) */
+  fileName?: string
+  /**
+   * html: woher der Stand kommt – 'page' (Seite ohne Skripte, so wie sie ist), 'rendered' (fertig gerenderte Vorschau
+   * aus der App, Stand renderedAt), 'source' (Live- oder Skriptseite ohne erfassten Stand: Quelltext ohne Skripte)
+   */
+  source?: 'page' | 'rendered' | 'source'
+  /** Zeitpunkt des erfassten Stands (source 'rendered') */
+  renderedAt?: string
+  /** Bilder, die wegen der Grenzen nur als Platzhalter dabei sind */
+  imagesOmitted?: number
+}
 
 export interface LinkDoc {
   id: string
