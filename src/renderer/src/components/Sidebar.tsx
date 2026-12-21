@@ -389,8 +389,8 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
   const pinnedIds = pinnedOrder(live)
   const pinned = pinnedIds.map((id) => live.find((p) => p.id === id)!).filter(Boolean)
   const recent = live.filter((p) => !p.pinned).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  // Artefakte nur aus noch vorhandenen Projekten; Angepinntes erscheint nicht zusätzlich unter „Letzte Elemente“
-  const liveIds = new Set(live.map((p) => p.id))
+  // Artefakte nur aus noch vorhandenen Projekten (inkl. „Ohne Projekt“, das nie in projects steht); Angepinntes erscheint nicht zusätzlich unter „Letzte Elemente“
+  const liveIds = new Set([...live.map((p) => p.id), INBOX_PROJECT_ID])
   const pinnedArts = artPins.filter((r) => liveIds.has(r.projectId))
   const pinnedArtKeys = new Set(pinnedArts.map((r) => r.key))
   const recentMixed = mixRecents(

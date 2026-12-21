@@ -34,7 +34,7 @@ import {
   X
 } from 'lucide-react'
 import { ARTIFACT_SOURCE_LABELS, type ArtifactSource, type HubDoc, type LibraryItem } from '@shared/api/hub'
-import type { Project, Thread } from '@shared/types'
+import { INBOX_PROJECT_ID, type Project, type Thread } from '@shared/types'
 import { HarnessLogo, harnessName } from '../components/HarnessLogo'
 import { HeaderLead } from '../components/HeaderLead'
 import { ArtifactPage } from './ArtifactPage'
@@ -469,7 +469,7 @@ export function LibraryView() {
           s.openProject(a.projectId)
           s.setRightTab('context')
         },
-        disabled: projects.some((p) => p.id === a.projectId) ? undefined : 'Projekt ist archiviert'
+        disabled: projects.some((p) => p.id === a.projectId) ? undefined : a.projectId === INBOX_PROJECT_ID ? 'Liegt in „Ohne Projekt“' : 'Projekt ist archiviert'
       },
       ...(a.threadId
         ? [{ label: 'Thread öffnen', icon: <MessageSquare size={15} />, onSelect: () => thread && s.openThread(thread.projectId, thread.id, thread.title), disabled: thread ? undefined : 'Thread gibt es nicht mehr' } as MenuEntry]
