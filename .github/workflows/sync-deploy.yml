@@ -29,6 +29,10 @@ jobs:
   build:
     runs-on: netcup
     steps:
+      # Gemeinsamer Arbeitsordner: die Windows-/Linux-Jobs (release-mac.yml) laufen dort als root im Container und
+      # hinterlassen Dateien, die der Runner-Nutzer nicht löschen kann – sonst bricht checkout ab
+      - name: Arbeitsordner räumen
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3.20 find /w -mindepth 1 -delete
       - uses: actions/checkout@v5
         # Eigener Runner: kein Git-Token im Arbeitsordner, der Build braucht keins
         with:
