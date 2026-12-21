@@ -1,5 +1,5 @@
-// Seitenleiste nach claude.ai: Wortmarke, Ausblenden (mit Symbolleiste), Navigation, „Angepinnt“ (Projekte und Artefakte)
-// und „Letzte Elemente“ (Projekte und zuletzt geöffnete Artefakte gemischt, einklappbar), Kontozeile mit Kontomenü.
+// Seitenleiste nach claude.ai: Wortmarke, Ausblenden (mit Symbolleiste), Navigation, „Angepinnt“ (Projekte und Artefakte),
+// „Chats“ (ohne Projekt) und „Letzte Elemente“ (Projekte und zuletzt geöffnete Artefakte gemischt, einklappbar), Kontozeile mit Kontomenü.
 // Docs und geplante Aufgaben stehen nicht mehr hier: beide sind Teil der Bibliothek.
 import { useRef, useState, type ReactNode } from 'react'
 import {
@@ -495,7 +495,6 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
 
       <InterruptedNotice />
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-        <ChatsGroup />
         <Group id="pinned" label="Angepinnt" count={pinned.length + pinnedArts.length}>
           {pinned.map((p, i) => (
             <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} share={shares[p.id]} />
@@ -504,6 +503,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
             <ArtifactRow key={'a:' + r.key} r={r} pinned />
           ))}
         </Group>
+        <ChatsGroup />
         <Group id="recent" label="Letzte Elemente" count={recentMixed.length}>
           <div className="flex flex-col gap-px" {...recentStable.listProps}>
             {recentStable.ordered.map((m) =>
