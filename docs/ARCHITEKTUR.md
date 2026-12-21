@@ -243,6 +243,11 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
 - **Werkzeuge für alle Harnesses** (Leitstand-MCP, auch für den Koordinator): `artifact_publish` (neu), `artifact_list`,
   `artifact_read` (HTML bzw. Markdown-Quelle, 1 MB), `artifact_update` (neue Version), `artifact_export` (Datei in
   `<Projektordner>/Exporte/`: html, zip, pdf, png, md, original – dieselben Formate wie „Herunterladen“, src/main/hub/download.ts). Scope: nur Artefakte des eigenen Projekts.
+- **Sofort geladene Werkzeuge:** Claude Code stellt MCP-Werkzeuge standardmäßig hinter die Werkzeugsuche (ToolSearch). Die
+  Kernwerkzeuge in `MCP_UPFRONT_TOOLS` (src/main/mcp/endpoint.ts: Checkliste, Rückfrage, Artefakt/Design anlegen, Whiteboard,
+  result_attach, Thread-Werkzeuge des Koordinators) tragen deshalb `_meta["anthropic/alwaysLoad"] = true`
+  (`newLeitstandMcpServer` in server.ts); sonst baut ein Agent Entwürfe als lose HTML-Dateien. Browser-, App- und
+  übrige Werkzeuge bleiben hinter der Suche, damit der Kontext klein bleibt.
 - **Whiteboards** sind Designs ohne Boards im Modus `whiteboard`: alle Inhalte sind native Elemente im Manifest (Notizen mit
   Farbe aus `NOTE_COLORS`, Texte, Formen, Bereiche `frame`, Verbinder `connector` mit `from`/`to`). Werkzeuge
   `whiteboard_create`/`whiteboard_read`/`whiteboard_edit`; Anordnung und Prüfung rein in `src/shared/whiteboard*.ts`

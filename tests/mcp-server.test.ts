@@ -65,6 +65,16 @@ describe('Leitstand-MCP-Server', () => {
     await c.close()
   })
 
+  it('Kernwerkzeuge lädt Claude Code sofort (alwaysLoad), der Rest bleibt hinter der Werkzeugsuche', async () => {
+    const c = await connect()
+    const tools = (await c.listTools()).tools
+    const upfront = tools.filter((t) => t._meta?.['anthropic/alwaysLoad'] === true).map((t) => t.name)
+    expect(upfront).toEqual(expect.arrayContaining(['artifact_publish', 'design_create', 'checklist_set', 'result_attach']))
+    expect(upfront).not.toContain('browser_open')
+    expect(upfront.length).toBeLessThan(tools.length / 2)
+    await c.close()
+  })
+
   it('checklist_set speichert, meldet und setzt den aktuellen Schritt', async () => {
     const c = await connect()
     ui.length = 0

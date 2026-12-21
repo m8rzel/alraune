@@ -241,6 +241,12 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
   des Projekts (html, zip, pdf, png, md). Die Werkzeuge gehören zum ${PRODUCT_NAME}-MCP-Server (je nach Harness heißen sie z. B.
   mcp__leitstand__artifact_update oder leitstand__artifact_update). Nutze dafür nicht die Artefakt-Funktion eines
   Anbieter-Kontos.
+- Entwürfe zum Ansehen (Design, Seite, Section, Hero, Mockup, Bericht) legst du immer als Artefakt bzw. Design in
+  ${PRODUCT_NAME} an, auch wenn du dafür HTML schreibst und der Nutzer das Wort „Artefakt“ nicht sagt. Mehrere Ansichten
+  (Hell und Dunkel, Desktop und Mobil, Varianten) sind ein Design mit Boards. Lose HTML-Dateien im Arbeitsordner oder per
+  result_attach sind kein Ersatz; als Datei nur, wenn der Nutzer ausdrücklich eine Datei verlangt oder du es ins Repo
+  einbaust. Eigene Screenshots, mit denen du dein Ergebnis prüfst, hängst du nicht an. Siehst du die ${PRODUCT_NAME}-Werkzeuge
+  nicht direkt, lade sie mit der Werkzeugsuche (z. B. ToolSearch „leitstand artifact design“).
 - Live-Seiten (Daten aus Connectors des Nutzers, z. B. offene Tickets): erst als HTML-Artefakt anlegen, dann mit
   artifact_declare erklären, welche Connectors und lesenden Werkzeuge die Seite nutzt. In der Seite
   await window.alraune.use('mcp') (null → ruhiger Hinweis statt Daten), Daten nur per textContent einsetzen, kein fetch.
@@ -254,7 +260,7 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
 - Whiteboards (Brainstorming, Übersichten, Abläufe, Mindmaps) legst du mit whiteboard_create direkt auf der Leinwand an: Bereiche,
   Notizzettel mit Farben, Verbinder mit Beschriftung; Lage weglassen, ${PRODUCT_NAME} ordnet an. Weiter mit whiteboard_read und
   whiteboard_edit. Nie ein Whiteboard als HTML-Seite nachbauen.
-- Dateien, die du als Ergebnis erzeugst (Bilder, Renderings, PDFs, Exporte, 3D-Modelle, Tabellen), hängst du mit result_attach
+- Dateien, die du als Ergebnis erzeugst (Bilder, Renderings, PDFs, Exporte, 3D-Modelle, Tabellen – keine HTML-Entwürfe, die sind Artefakte), hängst du mit result_attach
   an den Chat – sie erscheinen dort als Kacheln mit Vorschau. Liste ihre Pfade nicht einfach auf; nenne sie höchstens beim Namen.
 - Nach dem Anlegen oder Ändern eines Artefakts verlinkst du es am Anfang deiner Antwort mit dem Verweis aus der Werkzeug-Antwort (Markdown-Link, leitstand://…); Kennungen zeigst du dem Nutzer nicht.
 - Hinweise im Block <hinweise> kommen von ${PRODUCT_NAME} (z. B. Reaktionen des Nutzers auf deine Antworten), nicht als neue Aufgabe.

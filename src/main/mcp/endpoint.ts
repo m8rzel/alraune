@@ -51,6 +51,31 @@ export const MCP_TOOL_NAMES = {
   permissionRequest: 'permission_request'
 } as const
 
+/**
+ * Werkzeuge, die Claude Code sofort sieht statt erst über ToolSearch (_meta "anthropic/alwaysLoad"). Ohne das stehen alle
+ * MCP-Werkzeuge hinter der Werkzeugsuche, und ein Agent baut z. B. ein Design als lose HTML-Dateien, weil er
+ * artifact_publish nie geladen hat. Bewusst klein: jedes sofort geladene Werkzeug kostet Kontext.
+ */
+export const MCP_UPFRONT_TOOLS: ReadonlySet<string> = new Set([
+  'checklist_set',
+  'decision_request',
+  'message_coordinator',
+  'artifact_publish',
+  'artifact_list',
+  'artifact_update',
+  'design_create',
+  'design_add_board',
+  'design_set_board',
+  'whiteboard_create',
+  'result_attach',
+  'thread_start',
+  'thread_message',
+  'thread_list'
+])
+
+/** _meta, mit dem ein Werkzeug in Claude Code ohne ToolSearch geladen wird (andere Clients ignorieren den Schlüssel). */
+export const UPFRONT_META = { 'anthropic/alwaysLoad': true } as const
+
 /** Werkzeuge im Koordinator-Bezug (?role=coordinator); Umsetzung in src/main/coordinator/tools.ts. */
 export const COORDINATOR_MCP_TOOL_NAMES = [
   'thread_start',

@@ -17,7 +17,7 @@ import { designToolDefs } from './design-tools'
 import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
 import { attachToThread } from '../threads/result-files'
 import { proxyConnectorRequest } from '../hub/connector-proxy'
-import { MCP_SERVER_NAME, MCP_TOOL_NAMES, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
+import { MCP_SERVER_NAME, MCP_TOOL_NAMES, MCP_UPFRONT_TOOLS, UPFRONT_META, reservedMcpThreadProject, setMcpEndpointResolver, type McpEndpoint, type McpEndpointScope } from './endpoint'
 import {
   linkHint,
   listArtifactsText,
@@ -66,11 +66,23 @@ async function run(fn: () => Promise<CallToolResult> | CallToolResult): Promise<
 }
 
 /**
+ * Neuer McpServer, bei dem die Kernwerkzeuge (MCP_UPFRONT_TOOLS) in Claude Code sofort geladen werden statt hinter
+ * ToolSearch. Gilt für alle registerTool-Aufrufe, auch die aus Browser-, App- und Design-Modulen.
+ */
+export function newLeitstandMcpServer(): McpServer {
+  const server = new McpServer({ name: MCP_SERVER_NAME, version: '0.1.0' })
+  const register = server.registerTool.bind(server) as (name: string, config: Record<string, unknown>, cb: unknown) => unknown
+  ;(server as unknown as { registerTool: typeof register }).registerTool = (name, config, cb) =>
+    register(name, MCP_UPFRONT_TOOLS.has(name) ? { ...config, _meta: { ...((config._meta as object) ?? {}), ...UPFRONT_META } } : config, cb)
+  return server
+}
+
+/**
  * Koordinator-Bezug: dieselben Werkzeuge, die der Koordinator jeder Harness bekommt (Threads starten und anschreiben,
  * Memory, Routing, Checklisten, Entscheidungen, Artefakte, Gerätewechsel). Keine Browser- oder App-Steuerung.
  */
 export function buildCoordinatorMcpServer(projectId: string): McpServer {
-  const server = new McpServer({ name: MCP_SERVER_NAME, version: '0.1.0' })
+  const server = newLeitstandMcpServer()
   for (const def of coordinatorToolDefs(projectId)) {
     server.registerTool(def.name, { description: def.description, inputSchema: def.inputSchema }, async (args: unknown, extra: { signal?: AbortSignal }) =>
       def.handler(args as never, { signal: extra.signal })
@@ -82,7 +94,7 @@ export function buildCoordinatorMcpServer(projectId: string): McpServer {
 /** Baut den MCP-Server mit allen Thread-Werkzeugen für einen Bezug (Projekt + optional Thread). */
 export function buildThreadMcpServer(scope: McpScope): McpServer {
   if (scope.role === 'coordinator') return buildCoordinatorMcpServer(scope.projectId)
-  const server = new McpServer({ name: MCP_SERVER_NAME, version: '0.1.0' })
+  const server = newLeitstandMcpServer()
   const needThread = (): string => {
     if (!scope.threadId) throw new ToolError('Dieses Werkzeug braucht einen Thread-Bezug (?thread=… in der MCP-URL).')
     return scope.threadId
