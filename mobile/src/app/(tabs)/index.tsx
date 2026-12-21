@@ -5,6 +5,7 @@ import { Pressable, View } from 'react-native'
 import { router } from 'expo-router'
 import { INBOX_NAME, INBOX_PROJECT_ID, THREAD_STATUS_LABELS, type Decision, type Project, type RemoteStatus, type Thread } from '@/api/contract'
 import { Composer } from '@/components/Composer'
+import { ConnectGuide } from '@/components/ConnectGuide'
 import { Header, Screen } from '@/components/Screen'
 import { SheetList } from '@/components/Sheet'
 import { Display, Dot, Label, Txt } from '@/components/ui'
@@ -175,9 +176,15 @@ export default function Home() {
           </Txt>
         </Pressable>
       ) : null}
-      {!demo && offline.length ? (
-        <Txt size={12.5} color={c.danger} lines={1} style={{ paddingTop: 12, textAlign: 'center' }}>
-          {`${offline.map((o) => o.mac.name).join(', ')} nicht erreichbar`}
+      {/* Kein Mac antwortet überhaupt: Schritte zeigen statt nur „nicht erreichbar“ (meist fehlt Tailscale auf dem iPhone).
+          Antwortet ein Mac mit Fehler (403, 503 …), bleibt die rote Zeile mit seiner Meldung. */}
+      {!demo && conns.length > 0 && offline.length === conns.length && offline.every((o) => o.unreachable) ? (
+        <ConnectGuide macNames={offline.map((o) => o.mac.name)} error={offline[0]?.error} />
+      ) : !demo && offline.length ? (
+        <Txt size={12.5} color={c.danger} lines={3} style={{ paddingTop: 12, textAlign: 'center' }}>
+          {offline.length === 1 && !offline[0].unreachable && offline[0].error
+            ? `${offline[0].mac.name}: ${offline[0].error}`
+            : `${offline.map((o) => o.mac.name).join(', ')} nicht erreichbar`}
         </Txt>
       ) : null}
 

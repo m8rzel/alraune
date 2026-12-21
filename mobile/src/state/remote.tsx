@@ -6,7 +6,7 @@ import type { Device, Hello, RemoteEvent } from '@/api/contract'
 import { deviceMatches } from './aggregate'
 import { DEMO_MACS, DemoTransport } from '@/api/demo'
 import { transportForAddress } from '@/api/select'
-import { ABORTED, errorText, type Transport, type TransportKind } from '@/api/transport'
+import { ABORTED, errorText, UnreachableError, type Transport, type TransportKind } from '@/api/transport'
 import { useLocalNotifications } from '@/lib/notifications'
 import { readList, writeJson } from '@/lib/storage'
 import { useSettings } from './settings'
@@ -29,6 +29,8 @@ export interface MacConn {
   /** Dauer der ersten Antwort in ms (Anzeige „direkt, 18 ms“). */
   latencyMs: number | null
   via: TransportKind
+  /** Offline, weil der Mac gar nicht antwortet (Netz, Tailscale) – nicht, weil er mit einem Fehler antwortet. */
+  unreachable: boolean
 }
 
 /** Event eines Macs; `reset` heißt: alles neu laden (Mac neu gestartet, Puffer übergelaufen, Verbindung zurück). */
@@ -78,7 +80,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   const { settings, loaded: settingsLoaded, update } = useSettings()
   const [savedMacs, setSavedMacs] = useState<SavedMac[]>([])
   const [loaded, setLoaded] = useState(false)
-  const [status, setStatus] = useState<Record<string, Pick<MacConn, 'state' | 'error' | 'latencyMs' | 'via'>>>({})
+  const [status, setStatus] = useState<Record<string, Pick<MacConn, 'state' | 'error' | 'latencyMs' | 'via'> & { unreachable?: boolean }>>({})
   const listeners = useRef(new Set<Listener>())
   const [active, setActive] = useState(AppState.currentState === 'active')
 
@@ -184,10 +186,10 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!active || !settingsLoaded || !loaded) return
     const ctrl = new AbortController()
-    const setOne = (id: string, next: Pick<MacConn, 'state' | 'error' | 'latencyMs' | 'via'>) =>
+    const setOne = (id: string, next: Pick<MacConn, 'state' | 'error' | 'latencyMs' | 'via'> & { unreachable?: boolean }) =>
       setStatus((prev) => {
         const p = prev[id]
-        if (p && p.state === next.state && p.error === next.error && p.via === next.via && (next.latencyMs === null || p.latencyMs === next.latencyMs))
+        if (p && p.state === next.state && p.error === next.error && p.via === next.via && p.unreachable === next.unreachable && (next.latencyMs === null || p.latencyMs === next.latencyMs))
           return prev
         return { ...prev, [id]: { ...next, latencyMs: next.latencyMs ?? p?.latencyMs ?? null } }
       })
@@ -226,7 +228,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
           } catch (err) {
             if (ctrl.signal.aborted || errorText(err) === ABORTED) break
             wasOffline = true
-            setOne(mac.id, { state: 'offline', error: errorText(err), latencyMs: null, via: transport.kind })
+            setOne(mac.id, { state: 'offline', error: errorText(err), latencyMs: null, via: transport.kind, unreachable: err instanceof UnreachableError })
             await sleep(backoff, ctrl.signal)
             backoff = Math.min(backoff * 2, 30_000)
           }
@@ -247,6 +249,7 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
         error: status[mac.id]?.error ?? null,
         latencyMs: status[mac.id]?.latencyMs ?? null,
         via: status[mac.id]?.via ?? transport.kind,
+        unreachable: status[mac.id]?.unreachable ?? false,
       })),
     [transports, status]
   )
