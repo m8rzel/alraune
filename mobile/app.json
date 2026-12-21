@@ -18,12 +18,16 @@
           "NSAllowsArbitraryLoads": true,
           "NSAllowsLocalNetworking": true,
           "NSExceptionDomains": {
+            "100.64.0.0/10": {
+              "NSExceptionAllowsInsecureHTTPLoads": true
+            },
             "ts.net": {
               "NSIncludesSubdomains": true,
               "NSExceptionAllowsInsecureHTTPLoads": true
             }
           }
         },
+        "NSLocalNetworkUsageDescription": "Alraune verbindet sich über dein Netzwerk und Tailscale mit Alraune auf deinen Macs.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },

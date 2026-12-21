@@ -74,10 +74,14 @@ Einstellungen. Ohne eingerichtete Biometrie wird nicht blockiert.
 Der Peer-Server spricht **plain http**; verschlüsselt ist der Weg trotzdem, weil Tailscale ihn über WireGuard führt.
 ATS würde http aber blockieren. Deshalb steht in `app.json` unter `ios.infoPlist.NSAppTransportSecurity`:
 
-- `NSAllowsArbitraryLoads: true` – nötig, weil ATS-Ausnahmen pro Domain **nicht für IP-Adressen** gelten und Macs
-  meist per Tailscale-IP (`100.x`) eingetragen werden. Eine Ausnahme nur für den Bereich 100.64.0.0/10 gibt es in ATS nicht.
-- `NSExceptionDomains.ts.net` mit Subdomains – deckt MagicDNS-Namen ausdrücklich ab (falls die Pauschale später fällt).
-- `NSAllowsLocalNetworking: true` – für Tests im lokalen Netz.
+- `NSExceptionDomains."100.64.0.0/10"` mit `NSExceptionAllowsInsecureHTTPLoads` – der Tailscale-Bereich. Macs werden
+  meist per Tailscale-IP (`100.x`) eingetragen, und seit iOS 17 erlaubt ATS IP-Adressen nur noch über solche Einträge
+  (IPs und CIDR-Bereiche).
+- `NSExceptionDomains.ts.net` mit Subdomains – MagicDNS-Namen.
+- `NSAllowsLocalNetworking: true` – Kurznamen ohne Domain (z. B. `mac-mini`) und Tests im lokalen Netz.
+- `NSAllowsArbitraryLoads: true` – wirkt ab iOS 10 **nicht**, weil iOS den Schlüssel ignoriert, sobald
+  `NSAllowsLocalNetworking` gesetzt ist. Bis 21.12.2026 hing die App daran und erreichte keinen Mac per IP.
+- `NSLocalNetworkUsageDescription` – Text, falls iOS nach dem lokalen Netzwerk fragt.
 
 Die App ruft ausschließlich die eingetragenen Macs auf. Entfernt man die Ausnahme, geht keine Verbindung mehr.
 
