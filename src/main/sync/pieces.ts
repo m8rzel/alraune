@@ -25,7 +25,7 @@ export function isPieceKind(v: unknown): v is PieceKind {
   return typeof v === 'string' && (PIECE_KINDS as readonly string[]).includes(v)
 }
 
-interface HullRow { project_id: string; kind: PieceKind; item_id: string; origin_id: string; title: string }
+interface HullRow { project_id: string; kind: PieceKind; item_id: string; origin_id: string; trusted: number; title: string }
 
 /** Wo ein Stück gerade liegt (Projekt-ID) und wie es heißt; null = gibt es nicht */
 export function itemOf(repo: Repo, kind: PieceKind, itemId: string): { projectId: string; title: string } | null {
@@ -38,7 +38,7 @@ export function activeHulls(repo: Repo): HullRow[] {
   const out: HullRow[] = []
   for (const kind of PIECE_KINDS) {
     const rows = repo.db
-      .prepare(`SELECT s.project_id, s.kind, s.item_id, s.origin_id, x.title FROM share_pieces s JOIN ${TABLE[kind]} x ON x.id = s.item_id AND x.project_id = s.project_id WHERE s.kind = ?`)
+      .prepare(`SELECT s.project_id, s.kind, s.item_id, s.origin_id, s.trusted, x.title FROM share_pieces s JOIN ${TABLE[kind]} x ON x.id = s.item_id AND x.project_id = s.project_id WHERE s.kind = ?`)
       .all(kind) as HullRow[]
     out.push(...rows)
   }
@@ -46,7 +46,7 @@ export function activeHulls(repo: Repo): HullRow[] {
 }
 
 export function hullRow(repo: Repo, projectId: string): HullRow | null {
-  const s = repo.db.prepare('SELECT project_id, kind, item_id, origin_id FROM share_pieces WHERE project_id = ?').get(projectId) as Omit<HullRow, 'title'> | undefined
+  const s = repo.db.prepare('SELECT project_id, kind, item_id, origin_id, trusted FROM share_pieces WHERE project_id = ?').get(projectId) as Omit<HullRow, 'title'> | undefined
   if (!s || !isPieceKind(s.kind)) return null
   const it = itemOf(repo, s.kind, s.item_id)
   return it && it.projectId === projectId ? { ...s, title: it.title } : null
@@ -65,9 +65,13 @@ export function hullIds(repo: Repo): Set<string> {
   return new Set((repo.db.prepare('SELECT project_id FROM share_pieces').all() as { project_id: string }[]).map((r) => r.project_id))
 }
 
-/** Wo das Stück angezeigt wird: das Ursprungsprojekt, wenn es hier ein gewöhnliches gibt, sonst „Ohne Projekt“ */
-export function shownIn(repo: Repo, originId: string): string {
-  if (originId === INBOX_PROJECT_ID) return INBOX_PROJECT_ID
+/**
+ * Wo das Stück angezeigt wird: das Ursprungsprojekt, wenn die Hülle von mir stammt und es hier ein gewöhnliches gibt,
+ * sonst „Ohne Projekt“. Von anderen geteilte Stücke landen nie in einem meiner Projekte (die Herkunft wählt der Absender).
+ */
+export function shownIn(repo: Repo, h: { origin_id: string; trusted: number }): string {
+  const originId = h.origin_id
+  if (originId === INBOX_PROJECT_ID || !h.trusted) return INBOX_PROJECT_ID
   const p = repo.db.prepare('SELECT 1 FROM projects WHERE id = ?').get(originId)
   return p && !isHull(repo, originId) ? originId : INBOX_PROJECT_ID
 }
@@ -77,7 +81,7 @@ export function listPieces(repo: Repo): SharePiece[] {
   for (const h of activeHulls(repo)) {
     const project = repo.getProject(h.project_id)
     if (!project) continue
-    out.push({ projectId: h.project_id, kind: h.kind, itemId: h.item_id, shownIn: shownIn(repo, h.origin_id), title: h.title, project })
+    out.push({ projectId: h.project_id, kind: h.kind, itemId: h.item_id, shownIn: shownIn(repo, h), title: h.title, project })
   }
   return out
 }
@@ -101,7 +105,7 @@ export function createHull(repo: Repo, dataDir: string, kind: PieceKind, itemId:
     repo.db
       .prepare("INSERT INTO projects (id, name, path, color, instructions, location, created_at, updated_at) VALUES (?, ?, ?, ?, '', 'local', ?, ?)")
       .run(id, (title || LABEL[kind]).slice(0, 200), dir, color, now, now)
-    repo.db.prepare('INSERT INTO share_pieces (project_id, kind, item_id, origin_id, created_at) VALUES (?, ?, ?, ?, ?)').run(id, kind, itemId, originId, now)
+    repo.db.prepare('INSERT INTO share_pieces (project_id, kind, item_id, origin_id, created_at, local) VALUES (?, ?, ?, ?, ?, 1)').run(id, kind, itemId, originId, now)
   })()
   return id
 }
@@ -175,15 +179,33 @@ export async function pieceStart(d: PieceDeps, kind: PieceKind, itemId: string):
 export function pieceRelease(d: PieceDeps, projectId: string): boolean {
   const h = hullRow(d.repo, projectId)
   if (!h || d.synced(projectId)) return false
-  d.moves[h.kind](h.item_id, shownIn(d.repo, h.origin_id))
+  d.moves[h.kind](h.item_id, shownIn(d.repo, h))
   const ok = dropHull(d.repo, projectId)
   d.changed()
   return ok
 }
 
+/**
+ * Beim Start (nur mit eingerichtetem Abgleich – nach dem Abmelden fehlen alle Sync-Objekte): hier angelegte Hüllen ohne
+ * Sync-Objekt sind nie geteilt worden (Dialog abgestürzt oder während des Anlegens verschwunden). Stück zurück an seine
+ * Stelle, Hülle weg; eine leere Hülle verschwindet einfach. Empfangene Hüllen bleiben immer.
+ */
+export function releaseStale(d: PieceDeps): number {
+  let n = 0
+  for (const { project_id } of d.repo.db.prepare('SELECT project_id FROM share_pieces WHERE local = 1').all() as { project_id: string }[]) {
+    if (d.synced(project_id)) continue
+    try {
+      if (hullRow(d.repo, project_id) ? pieceRelease(d, project_id) : dropHull(d.repo, project_id)) n++
+    } catch (err) {
+      console.warn('[pieces] Hülle nicht aufgelöst:', err instanceof Error ? err.message : err)
+    }
+  }
+  return n
+}
+
 /** Einzeln geteilte Stücke einer Art, die an dieser Stelle (Projekt oder „Ohne Projekt“) angezeigt werden */
 export function piecesShownIn(repo: Repo, projectId: string, kind: PieceKind): { hull: string; itemId: string }[] {
   return activeHulls(repo)
-    .filter((h) => h.kind === kind && shownIn(repo, h.origin_id) === projectId)
+    .filter((h) => h.kind === kind && shownIn(repo, h) === projectId)
     .map((h) => ({ hull: h.project_id, itemId: h.item_id }))
 }

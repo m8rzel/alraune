@@ -125,5 +125,20 @@ export const migrations: FeatureMigration[] = [
       );
       CREATE INDEX IF NOT EXISTS share_pieces_item ON share_pieces(kind, item_id);
     `
+  },
+  {
+    name: 'sync-6-share-pieces-trusted',
+    sql: `
+      -- origin_id einer Hülle gilt nur, wenn sie von mir stammt (selbst angelegt oder aus meinem privaten Bereich
+      -- angekommen). Geteilte Stücke stehen beim Empfänger immer unter „Ohne Projekt“ – sonst blendete ein Absender sein
+      -- Stück in ein Projekt ein, das beide haben (z. B. ein gemeinsam geteiltes).
+      ALTER TABLE share_pieces ADD COLUMN trusted INTEGER NOT NULL DEFAULT 1;
+      -- Auf diesem Gerät angelegt und noch nie abgeglichen (pieces.ts createHull setzt 1, das erste Sync-Objekt setzt 0):
+      -- nur solche Hüllen räumt der Start auf. Alle anderen bleiben, auch wenn das Sync-Objekt später fehlt (Abmelden,
+      -- Verlassen) – dann als lokale Kopie.
+      ALTER TABLE share_pieces ADD COLUMN local INTEGER NOT NULL DEFAULT 0;
+      -- Hüllen aus der Zeit davor, die schon abgeglichen werden (können empfangen sein): sicherheitshalber „Ohne Projekt“
+      UPDATE share_pieces SET trusted = 0 WHERE project_id IN (SELECT local_id FROM sync_objects WHERE local_kind = 'project');
+    `
   }
 ]

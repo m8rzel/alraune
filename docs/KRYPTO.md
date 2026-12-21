@@ -659,8 +659,11 @@ Projekt-Datensatz:
 { t: 'project', v: { id, name, color, instructions, created_at, updated_at, piece?: { kind: 'artifact' | 'doc' | 'thread', id, origin } } }
 ```
 
-- `origin`: wo das Stück vorher lag (Projekt-ID oder `prj_inbox`). Angezeigt wird es dort, wenn es das Projekt auf dem
-  Gerät als gewöhnliches gibt, sonst unter „Ohne Projekt“ – so auf eigenen Geräten wie bei Empfängern.
+- `origin`: wo das Stück vorher lag (Projekt-ID oder `prj_inbox`). Ausgewertet wird es nur auf dem Gerät, das die Hülle
+  angelegt hat, und für Hüllen aus dem eigenen privaten Bereich (`share_pieces.trusted`): dann steht das Stück dort, sonst
+  unter „Ohne Projekt“. Geteilte Stücke stehen bei Empfängern und auf den eigenen anderen Geräten immer unter „Ohne
+  Projekt“ – die Herkunft wählt der Absender, er könnte sein Stück sonst in ein Projekt einblenden, das beide haben. Sie
+  bleibt trotzdem wörtlich im Datensatz (gleiche Prüfsumme).
 - Ohne `piece` bleibt die Prüfsumme gewöhnlicher Projekte unverändert (kein erneutes Hochladen).
 - **Nur beim Anlegen**: Ein Gerät übernimmt `piece` nur mit dem ersten Datensatz, der das Projekt anlegt. Eine spätere
   Fassung kann ein gewöhnliches (geteiltes) Projekt nicht nachträglich zur Hülle machen und so vor den anderen Mitgliedern
@@ -668,7 +671,11 @@ Projekt-Datensatz:
 - Hüll-Projekte stehen in keiner Projektliste (`projects.list`, Suche, Verschieben-Ziele); ein Chat in einer Hülle bleibt ein
   Chat ohne Projekt (`isInbox`: eigener Scratch-Ordner, kein Git, kein Worktree – auch beim Empfänger).
 - Eine Hülle, die nie ein Sync-Objekt bekam (Dialog geöffnet, nichts geteilt), wird beim Schließen aufgelöst: Stück zurück,
-  Hülle weg. Mit Sync-Objekt bleibt sie – andere Geräte oder Personen können sie schon haben.
+  Hülle weg – auch wenn der Dialog anders verschwindet. Was trotzdem liegen bleibt (Absturz), räumt der nächste Start auf
+  (`releaseStale`), aber nur Hüllen, die dieses Gerät angelegt hat und die nie abgeglichen wurden (`share_pieces.local`,
+  das erste Sync-Objekt löscht die Marke). Abgeglichene und empfangene Hüllen bleiben, auch wenn das Sync-Objekt später
+  fehlt (Abmelden, Verlassen) – dann als lokale Kopie.
+- Einzeln geteilte Chats wandern nicht per Gerätewechsel (die Übergabe lehnt Hüllen ab); sie kommen über den Abgleich.
 - „Nur dieses Stück“ aus einem Projekt geht nur, solange das Projekt nicht mit anderen geteilt ist: Das Stück zöge sonst
   aus dem Objekt aus, das die anderen Mitglieder haben. Chats aus Projekten gehen nur als ganzes Projekt oder als Kopie.
 

@@ -6,7 +6,7 @@ import { assertArtifactWritable, assertCanComment, commentAuthority, ownComment 
 import { deleteCommentLocal } from '../sync/comments'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
-import { piecesShownIn } from '../sync/pieces'
+import { isHull, piecesShownIn } from '../sync/pieces'
 import { getDispatcher } from './dispatch'
 import { forgetLibraryKeys } from './library-prefs'
 
@@ -118,10 +118,12 @@ export function saveDoc(docId: string, patch: { content?: string; title?: string
 
 /** Verschiebt ein Doc samt Versionen und Kommentaren in ein anderes Projekt. Kommentare behalten den Vermerk,
  *  an welchen Thread sie gingen (Verlauf); neue Kommentare gehen an Threads des Zielprojekts. */
-export function moveDoc(docId: string, projectId: string): HubDoc {
+/** piece: Umzug in die eigene Hülle eines einzeln geteilten Stücks und zurück – nur dann ist eine Hülle als Ziel erlaubt */
+export function moveDoc(docId: string, projectId: string, opts: { piece?: boolean } = {}): HubDoc {
   const doc = getDoc(docId)
   const target = getRepo().getProject(projectId)
   if (!target) throw new Error('Projekt nicht gefunden')
+  if (!opts.piece && isHull(getRepo(), projectId)) throw new Error('Projekt nicht gefunden')
   if (doc.projectId === projectId) return doc
   // Läuft ein Projekt gerade auf einem anderen Gerät, würde das Zurückholen die Verschiebung überschreiben
   for (const p of [getRepo().getProject(doc.projectId), target])

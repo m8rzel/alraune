@@ -20,7 +20,7 @@ import { SHARE_COUNT, SHARE_THRESHOLD } from './org-shares'
 import { orgKitHtml, saveKitPdf } from './recovery-kit'
 import { ShareService } from './share'
 import { ShareBadges } from './share-badges'
-import { isPieceKind, listPieces, pieceOption, pieceRelease, pieceStart, type PieceDeps } from './pieces'
+import { isPieceKind, listPieces, pieceOption, pieceRelease, pieceStart, releaseStale, type PieceDeps } from './pieces'
 import { moveArtifact } from '../hub/library-browse'
 import { moveDoc } from '../hub/docs'
 import { moveLooseThread } from '../projects/move-thread'
@@ -69,14 +69,11 @@ export function registerShareIpc(e: SyncEngine): void {
     moves: {
       artifact: (id, pid) => {
         if (pid === INBOX_PROJECT_ID) ensureInbox()
-        // Verschieben löst sonst die Bindung an den Thread, aus dem das Artefakt kam – beim Einzeln-Teilen bleibt sie
-        const thread = (repo.db.prepare('SELECT thread_id FROM artifacts WHERE id = ?').get(id) as { thread_id: string | null } | undefined)?.thread_id ?? null
-        moveArtifact(id, pid)
-        if (thread) repo.db.prepare('UPDATE artifacts SET thread_id = ? WHERE id = ?').run(thread, id)
+        moveArtifact(id, pid, { piece: true })
       },
       doc: (id, pid) => {
         if (pid === INBOX_PROJECT_ID) ensureInbox()
-        moveDoc(id, pid)
+        moveDoc(id, pid, { piece: true })
       },
       thread: (id, pid) => moveLooseThread(id, pid)
     },
@@ -87,6 +84,9 @@ export function registerShareIpc(e: SyncEngine): void {
       emit()
     }
   }
+  // Liegen gebliebene, nie geteilte Hüllen vom letzten Lauf auflösen
+  const stale = e.phase() === 'ready' ? releaseStale(pieces) : 0
+  if (stale) console.info(`[pieces] ${stale} nie geteilte Hülle(n) aufgelöst`)
   const kindOf = (k: unknown) => {
     if (!isPieceKind(k)) throw new Error('Unbekannte Art')
     return k

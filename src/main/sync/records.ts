@@ -239,7 +239,7 @@ export function syncedProjectDir(dataDir: string, projectId: string): string {
  * übernehmen fertigen Text und Metadaten. Der Status eines Threads bleibt je Gerät: neue Threads kommen angehalten an. Gibt zurück, was sich
  * geändert hat, damit die Oberfläche neu lädt.
  */
-export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord): { projectId: string; threadId?: string; changed: boolean; orphan?: true } {
+export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord, opts: { ownSpace?: boolean } = {}): { projectId: string; threadId?: string; changed: boolean; orphan?: true } {
   const db = repo.db
   if (r.t === 'project') {
     const v = r.v
@@ -251,10 +251,11 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord): { proje
         v.id, v.name, dir, v.color, v.instructions, v.created_at, v.updated_at
       )
       // Hülle eines einzeln geteilten Stücks: nur beim Anlegen übernommen – eine spätere Fassung kann ein gewöhnliches
-      // Projekt nicht nachträglich zur Hülle machen (und so vor den anderen Mitgliedern verstecken)
+      // Projekt nicht nachträglich zur Hülle machen (und so vor den anderen Mitgliedern verstecken). Die Herkunft gilt nur
+      // aus meinem eigenen Bereich (ownSpace); sie bleibt trotzdem wörtlich stehen, damit die Prüfsumme gleich bleibt.
       const piece = validPiece(v.piece)
       if (piece)
-        db.prepare('INSERT OR IGNORE INTO share_pieces (project_id, kind, item_id, origin_id, created_at) VALUES (?, ?, ?, ?, ?)').run(v.id, piece.kind, piece.id, piece.origin, v.created_at)
+        db.prepare('INSERT OR IGNORE INTO share_pieces (project_id, kind, item_id, origin_id, created_at, trusted) VALUES (?, ?, ?, ?, ?, ?)').run(v.id, piece.kind, piece.id, piece.origin, v.created_at, opts.ownSpace ? 1 : 0)
       return { projectId: v.id, changed: true }
     }
     // updated_at ordnet nur Listen und steckt nicht in der Prüfsumme: der spätere Wert bleibt

@@ -263,7 +263,9 @@ export function moveLooseThread(threadId: string, targetProjectId: string): void
   if (!thread) throw new Error('Chat nicht gefunden')
   const source = repo.getProject(thread.projectId)
   if (!source || !repo.getProject(targetProjectId)) throw new Error('Projekt nicht gefunden')
-  if (!isInbox(source.id) || !isInbox(targetProjectId)) throw new Error('Einzeln teilen geht nur bei Chats ohne Projekt.')
+  // Ziel: „Ohne Projekt“ oder die eigene Hülle genau dieses Chats (die zählt erst als „ohne Projekt“, wenn er darin liegt)
+  const ownHull = !!repo.db.prepare("SELECT 1 FROM share_pieces WHERE project_id = ? AND kind = 'thread' AND item_id = ?").get(targetProjectId, threadId)
+  if (!isInbox(source.id) || !(ownHull || isInbox(targetProjectId))) throw new Error('Einzeln teilen geht nur bei Chats ohne Projekt.')
   if (thread.worktreePath && !real(thread.worktreePath).startsWith(real(scratchDir(thread.id)))) throw new Error('Der Chat arbeitet in einem eigenen Ordner außerhalb seines Chat-Ordners – so lässt er sich nicht einzeln teilen.')
   if (source.id === targetProjectId) return
   const blocker = threadBlocker(thread, source)

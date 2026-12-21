@@ -1203,6 +1203,9 @@ export class SyncEngine {
         db.prepare("INSERT INTO sync_objects (object_id, space_id, local_kind, local_id, wrapped_key, active, created_at) VALUES (?, ?, 'project', ?, ?, 1, ?)").run(
           objectId, space.id, projectId, wrappedKey, new Date().toISOString()
         )
+        // Hülle eines einzeln geteilten Stücks: ab jetzt nie mehr still auflösen (pieces.ts releaseStale), auch wenn das
+        // Sync-Objekt später fehlt (Abmelden, Serverwechsel)
+        db.prepare('UPDATE share_pieces SET local = 0 WHERE project_id = ?').run(projectId)
       })
     }
     this.changed()
@@ -1757,7 +1760,10 @@ export class SyncEngine {
     if (!this.isNewer(row.object_id, rec)) return
     // Hier gibt es eine eigene, noch nicht hochgeladene Änderung: sie bleibt und geht beim nächsten Senden mit neuerem Zeitpunkt hinaus
     if (this.hasUnsentChange(row.object_id, rec, row.space_id !== (await this.privateSpace()).id)) return
-    const res = applyRecord(this.deps.repo, this.deps.dataDir, rec)
+    // Nur aus dem privaten Bereich (dort schreibt niemand außer mir) gilt die Herkunft einer Hülle (pieces.ts shownIn);
+    // geteilte Hüllen stehen auch auf meinen anderen Geräten unter „Ohne Projekt“
+    const ownSpace = rec.t === 'project' && row.space_id === (await this.privateSpace()).id
+    const res = applyRecord(this.deps.repo, this.deps.dataDir, rec, { ownSpace })
     // Projekt/Thread fehlt noch (kommt beim Nachladen bzw. aus dem Log eines anderen Geräts): nicht als bekannt merken,
     // sonst gilt die Fassung als überholt
     if (res.orphan) return 'orphan'

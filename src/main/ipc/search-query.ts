@@ -2,7 +2,7 @@
 // Ohne Electron, damit testbar. Nur lesend; ASCII-Begriffe filtert SQL vor, die genaue Prüfung (Groß/Klein, Umlaute) läuft in JS.
 import type { SearchHit, SearchHitKind } from '@shared/api/search'
 import { INBOX_NAME, INBOX_PROJECT_ID } from '@shared/types'
-import { listPieces } from '../sync/pieces'
+import { hullIds, listPieces } from '../sync/pieces'
 import { getRepo } from '../context'
 import { displayTitle } from '@shared/notice-text'
 
@@ -62,6 +62,8 @@ export function searchAll(query: string, opts?: { limit?: number }): SearchHit[]
   const terms = searchTerms(String(query ?? ''))
   const repo = getRepo()
   const hulls = new Map(listPieces(repo).map((x) => [x.projectId, x.shownIn]))
+  // auch geleerte Hüllen (Stück wieder herausgezogen): nie ein Projekt-Treffer
+  const allHulls = hullIds(repo)
   const projects = repo.listProjects()
   const names = new Map(projects.map((p) => [p.id, p.name]))
   // Einzeln geteilte Stücke: unter dem Namen ihrer Stelle (Projekt bzw. „Ohne Projekt“), die Hülle selbst ist kein Treffer
@@ -74,7 +76,7 @@ export function searchAll(query: string, opts?: { limit?: number }): SearchHit[]
   }
 
   // „Ohne Projekt“ ist kein Projekt zum Öffnen; seine Chats bleiben als Thread-Treffer auffindbar
-  for (const p of projects) if (p.id !== INBOX_PROJECT_ID && !hulls.has(p.id)) push('project', { id: p.id, project_id: p.id, title: p.name, updated_at: p.updatedAt }, scoreTitle(p.name, terms))
+  for (const p of projects) if (p.id !== INBOX_PROJECT_ID && !allHulls.has(p.id)) push('project', { id: p.id, project_id: p.id, title: p.name, updated_at: p.updatedAt }, scoreTitle(p.name, terms))
   // Leere Anfrage: die Palette zeigt dann nur Projekte – Threads, Docs und Artefakte gar nicht erst laden
   if (!terms.length) return finish(scored, terms, limit)
 

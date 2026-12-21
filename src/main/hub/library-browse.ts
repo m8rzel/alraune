@@ -5,7 +5,7 @@ import { closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, open
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { ArtifactDeleteResult, HubArtifact, LibraryItem, LibrarySearchHit } from '@shared/api/hub'
 import { INBOX_NAME, INBOX_PROJECT_ID, type Artifact } from '@shared/types'
-import { listPieces } from '../sync/pieces'
+import { isHull, listPieces } from '../sync/pieces'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { newId } from '../db/db'
@@ -373,10 +373,15 @@ function writeMeta(artifactId: string, source: string, originUrl: string | null)
  * Die Thread-Bindung entfällt (der Thread gehört zum alten Projekt), die Quelle bleibt erhalten;
  * Kommentare gehen danach in den Projekt-Chat des neuen Projekts. Pin und Ordner bleiben (Schlüssel = ID).
  */
-export function moveArtifact(id: string, projectId: string): HubArtifact {
+/**
+ * piece: Umzug in die eigene Hülle eines einzeln geteilten Stücks und zurück (sync/pieces.ts) – nur dann ist eine Hülle
+ * als Ziel erlaubt, und die Bindung an den Thread, aus dem das Artefakt kam, bleibt.
+ */
+export function moveArtifact(id: string, projectId: string, opts: { piece?: boolean } = {}): HubArtifact {
   const a = requireArtifact(id)
   const target = getRepo().getProject(projectId)
   if (!target) throw new Error('Projekt nicht gefunden')
+  if (!opts.piece && isHull(getRepo(), projectId)) throw new Error('Projekt nicht gefunden')
   if (a.projectId === projectId) return getHubArtifact(a.id)
   // Läuft ein Projekt gerade auf einem anderen Gerät, würde das Zurückholen die Verschiebung überschreiben
   for (const p of [getRepo().getProject(a.projectId), target])
@@ -404,7 +409,7 @@ export function moveArtifact(id: string, projectId: string): HubArtifact {
   }
   try {
     db().transaction(() => {
-      db().prepare('UPDATE artifacts SET project_id = ?, thread_id = NULL, path = ? WHERE id = ?').run(projectId, a.kind === 'link' ? a.path : rewrite(a.path), a.id)
+      db().prepare(`UPDATE artifacts SET project_id = ?, ${opts.piece ? '' : 'thread_id = NULL, '}path = ? WHERE id = ?`).run(projectId, a.kind === 'link' ? a.path : rewrite(a.path), a.id)
       if (a.kind !== 'link') {
         const rows = db().prepare("SELECT id, path FROM hub_artifact_versions WHERE artifact_id = ? AND kind != 'link'").all(a.id) as Row[]
         const upd = db().prepare('UPDATE hub_artifact_versions SET path = ? WHERE id = ?')

@@ -107,6 +107,28 @@ describe('Einzelne Stücke (ohne Netz)', () => {
     }
   })
 
+  test('Herkunft gilt nur aus dem eigenen Bereich: fremde Stücke stehen nie in einem meiner Projekte', () => {
+    const root = tempRoot()
+    const a = makeDevice(root, 'a')
+    const b = makeDevice(root, 'b')
+    // Ein Projekt, das beide haben (z. B. gemeinsam geteilt)
+    const shared = a.repo.createProject({ name: 'Gemeinsam', path: join(root, 'g') })
+    const sharedRec = collectProject(a.repo, shared.id).find((r) => r.t === 'project')!
+    applyRecord(b.repo, b.dataDir, sharedRec)
+    const piece = (id: string, item: string) => ({ ...sharedRec.v, id, name: 'Stück', piece: { kind: 'doc', id: item, origin: shared.id } }) as never
+    const put = (hull: string, item: string) =>
+      b.repo.db.prepare('INSERT INTO hub_docs (id, project_id, title, content, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)').run(item, hull, 'Stück', 'x', now(), now())
+    // fremd geteilt: unter „Ohne Projekt“, Prüfsumme trotzdem gleich (Herkunft bleibt wörtlich stehen)
+    applyRecord(b.repo, b.dataDir, { t: 'project', v: piece('prj_fremd1', 'dfremd1') })
+    put('prj_fremd1', 'dfremd1')
+    expect(listPieces(b.repo)).toMatchObject([{ projectId: 'prj_fremd1', shownIn: INBOX_PROJECT_ID }])
+    expect(localHash(b.repo, { t: 'project', v: piece('prj_fremd1', 'dfremd1') })).toBe(recordHash({ t: 'project', v: piece('prj_fremd1', 'dfremd1') }))
+    // aus dem eigenen Bereich (eigenes anderes Gerät): an der alten Stelle
+    applyRecord(b.repo, b.dataDir, { t: 'project', v: piece('prj_eigen1', 'deigen1') }, { ownSpace: true })
+    put('prj_eigen1', 'deigen1')
+    expect(listPieces(b.repo).find((x) => x.projectId === 'prj_eigen1')?.shownIn).toBe(shared.id)
+  })
+
   test('„Nur dieses Stück“ aus einem Projekt: nur solange das Projekt nicht geteilt ist; Chats nur ohne Projekt', async () => {
     const root = tempRoot()
     const a = makeDevice(root, 'a')
@@ -211,6 +233,8 @@ describe.skipIf(!existsSync(SERVER))('Einzelne Stücke teilen (echter Server)', 
     await a.share.add(chatHull, BOB, 'viewer')
     // geteilt: wird beim Schließen nicht mehr aufgelöst
     expect(pieceRelease(dA, docHull)).toBe(false)
+    // geteilt = nie mehr still aufräumen, auch wenn das Sync-Objekt später fehlt
+    expect(a.d.repo.db.prepare('SELECT local FROM share_pieces WHERE project_id = ?').get(docHull)).toEqual({ local: 0 })
     await settle()
 
     const withMe = await b.share.withMe()

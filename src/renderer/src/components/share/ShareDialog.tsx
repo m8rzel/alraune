@@ -59,31 +59,50 @@ const PIECE_WORD: Record<PieceKind, string> = { artifact: 'dieses Artefakt', doc
 
 /**
  * Hülle für ein Stück anlegen bzw. finden (share.pieceStart). Was dieser Dialog angelegt hat, löst release() beim
- * Schließen wieder auf, solange nichts geteilt wurde (der Hauptprozess prüft das: ohne Sync-Objekt nie geteilt).
+ * Schließen wieder auf, solange nichts geteilt wurde (der Hauptprozess prüft das: ohne Sync-Objekt nie geteilt). Das
+ * gilt auch, wenn der Dialog anders verschwindet (Unmount) oder das Anlegen erst danach fertig wird; was trotzdem liegen
+ * bleibt, räumt der nächste Start auf (pieces.ts releaseStale).
  */
 export function usePieceHull(): { start: (p: PieceRef) => Promise<string | null>; release: () => void } {
   const s = useStore()
   const started = useRef<{ hull: string; piece: PieceRef } | null>(null)
-  const start = async (p: PieceRef) => {
-    const r = await invoke('share.pieceStart', p.kind, p.itemId).catch((e: unknown) => {
-      toast.error(friendlyError(e))
-      return null
-    })
-    if (!r) return null
-    started.current = { hull: r.projectId, piece: p }
-    // Ein offener Chat zieht mit (die Ansicht braucht sein Projekt)
-    if (p.kind === 'thread' && s.view === 'project' && s.threadId === p.itemId && s.projectId !== r.projectId) s.openThread(r.projectId, p.itemId)
-    return r.projectId
-  }
-  const release = () => {
-    const cur = started.current
-    started.current = null
-    if (!cur) return
+  const gone = useRef(false)
+  const giveBack = (cur: { hull: string; piece: PieceRef }) => {
     void invoke('share.pieceRelease', cur.hull)
       .then((back) => {
         if (back && cur.piece.kind === 'thread' && s.view === 'project' && s.projectId === cur.hull && s.threadId === cur.piece.itemId) s.openThread(INBOX_PROJECT_ID, cur.piece.itemId)
       })
       .catch(() => undefined)
+  }
+  const release = () => {
+    const cur = started.current
+    started.current = null
+    if (cur) giveBack(cur)
+  }
+  const releaseRef = useRef(release)
+  releaseRef.current = release
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+      releaseRef.current()
+    }
+  }, [])
+  const start = async (p: PieceRef) => {
+    const r = await invoke('share.pieceStart', p.kind, p.itemId).catch((e: unknown) => {
+      if (!gone.current) toast.error(friendlyError(e))
+      return null
+    })
+    if (!r) return null
+    // Dialog ist inzwischen weg: gleich wieder freigeben (der Hauptprozess lässt geteilte Hüllen ohnehin stehen)
+    if (gone.current) {
+      giveBack({ hull: r.projectId, piece: p })
+      return null
+    }
+    started.current = { hull: r.projectId, piece: p }
+    // Ein offener Chat zieht mit (die Ansicht braucht sein Projekt)
+    if (p.kind === 'thread' && s.view === 'project' && s.threadId === p.itemId && s.projectId !== r.projectId) s.openThread(r.projectId, p.itemId)
+    return r.projectId
   }
   return { start, release }
 }
@@ -105,7 +124,7 @@ export function ShareDialog({ projectId, threadId, piece, onClose }: { projectId
     hulls.release()
     onClose()
   }
-  const usePiece = async () => {
+  const startPiece = async () => {
     if (!piece || hull) return
     setStarting(true)
     const h = await hulls.start(piece).finally(() => setStarting(false))
@@ -114,14 +133,14 @@ export function ShareDialog({ projectId, threadId, piece, onClose }: { projectId
   }
   // Ohne Projekt: gleich einzeln teilen, keine Zwischenfrage
   useEffect(() => {
-    if (loose && piece && sync.ready && !hull && !starting) void usePiece()
+    if (loose && piece && sync.ready && !hull && !starting) void startPiece()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loose, sync.ready])
   const title = piece && (mode === 'piece' || loose) ? `„${piece.title}“ teilen` : already ? `„${already.title}“ teilen` : loose ? 'Teilen' : name ? `„${name}“ teilen` : 'Projekt teilen'
   const choose = (m: 'project' | 'piece') => {
     if (m === mode) return
     setMode(m)
-    if (m === 'piece') void usePiece()
+    if (m === 'piece') void startPiece()
     else {
       hulls.release()
       setHull(null)
