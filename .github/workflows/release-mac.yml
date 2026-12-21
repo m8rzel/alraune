@@ -198,6 +198,9 @@ jobs:
     timeout-minutes: 45
     container:
       image: electronuserland/builder:wine
+    # Wine legt sein Präfix nicht im HOME des Runners an (/github/home gehört nicht root im Container)
+    env:
+      WINEPREFIX: /root/.wine
     outputs:
       artifacts: ${{ steps.upload.outputs.artifacts }}
     steps:
