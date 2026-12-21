@@ -119,18 +119,36 @@ describe('Zustellung während des Laufs – Thread-Manager', () => {
     await waitForThreadIdle(t.id)
   })
 
-  it('Eingabestrom zu (nach dem Ergebnis): Nachricht wartet aufs Ende und kommt mit dem nächsten Lauf (Sitzung fortgesetzt)', async () => {
+  it('Eingabestrom zu (nach dem Ergebnis): Lauf wird sofort beendet, Nachricht geht gleich mit dem nächsten Lauf hinein', async () => {
     const { p, t } = await startWith(new StepAdapter('claude-code', 'stream'))
     adapter.push({ type: 'session', sessionId: 'sess-e' }, { type: 'result', text: 'eins' })
+    await sleep(20)
     adapter.inputOpen = false
     await sendToThread(t.id, 'spät')
-    expect(delivery(p.id, t.id, 'spät')).toBe('end')
-    expect(getRepo().getThread(t.id)!.stepText).toBe('Neue Nachricht wartet auf das Ende des Laufs')
-    adapter.push({ type: 'exit', code: 0 })
-    adapter.cur.q.close()
+    expect(delivery(p.id, t.id, 'spät')).not.toBe('end')
+    // Prozess läuft noch aus – nicht darauf warten: unterbrochen und fortgesetzt
     await until(() => adapter.runs.length === 2)
+    expect(adapter.runs[0].stopped).toBe(true)
     expect(adapter.inputs[1]).toMatchObject({ prompt: 'spät', resumeSessionId: 'sess-e' })
     expect(delivery(p.id, t.id, 'spät')).toBe('delivered')
+    expect(getRepo().listMessages(p.id, t.id).some((m) => m.kind === 'error')).toBe(false)
+    adapter.finish()
+    await waitForThreadIdle(t.id)
+  })
+
+  it('Eingabestrom: neuer Zug im selben Prozess läuft noch → Nachricht wartet auf dessen Ende, dann sofort weiter', async () => {
+    const { p, t } = await startWith(new StepAdapter('claude-code', 'stream'))
+    adapter.push({ type: 'session', sessionId: 'sess-z' }, { type: 'result', text: 'eins' }, { type: 'text', text: 'zweiter Zug …' })
+    await until(() => getRepo().listMessages(p.id, t.id).some((m) => m.content === 'zweiter Zug …'))
+    adapter.inputOpen = false
+    await sendToThread(t.id, 'warte')
+    expect(delivery(p.id, t.id, 'warte')).toBe('end')
+    await sleep(20)
+    expect(adapter.runs[0].stopped).toBe(false)
+    adapter.push({ type: 'result', text: 'zwei' })
+    await until(() => adapter.runs.length === 2)
+    expect(adapter.runs[0].stopped).toBe(true)
+    expect(adapter.inputs[1]).toMatchObject({ prompt: 'warte', resumeSessionId: 'sess-z' })
     adapter.finish()
     await waitForThreadIdle(t.id)
   })

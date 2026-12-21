@@ -83,6 +83,14 @@ interface ActiveRun {
   interrupting: boolean
   /** Offene Werkzeugschritte des laufenden Prozesses (ohne Checkliste) – für die Zustellanzeige bei 'after_step'. */
   openTools: Set<string>
+  /**
+   * Eingabestrom ('stream'): Der Zug ist mit einem Ergebnis zu Ende, der Prozess läuft aber noch (Eingabestrom schon zu,
+   * z. B. bis er sich beendet). Eine jetzt geschriebene Nachricht muss nicht aufs Prozessende warten: unterbrechen und
+   * mit ihr fortsetzen – der Zug ist fertig, es geht nichts verloren.
+   */
+  turnEnded: boolean
+  /** Prüft, ob für wartende Nachrichten jetzt unterbrochen werden kann (gesetzt vom laufenden runOnce). */
+  nudge: (() => void) | null
   stopping: boolean
   /** Promise, das nach Ende des Laufs (inkl. Warteschlange) auflöst. */
   done: Promise<void>
@@ -370,7 +378,7 @@ function launch(threadId: string, opts: RunOptions): ActiveRun {
   assertNotMoving(threadId)
   const t = getRepo().getThread(threadId)!
   let resolveDone!: () => void
-  const ar: ActiveRun = { threadId, projectId: t.projectId, run: null, queue: [], injected: [], interrupting: false, openTools: new Set(), stopping: false, done: new Promise((r) => (resolveDone = r)) }
+  const ar: ActiveRun = { threadId, projectId: t.projectId, run: null, queue: [], injected: [], interrupting: false, openTools: new Set(), turnEnded: false, nudge: null, stopping: false, done: new Promise((r) => (resolveDone = r)) }
   active.set(threadId, ar)
   void (async () => {
     let next: RunOptions | null = opts
@@ -668,6 +676,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   // Eingabestrom-Harness, deren Lauf keinen hat (z. B. ältere Claude-CLI im Rückfall): ehrlich „nach dem Ende des Laufs“
   if (adapter.midRunInput === 'stream' && !run.inject) for (const q of ar.queue) setDelivery(q.messageId, 'end')
   ar.openTools.clear()
+  ar.turnEnded = false
 
   // Zustand dieses Laufs
   let streamMsg: { id: string; text: string; savedAt: number } | null = null
@@ -691,14 +700,16 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
    * und mit der Nachricht fortsetzen. Nur mit bekannter Sitzung (sonst ginge der Stand verloren) und ohne offene Karte.
    */
   const maybeInterrupt = () => {
-    if (adapter.midRunInput !== 'after_step' || ar.interrupting || ar.stopping || !ar.queue.length || openTools.size) return
+    const afterTurn = adapter.midRunInput === 'stream' && ar.turnEnded
+    if ((adapter.midRunInput !== 'after_step' && !afterTurn) || ar.interrupting || ar.stopping || !ar.queue.length || openTools.size) return
     const cur = repo.getThread(t.id)
     if (!cur?.sessionId || cur.status === 'needs_you') return
     ar.interrupting = true
-    statusLine(t, 'Werkzeugschritt fertig – Lauf kurz unterbrochen, deine Nachricht geht jetzt hinein.', { interruptedForInput: true })
+    statusLine(t, afterTurn ? 'Zug fertig – Lauf beendet, deine Nachricht geht jetzt hinein.' : 'Werkzeugschritt fertig – Lauf kurz unterbrochen, deine Nachricht geht jetzt hinein.', { interruptedForInput: true })
     patchThread(t.id, { stepText: 'Unterbricht für deine Nachricht …' })
     void run.stop().catch(() => {})
   }
+  ar.nudge = maybeInterrupt
 
   const finalizeStream = (finalText?: string) => {
     if (!streamMsg) return
@@ -739,6 +750,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         if (e.sessionId) saveThreadSession(t.id, t.harness, e.sessionId)
         break
       case 'text':
+        ar.turnEnded = false // neuer Zug im selben Prozess (nachgereichte Nachricht): nicht mittendrin abbrechen
         mark(t.id, 'firstText')
         if (e.partial) {
           if (!streamMsg) {
@@ -762,6 +774,7 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         break
       case 'tool_use': {
         finalizeStream()
+        ar.turnEnded = false
         toolNames.set(e.id, e.name)
         const items = checklistFromTool(e.name, e.input)
         if (items || e.name.endsWith('checklist_set')) silentTools.add(e.id)
@@ -825,6 +838,11 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
         finalizeStream()
         result = { text: e.text, isError: !!e.isError }
         mark(t.id, 'done')
+        // Eingabestrom: Zug zu Ende. Wartet schon eine Nachricht, nicht aufs Prozessende warten.
+        if (adapter.midRunInput === 'stream') {
+          ar.turnEnded = true
+          maybeInterrupt()
+        }
         const timing = takeTiming(t.id)
         // Zeiten stehen immer im thread.run-Ereignis; ins Protokoll nur für Messläufe (Testinstanz oder LEITSTAND_TIMING=1)
         if (timing && (process.env.LEITSTAND_TEST === '1' || process.env.LEITSTAND_TIMING === '1')) console.log(timingLine(t.id, t.harness, timing))
@@ -897,6 +915,8 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
   }
   finalizeStream()
   ar.run = null
+  ar.nudge = null
+  ar.turnEnded = false
   ar.interrupting = false
   // Nachgereicht, aber von der CLI nicht bestätigt: mit dem nächsten Lauf zustellen (vorn, Reihenfolge bleibt)
   if (ar.injected.length && !ar.stopping) {
@@ -1320,11 +1340,14 @@ export async function sendToThread(
     // Sonst warten: nach dem Werkzeugschritt unterbrechen (after_step) oder am Ende des Zugs.
     // after_step nur dann „nach dem Schritt“, wenn gerade ein Werkzeugschritt offen ist – sonst ist nicht sicher, dass noch
     // einer kommt (dann „nach dem Ende“; beginnt doch noch ein Schritt, wechselt die Anzeige, siehe runOnce/tool_use).
+    // Eingabestrom nach dem Ende des Zugs (stdin schon zu, Prozess läuft noch aus): gleich unterbrechen und fortsetzen.
     const mode = getAdapter(t.harness).midRunInput
-    const state: DeliveryState = (mode === 'after_step' && ar.openTools.size > 0) || (mode === 'stream' && !ar.run) ? 'step' : 'end'
+    const afterTurn = mode === 'stream' && ar.turnEnded
+    const state: DeliveryState = (mode === 'after_step' && ar.openTools.size > 0) || (mode === 'stream' && !ar.run) || afterTurn ? 'step' : 'end'
     ar.queue.push({ messageId: userMsg.id, prompt })
     setDelivery(userMsg.id, state)
     patchThread(threadId, { stepText: state === 'step' ? 'Neue Nachricht kommt nach dem laufenden Schritt an' : 'Neue Nachricht wartet auf das Ende des Laufs' })
+    if (afterTurn) ar.nudge?.()
     return { delivery: state }
   }
   if (ar) await ar.done

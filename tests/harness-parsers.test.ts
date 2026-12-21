@@ -155,6 +155,14 @@ describe('Codex', () => {
     expect(ev.at(-1)).toEqual({ type: 'result', text: 'fertig', inputTokens: 24763, outputTokens: 122 })
     expect(ev.some((e) => e.type === 'text' && e.text.includes('Überlege'))).toBe(false)
   })
+  it('Websuche bekommt ein Schrittende (sonst bliebe der Schritt offen und Nachrichten während des Laufs warteten)', () => {
+    const ev = parseAll(
+      ['{"type":"item.started","item":{"id":"ws1","type":"web_search","query":"wetter"}}', '{"type":"item.completed","item":{"id":"ws1","type":"web_search","query":"wetter"}}'],
+      new CodexJsonParser()
+    )
+    expect(ev.map((e) => e.type)).toEqual(['tool_use', 'tool_result'])
+    expect(ev[1]).toMatchObject({ id: 'ws1', output: '' })
+  })
   it('meldet Fehler und Limit', () => {
     const ev = parseAll(['{"type":"error","message":"You\'ve hit your usage limit."}', '{"type":"turn.failed","error":{"message":"stream error"}}'], new CodexJsonParser())
     expect(ev[0]).toMatchObject({ type: 'limit' })

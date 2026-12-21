@@ -295,6 +295,8 @@ export class CodexJsonParser {
       }
       case 'web_search':
         useOnce('web_search', { query: it.query })
+        // Abschluss melden (ohne Text): sonst bliebe der Schritt offen und eine wartende Nachricht käme erst am Ende an
+        if (done) out.push({ type: 'tool_result', id, output: '' })
         break
       case 'todo_list':
         // Laufend aktualisierte Liste → als Checklisten-Werkzeug melden (der ThreadManager übernimmt sie)
@@ -310,6 +312,12 @@ export class CodexJsonParser {
 
 export class CodexAdapter implements HarnessAdapter {
   readonly id = 'codex' as const
+  /**
+   * Nachrichten während des Laufs: nach dem Werkzeugschritt unterbrechen und mit `codex exec resume` fortsetzen.
+   * `codex exec` beantwortet SIGINT/SIGTERM mit `turn/interrupt` (wie Esc in der TUI): fertige Schritte bleiben in der
+   * Sitzung (codex-rs/exec/src/lib.rs, Dezember 2026).
+   */
+  readonly midRunInput = 'after_step' as const
   constructor(private opts: { binary?: string } = {}) {}
   private bin(): string | null {
     return this.opts.binary ?? findBinary('codex')
