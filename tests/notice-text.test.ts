@@ -52,7 +52,8 @@ describe('alte Thread-Titel in der Anzeige', () => {
   })
   it('threads.list und threads.get geben den gesäuberten Titel aus (Datenbank unverändert)', () => {
     const src = readFileSync(join(__dirname, '../src/main/threads/ipc.ts'), 'utf8')
-    expect(src).toMatch(/listThreads\(projectId\)\.map\(shown\)/)
+    expect(src).toMatch(/return own\.map\(shown\)/)
+    expect(src).toMatch(/\[\.\.\.own, \.\.\.loose\]\.map\(shown\)/)
     expect(src).toMatch(/thread: shown\(thread\)/)
   })
 })

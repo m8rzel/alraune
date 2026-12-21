@@ -6,6 +6,7 @@ import { assertArtifactWritable, assertCanComment, commentAuthority, ownComment 
 import { deleteCommentLocal } from '../sync/comments'
 import { getRepo } from '../context'
 import { newId, nowIso } from '../db/db'
+import { piecesShownIn } from '../sync/pieces'
 import { getDispatcher } from './dispatch'
 import { forgetLibraryKeys } from './library-prefs'
 
@@ -63,7 +64,10 @@ export function getDoc(docId: string): HubDoc {
 }
 
 export function listDocs(projectId: string): HubDoc[] {
-  return (db().prepare(`${DOC_SELECT} WHERE d.project_id = ? ORDER BY d.updated_at DESC`).all(projectId) as Row[]).map(mapDoc)
+  const own = (db().prepare(`${DOC_SELECT} WHERE d.project_id = ? ORDER BY d.updated_at DESC`).all(projectId) as Row[]).map(mapDoc)
+  // Dazu einzeln geteilte Docs, die aus diesem Projekt kamen (liegen in ihrer Hülle, sync/pieces.ts)
+  const loose = piecesShownIn(getRepo(), projectId, 'doc').flatMap((x) => (db().prepare(`${DOC_SELECT} WHERE d.id = ? AND d.project_id = ?`).all(x.itemId, x.hull) as Row[]).map(mapDoc))
+  return loose.length ? [...own, ...loose].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : own
 }
 
 function addVersion(docId: string, version: number, title: string, content: string, author: string): void {

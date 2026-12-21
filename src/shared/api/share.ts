@@ -2,7 +2,7 @@
 // Oberfläche: src/renderer/src/components/share/. Wird wie SyncApi in LeitstandApi eingemischt.
 // Alles hier setzt phase 'ready' voraus; sonst werfen die Aufrufe „Erst Speicherort und Schlüssel einrichten“.
 // Fehlertexte sind Klartext für Menschen. Event bei Änderungen: { type: 'share.updated' }.
-import type { HarnessId } from '../types'
+import type { HarnessId, Project } from '../types'
 import type { LiveConnectorPolicy } from '../live-write'
 
 /** guest: Gast – nur dieses eine Projekt, liest und kommentiert, sieht von den Mitgliedern nur die Besitzer */
@@ -116,9 +116,37 @@ export interface LocalFilesInfo {
   resultFiles: number
 }
 
+/** Was sich einzeln teilen lässt (ohne Projekt bzw. „Nur dieses Stück“) */
+export type PieceKind = 'artifact' | 'doc' | 'thread'
+
+/**
+ * Einzeln geteiltes Stück: liegt in einem versteckten Hüll-Projekt (projectId) mit eigenem Schlüssel, angezeigt an
+ * seiner alten Stelle (shownIn: Projekt oder „Ohne Projekt“). Die Hülle selbst steht in keiner Projektliste.
+ */
+export interface SharePiece {
+  projectId: string
+  kind: PieceKind
+  itemId: string
+  /** Wo das Stück angezeigt wird: Projekt-ID oder INBOX_PROJECT_ID */
+  shownIn: string
+  title: string
+  /** Die Hülle als Projekt (für Ansichten, die ein Projekt brauchen, z. B. den Chat) */
+  project: Project
+}
+
+/** Ob „Nur dieses Stück“ gerade geht; reason erklärt, warum nicht */
+export interface PieceOption {
+  allowed: boolean
+  reason: string | null
+  /** Liegt schon einzeln geteilt in dieser Hülle */
+  projectId: string | null
+}
+
 export interface SharedWithMe {
   projectId: string
   name: string
+  /** Einzeln geteiltes Stück statt ganzem Projekt */
+  piece?: { kind: PieceKind; itemId: string } | null
   from: { email: string; safetyCode: string; verified: boolean } | null
   role: ShareRole
   orgId: string | null
@@ -271,6 +299,15 @@ export interface ShareApi {
   /** Ein geteiltes Projekt verlassen (bleibt lokal als Kopie, wird nicht mehr abgeglichen) */
   'share.leave': (projectId: string) => boolean
   'share.withMe': () => SharedWithMe[]
+  // ---- Einzelne Stücke (ohne Projekt oder „Nur dieses Stück“) ----
+  /** Alle einzeln geteilten Stücke auf diesem Gerät (eigene und empfangene) */
+  'share.pieces': () => SharePiece[]
+  /** Geht „Nur dieses Stück“ für dieses Stück? */
+  'share.pieceOption': (kind: PieceKind, itemId: string) => PieceOption
+  /** Legt das Stück in seine eigene Hülle (oder liefert die vorhandene) → projectId der Hülle, mit der geteilt wird */
+  'share.pieceStart': (kind: PieceKind, itemId: string) => { projectId: string }
+  /** Noch nie abgeglichene Hülle auflösen: Stück zurück an seine Stelle. false = schon geteilt/abgeglichen, bleibt */
+  'share.pieceRelease': (projectId: string) => boolean
   /** Teilen-Symbole aller abgeglichenen Projekte (Projekt-ID → Art); ohne Konto leer. Zwischengespeichert, kein Abruf je Zeile */
   'share.badges': () => Record<string, ShareBadge>
   /** Organisationen, deren Schlüssel noch fehlt (Beitritt wartet auf Freigabe durch ein Admin-Gerät) */

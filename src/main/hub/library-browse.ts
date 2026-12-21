@@ -4,7 +4,8 @@
 import { closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { ArtifactDeleteResult, HubArtifact, LibraryItem, LibrarySearchHit } from '@shared/api/hub'
-import type { Artifact } from '@shared/types'
+import { INBOX_NAME, INBOX_PROJECT_ID, type Artifact } from '@shared/types'
+import { listPieces } from '../sync/pieces'
 import { emitUi } from '../bus'
 import { getCtx, getRepo } from '../context'
 import { newId } from '../db/db'
@@ -140,6 +141,8 @@ function toItem(a: HubArtifact, projectNames: Map<string, string>): LibraryItem 
 
 export function listLibraryItems(): LibraryItem[] {
   const names = new Map(getRepo().listProjects(false).map((p) => [p.id, p.name]))
+  // Einzeln geteilte Stücke: Name ihrer Stelle statt der Hülle
+  for (const x of listPieces(getRepo())) names.set(x.projectId, x.shownIn === INBOX_PROJECT_ID ? INBOX_NAME : (names.get(x.shownIn) ?? INBOX_NAME))
   return listHubArtifacts(null).map((a) => toItem(a, names))
 }
 

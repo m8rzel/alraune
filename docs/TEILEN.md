@@ -196,8 +196,8 @@ Lese-Link für ein einzelnes Artefakt oder Doc direkt aus dessen Kopf: Knopf „
 „Lese-Link kopieren …“) öffnet einen kleinen Dialog (`components/share/ArtifactLink.tsx`): Ablauf, optional Passwort,
 „Link folgt der neuesten Version“ (Standard aus), „Link anlegen und kopieren“; darunter die Links dieses Geräts für dieses
 Stück (kopieren, aktualisieren, Ablauf ändern, löschen). Nur wer Links anlegen darf (`canCreateLinks`) und nicht per
-„Rechte je Artefakt“ eingeschränkt ist. Aus „Ohne Projekt“ zuerst ein Projekt wählen und verschieben (wie im
-Teilen-Dialog) – der Link zeigt danach trotzdem nur dieses Stück. Ziel `{ kind: 'artifact', id }`: Designs ergeben wie
+„Rechte je Artefakt“ eingeschränkt ist. Aus „Ohne Projekt“ hängt der Link an der eigenen Hülle des Stücks (kein
+Verschieben mehr; „Einzelne Stücke teilen“ unten). Ziel `{ kind: 'artifact', id }`: Designs ergeben wie
 bisher `scope: 'design'`, alle anderen Arten `scope: 'artifact'` (`src/main/sync/link-artifact.ts`): HTML-Seite ohne
 design.json (ohne Skripte, eigene Stylesheets und Bilder eingebettet), Markdown, PDF, Bild (png/jpg/gif/webp/avif/svg),
 Textdatei (csv, json, txt, Code …). Andere Dateien (z. B. .docx) und verlinkte Adressen lehnt der Dialog mit Begründung
@@ -326,11 +326,18 @@ Die Kryptografie ist **noch nicht extern geprüft**.
   Personen“, „Alle in „Organisation““ oder „Team „…““ jeder Organisation, in der man verwaltet. „Alle in …“ legt das
   Projekt in den Bereich der Organisation bzw. des Teams (`org.moveProject`); vor dem Wechsel steht, wer danach Zugriff
   hat und wer ihn verliert. Ersetzt den früheren Abschnitt „Organisation → Verschieben nach“ am Ende des Dialogs. Aus
-  Thread und Artefakt gilt das für das ganze Projekt; nur ein einzelnes Artefakt mit der Organisation zu teilen, ist
-  noch nicht gebaut (Plan „mehrere Organisationen“, Stufe 1b).
-- Teilen-Knopf überall: auch Artefakte, Docs und Chats in „Ohne Projekt“ haben ihn. Der Dialog fragt dort zuerst nach
-  einem Projekt, verschiebt das Stück dorthin (`hub.artifacts.move`, `hub.docs.move`, `threads.move`) und zeigt dann den
-  normalen Teilen-Dialog des Projekts.
+  Thread und Artefakt gilt das für das ganze Projekt – oder, mit „Nur dieses Stück“, nur für dieses Stück (nächster Punkt).
+- Einzelne Stücke teilen (Plan „mehrere Organisationen“, Stufe 1b): Artefakte, Docs und Chats in „Ohne Projekt“ teilt der
+  Dialog direkt, ohne Verschieben-Frage – mit Personen (Sicherheitscode, Rollen wie bei Projekten), mit einer
+  Organisation oder einem Team und per Lese-Link. Bei Artefakten und Docs in einem Projekt steht oben die Wahl „Ganzes
+  Projekt“ / „Nur dieses Stück“; ist das Projekt schon geteilt, ist „Nur dieses Stück“ gesperrt und der Dialog sagt warum.
+  Technik: jedes Stück bekommt eine eigene, unsichtbare Hülle mit eigenem Schlüssel (KRYPTO.md „Einzelne Stücke“). Das
+  Stück bleibt an seiner Stelle sichtbar; bei Empfängern erscheint es unter „Mit mir geteilt“ (mit Art: Artefakt, Doc,
+  Chat; Klick öffnet das Stück) und unter „Ohne Projekt“. Entfernen einer Person wechselt den Schlüssel wie bei
+  Projekten. Öffnet man den Dialog und schließt ihn, ohne zu teilen, bleibt alles, wie es war. Teilen und „Lese-Link kopieren …“ gibt es
+  auch im Kontextmenü der Bibliothek (Artefakte und Docs) und im „···“ des Inhalts-Panels neben dem Thread (dort das
+  gemeinsame Menü `components/hub/artifactMenu.tsx`, dieselben Einträge wie im Titel-Menü der Artefakt-Seite).
+  „Nur dieses Stück“ ist auch gesperrt, solange das Projekt auf einem anderen Gerät läuft.
 - Übernommene Links mit schon vorhandenem Projektnamen heißen „… (Kopie)“.
 - Geteilte Projekte tragen in „Projekte“, „Angepinnt“ und „Letzte Elemente“ ein kleines, gedämpftes Symbol (Personen;
   Gebäude bei Organisationsprojekten) mit Tooltip „Geteilt mit …“ (zwei bis drei Adressen, dann „und N weiteren“),

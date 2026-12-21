@@ -2,11 +2,11 @@
 // rechts „Kommentieren“ (Leiste mit Kommentaren) und „Chatten“ – das wechselt ins Projekt in die geteilte Ansicht:
 // Chat links (Thread, in dem das Artefakt entstand, sonst Projekt-Chat, jeweils mit Harness-Auswahl), Artefakt rechts als Tab.
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronLeft, Columns2, Copy, Eye, FolderInput, FolderKanban, FolderOpen, History, LayoutGrid, Link2, MessageSquare, MessagesSquare, Redo2, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Columns2, Eye, History, LayoutGrid, MessageSquare, MessagesSquare, Redo2, RotateCcw, Send, Undo2, X } from 'lucide-react'
 import { PAGE_PIN_BOARD, WHITEBOARD_PIN_BOARD, type ArtifactVersion, type HubArtifact } from '@shared/api/hub'
 import { ArtifactDetail, CurrentPreview, OldPreview } from '../components/hub/ArtifactDetail'
 import { ArtifactThumbnail } from '../components/hub/ArtifactThumbnail'
-import { downloadMenuEntry } from '../components/hub/downloadMenu'
+import { useArtifactMenu } from '../components/hub/artifactMenu'
 import { MenuButton, type MenuEntry } from '../components/Menu'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { confirmDialog } from '../components/controls'
@@ -154,66 +154,15 @@ export function ArtifactPage({
     return () => window.removeEventListener('keydown', onKey)
   }, [viewing])
 
-  /** Aus „Ohne Projekt“ in ein Projekt legen (Teilen- und Lese-Link-Dialog) */
-  const moveArtifact = async (pid: string): Promise<boolean> => {
-    const moved = await act('hub.artifacts.move', artifact.id, pid)
-    if (!moved) return false
-    setArtifact(moved)
-    onChanged()
-    return true
-  }
-  const downloadEntry = downloadMenuEntry(artifact, viewing ?? undefined)
-  const menu: MenuEntry[] = [
-    { label: 'Versionen und Details', icon: <History size={14} />, onSelect: () => setDetails(true) },
-    {
-      label: artifact.kind === 'link' ? 'Link kopieren' : 'Inhalt kopieren',
-      icon: <Copy size={14} />,
-      onSelect: async () => {
-        const kind = await act('hub.artifacts.copy', artifact.id)
-        if (kind) toast.success(kind === 'image' ? 'Bild kopiert' : kind === 'link' ? 'Link kopiert' : 'Inhalt kopiert')
-      }
-    },
-    ...(downloadEntry ? [downloadEntry] : []),
-    ...(artifact.kind !== 'link' ? [{ label: 'Lese-Link kopieren …', description: 'Nur dieses Artefakt, ohne Konto lesbar', icon: <Link2 size={14} />, onSelect: () => setLinkOpen(true) }] : []),
-    {
-      label: 'Im Finder zeigen',
-      icon: <FolderOpen size={14} />,
-      disabled: artifact.kind === 'link' ? 'Links liegen nicht als Datei vor' : undefined,
-      onSelect: () => void act('hub.artifacts.reveal', artifact.id)
-    },
-    ...(project ? [{ label: `Im Projekt „${project.name}“ öffnen`, icon: <FolderKanban size={14} />, onSelect: () => s.openProject(project.id) }] : []),
-    {
-      label: 'In Projekt verschieben',
-      icon: <FolderInput size={14} />,
-      disabled: s.projects.filter((p) => p.id !== artifact.projectId && !p.archived).length ? undefined : 'Kein anderes Projekt',
-      submenu: s.projects
-        .filter((p) => p.id !== artifact.projectId && !p.archived)
-        .map((p) => ({
-          label: p.name,
-          onSelect: async () => {
-            const moved = await act('hub.artifacts.move', artifact.id, p.id)
-            if (!moved) return
-            setArtifact(moved)
-            onChanged()
-            toast.success(`Nach „${p.name}“ verschoben`)
-          }
-        }))
-    },
-    { kind: 'separator' },
-    {
-      label: 'Löschen …',
-      icon: <Trash2 size={14} />,
-      danger: true,
-      onSelect: async () => {
-        if (!(await confirmDialog(`„${artifact.title}“ mit allen Versionen und Kommentaren löschen? Das lässt sich nicht rückgängig machen.`, { title: 'Artefakt löschen', confirmLabel: 'Löschen', danger: true }))) return
-        const r = await act('hub.artifacts.delete', artifact.id)
-        if (r === undefined) return
-        onChanged()
-        toast.success('Gelöscht')
-        onBack()
-      }
-    }
-  ]
+  // Gemeinsames Menü (auch „···“ im Inhalts-Panel); den Lese-Link-Dialog zeigt hier der Knopf „Link“
+  const shared = useArtifactMenu(artifact, {
+    version: viewing ?? undefined,
+    onMoved: setArtifact,
+    onChanged,
+    onDeleted: onBack,
+    link: { open: linkOpen, setOpen: setLinkOpen }
+  })
+  const menu: MenuEntry[] = [{ label: 'Versionen und Details', icon: <History size={14} />, onSelect: () => setDetails(true) }, ...shared.entries]
 
   // Esc führt zurück (nicht, wenn ein Dialog oder Eingabefeld den Fokus hat)
   useEffect(() => {
@@ -257,21 +206,16 @@ export function ArtifactPage({
           {viewing !== null ? <Eye size={11} /> : null}v{viewing ?? artifact.version} <ChevronDown size={11} />
         </MenuButton>
         <span className="flex-1" />
-        {/* Teilen gilt dem ganzen Projekt des Artefakts; aus dem Thread, in dem es entstand, auch „Als Kopie teilen“.
-            Aus „Ohne Projekt“ fragt der Dialog zuerst nach einem Projekt und verschiebt das Artefakt dorthin. */}
-        <ShareButton
-          projectId={artifact.projectId}
-          threadId={artifact.threadId}
-          moveTo={moveArtifact}
-        />
-        {/* Lese-Link nur für dieses Artefakt (jede Art: Design, Seite, Markdown, PDF, Bild, Text); aus „Ohne Projekt“ erst verschieben */}
+        {/* Teilen: das ganze Projekt oder nur dieses Artefakt (ohne Projekt immer nur dieses, eigene Hülle); aus dem Thread,
+            in dem es entstand, auch „Als Kopie teilen“ */}
+        <ShareButton projectId={artifact.projectId} threadId={artifact.threadId} piece={{ kind: 'artifact', itemId: artifact.id, title: artifact.title }} />
+        {/* Lese-Link nur für dieses Artefakt (jede Art: Design, Seite, Markdown, PDF, Bild, Text), auch ohne Projekt */}
         <ArtifactLinkButton
           projectId={artifact.projectId}
           target={{ kind: 'artifact', id: artifact.id }}
           title={artifact.title}
           open={linkOpen}
           onOpenChange={setLinkOpen}
-          moveTo={moveArtifact}
         />
         {/* Rechte je Artefakt: alles, was gemeinsam abgeglichen wird – Designs, Whiteboards und einfache Seiten (HTML, Markdown, PDF) */}
         {project && project.id !== INBOX_PROJECT_ID && (artifact.isDesign || artifact.kind === 'html' || artifact.kind === 'markdown' || (artifact.kind === 'file' && isPdfPath(artifact.path))) && <ArtifactRightsButton projectId={project.id} artifact={`design:${artifact.id}`} title={artifact.title} />}

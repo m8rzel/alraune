@@ -17,6 +17,7 @@ import { getDispatcher } from './dispatch'
 import { PRODUCT_NAME } from '@shared/brand'
 import { RUNTIME_MANIFEST_FILE } from '@shared/api/runtime'
 import { markdownPage } from './markdown-page'
+import { piecesShownIn } from '../sync/pieces'
 
 type Row = Record<string, any>
 const MAX_FILE_BYTES = 50 * 1024 * 1024
@@ -94,8 +95,11 @@ export function getHubArtifact(id: string): HubArtifact {
 export function listHubArtifacts(projectId: string | null): HubArtifact[] {
   const repo = getRepo()
   const projects = projectId ? [projectId] : repo.listProjects(false).map((p) => p.id)
+  // Für ein Projekt dazu die einzeln geteilten Artefakte, die von dort kamen (sync/pieces.ts)
+  const loose = projectId ? piecesShownIn(repo, projectId, 'artifact').flatMap((x) => repo.listArtifacts(x.hull).filter((a) => a.id === x.itemId)) : []
   return projects
     .flatMap((p) => repo.listArtifacts(p))
+    .concat(loose)
     .map(toHub)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }

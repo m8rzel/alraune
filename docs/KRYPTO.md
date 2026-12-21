@@ -643,6 +643,38 @@ Bekannte Grenzen von Phase 2–4:
 - OIDC: Konten hängen an der E-Mail, nicht an (Aussteller, sub). Vergibt der Anbieter eine E-Mail neu, landet die neue
   Person im alten Konto – an die verschlüsselten Inhalte kommt sie ohne Schlüssel trotzdem nicht.
 
+## Einzelne Stücke (Artefakt, Doc, Chat)
+
+Code: `src/main/sync/pieces.ts`, Datensatz `src/main/sync/records.ts` (Feld `piece`), Tabelle `share_pieces`
+(Migration `sync-5-share-pieces`), Oberfläche `components/share/ShareDialog.tsx` (`usePieceHull`).
+
+Ein einzelnes Stück wird geteilt, ohne dass ein neuer Server-Weg oder ein neues Schlüsselmodell entsteht: Es bekommt ein
+**eigenes Hüll-Projekt** (im Code `hull`; nicht die Chiffrat-Hülle aus „Hüllen“ oben) – ein gewöhnliches Projekt-Objekt mit eigenem Inhalts-Schlüssel, in dem nur dieses Stück liegt.
+Die Hülle läuft durch denselben Weg wie jedes Projekt (privater Bereich → eigener geteilter Bereich bzw. Bereich einer
+Organisation/eines Teams, Freigabe mit Signatur und Sicherheitscode, Rollen, Lese-Links, Entfernen mit Schlüsselwechsel).
+Der Server sieht ein Objekt mehr und sonst nichts; dass es ein einzelnes Stück ist, steht nur im verschlüsselten
+Projekt-Datensatz:
+
+```
+{ t: 'project', v: { id, name, color, instructions, created_at, updated_at, piece?: { kind: 'artifact' | 'doc' | 'thread', id, origin } } }
+```
+
+- `origin`: wo das Stück vorher lag (Projekt-ID oder `prj_inbox`). Angezeigt wird es dort, wenn es das Projekt auf dem
+  Gerät als gewöhnliches gibt, sonst unter „Ohne Projekt“ – so auf eigenen Geräten wie bei Empfängern.
+- Ohne `piece` bleibt die Prüfsumme gewöhnlicher Projekte unverändert (kein erneutes Hochladen).
+- **Nur beim Anlegen**: Ein Gerät übernimmt `piece` nur mit dem ersten Datensatz, der das Projekt anlegt. Eine spätere
+  Fassung kann ein gewöhnliches (geteiltes) Projekt nicht nachträglich zur Hülle machen und so vor den anderen Mitgliedern
+  verstecken. Feste Form: Art aus der Liste, IDs `[A-Za-z0-9_-]{1,80}`, Chats nur mit `origin = prj_inbox`.
+- Hüll-Projekte stehen in keiner Projektliste (`projects.list`, Suche, Verschieben-Ziele); ein Chat in einer Hülle bleibt ein
+  Chat ohne Projekt (`isInbox`: eigener Scratch-Ordner, kein Git, kein Worktree – auch beim Empfänger).
+- Eine Hülle, die nie ein Sync-Objekt bekam (Dialog geöffnet, nichts geteilt), wird beim Schließen aufgelöst: Stück zurück,
+  Hülle weg. Mit Sync-Objekt bleibt sie – andere Geräte oder Personen können sie schon haben.
+- „Nur dieses Stück“ aus einem Projekt geht nur, solange das Projekt nicht mit anderen geteilt ist: Das Stück zöge sonst
+  aus dem Objekt aus, das die anderen Mitglieder haben. Chats aus Projekten gehen nur als ganzes Projekt oder als Kopie.
+
+Grenzen: Ältere Apps kennen `piece` nicht und zeigen die Hülle als kleines Projekt mit einem Stück. Wer ein Stück aus
+einer Hülle in ein anderes Projekt verschiebt, nimmt es aus der Freigabe heraus (die Hülle bleibt leer und unsichtbar).
+
 ## Nur Speicher (ohne Server)
 
 Eigene Geräte gleichen über einen Ordner (iCloud Drive, Dropbox, Netzlaufwerk) oder einen S3-kompatiblen Bucket ab.

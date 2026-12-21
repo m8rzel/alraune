@@ -58,7 +58,7 @@ import { Button, Chip, Empty, IconButton, Spinner } from '../../components/ui'
 import { act, invoke, onUiEvent, run, useApi } from '../../lib/api'
 import { useStickToBottom } from '../../lib/stickToBottom'
 import { cx, STATUS_CHIP } from '../../lib/format'
-import { useStore } from '../../lib/store'
+import { isLooseChat, useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { ArtifactCard } from './ArtifactCard'
@@ -215,7 +215,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
   const s = useStore()
   const { project, artifacts } = useProjectData()
   // Chat ohne Projekt: kein Gerätewechsel, keine Änderungen-Ansicht (kein Git), „zurück“ führt zur Startseite
-  const inbox = project.id === INBOX_PROJECT_ID
+  const inbox = isLooseChat(s, project.id)
   const back = inbox ? () => s.go('home') : s.closeThread
   const detail = useApi('threads.get', [threadId], (e) => (e.type === 'thread.updated' || e.type === 'checklist.updated' || e.type === 'decision.updated' || e.type === 'message.created') && 'threadId' in e && e.threadId === threadId)
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
@@ -452,7 +452,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
       description: inbox ? 'zieht diesen Chat um' : 'zieht das ganze Projekt um',
       icon: <Laptop size={14} />,
       disabled: lockedBy ? `Läuft gerade auf ${lockedBy}` : false,
-      onSelect: () => s.setDialog(inbox ? { kind: 'handoff', projectId: INBOX_PROJECT_ID, threadIds: [t.id] } : { kind: 'handoff', projectId: project.id })
+      onSelect: () => s.setDialog(inbox ? { kind: 'handoff', projectId: project.id, threadIds: [t.id] } : { kind: 'handoff', projectId: project.id })
     } satisfies MenuEntry,
     {
       label: inbox ? 'In ein Projekt' : 'In ein anderes Projekt',
@@ -601,21 +601,8 @@ export function ThreadView({ threadId }: { threadId: string }) {
           </Chip>
         )}
         {lockedBy && <span className="flex-none text-xs text-muted">Auf {lockedBy}</span>}
-        {/* Teilen gilt dem ganzen Projekt; aus dem Thread heraus zusätzlich „Als Kopie teilen“. Chat ohne Projekt: der Dialog
-            fragt zuerst nach einem Projekt und verschiebt den Chat dorthin */}
-        <ShareButton
-          projectId={project.id}
-          threadId={t.id}
-          compact
-          movingThreadId={inbox ? t.id : undefined}
-          moveTo={async (pid) => {
-            const res = await act('threads.move', t.id, pid)
-            if (!res) return false
-            s.reloadProjects()
-            s.openThread(pid, t.id, t.title)
-            return true
-          }}
-        />
+        {/* Teilen: das ganze Projekt (dazu „Als Kopie teilen“); ein Chat ohne Projekt wird direkt einzeln geteilt (eigene Hülle) */}
+        <ShareButton projectId={project.id} threadId={t.id} compact piece={inbox ? { kind: 'thread', itemId: t.id, title: t.title } : undefined} />
         {inbox && fileCount > 0 && (
           <IconButton label={`Dateien dieses Chats (${fileCount})`} className="h-7 w-7" onClick={() => setFilesOpen(true)}>
             <Files size={15} />

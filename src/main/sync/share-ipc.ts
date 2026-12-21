@@ -20,6 +20,12 @@ import { SHARE_COUNT, SHARE_THRESHOLD } from './org-shares'
 import { orgKitHtml, saveKitPdf } from './recovery-kit'
 import { ShareService } from './share'
 import { ShareBadges } from './share-badges'
+import { isPieceKind, listPieces, pieceOption, pieceRelease, pieceStart, type PieceDeps } from './pieces'
+import { moveArtifact } from '../hub/library-browse'
+import { moveDoc } from '../hub/docs'
+import { moveLooseThread } from '../projects/move-thread'
+import { ensureInbox } from '../threads/inbox'
+import { INBOX_PROJECT_ID } from '@shared/types'
 
 export function registerShareIpc(e: SyncEngine): void {
   const repo = getRepo()
@@ -56,6 +62,42 @@ export function registerShareIpc(e: SyncEngine): void {
   handle('share.verify', async (account, shownCode) => share.verify(account, shownCode))
   handle('share.leave', async (projectId) => share.leave(projectId))
   handle('share.withMe', async () => share.withMe())
+  // Einzelne Stücke: eigene Hülle je Stück (pieces.ts), geteilt wie ein Projekt
+  const pieces: PieceDeps = {
+    repo,
+    dataDir: getCtx().dataDir,
+    moves: {
+      artifact: (id, pid) => {
+        if (pid === INBOX_PROJECT_ID) ensureInbox()
+        // Verschieben löst sonst die Bindung an den Thread, aus dem das Artefakt kam – beim Einzeln-Teilen bleibt sie
+        const thread = (repo.db.prepare('SELECT thread_id FROM artifacts WHERE id = ?').get(id) as { thread_id: string | null } | undefined)?.thread_id ?? null
+        moveArtifact(id, pid)
+        if (thread) repo.db.prepare('UPDATE artifacts SET thread_id = ? WHERE id = ?').run(thread, id)
+      },
+      doc: (id, pid) => {
+        if (pid === INBOX_PROJECT_ID) ensureInbox()
+        moveDoc(id, pid)
+      },
+      thread: (id, pid) => moveLooseThread(id, pid)
+    },
+    scope: async (projectId) => (await share.get(projectId)).scope,
+    synced: (projectId) => !!e.objectRow(projectId),
+    changed: () => {
+      emitUi({ type: 'projects.changed' })
+      emit()
+    }
+  }
+  const kindOf = (k: unknown) => {
+    if (!isPieceKind(k)) throw new Error('Unbekannte Art')
+    return k
+  }
+  handle('share.pieces', async () => listPieces(repo))
+  handle('share.pieceOption', async (kind, itemId) => pieceOption(pieces, kindOf(kind), String(itemId)))
+  handle('share.pieceStart', async (kind, itemId) => {
+    if (e.phase() !== 'ready') throw new Error('Erst Speicherort und Schlüssel einrichten')
+    return pieceStart(pieces, kindOf(kind), String(itemId))
+  })
+  handle('share.pieceRelease', async (projectId) => pieceRelease(pieces, String(projectId)))
   // Ohne Netz oder bei „Nur Speicher“ einfach keine Symbole statt Fehler-Toasts
   handle('share.badges', async () => badges!.get().catch(() => ({})))
   handle('share.waiting', async () => orgs.waiting())

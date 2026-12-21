@@ -2,7 +2,8 @@
 import { shell } from 'electron'
 import type { ThreadDetail } from '@shared/ipc'
 import { displayTitle } from '@shared/notice-text'
-import { HARNESS_IDS, type Thread } from '@shared/types'
+import { HARNESS_IDS, INBOX_PROJECT_ID, type Thread } from '@shared/types'
+import { listPieces } from '../sync/pieces'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { listHarnesses, refreshHarnesses } from '../harness/registry'
@@ -17,7 +18,14 @@ import { closePty, openPty, resizePty, writePty } from './pty'
 const shown = (t: Thread): Thread => ({ ...t, title: displayTitle(t.title) })
 
 export function registerThreadIpc(): void {
-  handle('threads.list', (projectId) => getRepo().listThreads(projectId).map(shown))
+  // „Ohne Projekt“ zeigt auch einzeln geteilte Chats (eigene Hülle, sync/pieces.ts; projectId bleibt die Hülle)
+  handle('threads.list', (projectId) => {
+    const repo = getRepo()
+    const own = repo.listThreads(projectId)
+    if (projectId !== INBOX_PROJECT_ID) return own.map(shown)
+    const loose = listPieces(repo).filter((x) => x.kind === 'thread' && x.shownIn === INBOX_PROJECT_ID).flatMap((x) => repo.listThreads(x.projectId).filter((t) => t.id === x.itemId))
+    return [...own, ...loose].map(shown)
+  })
   handle('threads.get', (threadId): ThreadDetail => {
     const repo = getRepo()
     const thread = repo.getThread(threadId)

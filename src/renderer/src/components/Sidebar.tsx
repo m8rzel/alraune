@@ -35,7 +35,7 @@ import { cx, initials } from '../lib/format'
 import { PREF, SIDEBAR_WIDTH, setPref, usePref } from '../lib/prefs'
 import { ResizeHandle } from './ResizeHandle'
 import { keysOf, pinnedKey, pinnedOrder } from '../lib/shortcuts'
-import { useStore } from '../lib/store'
+import { isLooseChat, useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { useOnline } from '../lib/online'
 import { InterruptedNotice } from './InterruptedNotice'
@@ -223,7 +223,8 @@ function ChatRow({ t, active, rowRef }: { t: Thread; active: boolean; rowRef: (e
   const s = useStore()
   const [menuOpen, setMenuOpen] = useState(false)
   const [moving, setMoving] = useState(false)
-  const open = () => s.openThread(INBOX_PROJECT_ID, t.id, t.title)
+  // Einzeln geteilte Chats liegen in ihrer eigenen Hülle (t.projectId), erscheinen aber hier
+  const open = () => s.openThread(t.projectId, t.id, t.title)
   const items = (): MenuEntry[] => [
     { label: 'In ein Projekt verschieben', icon: <FolderInput size={15} />, onSelect: () => setMoving(true) },
     { kind: 'separator' },
@@ -267,7 +268,11 @@ function ChatRow({ t, active, rowRef }: { t: Thread; active: boolean; rowRef: (e
 /** Chats ohne Projekt (eingebautes Projekt „Ohne Projekt“): die letzten zehn, neueste zuerst. */
 function ChatsGroup() {
   const s = useStore()
-  const threads = useApi('threads.list', [INBOX_PROJECT_ID], (e) => (e.type === 'thread.updated' || e.type === 'message.created' || e.type === 'project.updated' || e.type === 'projects.changed') && (!('projectId' in e) || e.projectId === INBOX_PROJECT_ID))
+  const threads = useApi(
+    'threads.list',
+    [INBOX_PROJECT_ID],
+    (e) => (e.type === 'thread.updated' || e.type === 'message.created' || e.type === 'project.updated' || e.type === 'projects.changed') && (!('projectId' in e) || isLooseChat(s, e.projectId))
+  )
   // Reihenfolge = letzte echte Aktivität (Nachricht, Lauf); Öffnen sortiert nicht um, unter der Maus wird nicht umsortiert
   const list = [...(threads.data ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 10)
   const { ordered, listProps, itemRef } = useStableOrder(list, (t) => t.id)
@@ -275,7 +280,7 @@ function ChatsGroup() {
     <Group id="chats" label="Chats" count={threads.data?.length ?? 0}>
       <div className="flex flex-col gap-px" {...listProps}>
       {ordered.map((t) => {
-        const active = s.view === 'project' && s.projectId === INBOX_PROJECT_ID && s.threadId === t.id
+        const active = s.view === 'project' && s.projectId === t.projectId && s.threadId === t.id
         return <ChatRow key={t.id} t={t} active={active} rowRef={itemRef(t.id)} />
       })}
       </div>
@@ -432,7 +437,7 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
   const pinned = pinnedIds.map((id) => live.find((p) => p.id === id)!).filter(Boolean)
   const recent = live.filter((p) => !p.pinned).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   // Artefakte nur aus noch vorhandenen Projekten (inkl. „Ohne Projekt“, das nie in projects steht); Angepinntes erscheint nicht zusätzlich unter „Letzte Elemente“
-  const liveIds = new Set([...live.map((p) => p.id), INBOX_PROJECT_ID])
+  const liveIds = new Set([...live.map((p) => p.id), INBOX_PROJECT_ID, ...s.pieces.map((x) => x.projectId)])
   const pinnedArts = artPins.filter((r) => liveIds.has(r.projectId))
   const pinnedArtKeys = new Set(pinnedArts.map((r) => r.key))
   const recentMixed = mixRecents(

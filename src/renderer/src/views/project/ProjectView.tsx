@@ -7,7 +7,7 @@ import { HeaderLead } from '../../components/HeaderLead'
 import { Button, IconButton } from '../../components/ui'
 import { run } from '../../lib/api'
 import { withKeys } from '../../lib/shortcuts'
-import { useCurrentProject, useStore } from '../../lib/store'
+import { isLooseChat, useCurrentProject, useStore } from '../../lib/store'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { ChatPane } from './ChatPane'
@@ -190,7 +190,7 @@ export function ProjectView() {
       </main>
     )
   // Chat ohne Projekt: kein Projekt-Chat, kein Seitenpanel – der Thread füllt die Arbeitsfläche
-  if (project.id === INBOX_PROJECT_ID)
+  if (isLooseChat(s, project.id))
     return (
       <ProjectDataProvider project={project}>
         <ContentScope.Provider value={project.id}>

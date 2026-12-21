@@ -1,8 +1,8 @@
 // Lese-Link für genau ein Artefakt oder Doc, direkt aus dessen Kopf: Knopf „Link“ öffnet einen kleinen Dialog –
 // Ablauf, optional Passwort, „Link folgt der neuesten Version“; anlegen kopiert die Adresse. Darunter die Links dieses
-// Geräts für dieses Stück (kopieren, aktualisieren, löschen). Aus „Ohne Projekt“ erst ein Projekt wählen und verschieben:
-// ein Link hängt immer an einem Projekt. Live-Seiten: Stand aus der geöffneten Vorschau (captureRendered).
-import { useState } from 'react'
+// Geräts für dieses Stück (kopieren, aktualisieren, löschen). Ohne Projekt hängt der Link an der eigenen Hülle des Stücks
+// (sync/pieces.ts), ohne Verschieben-Frage. Live-Seiten: Stand aus der geöffneten Vorschau (captureRendered).
+import { useEffect, useState } from 'react'
 import { Link2 } from 'lucide-react'
 import type { LinkTarget, ShareLink } from '@shared/api/share'
 import { useApi } from '../../lib/api'
@@ -12,7 +12,7 @@ import { Checkbox, Select } from '../controls'
 import { captureRendered } from '../hub/ArtifactRuntime'
 import { Button, Modal, Spinner, inputCls } from '../ui'
 import { NeedsSetup } from './parts'
-import { EXPIRY_SELECT, LinkRow, PickProject, isUnshareable, type MoveTo } from './ShareDialog'
+import { EXPIRY_SELECT, LinkRow, isUnshareable, usePieceHull } from './ShareDialog'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
 import { canCreateLinks, expiryDays, linkIsFor, type ExpiryChoice } from './shareModel'
 
@@ -20,14 +20,12 @@ export function ArtifactLinkButton({
   projectId,
   target,
   title,
-  moveTo,
   open: openOutside,
   onOpenChange
 }: {
   projectId: string | null
   target: LinkTarget
   title: string
-  moveTo?: MoveTo
   /** von außen gesteuert (Menüpunkt „Lese-Link kopieren“) */
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -35,7 +33,7 @@ export function ArtifactLinkButton({
   const [openInside, setOpenInside] = useState(false)
   const open = openOutside ?? openInside
   const setOpen = (v: boolean) => (onOpenChange ? onOpenChange(v) : setOpenInside(v))
-  if (isUnshareable(projectId) && !moveTo) return null
+  if (!projectId) return null
   return (
     <>
       <button
@@ -48,34 +46,39 @@ export function ArtifactLinkButton({
         <Link2 size={15} strokeWidth={1.8} className="flex-none" />
         <span className="hidden @[620px]:inline">Link</span>
       </button>
-      {open && <ArtifactLinkDialog projectId={projectId} target={target} title={title} moveTo={moveTo} onClose={() => setOpen(false)} />}
+      {open && <ArtifactLinkDialog projectId={projectId} target={target} title={title} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-function ArtifactLinkDialog({ projectId, target, title, moveTo, onClose }: { projectId: string | null; target: LinkTarget; title: string; moveTo?: MoveTo; onClose: () => void }) {
+export function ArtifactLinkDialog({ projectId, target, title, onClose }: { projectId: string | null; target: LinkTarget; title: string; onClose: () => void }) {
   const sync = useSyncReady()
-  // nach dem Verschieben gilt das neue Projekt (die Seite bekommt es erst mit dem nächsten Laden)
-  const [movedTo, setMovedTo] = useState<string | null>(null)
-  const pid = movedTo ?? projectId
+  const hulls = usePieceHull()
+  // Ohne Projekt: der Link hängt an der eigenen Hülle des Stücks (wird beim Schließen aufgelöst, falls kein Link entstand)
+  const [origin] = useState(projectId)
+  const loose = isUnshareable(origin)
+  const [hull, setHull] = useState<string | null>(null)
+  useEffect(() => {
+    if (!loose || !sync.ready || hull) return
+    void hulls.start({ kind: target.kind === 'doc' ? 'doc' : 'artifact', itemId: target.id, title }).then((h) => h && setHull(h))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loose, sync.ready])
+  const pid = loose ? hull : origin
+  const close = () => {
+    hulls.release()
+    onClose()
+  }
   return (
-    <Modal title={`Lese-Link für „${title}“`} onClose={onClose} width={560}>
+    <Modal title={`Lese-Link für „${title}“`} onClose={close} width={560}>
       <div className="@container flex flex-col gap-4 pb-1">
-        {isUnshareable(pid) ? (
-          moveTo ? (
-            <>
-              <span className="text-[13px] leading-relaxed text-text2">
-                Ein Lese-Link hängt immer an einem Projekt. Leg das Stück in ein Projekt – der Link zeigt danach trotzdem nur dieses Stück.
-              </span>
-              <PickProject moveTo={moveTo} onMoved={setMovedTo} actionLabel="Verschieben" />
-            </>
-          ) : null
-        ) : !sync.loaded ? (
+        {!sync.loaded ? (
           <Spinner />
         ) : !sync.ready ? (
           <NeedsSetup what="Lese-Links" />
-        ) : (
+        ) : pid ? (
           <LinkBody projectId={pid} target={target} />
+        ) : (
+          <Spinner />
         )}
       </div>
     </Modal>

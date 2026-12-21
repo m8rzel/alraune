@@ -8,7 +8,7 @@ import { Markdown } from '../components/Markdown'
 import { Button, Empty, IconButton, inputCls, Spinner, textareaCls } from '../components/ui'
 import { act, friendlyError, invoke, useApi } from '../lib/api'
 import { agoShort, cx } from '../lib/format'
-import { useStore } from '../lib/store'
+import { pieceOf, useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { keysOf } from '../lib/shortcuts'
 import { keyBelongsElsewhere } from '../lib/keys'
@@ -379,31 +379,11 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
               Speichern
             </Button>
           )}
-          {/* Teilen und Rechte wie im Kopf von Designs und Artefakten: rechts, Teilen gilt dem ganzen Projekt */}
-          {/* Aus „Ohne Projekt“ fragt der Teilen-Dialog zuerst nach einem Projekt und verschiebt das Doc dorthin */}
+          {/* Teilen und Rechte wie im Kopf von Designs und Artefakten: das ganze Projekt oder nur dieses Doc (ohne Projekt immer nur dieses) */}
           <span className="ml-auto flex flex-none items-center gap-1">
-            <ShareButton
-              projectId={doc.projectId}
-              moveTo={async (pid) => {
-                const moved = await act('hub.docs.move', doc.id, pid)
-                if (!moved) return false
-                // Links das Zielprojekt wählen und das Doc dort öffnen
-                s.openDoc(pid, doc.id)
-                return true
-              }}
-            />
-            {/* Lese-Link nur für dieses Doc (ArtifactLink.tsx) */}
-            <ArtifactLinkButton
-              projectId={doc.projectId}
-              target={{ kind: 'doc', id: doc.id }}
-              title={doc.title}
-              moveTo={async (pid) => {
-                const moved = await act('hub.docs.move', doc.id, pid)
-                if (!moved) return false
-                s.openDoc(pid, doc.id)
-                return true
-              }}
-            />
+            <ShareButton projectId={doc.projectId} piece={{ kind: 'doc', itemId: doc.id, title: doc.title }} />
+            {/* Lese-Link nur für dieses Doc (ArtifactLink.tsx), auch ohne Projekt */}
+            <ArtifactLinkButton projectId={doc.projectId} target={{ kind: 'doc', id: doc.id }} title={doc.title} />
             {doc.projectId && doc.projectId !== INBOX_PROJECT_ID && <ArtifactRightsButton projectId={doc.projectId} artifact={`doc:${doc.id}`} title={doc.title} />}
           </span>
         </div>
@@ -560,7 +540,7 @@ export function DocsView() {
   useEffect(() => {
     if (focus?.kind !== 'doc' || focus.projectId !== projectId || !docs.data || docs.loading) return
     // Liste noch vom vorigen Projekt: warten
-    if (docs.data.some((d) => d.projectId !== projectId)) return
+    if (docs.data.some((d) => d.projectId !== projectId && !pieceOf(s, d.projectId))) return
     if (list.some((d) => d.id === focus.id)) setDocId(focus.id)
     clearFocus()
   }, [focus, projectId, docs.data, docs.loading, list, clearFocus])

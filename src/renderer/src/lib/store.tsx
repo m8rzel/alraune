@@ -3,6 +3,14 @@ import { readSidebarCollapsed, writeSidebarCollapsed } from './sidebarState'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { AppInfo } from '@shared/ipc'
 import { INBOX_PROJECT_ID, type Project } from '@shared/types'
+import type { PieceKind, SharePiece } from '@shared/api/share'
+
+/** Stück, das sich einzeln teilen lässt (Teilen-Dialog) */
+export interface PieceRef {
+  kind: PieceKind
+  itemId: string
+  title: string
+}
 import { useApi } from './api'
 import { getPref, PREF, setPref } from './prefs'
 import { canBack, canForward, emptyHistory, prune, step, visit, type NavHistory, type NavPlace } from './navHistory'
@@ -35,7 +43,7 @@ export type DialogState =
   | { kind: 'shortcuts' }
   | { kind: 'about' }
   | { kind: 'feedback'; projectId: string }
-  | { kind: 'share'; projectId: string; threadId?: string | null }
+  | { kind: 'share'; projectId: string; threadId?: string | null; piece?: PieceRef | null }
   | { kind: 'newThread'; projectId: string }
   | { kind: 'handoff'; projectId: string; threadIds?: string[] }
   | null
@@ -64,6 +72,10 @@ interface Store {
   projects: Project[]
   /** Eingebautes „Ohne Projekt“ für Chats (null, solange es noch keinen Chat gab). Nie Teil von projects. */
   inbox: Project | null
+  /** Einzeln geteilte Stücke (Hüll-Projekte, sync/pieces.ts). Nie Teil von projects; angezeigt an ihrer Stelle (shownIn). */
+  pieces: SharePiece[]
+  /** Einzeln geteiltes Stück öffnen (Artefakt, Doc oder Chat) */
+  openPiece: (p: Pick<SharePiece, 'projectId' | 'kind' | 'itemId' | 'title'>) => void
   projectsMissing: boolean
   /** true, sobald projects.list einmal geantwortet hat. */
   projectsLoaded: boolean
@@ -126,6 +138,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const projectsApi = useApi('projects.list', [], (e) => e.type === 'projects.changed' || e.type === 'project.updated' || e.type === 'message.created')
   const infoApi = useApi('app.info', [])
   const inboxApi = useApi('projects.get', [INBOX_PROJECT_ID], (e) => e.type === 'projects.changed' || (e.type === 'project.updated' && e.projectId === INBOX_PROJECT_ID))
+  const piecesApi = useApi('share.pieces', [], (e) => e.type === 'projects.changed' || e.type === 'share.updated' || e.type === 'thread.updated' || e.type === 'project.updated')
 
   const remember = useCallback((r: Recent) => {
     setRecents((prev) => {
@@ -192,6 +205,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       recents,
       projects,
       inbox: inboxApi.data ?? null,
+      pieces: piecesApi.data ?? [],
+      openPiece: (pc) => {
+        setDialog(null)
+        setSettings(null)
+        if (pc.kind === 'thread') {
+          setProjectId(pc.projectId)
+          setView('project')
+          setThreadId(pc.itemId)
+          setNavFocus(null)
+          remember({ type: 'thread', id: pc.itemId, projectId: pc.projectId, title: pc.title })
+        } else if (pc.kind === 'doc') {
+          setProjectId(pc.projectId)
+          setFocus({ kind: 'doc', projectId: pc.projectId, id: pc.itemId })
+          setNavFocus({ kind: 'doc', projectId: pc.projectId, id: pc.itemId })
+          setView('docs')
+        } else {
+          setFocus({ kind: 'artifact', id: pc.itemId })
+          setNavFocus({ kind: 'artifact', id: pc.itemId })
+          setView('library')
+        }
+      },
       projectsMissing: projectsApi.missing,
       projectsLoaded: projectsApi.data !== undefined,
       reloadProjects: projectsApi.reload,
@@ -259,7 +293,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       goBack: () => navigate(-1),
       goForward: () => navigate(1)
     }),
-    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settings, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, remember, history, navigate, navFocus, closeSettings]
+    [view, projectId, rightTab, threadId, rightOpen, sidebarCollapsed, dialog, settings, focus, recents, projects, projectsApi.data, projectsApi.missing, projectsApi.reload, infoApi.data, inboxApi.data, piecesApi.data, remember, history, navigate, navFocus, closeSettings]
   )
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>
 }
@@ -271,7 +305,17 @@ export function useStore(): Store {
 }
 
 export function useCurrentProject(): Project | null {
-  const { projects, projectId, inbox } = useStore()
+  const { projects, projectId, inbox, pieces } = useStore()
   if (inbox && projectId === inbox.id) return inbox
-  return projects.find((p) => p.id === projectId) ?? null
+  return projects.find((p) => p.id === projectId) ?? pieces.find((x) => x.projectId === projectId)?.project ?? null
+}
+
+/** Hülle eines einzeln geteilten Stücks? */
+export function pieceOf(s: Pick<Store, 'pieces'>, projectId: string | null | undefined): SharePiece | null {
+  return projectId ? (s.pieces.find((x) => x.projectId === projectId) ?? null) : null
+}
+
+/** „Ohne Projekt“ oder ein einzeln geteilter Chat (der wie ein Chat ohne Projekt arbeitet und aussieht) */
+export function isLooseChat(s: Pick<Store, 'pieces'>, projectId: string | null | undefined): boolean {
+  return projectId === INBOX_PROJECT_ID || pieceOf(s, projectId)?.kind === 'thread'
 }

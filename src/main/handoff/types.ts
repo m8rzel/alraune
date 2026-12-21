@@ -138,6 +138,7 @@ export const HANDOFF_EXCLUDED_TABLES: Record<string, string> = {
   sync_crdt_outbox: 'Noch nicht hochgeladene Yjs-Änderungen dieses Geräts',
   sync_crdt_entries: 'Log-Einträge im Yjs-Stand dieses Geräts (fürs Verdichten)',
   sync_design_assets: 'Prüfsummen und Verweise der Design-Dateien dieses Geräts; die Verweise selbst stehen im Yjs-Stand',
+  share_pieces: 'Hüllen einzeln geteilter Stücke; sie kommen über den Abgleich (Feld piece im Projekt-Datensatz), nicht über die Übergabe',
   artifact_store: 'Speicher von Live-Seiten: gleicht über das Konto ab (Yjs store:<artefakt>); ohne Konto bleibt er auf dem Gerät',
   hub_comment_tombstones: 'Löschvermerke für den Abgleich dieses Geräts; gelöschte Kommentare gehen ohnehin nicht mit'
 }

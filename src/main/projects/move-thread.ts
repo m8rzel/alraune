@@ -23,6 +23,7 @@ import { git } from '../review/git'
 import { isThreadActive, setThreadMoving } from '../threads/manager'
 import { isInbox, scratchDir, scratchEntryCount } from '../threads/inbox'
 import { prepareWorkdir } from '../threads/worktree'
+import { isHull } from '../sync/pieces'
 import { closeThreadPty } from '../threads/pty'
 
 const RUNNING = new Set(['running', 'queued'])
@@ -123,7 +124,7 @@ export async function moveTargets(threadId: string): Promise<ThreadMoveTarget[]>
   const general = threadBlocker(thread, source)
   const out: ThreadMoveTarget[] = []
   for (const p of repo.listProjects(false)) {
-    if (p.id === source.id || isInbox(p.id)) continue
+    if (p.id === source.id || isInbox(p.id) || isHull(repo, p.id)) continue
     const base = { projectId: p.id, name: p.name, color: p.color }
     if (general) {
       out.push({ ...base, blocked: general, mode: null, note: null })
@@ -164,6 +165,7 @@ export async function moveThread(threadId: string, targetProjectId: string): Pro
   if (!source) throw new Error('Projekt nicht gefunden')
   if (!target) throw new Error('Zielprojekt nicht gefunden')
   if (isInbox(target.id)) throw new Error('In „Ohne Projekt“ lässt sich nichts verschieben – Chats entstehen dort neu.')
+  if (isHull(repo, target.id)) throw new Error('Zielprojekt nicht gefunden')
   const blocker = threadBlocker(thread, source)
   if (blocker) throw new Error(blocker)
   // Ab hier startet kein Lauf mehr (sendToThread/resumeThread prüfen die Sperre); ein zweites Verschieben wird abgewiesen
@@ -248,4 +250,31 @@ async function moveThreadLocked(threadId: string, source: Project, target: Proje
   emitUi({ type: 'project.updated', projectId: target.id })
   emitUi({ type: 'projects.changed' })
   return { thread: moved, mode: plan.mode, notes }
+}
+
+/**
+ * Chat ohne Projekt in die Hülle eines einzeln geteilten Chats und zurück (sync/pieces.ts). Beide Seiten sind „ohne
+ * Projekt“ (isInbox): der Chat behält seinen Scratch-Ordner, hat weder Git noch Worktree, die Harness-Sitzung bleibt
+ * (gleicher Arbeitsordner). Mit wandern dieselben Zeilen wie beim gewöhnlichen Verschieben.
+ */
+export function moveLooseThread(threadId: string, targetProjectId: string): void {
+  const repo = getRepo()
+  const thread = repo.getThread(threadId)
+  if (!thread) throw new Error('Chat nicht gefunden')
+  const source = repo.getProject(thread.projectId)
+  if (!source || !repo.getProject(targetProjectId)) throw new Error('Projekt nicht gefunden')
+  if (!isInbox(source.id) || !isInbox(targetProjectId)) throw new Error('Einzeln teilen geht nur bei Chats ohne Projekt.')
+  if (thread.worktreePath && !real(thread.worktreePath).startsWith(real(scratchDir(thread.id)))) throw new Error('Der Chat arbeitet in einem eigenen Ordner außerhalb seines Chat-Ordners – so lässt er sich nicht einzeln teilen.')
+  if (source.id === targetProjectId) return
+  const blocker = threadBlocker(thread, source)
+  if (blocker) throw new Error(blocker)
+  if (isThreadMovingLocal.has(threadId)) throw new Error('Der Thread wird schon verschoben.')
+  const db = repo.db
+  db.transaction(() => {
+    db.prepare('UPDATE threads SET project_id = ? WHERE id = ?').run(targetProjectId, threadId)
+    for (const t of ['messages', 'decisions', 'routing_decisions', 'events', 'artifacts']) db.prepare(`UPDATE ${t} SET project_id = ? WHERE thread_id = ?`).run(targetProjectId, threadId)
+  })()
+  emitUi({ type: 'thread.updated', projectId: source.id, threadId })
+  emitUi({ type: 'thread.updated', projectId: targetProjectId, threadId })
+  emitUi({ type: 'projects.changed' })
 }

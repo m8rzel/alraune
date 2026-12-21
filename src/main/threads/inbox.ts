@@ -8,8 +8,21 @@ import { getCtx, getRepo } from '../context'
 
 export { INBOX_NAME }
 
+/**
+ * „Ohne Projekt“ – oder die Hülle eines einzeln geteilten Chats (sync/pieces.ts): ein solcher Chat bleibt ein Chat ohne
+ * Projekt (eigener Scratch-Ordner, kein Git, kein Worktree), auch bei Empfängern.
+ */
 export function isInbox(projectId: string | null | undefined): boolean {
-  return projectId === INBOX_PROJECT_ID
+  if (projectId === INBOX_PROJECT_ID) return true
+  if (!projectId) return false
+  try {
+    const r = getRepo().db.prepare(
+      "SELECT 1 FROM share_pieces s JOIN threads t ON t.id = s.item_id AND t.project_id = s.project_id WHERE s.project_id = ? AND s.kind = 'thread'"
+    ).get(projectId)
+    return !!r
+  } catch {
+    return false
+  }
 }
 
 export function scratchRoot(): string {

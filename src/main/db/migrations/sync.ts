@@ -109,5 +109,21 @@ export const migrations: FeatureMigration[] = [
       );
       CREATE INDEX IF NOT EXISTS sync_design_assets_sha ON sync_design_assets(sha256);
     `
+  },
+  {
+    name: 'sync-5-share-pieces',
+    sql: `
+      -- Einzeln geteilte Stücke (Artefakt, Doc, Chat): je Stück ein verstecktes Hüll-Projekt mit eigenem Sync-Objekt und
+      -- eigenem Inhalts-Schlüssel (sync/pieces.ts). origin_id = wo das Stück vorher lag (Projekt oder „Ohne Projekt“),
+      -- so wie es im verschlüsselten Projekt-Datensatz steht; angezeigt wird es dort, sonst unter „Ohne Projekt“.
+      CREATE TABLE IF NOT EXISTS share_pieces (
+        project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        origin_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS share_pieces_item ON share_pieces(kind, item_id);
+    `
   }
 ]

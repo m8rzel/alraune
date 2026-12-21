@@ -2,7 +2,8 @@
 // Sicherheitscodes, dazu Organisationen und Projekte, deren Schlüssel noch fehlt („Wartet, bis … bestätigt“).
 // Erscheint nur mit eingerichtetem Speicherort/Schlüssel.
 import { useState } from 'react'
-import { Building2, Clock } from 'lucide-react'
+import { Building2, Clock, FileText, MessageSquare, Shapes } from 'lucide-react'
+import type { PieceKind } from '@shared/api/share'
 import type { PendingOrg, SharedWithMe as SharedItem } from '@shared/api/share'
 import { useApi } from '../../lib/api'
 import { useStore } from '../../lib/store'
@@ -22,7 +23,7 @@ export function SharedWithMeList() {
   if (list.data === undefined && !list.error) return <Spinner />
   if (list.error && !list.data) return <span className="text-[13.5px] text-text2">{list.error}</span>
   if (items.length === 0 && orgs.length === 0)
-    return <Empty title="Noch nichts mit dir geteilt">Teilt jemand ein Projekt mit dir oder nimmt dich in eine Organisation auf, erscheint es hier.</Empty>
+    return <Empty title="Noch nichts mit dir geteilt">Teilt jemand ein Projekt, ein Artefakt, ein Doc oder einen Chat mit dir oder nimmt dich in eine Organisation auf, erscheint es hier.</Empty>
   return (
     <div className="@container flex flex-col rounded-xl border border-line2">
       {orgs.map((o) => (
@@ -34,6 +35,8 @@ export function SharedWithMeList() {
     </div>
   )
 }
+
+const PIECE_LABEL: Record<PieceKind, string> = { artifact: 'Artefakt', doc: 'Doc', thread: 'Chat' }
 
 const rowCls = 'flex flex-col gap-1.5 border-b border-line-soft px-3 py-2.5 last:border-0 @[520px]:flex-row @[520px]:items-start @[520px]:gap-3'
 
@@ -83,6 +86,8 @@ function SharedRow({ it, orgName, onChanged }: { it: SharedItem; orgName: string
   const s = useStore()
   const call = useShareAct()
   const local = s.projects.find((p) => p.id === it.projectId)
+  // Einzeln geteiltes Stück: öffnet das Stück selbst (Artefakt, Doc, Chat), nicht ein Projekt
+  const piece = it.piece ? s.pieces.find((x) => x.projectId === it.projectId) : null
   // share.verify braucht die Konto-Kennung; die steht in der Mitgliederliste des Projekts
   const verifySender = async (x: SharedItem) => {
     const share = await call('share.get', x.projectId)
@@ -94,14 +99,20 @@ function SharedRow({ it, orgName, onChanged }: { it: SharedItem; orgName: string
     <div className={rowCls}>
       <button
         className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left hover:text-ink"
-        onClick={() => (local ? s.openProject(it.projectId) : toast.info('Wird noch abgeglichen – gleich da'))}
-        aria-label={`Projekt ${it.name} öffnen`}
+        onClick={() => (piece ? s.openPiece(piece) : local && !it.piece ? s.openProject(it.projectId) : toast.info('Wird noch abgeglichen – gleich da'))}
+        aria-label={`${it.piece ? PIECE_LABEL[it.piece.kind] : 'Projekt'} ${it.name} öffnen`}
       >
-        <ProjectIcon id={it.projectId} name={it.name} color={local?.color} size={22} />
+        {it.piece ? (
+          <span className="flex h-[22px] w-[22px] flex-none items-center justify-center rounded-md bg-raised text-muted">
+            {it.piece.kind === 'thread' ? <MessageSquare size={13} /> : it.piece.kind === 'doc' ? <FileText size={13} /> : <Shapes size={13} />}
+          </span>
+        ) : (
+          <ProjectIcon id={it.projectId} name={it.name} color={local?.color} size={22} />
+        )}
         <span className="flex min-w-0 flex-col">
           <span className="truncate text-[14px] font-medium">{it.name}</span>
           <span className="truncate text-[12.5px] text-muted">
-            {[orgName ? `Organisation „${orgName}“` : null, it.from?.email ? `${orgName ? 'von' : 'Von'} ${it.from.email}` : it.orgId ? (orgName ? null : 'Aus deiner Organisation') : 'Geteilt', ROLE_LABELS[it.role], `seit ${dateText(it.since)}`]
+            {[it.piece ? PIECE_LABEL[it.piece.kind] : null, orgName ? `Organisation „${orgName}“` : null, it.from?.email ? `${orgName ? 'von' : 'Von'} ${it.from.email}` : it.orgId ? (orgName ? null : 'Aus deiner Organisation') : 'Geteilt', ROLE_LABELS[it.role], `seit ${dateText(it.since)}`]
               .filter(Boolean)
               .join(' · ')}
           </span>

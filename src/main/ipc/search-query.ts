@@ -1,7 +1,8 @@
 // Globale Suche (⌘K): Projekte, Thread-Titel, Docs (Titel und Inhalt), Artefakt-Titel über alle aktiven Projekte.
 // Ohne Electron, damit testbar. Nur lesend; ASCII-Begriffe filtert SQL vor, die genaue Prüfung (Groß/Klein, Umlaute) läuft in JS.
 import type { SearchHit, SearchHitKind } from '@shared/api/search'
-import { INBOX_PROJECT_ID } from '@shared/types'
+import { INBOX_NAME, INBOX_PROJECT_ID } from '@shared/types'
+import { listPieces } from '../sync/pieces'
 import { getRepo } from '../context'
 import { displayTitle } from '@shared/notice-text'
 
@@ -60,8 +61,11 @@ export function searchAll(query: string, opts?: { limit?: number }): SearchHit[]
   const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(opts?.limit ?? 60)))
   const terms = searchTerms(String(query ?? ''))
   const repo = getRepo()
+  const hulls = new Map(listPieces(repo).map((x) => [x.projectId, x.shownIn]))
   const projects = repo.listProjects()
   const names = new Map(projects.map((p) => [p.id, p.name]))
+  // Einzeln geteilte Stücke: unter dem Namen ihrer Stelle (Projekt bzw. „Ohne Projekt“), die Hülle selbst ist kein Treffer
+  for (const [hull, at] of hulls) if (names.has(hull)) names.set(hull, at === INBOX_PROJECT_ID ? INBOX_NAME : (names.get(at) ?? INBOX_NAME))
   const live = (pid: string) => names.has(pid)
   const scored: { hit: SearchHit; score: number }[] = []
   const push = (kind: SearchHitKind, r: Row, score: number, snippet: string | null = null) => {
@@ -70,7 +74,7 @@ export function searchAll(query: string, opts?: { limit?: number }): SearchHit[]
   }
 
   // „Ohne Projekt“ ist kein Projekt zum Öffnen; seine Chats bleiben als Thread-Treffer auffindbar
-  for (const p of projects) if (p.id !== INBOX_PROJECT_ID) push('project', { id: p.id, project_id: p.id, title: p.name, updated_at: p.updatedAt }, scoreTitle(p.name, terms))
+  for (const p of projects) if (p.id !== INBOX_PROJECT_ID && !hulls.has(p.id)) push('project', { id: p.id, project_id: p.id, title: p.name, updated_at: p.updatedAt }, scoreTitle(p.name, terms))
   // Leere Anfrage: die Palette zeigt dann nur Projekte – Threads, Docs und Artefakte gar nicht erst laden
   if (!terms.length) return finish(scored, terms, limit)
 

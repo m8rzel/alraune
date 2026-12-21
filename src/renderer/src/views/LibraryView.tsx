@@ -31,6 +31,7 @@ import {
   Square,
   SquareCheck,
   Trash2,
+  Users,
   X
 } from 'lucide-react'
 import { ARTIFACT_SOURCE_LABELS, type ArtifactSource, type HubDoc, type LibraryItem } from '@shared/api/hub'
@@ -88,7 +89,8 @@ import {
   type OpenedWithin
 } from '../lib/library'
 import { PREF, setPref, usePref } from '../lib/prefs'
-import { useStore } from '../lib/store'
+import { pieceOf, useStore } from '../lib/store'
+import { ArtifactLinkDialog } from '../components/share/ArtifactLink'
 import { toast } from '../lib/toast'
 import { ScheduleList } from './ScheduleView'
 import { PRODUCT_NAME } from '@shared/brand'
@@ -174,13 +176,20 @@ export function LibraryView() {
   const projects = s.projects.filter((p) => !p.archived)
   const archived = useMemo(() => new Set(s.projects.filter((p) => p.archived).map((p) => p.id)), [s.projects])
   const arts = useApi('hub.artifacts.library', [], (e) => (e.type === 'message.created' && e.message.kind === 'artifact') || e.type === 'project.updated')
-  const { docs, reload: reloadDocs } = useDocs(s.projects)
+  // Einzeln geteilte Docs liegen in ihrer eigenen Hülle (sync/pieces.ts) und erscheinen unter dem Namen ihrer Stelle
+  // (die aus einem Projekt liefert hub.docs.list dieses Projekts schon mit)
+  const docProjects = useMemo(() => [...s.projects, ...s.pieces.filter((x) => x.kind === 'doc' && !s.projects.some((p) => p.id === x.shownIn)).map((x) => x.project)], [s.projects, s.pieces])
+  const { docs, reload: reloadDocs } = useDocs(docProjects)
   const threads = useThreads(projects.map((p) => p.id))
   const threadById = useMemo(() => new Map(threads.map((t) => [t.id, t])), [threads])
-  const projectName = (id: string) => s.projects.find((p) => p.id === id)?.name ?? ''
+  const projectName = (id: string) => {
+    const at = pieceOf(s, id)?.shownIn ?? id
+    return at === INBOX_PROJECT_ID ? 'Ohne Projekt' : (s.projects.find((p) => p.id === at)?.name ?? '')
+  }
   const items = useMemo<LibraryEntry[]>(
-    () => [...(arts.data ?? []), ...docs.map((d) => docEntry(d, s.projects.find((p) => p.id === d.projectId)?.name ?? ''))],
-    [arts.data, docs, s.projects]
+    () => [...(arts.data ?? []), ...docs.map((d) => docEntry(d, projectName(d.projectId)))],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [arts.data, docs, s.projects, s.pieces]
   )
   const byKey = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])
 
@@ -198,6 +207,7 @@ export function LibraryView() {
   const [importMode, setImportMode] = useState<ImportMode | null>(null)
   const [renaming, setRenaming] = useState<LibraryEntry | null>(null)
   const [deleting, setDeleting] = useState<LibraryEntry | null>(null)
+  const [linkFor, setLinkFor] = useState<LibraryEntry | null>(null)
   const [folderDialog, setFolderDialog] = useState<FolderDialog | null>(null)
   const [scheduleSignal, setScheduleSignal] = useState(0)
   const [searchFocused, setSearchFocused] = useState(false)
@@ -461,15 +471,28 @@ export function LibraryView() {
       },
       { label: 'Verschieben nach', icon: <FolderInput size={15} />, submenu: moveItems(a) },
       { kind: 'separator' },
+      // Teilen: ganzes Projekt oder nur dieses Stück; ohne Projekt direkt einzeln (sync/pieces.ts)
+      {
+        label: 'Teilen …',
+        icon: <Users size={15} />,
+        onSelect: () =>
+          s.setDialog({ kind: 'share', projectId: a.projectId, threadId: a.docId ? null : a.threadId, piece: a.docId ? { kind: 'doc', itemId: a.docId, title: a.title } : { kind: 'artifact', itemId: a.id, title: a.title } })
+      },
+      ...(a.kind === 'link' && !a.docId ? [] : [{ label: 'Lese-Link kopieren …', description: 'Nur dieses Stück, ohne Konto lesbar', icon: <Link2 size={15} />, onSelect: () => setLinkFor(a) } as MenuEntry]),
+      { kind: 'separator' },
       { label: 'Öffnen', icon: <ExternalLink size={15} />, shortcut: '↵', onSelect: () => openEntry(a) },
       {
         label: 'Im Projekt zeigen',
         icon: <FolderOpen size={15} />,
         onSelect: () => {
-          s.openProject(a.projectId)
+          s.openProject(pieceOf(s, a.projectId)?.shownIn ?? a.projectId)
           s.setRightTab('context')
         },
-        disabled: projects.some((p) => p.id === a.projectId) ? undefined : a.projectId === INBOX_PROJECT_ID ? 'Liegt in „Ohne Projekt“' : 'Projekt ist archiviert'
+        disabled: projects.some((p) => p.id === (pieceOf(s, a.projectId)?.shownIn ?? a.projectId))
+          ? undefined
+          : (pieceOf(s, a.projectId)?.shownIn ?? a.projectId) === INBOX_PROJECT_ID
+            ? 'Liegt in „Ohne Projekt“'
+            : 'Projekt ist archiviert'
       },
       ...(a.threadId
         ? [{ label: 'Thread öffnen', icon: <MessageSquare size={15} />, onSelect: () => thread && s.openThread(thread.projectId, thread.id, thread.title), disabled: thread ? undefined : 'Thread gibt es nicht mehr' } as MenuEntry]
@@ -889,6 +912,14 @@ export function LibraryView() {
             setOpen(item)
             s.setOpenedFocus({ kind: 'artifact', id: item.id })
           }}
+        />
+      )}
+      {linkFor && (
+        <ArtifactLinkDialog
+          projectId={linkFor.projectId}
+          target={linkFor.docId ? { kind: 'doc', id: linkFor.docId } : { kind: 'artifact', id: linkFor.id }}
+          title={linkFor.title}
+          onClose={() => setLinkFor(null)}
         />
       )}
       {renaming && (

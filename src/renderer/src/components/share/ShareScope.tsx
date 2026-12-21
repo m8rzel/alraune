@@ -19,7 +19,7 @@ const expiryOptions = EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.valu
  * Kopf des Dialogs: zuerst der Stand („Geteilt mit Organisation …“ oder „Nicht geteilt“), darunter klein,
  * was nicht mitgeht. Der Datei-Hinweis ist Nebeninfo und darf nicht wie „nicht geteilt“ wirken.
  */
-export function ScopeNote({ share, org, fromThread }: { share: ProjectShare; org: OrgDetail | null; fromThread: boolean }) {
+export function ScopeNote({ share, org, fromThread, piece = null }: { share: ProjectShare; org: OrgDetail | null; fromThread: boolean; piece?: string | null }) {
   const files = useApi('share.localFiles', [share.projectId], (e) => e.type === 'project.updated')
   const notice = localFilesText(files.data)
   const team = projectTeam(org, share.projectId)
@@ -41,8 +41,18 @@ export function ScopeNote({ share, org, fromThread }: { share: ProjectShare; org
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-[14px] font-medium text-ink">{status.title}</span>
           <span className="text-[12.5px] leading-relaxed text-text2">
-            {status.detail}
-            {fromThread ? (status.shared ? ' Nicht nur dieser Thread.' : ' Teilen gibt das ganze Projekt mit allen Threads frei, nicht nur diesen Thread.') : ''}
+            {piece
+              ? status.shared
+                ? `Sie sehen nur ${piece} – nichts sonst von dir.`
+                : `Geteilt wird nur ${piece} – mit eigenem Schlüssel, nichts sonst.`
+              : status.detail}
+            {piece
+              ? ''
+              : fromThread
+                ? status.shared
+                  ? ' Nicht nur dieser Thread.'
+                  : ' Teilen gibt das ganze Projekt mit allen Threads frei, nicht nur diesen Thread.'
+                : ''}
           </span>
         </div>
       </div>

@@ -168,7 +168,7 @@ function Dialogs() {
     case 'feedback':
       return <FeedbackDialog projectId={d.projectId} onClose={close} />
     case 'share':
-      return <ShareDialog projectId={d.projectId} threadId={d.threadId} onClose={close} />
+      return <ShareDialog projectId={d.projectId} threadId={d.threadId} piece={d.piece ?? null} onClose={close} />
   }
 }
 

@@ -9,6 +9,7 @@ import { createMemoryDoc, saveMemoryDoc } from '../services/memory'
 import { handle } from './handle'
 import { ensureInbox } from '../threads/inbox'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { hullIds, piecesShownIn } from '../sync/pieces'
 
 export function registerCoreIpc(): void {
   handle('app.info', () => ({
@@ -19,7 +20,11 @@ export function registerCoreIpc(): void {
   }))
 
   // Das eingebaute „Ohne Projekt“ (Chats) erscheint nie in Projektlisten
-  handle('projects.list', () => getRepo().listProjects().filter((p) => p.id !== INBOX_PROJECT_ID))
+  // Ohne „Ohne Projekt“ und ohne Hüllen einzeln geteilter Stücke (sync/pieces.ts) – die erscheinen an ihrer alten Stelle
+  handle('projects.list', () => {
+    const hulls = hullIds(getRepo())
+    return getRepo().listProjects().filter((p) => p.id !== INBOX_PROJECT_ID && !hulls.has(p.id))
+  })
   handle('inbox.ensure', () => ensureInbox())
   handle('projects.get', (id) => getRepo().getProject(id))
   handle('projects.create', (input) => {
@@ -54,6 +59,12 @@ export function registerCoreIpc(): void {
     answerDecision(decisionId, answer)
   })
 
-  handle('artifacts.list', (projectId) => getRepo().listArtifacts(projectId))
+  // Dazu einzeln geteilte Artefakte, die aus diesem Projekt kamen (liegen in ihrer Hülle, sync/pieces.ts)
+  handle('artifacts.list', (projectId) => {
+    const repo = getRepo()
+    const own = repo.listArtifacts(projectId)
+    const loose = piecesShownIn(repo, projectId, 'artifact').flatMap((x) => repo.listArtifacts(x.hull).filter((a) => a.id === x.itemId))
+    return loose.length ? [...own, ...loose] : own
+  })
   handle('artifacts.url', (artifactId) => `leitstand-artifact://${artifactId}/`)
 }

@@ -4,6 +4,7 @@
 // zusätzlich lokale Pfade und Befehlszeilen weg (sharedContent); zu den eigenen Geräten gehen sie mit.
 import { sharedContent } from '@shared/attachments'
 import { cleanFileRefs } from '@shared/synced-files'
+import { INBOX_PROJECT_ID } from '@shared/types'
 import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -11,7 +12,36 @@ import type { Repo } from '../db/repo'
 import type { AuthorSigner } from './author-sig'
 import { isCommentType, localComment, type CommentSyncRecord } from './comments'
 
-export interface ProjectRecord { id: string; name: string; color: string; instructions: string; created_at: string; updated_at: string }
+/** piece: Hüll-Projekt eines einzeln geteilten Stücks (sync/pieces.ts); fehlt bei gewöhnlichen Projekten (Prüfsumme unverändert) */
+export interface ProjectRecord { id: string; name: string; color: string; instructions: string; created_at: string; updated_at: string; piece?: PieceRecord }
+export interface PieceRecord { kind: string; id: string; origin: string }
+
+const PIECE_KINDS = new Set(['artifact', 'doc', 'thread'])
+const PIECE_ID_RE = /^[A-Za-z0-9_-]{1,80}$/
+
+/** Hülle eines einzeln geteilten Stücks, wie sie im Datensatz steht (undefined = gewöhnliches Projekt) */
+export function pieceRecordOf(repo: Repo, projectId: string): PieceRecord | undefined {
+  const r = repo.db.prepare('SELECT kind, item_id, origin_id FROM share_pieces WHERE project_id = ?').get(projectId) as { kind: string; item_id: string; origin_id: string } | undefined
+  return r ? { kind: r.kind, id: r.item_id, origin: r.origin_id } : undefined
+}
+
+function projectRecord(repo: Repo, projectId: string): ProjectRecord | undefined {
+  const p = repo.db.prepare('SELECT id, name, color, instructions, created_at, updated_at FROM projects WHERE id = ?').get(projectId) as ProjectRecord | undefined
+  if (!p) return undefined
+  const piece = pieceRecordOf(repo, projectId)
+  return piece ? { ...p, piece } : p
+}
+
+/** Eingetroffene Hüllen-Angabe nur in fester Form */
+function validPiece(v: unknown): PieceRecord | null {
+  const o = v as Partial<PieceRecord> | null | undefined
+  if (!o || typeof o !== 'object') return null
+  if (typeof o.kind !== 'string' || !PIECE_KINDS.has(o.kind)) return null
+  if (typeof o.id !== 'string' || !PIECE_ID_RE.test(o.id) || typeof o.origin !== 'string' || !PIECE_ID_RE.test(o.origin)) return null
+  // Chats liegen nur ohne Projekt einzeln (sync/pieces.ts)
+  if (o.kind === 'thread' && o.origin !== INBOX_PROJECT_ID) return null
+  return { kind: o.kind, id: o.id, origin: o.origin }
+}
 export interface ThreadRecord {
   id: string; project_id: string; title: string; status: string; harness: string | null; model: string | null; effort: string | null
   task_kind: string | null; step_text: string | null; created_at: string; updated_at: string
@@ -100,7 +130,7 @@ export function localHash(repo: Repo, r: AnyRecord, shared = false): string | nu
     return c ? recordHash(c) : null
   }
   if (r.t === 'project') {
-    const p = db.prepare('SELECT id, name, color, instructions, created_at, updated_at FROM projects WHERE id = ?').get(r.v.id) as ProjectRecord | undefined
+    const p = projectRecord(repo, r.v.id)
     return p ? recordHash({ t: 'project', v: p }) : null
   }
   if (r.t === 'thread') {
@@ -129,7 +159,7 @@ const streaming = (meta: string): boolean => {
 export function collectProject(repo: Repo, projectId: string, shared = false): SyncRecord[] {
   const db = repo.db
   const out: SyncRecord[] = []
-  const p = db.prepare('SELECT id, name, color, instructions, created_at, updated_at FROM projects WHERE id = ?').get(projectId) as ProjectRecord | undefined
+  const p = projectRecord(repo, projectId)
   if (p) out.push({ t: 'project', v: p })
   const threads = db
     .prepare('SELECT id, project_id, title, status, harness, model, effort, task_kind, step_text, created_at, updated_at FROM threads WHERE project_id = ? ORDER BY created_at')
@@ -220,6 +250,11 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord): { proje
       db.prepare("INSERT INTO projects (id, name, path, color, instructions, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'local', ?, ?)").run(
         v.id, v.name, dir, v.color, v.instructions, v.created_at, v.updated_at
       )
+      // Hülle eines einzeln geteilten Stücks: nur beim Anlegen übernommen – eine spätere Fassung kann ein gewöhnliches
+      // Projekt nicht nachträglich zur Hülle machen (und so vor den anderen Mitgliedern verstecken)
+      const piece = validPiece(v.piece)
+      if (piece)
+        db.prepare('INSERT OR IGNORE INTO share_pieces (project_id, kind, item_id, origin_id, created_at) VALUES (?, ?, ?, ?, ?)').run(v.id, piece.kind, piece.id, piece.origin, v.created_at)
       return { projectId: v.id, changed: true }
     }
     // updated_at ordnet nur Listen und steckt nicht in der Prüfsumme: der spätere Wert bleibt

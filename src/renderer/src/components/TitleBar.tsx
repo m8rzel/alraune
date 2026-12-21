@@ -11,7 +11,7 @@ import { ProjectIcon } from './ui'
 import { useApi, onUiEvent } from '../lib/api'
 import { cx } from '../lib/format'
 import { keysOf, withKeys } from '../lib/shortcuts'
-import { useStore } from '../lib/store'
+import { pieceOf, useStore } from '../lib/store'
 import { peekBusy } from '../lib/sidebarState'
 import { PLACE_LEFT } from './HeaderLead'
 import { IS_MAC } from '../lib/platform'
@@ -138,7 +138,7 @@ function PlaceTitle() {
   const s = useStore()
   const pid = s.view === 'project' || s.view === 'docs' ? s.projectId : null
   // Chat ohne Projekt: kein Ortstitel – der Chat zeigt seinen Titel in der eigenen Kopfzeile (eine ruhige Zeile wie bei Claude)
-  if (pid === INBOX_PROJECT_ID) return null
+  if (pid === INBOX_PROJECT_ID || pieceOf(s, pid)) return null
   const project = pid ? s.projects.find((p) => p.id === pid) : undefined
   if (!project) return null
   return <ProjectTitle key={project.id} projectId={project.id} />

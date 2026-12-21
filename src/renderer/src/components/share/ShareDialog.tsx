@@ -1,14 +1,14 @@
-// Teilen-Dialog am Projekt: Person per E-Mail hinzufügen (Sicherheitscode vergleichen → Rolle → teilen),
+// Teilen-Dialog am Projekt oder an einem einzelnen Stück (Artefakt, Doc, Chat; ohne Projekt immer einzeln, sync/pieces.ts): Person per E-Mail hinzufügen (Sicherheitscode vergleichen → Rolle → teilen),
 // Wer Zugriff hat (nur Eingeladene, ganze Organisation oder Team, Access.tsx), Mitglieder (Rolle ändern, entfernen), Lese-Links (Momentaufnahme) anlegen, kopieren, aktualisieren, löschen.
 // Ohne eingerichteten Speicherort/Schlüssel nur ein Hinweis mit Weg in die Einstellungen.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Copy, Link2, LogOut, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
 import { INBOX_PROJECT_ID } from '@shared/types'
-import type { OrgDetail, ProjectShare, RenderedPage, ShareLink, ShareMember, ShareRole } from '@shared/api/share'
-import { useApi } from '../../lib/api'
+import type { OrgDetail, PieceKind, ProjectShare, RenderedPage, ShareLink, ShareMember, ShareRole } from '@shared/api/share'
+import { friendlyError, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
-import { useStore } from '../../lib/store'
+import { pieceOf, useStore, type PieceRef } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { Select, confirmDialog } from '../controls'
 import { Button, IconButton, Modal, Spinner, inputCls } from '../ui'
@@ -26,139 +26,182 @@ const ownerRoleOptions: { value: ShareRole; label: string; description: string }
   { value: 'owner', label: ROLE_LABELS.owner, description: 'Verwaltet alles, auch andere Besitzer.' }
 ]
 
-/** Verschiebt ein Stück aus „Ohne Projekt“ in projectId; false, wenn es nicht geklappt hat (Fehler meldet act selbst) */
-export type MoveTo = (projectId: string) => Promise<boolean>
+export type { PieceRef }
 
 /**
- * Knopf im Projekt-, Thread- oder Artefaktkopf; im schmalen Kopf nur das Symbol. threadId: bietet „Als Kopie teilen“ an.
- * Liegt das Stück in „Ohne Projekt“ (projectId leer oder Eingang), fragt der Dialog zuerst nach einem Projekt und
- * verschiebt es mit moveTo dorthin – geteilt wird immer ein Projekt. movingThreadId: ein Chat wird verschoben, dann
- * kommen die Ziele aus threads.moveTargets (gesperrte mit Begründung).
+ * Knopf im Projekt-, Thread-, Doc- oder Artefaktkopf; im schmalen Kopf nur das Symbol. threadId: bietet „Als Kopie
+ * teilen“ an. piece: das Stück selbst – ohne Projekt wird es direkt einzeln geteilt, in einem Projekt gibt es die Wahl
+ * „Ganzes Projekt“ / „Nur dieses Stück“. Der Dialog lebt im Store (App.tsx): das Stück zieht dabei in seine Hülle um,
+ * die Ansicht darunter darf sich neu aufbauen.
  */
-export function ShareButton({
-  projectId,
-  threadId,
-  compact,
-  moveTo,
-  movingThreadId
-}: {
-  projectId: string | null
-  threadId?: string | null
-  compact?: boolean
-  moveTo?: MoveTo
-  movingThreadId?: string
-}) {
-  const [open, setOpen] = useState(false)
-  if (isUnshareable(projectId) && !moveTo) return null
+export function ShareButton({ projectId, threadId, compact, piece }: { projectId: string | null; threadId?: string | null; compact?: boolean; piece?: PieceRef }) {
+  const s = useStore()
+  if (!projectId || (isUnshareable(projectId) && !piece)) return null
   return (
-    <>
-      <button
-        aria-label="Teilen"
-        title="Teilen"
-        className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
-        onClick={() => setOpen(true)}
-      >
-        <Users size={15} strokeWidth={1.8} className="flex-none" />
-        {!compact && <span className="hidden @[560px]:inline">Teilen</span>}
-      </button>
-      {open && <ShareDialog projectId={projectId} threadId={threadId} moveTo={moveTo} movingThreadId={movingThreadId} onClose={() => setOpen(false)} />}
-    </>
+    <button
+      aria-label="Teilen"
+      title="Teilen"
+      className="no-drag flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap text-text2 transition-colors hover:bg-hover hover:text-ink"
+      onClick={() => s.setDialog({ kind: 'share', projectId, threadId: threadId ?? null, piece: piece ?? null })}
+    >
+      <Users size={15} strokeWidth={1.8} className="flex-none" />
+      {!compact && <span className="hidden @[560px]:inline">Teilen</span>}
+    </button>
   )
 }
 
-/** „Ohne Projekt“ (Eingang) oder gar kein Projekt: lässt sich nicht teilen, erst in ein Projekt legen */
+/** „Ohne Projekt“ (Eingang) oder gar kein Projekt: geteilt wird dort nur einzeln (eigene Hülle je Stück) */
 export function isUnshareable(projectId: string | null | undefined): projectId is null | undefined | typeof INBOX_PROJECT_ID {
   return !projectId || projectId === INBOX_PROJECT_ID
 }
 
-export function ShareDialog({
-  projectId,
-  threadId,
-  moveTo,
-  movingThreadId,
-  onClose
-}: {
-  projectId: string | null
-  threadId?: string | null
-  moveTo?: MoveTo
-  movingThreadId?: string
-  onClose: () => void
-}) {
+const PIECE_WORD: Record<PieceKind, string> = { artifact: 'dieses Artefakt', doc: 'dieses Doc', thread: 'diesen Chat' }
+
+/**
+ * Hülle für ein Stück anlegen bzw. finden (share.pieceStart). Was dieser Dialog angelegt hat, löst release() beim
+ * Schließen wieder auf, solange nichts geteilt wurde (der Hauptprozess prüft das: ohne Sync-Objekt nie geteilt).
+ */
+export function usePieceHull(): { start: (p: PieceRef) => Promise<string | null>; release: () => void } {
   const s = useStore()
-  const name = s.projects.find((p) => p.id === projectId)?.name
+  const started = useRef<{ hull: string; piece: PieceRef } | null>(null)
+  const start = async (p: PieceRef) => {
+    const r = await invoke('share.pieceStart', p.kind, p.itemId).catch((e: unknown) => {
+      toast.error(friendlyError(e))
+      return null
+    })
+    if (!r) return null
+    started.current = { hull: r.projectId, piece: p }
+    // Ein offener Chat zieht mit (die Ansicht braucht sein Projekt)
+    if (p.kind === 'thread' && s.view === 'project' && s.threadId === p.itemId && s.projectId !== r.projectId) s.openThread(r.projectId, p.itemId)
+    return r.projectId
+  }
+  const release = () => {
+    const cur = started.current
+    started.current = null
+    if (!cur) return
+    void invoke('share.pieceRelease', cur.hull)
+      .then((back) => {
+        if (back && cur.piece.kind === 'thread' && s.view === 'project' && s.projectId === cur.hull && s.threadId === cur.piece.itemId) s.openThread(INBOX_PROJECT_ID, cur.piece.itemId)
+      })
+      .catch(() => undefined)
+  }
+  return { start, release }
+}
+
+export function ShareDialog({ projectId, threadId, piece, onClose }: { projectId: string | null; threadId?: string | null; piece?: PieceRef | null; onClose: () => void }) {
+  const s = useStore()
   const sync = useSyncReady()
-  // Nach dem Verschieben übernimmt der Teilen-Dialog im Store: Die Ansicht dieses Knopfs wird beim Wechsel ins Projekt
-  // oft neu aufgebaut (Chat: Eingang → Projekt), ein Dialog hier ginge dabei verloren
-  const moved = (dest: string) => {
+  // Stand beim Öffnen festhalten: zieht das Stück gleich in seine Hülle, ändert sich das Projekt der Ansicht darunter
+  const [origin] = useState(projectId)
+  const already = pieceOf(s, origin)
+  const loose = isUnshareable(origin)
+  const name = s.projects.find((p) => p.id === origin)?.name
+  const hulls = usePieceHull()
+  const [mode, setMode] = useState<'project' | 'piece'>(loose || already ? 'piece' : 'project')
+  const [hull, setHull] = useState<string | null>(already?.projectId ?? null)
+  const [starting, setStarting] = useState(false)
+  const option = useApi('share.pieceOption', piece && !loose && !already && sync.ready ? [piece.kind, piece.itemId] : null)
+  const close = () => {
+    hulls.release()
     onClose()
-    s.setDialog({ kind: 'share', projectId: dest, threadId: movingThreadId ?? null })
+  }
+  const usePiece = async () => {
+    if (!piece || hull) return
+    setStarting(true)
+    const h = await hulls.start(piece).finally(() => setStarting(false))
+    if (h) setHull(h)
+    else if (!loose) setMode('project')
+  }
+  // Ohne Projekt: gleich einzeln teilen, keine Zwischenfrage
+  useEffect(() => {
+    if (loose && piece && sync.ready && !hull && !starting) void usePiece()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loose, sync.ready])
+  const title = piece && (mode === 'piece' || loose) ? `„${piece.title}“ teilen` : already ? `„${already.title}“ teilen` : loose ? 'Teilen' : name ? `„${name}“ teilen` : 'Projekt teilen'
+  const choose = (m: 'project' | 'piece') => {
+    if (m === mode) return
+    setMode(m)
+    if (m === 'piece') void usePiece()
+    else {
+      hulls.release()
+      setHull(null)
+    }
   }
   return (
-    <Modal title={isUnshareable(projectId) ? 'Teilen' : name ? `„${name}“ teilen` : 'Projekt teilen'} onClose={onClose} width={600}>
+    <Modal title={title} onClose={close} width={600}>
       <div className="@container flex flex-col gap-5 pb-1">
-        {isUnshareable(projectId) ? (
-          moveTo ? <PickProject moveTo={moveTo} movingThreadId={movingThreadId} onMoved={moved} /> : null
-        ) : !sync.loaded ? (
+        {!sync.loaded ? (
           <Spinner />
         ) : !sync.ready ? (
           <NeedsSetup />
         ) : (
-          <ShareBody projectId={projectId} threadId={threadId ?? null} onClose={onClose} />
+          <>
+            {piece && !loose && !already && (
+              <ScopeChoice piece={piece} projectName={name ?? 'Projekt'} mode={mode} onMode={choose} reason={option.data && !option.data.allowed ? option.data.reason : null} loading={!option.data && !option.error} />
+            )}
+            {mode === 'piece' ? (
+              hull ? (
+                <ShareBody projectId={hull} threadId={null} piece={piece ?? (already ? { kind: already.kind, itemId: already.itemId, title: already.title } : null)} onClose={close} />
+              ) : (
+                <span className="flex items-center gap-2 text-[13px] text-muted">
+                  <Spinner /> Bereite das Teilen vor …
+                </span>
+              )
+            ) : origin ? (
+              <ShareBody projectId={origin} threadId={threadId ?? null} piece={null} onClose={close} />
+            ) : null}
+          </>
         )}
       </div>
     </Modal>
   )
 }
 
-/** Stück aus „Ohne Projekt“: erst in ein Projekt legen, dann teilen (auch vom Lese-Link-Dialog genutzt, ArtifactLink.tsx) */
-export function PickProject({ moveTo, movingThreadId, onMoved, actionLabel = 'Verschieben und teilen' }: { moveTo: MoveTo; movingThreadId?: string; onMoved: (projectId: string) => void; actionLabel?: string }) {
-  const s = useStore()
-  const [dest, setDest] = useState('')
-  const [busy, setBusy] = useState(false)
-  // Chats: nur Ziele, in die er wirklich umziehen kann (Ordner, Git, Worktree); gesperrte ausgegraut mit Begründung
-  const targets = useApi('threads.moveTargets', movingThreadId ? [movingThreadId] : null)
-  const options = movingThreadId
-    ? (targets.data ?? []).map((t) => ({ value: t.projectId, label: t.name, disabled: t.blocked ?? undefined, description: t.blocked ?? undefined }))
-    : s.projects.filter((p) => p.id !== INBOX_PROJECT_ID && !p.archived).map((p) => ({ value: p.id, label: p.name }))
-  const loading = !!movingThreadId && !targets.data
-  return (
-    <div className="flex flex-col gap-2.5">
-      <span className="text-[13px] leading-relaxed text-text2">
-        Das liegt gerade in „Ohne Projekt“. Geteilt wird in {PRODUCT_NAME} immer ein Projekt: Leg es in ein Projekt, dann teilst du es dort mit einzelnen Personen, der ganzen
-        Organisation, einem Team oder per Link.
-      </span>
-      {targets.error ? (
-        <span className="text-[12.5px] text-danger">{targets.error}</span>
-      ) : loading ? (
-        <span className="flex items-center gap-2 text-[12.5px] text-muted">
-          <Spinner /> Prüfe Zielprojekte …
-        </span>
-      ) : options.length === 0 ? (
-        <span className="text-[12.5px] leading-relaxed text-muted">Es gibt noch kein Projekt. Leg zuerst eines an, dann kannst du es hierher verschieben und teilen.</span>
-      ) : (
-        <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
-          <Select label="Projekt" placeholder="Projekt wählen …" value={dest} onChange={setDest} options={options} searchable={options.length > 9} width={280} className="@[480px]:max-w-[280px]" />
-          <Button
-            variant="primary"
-            className="self-start @[480px]:self-auto"
-            disabled={!dest || busy}
-            onClick={async () => {
-              setBusy(true)
-              const ok = await moveTo(dest).finally(() => setBusy(false))
-              if (!ok) return
-              toast.success(`Nach „${s.projects.find((p) => p.id === dest)?.name ?? 'Projekt'}“ verschoben`)
-              onMoved(dest)
-            }}
-          >
-            {busy ? <Spinner /> : null} {actionLabel}
-          </Button>
-        </div>
+/** Stück in einem Projekt: das ganze Projekt teilen oder nur dieses Stück (eigener Schlüssel, eigene Personen) */
+function ScopeChoice({
+  piece,
+  projectName,
+  mode,
+  onMode,
+  reason,
+  loading
+}: {
+  piece: PieceRef
+  projectName: string
+  mode: 'project' | 'piece'
+  onMode: (m: 'project' | 'piece') => void
+  reason: string | null
+  loading: boolean
+}) {
+  const opt = (m: 'project' | 'piece', label: string, hint: string, disabled: boolean) => (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={mode === m}
+      disabled={disabled}
+      onClick={() => onMode(m)}
+      className={cx(
+        'flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition-colors',
+        mode === m ? 'border-ink bg-raised' : 'border-line2 hover:bg-hover',
+        disabled && 'cursor-not-allowed opacity-55 hover:bg-transparent'
       )}
+    >
+      <span className="text-[13.5px] font-medium text-ink">{label}</span>
+      <span className="text-[12px] leading-snug text-muted">{hint}</span>
+    </button>
+  )
+  return (
+    <div className="flex flex-col gap-2">
+      <div role="radiogroup" aria-label="Was teilen" className="flex flex-col gap-2 @[480px]:flex-row">
+        {opt('project', 'Ganzes Projekt', `„${projectName}“ mit allem darin`, false)}
+        {opt('piece', 'Nur dieses Stück', `Nur ${PIECE_WORD[piece.kind]}, mit eigenem Schlüssel`, loading || !!reason)}
+      </div>
+      {reason && <span className="text-[12.5px] leading-relaxed text-muted">{reason}</span>}
     </div>
   )
 }
 
-function ShareBody({ projectId, threadId, onClose }: { projectId: string; threadId: string | null; onClose: () => void }) {
+function ShareBody({ projectId, threadId, piece, onClose }: { projectId: string; threadId: string | null; piece: PieceRef | null; onClose: () => void }) {
   const share = useApi('share.get', [projectId], onShareEvent)
   const d = share.data ?? null
   // Organisation einmal laden: Stand oben und Mitgliederliste brauchen dieselbe
@@ -171,11 +214,11 @@ function ShareBody({ projectId, threadId, onClose }: { projectId: string; thread
   const links = canCreateLinks(d.myRole)
   return (
     <>
-      <ScopeNote share={d} org={org.data ?? null} fromThread={!!threadId} />
+      <ScopeNote share={d} org={org.data ?? null} fromThread={!!threadId} piece={piece ? PIECE_WORD[piece.kind] : null} />
       <Access share={d} onMoved={() => share.reload()} />
       {manage && <AddPerson projectId={projectId} onShared={update} />}
       <Members share={d} org={org.data ?? null} onChange={update} onLeft={onClose} />
-      {links && <Links share={d} onChange={() => share.reload()} />}
+      {links && <Links share={d} piece={piece} onChange={() => share.reload()} />}
       {links && threadId && <ThreadCopy projectId={projectId} threadId={threadId} onCreated={() => share.reload()} />}
       {d.myRole === 'guest' && (
         <span className="text-[12.5px] leading-relaxed text-muted">
@@ -418,11 +461,12 @@ function MemberRow({ m, share, viaOrg, onChange }: { m: ShareMember; share: Proj
 
 // ---------------------------------------------------------------- Links
 
-function Links({ share, onChange }: { share: ProjectShare; onChange: () => void }) {
+function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRef | null; onChange: () => void }) {
   const call = useShareAct()
   const [expiry, setExpiry] = useState<ExpiryChoice>('7')
   const [password, setPassword] = useState('')
-  const [target, setTarget] = useState<LinkTargetValue>('project')
+  // Einzelnes Stück: der Link zeigt genau dieses Stück (Artefakt bzw. Doc wie im Lese-Link-Dialog), keine Auswahl
+  const [target, setTarget] = useState<LinkTargetValue>(piece?.kind === 'artifact' ? `artifact:${piece.itemId}` : piece?.kind === 'doc' ? `doc:${piece.itemId}` : 'project')
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState<Record<string, ShareLink>>({})
   const passwordTooShort = password.length > 0 && password.length < 8
@@ -446,7 +490,7 @@ function Links({ share, onChange }: { share: ProjectShare; onChange: () => void 
         </div>
       )}
       {links.length > 0 && <span className="pt-1 text-[13px] font-medium text-text2">Weiteren Link anlegen</span>}
-      <LinkTargetPicker projectId={share.projectId} value={target} onChange={setTarget} />
+      {!piece && <LinkTargetPicker projectId={share.projectId} value={target} onChange={setTarget} />}
       <div className="flex flex-col gap-1">
         <input
           type="password"

@@ -66,7 +66,7 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
         <SectionTitle>Wer Zugriff hat</SectionTitle>
         <span className="text-[12.5px] leading-relaxed text-muted">
           {availability === 'noOrgs'
-            ? 'Mit einer Organisation teilst du ein Projekt mit allen Mitgliedern oder einem Team auf einmal, statt jede Person einzeln einzuladen. Organisationen legst du in den Einstellungen an.'
+            ? 'Mit einer Organisation teilst du mit allen Mitgliedern oder einem Team auf einmal, statt jede Person einzeln einzuladen. Organisationen legst du in den Einstellungen an.'
             : notOrgAdminText(orgs.data)}
         </span>
         {availability === 'noOrgs' && (

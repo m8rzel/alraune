@@ -13,6 +13,7 @@ import { SyncHttpError } from './client'
 import { VERIFIED_KEY, type ObjectRow, type SyncEngine, type VerifiedMap } from './engine'
 import { buildRotation, canManage, wrapContentKey } from './keyring'
 import type { LinkService } from './links'
+import { hullRow, isHull } from './pieces'
 
 /** Zeitabstand der Wartung (Schlüsselwechsel, Freigaben), sofern keine Live-Meldung drängelt */
 const MAINTAIN_EVERY_MS = 60_000
@@ -462,9 +463,13 @@ export class ShareService {
       for (const r of rows) {
         const p = this.deps.repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(r.local_id) as { name: string } | undefined
         if (!p) continue
+        // Einzeln geteiltes Stück: unter seinem eigenen Namen; eine geleerte Hülle zeigt nichts
+        const piece = hullRow(this.deps.repo, r.local_id)
+        if (!piece && isHull(this.deps.repo, r.local_id)) continue
         out.push({
           projectId: r.local_id,
-          name: p.name,
+          name: piece?.title ?? p.name,
+          piece: piece ? { kind: piece.kind, itemId: piece.item_id } : null,
           from: { email: from?.email ?? '', safetyCode: from?.identity ? await this.safety(from.identity) : '', verified: !!from && this.isVerified(from.account, sign) },
           role: sp.role,
           orgId: sp.org ?? null,
