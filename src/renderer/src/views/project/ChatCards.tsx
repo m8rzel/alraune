@@ -7,7 +7,7 @@ import { routedLabel, routedThreadsOf } from '@shared/thread-routing'
 import { MessageFiles } from '../../components/sync/Transfers'
 import { MessageTags } from '../../components/composer/Tags'
 import { useState } from 'react'
-import { AlertTriangle, CornerDownRight, Info, Wrench } from 'lucide-react'
+import { AlertTriangle, CornerDownRight, Info, MessageCircle, Wrench } from 'lucide-react'
 import type { Message, RoutingRule, RoutingSuggestion } from '@shared/types'
 import { HARNESS_LABELS, TASK_KIND_LABELS } from '@shared/types'
 import { DecisionCard } from '../../components/DecisionCard'
@@ -40,6 +40,8 @@ function ThreadLabel({ title, done, onOpen, className = '', arc = true }: { titl
           <path d="M1 14V6a5 5 0 0 1 5-5h8" />
         </svg>
       )}
+      {/* Sprechblase wie bei Claude: zeigt, dass es um einen Thread geht */}
+      <MessageCircle size={12} className="mt-0.5 flex-none" aria-hidden />
       {title}
       {done && (
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A8985" strokeWidth="2" className="mt-0.5 flex-none" aria-hidden>

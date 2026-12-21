@@ -43,6 +43,19 @@ export function addRoutedThread(list: RoutedThread[], entry: RoutedThread): Rout
   return list.map((x, k) => (k === i ? next : x))
 }
 
+/**
+ * Thread-Karten im Projekt-Chat, die schon als Zeile unter einer Nutzer-Nachricht stehen („Neuer Thread … gestartet“),
+ * fallen weg – wie bei claude.ai gibt es den Verweis nur einmal. Karten ohne solche Zeile (direkt gestartet, ältere
+ * Verläufe) bleiben.
+ */
+export function withoutRoutedThreadCards<M extends { kind: string; meta: Record<string, unknown> | null | undefined }>(messages: M[]): M[] {
+  const routed = new Set<string>()
+  // Nur „gestartet“: ein bloß weitergegebener Thread hat seine Karte an der Stelle, wo er begann
+  for (const m of messages) for (const r of routedThreadsOf(m.meta)) if (r.action === 'started') routed.add(r.threadId)
+  if (!routed.size) return messages
+  return messages.filter((m) => !(m.kind === 'thread_card' && typeof m.meta?.threadId === 'string' && routed.has(m.meta.threadId)))
+}
+
 /** Text der Zeile unter der Nutzer-Nachricht. */
 export function routedLabel(entry: Pick<RoutedThread, 'action' | 'title'>): string {
   const title = plainTitle(entry.title)

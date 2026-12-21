@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import type { UiEvent } from '@shared/types'
-import { addRoutedThread, directThreadNote, firstSentence, routedLabel, routedThreadsOf, userWordsOf } from '@shared/thread-routing'
+import { addRoutedThread, directThreadNote, firstSentence, routedLabel, routedThreadsOf, userWordsOf, withoutRoutedThreadCards } from '@shared/thread-routing'
 import { addUiSink } from '../src/main/bus'
 import { getRepo, initContext } from '../src/main/context'
 import { onCoordinatorNote, peekCoordinatorNotes, takeCoordinatorNotes } from '../src/main/coordinator/chat'
@@ -252,5 +252,28 @@ describe('Abgleich: Weitergabe-Zeilen und Nutzerworte bleiben bewusst lokal', ()
     if (rec.t !== 'message') throw new Error('Nachricht erwartet')
     applyRecord(repo, '/tmp', { t: 'message', v: { ...rec.v, content: 'hallo (bearbeitet)' } })
     expect(routedThreadsOf(repo.getMessage(m.id)!.meta)).toHaveLength(1)
+  })
+})
+
+describe('withoutRoutedThreadCards', () => {
+  it('blendet die Thread-Karte aus, wenn der Thread schon unter der Nutzer-Nachricht steht', () => {
+    const msgs = [
+      { id: 'u', kind: 'text', meta: { routedThreads: [{ threadId: 't1', title: 'A', action: 'started' }] } },
+      { id: 'c1', kind: 'thread_card', meta: { threadId: 't1' } },
+      { id: 'c2', kind: 'thread_card', meta: { threadId: 't2' } },
+      { id: 'x', kind: 'text', meta: {} }
+    ]
+    expect(withoutRoutedThreadCards(msgs).map((m) => m.id)).toEqual(['u', 'c2', 'x'])
+  })
+  it('behält die Karte, wenn der Thread nur weitergegeben, nicht hier gestartet wurde', () => {
+    const msgs = [
+      { id: 'c', kind: 'thread_card', meta: { threadId: 't1' } },
+      { id: 'u', kind: 'text', meta: { routedThreads: [{ threadId: 't1', title: 'A', action: 'messaged' }] } }
+    ]
+    expect(withoutRoutedThreadCards(msgs).map((m) => m.id)).toEqual(['c', 'u'])
+  })
+  it('lässt Verläufe ohne Weitergabe-Zeilen unverändert', () => {
+    const msgs = [{ id: 'c', kind: 'thread_card', meta: { threadId: 't1' } }]
+    expect(withoutRoutedThreadCards(msgs)).toBe(msgs)
   })
 })

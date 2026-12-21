@@ -13,6 +13,7 @@ import { useStickToBottom } from '../../lib/stickToBottom'
 import { useStore } from '../../lib/store'
 import { dayLabel } from '../../lib/format'
 import { ChatMessage } from './ChatCards'
+import { withoutRoutedThreadCards } from '@shared/thread-routing'
 import { useProjectData } from './ProjectData'
 
 const SEEN_KEY = (pid: string) => `leitstand.seen.${pid}`
@@ -97,7 +98,8 @@ export function ChatPane() {
       if (!merged.some((m) => m.id === id))
         merged.push({ id, projectId: pid, threadId: null, role: 'coordinator', kind: 'text', content: '', meta: {}, createdAt: new Date().toISOString() })
     }
-    return merged
+    // Thread-Karte nicht doppelt: steht der Thread schon unter der Nutzer-Nachricht, reicht diese Zeile
+    return withoutRoutedThreadCards(merged)
   }, [chat.data, pending, live, pid])
 
   // gelesen merken
