@@ -2,7 +2,7 @@
 
 <img src="build/brand/konrad-icon-dark.png" width="96" alt="Alraune">
 
-(früher „Leitstand“; intern, im Repo-Namen und in Datenordnern heißt es weiter so – siehe docs/MARKEN.md)
+(früher „Leitstand“; intern und im Repo-Namen heißt es teils weiter so, der Datenordner heißt seit dem 21.12.2026 „Alraune“ – siehe docs/MARKEN.md)
 
 Desktop-App für macOS, Windows und Linux: ein Koordinator führt deine Projekte, verteilt Arbeit auf Threads und führt jeden Thread mit der
 passenden Harness (Claude Code, Codex, Gemini CLI, OpenCode) aus – jeder Thread im eigenen Git-Worktree, lokal,
@@ -41,7 +41,7 @@ npm run dist:dir
 Die App liegt danach unter `dist/mac-arm64/Alraune.app`. Weil sie nicht signiert ist, beim ersten Start per
 Rechtsklick → Öffnen starten. `npm run dist:mac` baut zusätzlich ein DMG.
 
-Daten liegen in `~/Library/Application Support/Alraune/data` (SQLite; bis 0.1.x `leitstand`, beim ersten Start der neuen Version kopiert, der alte Ordner bleibt als Sicherung). Eine zweite, getrennte Instanz, etwa zum
+Daten liegen in `~/Library/Application Support/Alraune/data` (SQLite; früher `leitstand`, beim ersten Start der neuen Version kopiert, der alte Ordner bleibt als Sicherung). Eine zweite, getrennte Instanz, etwa zum
 Testen oder für den Gerätewechsel auf einem Rechner:
 
 ```bash
@@ -70,6 +70,17 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=Testgerät npm run dev
   stehen nie in Harness-Konfigurationen.
 - **Arbeitsorte:** Projekte können lokal, in einem Docker-Container oder per SSH auf einem anderen Rechner laufen. Reste
   abgebrochener Läufe räumt das Prüfen eines Orts weg; Container gelöschter Projekte lassen sich nach Rückfrage entfernen.
+- **Browser für Tests:** Threads testen Web-Apps nur über Alraunes eigene Browser-Werkzeuge, nie im eigenen Google Chrome
+  (Claude Code läuft in Threads mit `--no-chrome`). Wahlweise im eingebauten Browser oder in „Chrome mit Alraune-Profil“
+  (Chrome for Testing mit eigenem Profil, lädt sich bei Bedarf selbst). Jeder Thread bekommt dort einen Tab in der
+  Gruppe „Alraune“, ohne den Fokus zu nehmen; „Eigenes Fenster je Thread“ ist einstellbar.
+- **Chrome-Erweiterung:** Einstellungen → Browser für Tests → Chrome-Erweiterung → „Verbindung einrichten“, dann den
+  angezeigten Ordner in `chrome://extensions` als entpackte Erweiterung laden. Das Popup zeigt, welcher Agent gerade im
+  Browser arbeitet, mit Stopp-Knopf; die Seitenleiste zeigt Schritte und Zusammenfassung. Läuft in Chrome, Edge, Brave,
+  Vivaldi, Arc und Chromium; Einzelheiten in `docs/ERWEITERUNG-VERTEILEN.md`.
+- **Datenumzug:** Beim ersten Start wird `~/Library/Application Support/leitstand` nach `…/Alraune` kopiert und
+  geprüft; der alte Ordner bleibt mit `ALRAUNE-UMZUG.txt` als Sicherung. Danach die Chrome-Erweiterung einmal entfernen
+  und aus dem neuen Ordner laden (die Einstellungen warnen, solange die alte Kopie läuft).
 - **Ohne Netz:** Die Seitenleiste sagt es und was weiter geht; Fehler von Läufen nennen die fehlende Verbindung zuerst.
 - **Kürzel:** ⌘K Suchen und Befehle, ⌘N neuer Thread (im Projekt), ⇧⌘N neues Projekt, ⌘1–⌘9 angepinnte Projekte,
   ⌘\ Seitenleiste, ⌘. rechtes Panel, ⌘, Einstellungen, ⌘/ alle Kürzel.
