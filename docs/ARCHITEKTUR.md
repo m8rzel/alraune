@@ -31,7 +31,8 @@ src/main/handoff/          service.ts (Vertrag), Gerätewechsel per Tailscale, i
                            remote.ts (Fernsteuerung durch die iPhone-App am Peer-Server)
 src/main/permissions/      Rechte je Projekt (rules.ts Abgleich, store.ts, harness-args.ts Abbildung auf die CLIs), ipc.ts (Phase 2)
 src/main/quota/            Kontingente aus Stream-Events und CLI-Dateien (nur lesend), Ollama-Erkennung
-src/main/browser/          eingebautes Browser-Fenster, MCP-Werkzeuge browser_*, Website-Rechte, Aktivitätskarten
+src/main/browser/          Browser-Werkzeuge browser_*: eingebautes Fenster (window.ts) oder Chrome über CDP (chrome-driver.ts),
+                           verteilt von router.ts; Website-Rechte, Aktivitätskarten
 src/main/accessibility/    App-Steuerung per Bedienungshilfen (MCP app_*, Rechte-Karte je App, Swift-Helfer mit JXA-Rückfall;
                            fordert die Berechtigung nie selbst an; Alraune selbst, Terminals und Sicherheits-Apps gesperrt)
 src/main/locations/        Arbeitsorte Docker und SSH (Erkennung, Ordner, Container, entfernter Start mit MCP-Tunnel);
@@ -713,3 +714,20 @@ Peer-Server des Gerätewechsels (eigene Tailscale-IP, Port 47821, `x-leitstand: 
   uncommittete/ungetrackte Dateien; `git worktree remove` ohne `--force`, Branch bleibt.
 - **Harness verbinden** (`harness/binaries.ts`): eigener CLI-Pfad je Harness (Einstellung `harness.binaryPaths`, nur dieses Gerät),
   von `findBinary` bevorzugt. „Im Terminal anmelden“ öffnet nur Terminal.app und legt den Login-Befehl in die Zwischenablage.
+
+## Browser für Tests (`src/main/browser/router.ts`)
+
+Einstellung `browser.engine` (Einstellungen › Rechte): `builtin` (Standard, eigenes Electron-Fenster je Thread),
+`chrome-profile` (Alraune startet Google Chrome mit eigenem Profil `userData/chrome-profile` über
+`--remote-debugging-pipe` und beendet es wieder) oder `chrome-user` (laufendes Chrome des Nutzers, Chrome 144+: Port aus
+`DevToolsActivePort` im Standard-Profilordner, WebSocket, Zustimmungsdialog in Chrome). Eigene CDP-Anbindung ohne
+Abhängigkeit (`cdp.ts`). Alraune öffnet je Fensterschlüssel ein eigenes Chrome-Fenster und fasst andere Tabs nie an
+(keine Target-Erkennung); beim Beenden schließt es nur eigene Tabs.
+
+- Projekte mit „Netzwerk: ablehnen“ laufen immer im eingebauten Browser: WebSocket, Service Worker und WebRTC laufen an
+  Fetch des Chrome-Tabs vorbei. Wechselt ein Projekt auf „ablehnen“, schließt der Router dessen Chrome-Tabs.
+- Ein Wechsel der Einstellung schließt alle offenen Browser-Fenster und -Tabs.
+- Schutzregeln im Chrome-Treiber: Hauptseite über `Fetch.requestPaused` (blockiert mit `Aborted`, die alte Seite bleibt),
+  Skripte in `Page.createIsolatedWorld`, neue Fenster werden wartend angehängt, geschlossen und – wenn erlaubt – im
+  eigenen Tab geöffnet. Downloads und Berechtigungen: im eigenen Profil global verweigert; im Chrome des Nutzers werden
+  Antworten mit Anhang abgebrochen, Berechtigungs-Abfragen kann nur der Nutzer selbst beantworten.

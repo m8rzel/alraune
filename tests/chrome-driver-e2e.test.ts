@@ -1,0 +1,161 @@
+// Integrationstest des Chrome-Treibers im Modus „Chrome mit Alraune-Profil“ gegen eine lokale Testseite.
+// Läuft nur, wenn Google Chrome installiert ist. Eigener temporärer Profilordner, headless – nie das echte Profil,
+// nie das laufende Chrome des Nutzers.
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { ChromeDriver } from '../src/main/browser/chrome-driver'
+import { findChrome } from '../src/main/browser/chrome-launch'
+import type { WindowOptions } from '../src/main/browser/driver'
+import { buildElementScript, buildSnapshotScript, sanitizeRawSnapshot, formatSnapshot, type ElementInfo } from '../src/main/browser/snapshot'
+
+const chrome = findChrome()
+
+const PAGES: Record<string, string> = {
+  '/': `<!doctype html><title>Start</title><h1>Hallo Test</h1>
+    <a href="/zwei">Weiter</a>
+    <a href="/raus">Nach draußen</a>
+    <button id="pop" onclick="window.open('/zwei')">Popup</button>
+    <input id="q" aria-label="Suche">
+    <script>window.pageSecret = 42; alert('soll nicht blockieren')</script>`,
+  '/zwei': `<!doctype html><title>Zwei</title><p>Seite zwei</p>`,
+  '/raus': '',
+  '/datei': 'binär'
+}
+
+let server: Server
+let base = ''
+let profile = ''
+let driver: ChromeDriver
+let closed = 0
+const blockedRequests: string[] = []
+
+function opts(key = 't1'): WindowOptions {
+  return {
+    key,
+    projectId: 'p1',
+    title: 'Test',
+    // „/raus“ steht für eine Website ohne Erlaubnis
+    isUrlAllowed: (u) => u === 'about:blank' || (u.startsWith(base) && !u.includes('/raus')),
+    isRequestAllowed: (u) => {
+      if (u.includes('verboten')) {
+        blockedRequests.push(u)
+        return false
+      }
+      return true
+    },
+    isNetworkDenied: () => false,
+    onClosed: () => closed++
+  }
+}
+
+describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const path = (req.url ?? '/').split('?')[0]
+      if (path === '/raus') {
+        res.writeHead(302, { location: 'https://example.invalid/' })
+        return res.end()
+      }
+      if (path === '/umleitung') {
+        res.writeHead(302, { location: '/raus' })
+        return res.end()
+      }
+      if (path === '/datei') {
+        res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="x.zip"' })
+        return res.end('PK')
+      }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end(PAGES[path] ?? '<title>404</title>')
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    profile = mkdtempSync(join(tmpdir(), 'alraune-chrome-test-'))
+    driver = new ChromeDriver({ mode: 'profile', profileDir: profile, extraArgs: ['--headless=new', '--window-size=1280,900'] })
+  }, 30_000)
+
+  afterAll(async () => {
+    await driver?.shutdown()
+    await new Promise<void>((r) => server?.close(() => r()))
+    if (profile) rmSync(profile, { recursive: true, force: true })
+  })
+
+  it('öffnet eine Seite, liest sie in der isolierten Welt und klickt', async () => {
+    const page = await driver.open(opts(), `${base}/`, 25_000)
+    expect(page.url).toBe(`${base}/`)
+    expect(page.title).toBe('Start')
+    expect(driver.has('t1')).toBe(true)
+    // isolierte Welt: Variablen der Seite sind nicht sichtbar
+    expect(await driver.evaluate('t1', 'typeof window.pageSecret', 5_000)).toBe('undefined')
+    const snap = formatSnapshot(sanitizeRawSnapshot(await driver.evaluate('t1', buildSnapshotScript(), 8_000)))
+    expect(snap).toContain('Hallo Test')
+    const ref = /\[(e\d+)\][^\n]*Weiter/.exec(snap)?.[1] ?? /(e\d+)[^\n]*Weiter/.exec(snap)?.[1]
+    expect(ref).toBeTruthy()
+    await driver.evaluate('t1', buildElementScript(ref!, 'click'), 8_000)
+    const after = await driver.settle('t1', 5_000)
+    expect(after.url).toBe(`${base}/zwei`)
+    expect(after.title).toBe('Zwei')
+    const back = await driver.goBack('t1', 10_000)
+    expect(back?.url).toBe(`${base}/`)
+  })
+
+  it('tippt Text ins fokussierte Feld', async () => {
+    const snap = formatSnapshot(sanitizeRawSnapshot(await driver.evaluate('t1', buildSnapshotScript(), 8_000)))
+    const ref = /(e\d+)[^\n]*Suche/.exec(snap)?.[1]
+    expect(ref).toBeTruthy()
+    await driver.evaluate<ElementInfo>('t1', buildElementScript(ref!, 'focus'), 8_000)
+    await driver.insertText('t1', 'abc')
+    expect(await driver.evaluate('t1', 'document.getElementById("q").value', 5_000)).toBe('abc')
+  })
+
+  it('blockiert Weiterleitungen und Seitenwechsel ohne Erlaubnis', async () => {
+    await expect(driver.open(opts(), `${base}/umleitung`, 25_000)).rejects.toThrow(/blockiert/)
+    expect(driver.takeBlocked('t1')).toContain('/raus')
+    await driver.open(opts(), `${base}/`, 25_000)
+    await driver.evaluate('t1', 'location.href = "/raus"', 5_000)
+    await driver.settle('t1', 5_000)
+    expect(driver.state('t1')?.url).toBe(`${base}/`)
+    expect(driver.takeBlocked('t1')).toContain('/raus')
+  })
+
+  it('prüft Unterressourcen über isRequestAllowed', async () => {
+    await driver.evaluate('t1', 'fetch("/verboten").catch(() => null).then(() => 1)', 5_000)
+    expect(blockedRequests.some((u) => u.includes('/verboten'))).toBe(true)
+  })
+
+  it('lädt nichts herunter', async () => {
+    await driver.open(opts(), `${base}/`, 25_000).catch(() => {})
+    await driver.open(opts(), `${base}/datei`, 25_000).catch(() => {})
+    // Seite bleibt, wo sie war (kein Download-Tab, keine Datei im Profil)
+    expect(driver.state('t1')?.url).not.toContain('/datei')
+  })
+
+  it('öffnet neue Fenster der Seite im selben Tab', async () => {
+    await driver.open(opts(), `${base}/`, 25_000)
+    await driver.evaluate('t1', 'document.getElementById("pop").click()', 5_000)
+    const deadline = Date.now() + 5_000
+    while (Date.now() < deadline && !driver.state('t1')?.url.endsWith('/zwei')) await new Promise((r) => setTimeout(r, 100))
+    expect(driver.state('t1')?.url).toBe(`${base}/zwei`)
+  })
+
+  it('macht ein Bildschirmfoto (PNG 1024 px, Vorschau-JPEG)', async () => {
+    const shot = await driver.capture('t1')
+    expect(shot.width).toBeLessThanOrEqual(1024)
+    expect(shot.width).toBeGreaterThan(100)
+    expect(Buffer.from(shot.pngBase64, 'base64').subarray(1, 4).toString()).toBe('PNG')
+    expect(shot.thumbnailDataUrl.startsWith('data:image/jpeg;base64,')).toBe(true)
+  })
+
+  it('schließt nur den eigenen Tab und meldet das', async () => {
+    const before = closed
+    driver.close('t1')
+    expect(driver.has('t1')).toBe(false)
+    expect(closed).toBe(before + 1)
+    // zweiter Schlüssel bekommt einen eigenen Tab
+    await driver.open(opts('t2'), `${base}/zwei`, 25_000)
+    expect(driver.keys()).toEqual(['t2'])
+  })
+})

@@ -17,6 +17,7 @@ import { ConnectorsView } from '../../views/ConnectorsView'
 import { HarnessView, RoutingView } from '../../views/HarnessView'
 import { PluginsView } from '../../views/PluginsView'
 import { SkillsView } from '../../views/SkillsView'
+import { BrowserEngineSetting } from './BrowserEngineSetting'
 import { DevicesSettings } from './DevicesSettings'
 import { LiveSecretsSettings } from './LiveSecretsSettings'
 import { LiveWritesSetting } from './LiveWritesSetting'
@@ -269,9 +270,12 @@ export function SettingsDialog() {
           <div key={sec} className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
             {sec === 'general' && <General />}
             {sec === 'permissions' && (
-              <Row label="Stufe" hint="Wie frei die Agenten arbeiten dürfen – für alle Projekte und Chats ohne Projekt.">
-                <GlobalPermissionsPanel />
-              </Row>
+              <>
+                <Row label="Stufe" hint="Wie frei die Agenten arbeiten dürfen – für alle Projekte und Chats ohne Projekt.">
+                  <GlobalPermissionsPanel />
+                </Row>
+                <BrowserEngineSetting />
+              </>
             )}
             {sec === 'account' && <Account />}
             {sec === 'sync' && <SyncSettings />}
