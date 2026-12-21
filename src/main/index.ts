@@ -12,7 +12,7 @@ import { handleArtifactProtocol, registerArtifactScheme, urlHasRuntimeManifest }
 import { blockRuntimeNavigation } from './runtime/page-script'
 import { registerRuntimeIpc } from './runtime/ipc'
 import { installAppMenu } from './app-menu'
-import { appLinkFromArgv, receiveAppLink } from './app-link'
+import { appLinkFromArgv, isOpenAppLink, receiveAppLink } from './app-link'
 import { addUiSink, emitUi } from './bus'
 import { initContext } from './context'
 import { registerBrowserIpc } from './browser/ipc'
@@ -94,15 +94,20 @@ function adoptLoginShellPath(): void {
  * laufender App an die erste Instanz (second-instance) – die Sperre dafür nur im Paket und nie in einer Test-Instanz.
  */
 function installAppLinkHandlers(): void {
+  const front = (): void => {
+    if (!app.isReady() || IS_TEST_INSTANCE) return
+    const win = [...mainWindows].find((w) => !w.isDestroyed())
+    if (!win) return void createWindow()
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
   const deliver = (raw: unknown): void => {
+    // alraune://open (Popup der Chrome-Erweiterung): nur nach vorn holen, beim Kaltstart öffnet sich das Fenster ohnehin
+    if (isOpenAppLink(raw)) return front()
     receiveAppLink(raw, () => {
       emitUi({ type: 'link.incoming' })
-      if (!app.isReady() || IS_TEST_INSTANCE) return
-      const win = [...mainWindows].find((w) => !w.isDestroyed())
-      if (!win) return void createWindow()
-      if (win.isMinimized()) win.restore()
-      win.show()
-      win.focus()
+      front()
     })
   }
   app.on('open-url', (e, url) => {

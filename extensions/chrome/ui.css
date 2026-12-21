@@ -156,6 +156,11 @@ textarea {
 .card[data-here='true'] {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
 }
+.card[data-focus='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow);
+  transition: box-shadow 0.3s;
+}
 .card-top {
   padding: 12px 14px 0;
   display: flex;

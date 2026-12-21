@@ -42,10 +42,16 @@ export function toAppLink(httpUrl: string): string {
   return `${PREFIX}${u.protocol.replace(':', '')}/${u.host}${u.pathname}${u.hash}`
 }
 
-/** Erste alraune://-Adresse aus einer Befehlszeile (Windows/Linux: zweite Instanz bzw. Start über das Schema) */
+/** alraune://open – nur die App nach vorn holen (Popup der Chrome-Erweiterung, „Alraune öffnen“). Trägt keine Daten. */
+export const OPEN_APP_LINK = `${APP_LINK_SCHEME}://open`
+export function isOpenAppLink(raw: unknown): boolean {
+  return typeof raw === 'string' && /^alraune:\/\/open\/?$/i.test(raw.trim())
+}
+
+/** Erste alraune://-Adresse aus einer Befehlszeile (Windows/Linux: zweite Instanz bzw. Start über das Schema); alraune://open als OPEN_APP_LINK */
 export function appLinkFromArgv(argv: readonly string[]): string | null {
   for (const a of argv) {
-    if (typeof a === 'string' && a.toLowerCase().startsWith(`${APP_LINK_SCHEME}:`)) return parseAppLink(a)
+    if (typeof a === 'string' && a.toLowerCase().startsWith(`${APP_LINK_SCHEME}:`)) return isOpenAppLink(a) ? OPEN_APP_LINK : parseAppLink(a)
   }
   return null
 }

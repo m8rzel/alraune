@@ -89,3 +89,47 @@ export function tabMarkerFromUrl(url) {
   const m = /^about:blank#(alraune-[0-9a-f]{8,64})$/.exec(typeof url === 'string' ? url : '')
   return m ? m[1] : null
 }
+
+/** Nur echte Kinder: null/undefined/false fallen weg (replaceChildren machte daraus sonst den Text „null“). */
+export function compact(...nodes) {
+  return nodes.filter((n) => n !== null && n !== undefined && n !== false && n !== '')
+}
+
+/**
+ * Was das Popup zeigt. kind: connecting | setup | off (Alraune zu) | idle (verbunden, niemand arbeitet) | working.
+ * running: arbeitende Agenten; recent: bis zu zwei pausierte, damit man sieht, was zuletzt lief.
+ */
+export function popupModel(state) {
+  // je Schlüssel eine Zeile; ohne Schlüssel nicht anzeigbar
+  const keys = new Set()
+  const sessions = (Array.isArray(state?.sessions) ? state.sessions : []).filter((s) => s && typeof s === 'object' && typeof s.key === 'string' && s.key && !keys.has(s.key) && keys.add(s.key))
+  const running = sessions.filter((s) => s.running)
+  const recent = sessions.filter((s) => !s.running).slice(0, 2)
+  let kind
+  if (state?.app) kind = running.length ? 'working' : 'idle'
+  else if (state?.app == null || state?.reason === 'connecting') kind = 'connecting'
+  else kind = state.reason === 'host-missing' || state.reason === 'not-configured' ? 'setup' : 'off'
+  const pill =
+    kind === 'working'
+      ? { state: 'working', text: running.length === 1 ? '1 arbeitet' : `${running.length} arbeiten` }
+      : kind === 'idle'
+        ? { state: 'connected', text: 'Verbunden' }
+        : kind === 'connecting'
+          ? { state: 'connecting', text: 'Verbinde …' }
+          : statusPill(state)
+  return { kind, pill, running, recent }
+}
+
+/** Zweite Zeile einer Zeile im Popup: aktueller Schritt, sonst Seite, sonst Projekt. Nie „null“/„undefined“. */
+export function rowSubtitle(s) {
+  const t = (x) => (typeof x === 'string' && x.trim() ? x.trim() : '')
+  if (!s.running) return t(s.projectName) ? `Pausiert · ${t(s.projectName)}` : 'Pausiert'
+  return t(s.step) || (t(s.title) ? `Auf „${t(s.title)}“` : '') || shortUrl(t(s.url)) || 'Arbeitet …'
+}
+
+/** Kurzzeichen für Harnesses ohne Logo („Claude Code“ → „CC“) */
+export function initials(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return '·'
+  return (words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words[1][0]).toUpperCase()
+}

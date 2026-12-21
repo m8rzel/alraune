@@ -783,7 +783,10 @@ Weg: Erweiterung ⇄ Native Messaging ⇄ Host-Programm (`extensions/native-host
 Anmeldung: Host schickt `auth` mit Nonce, Alraune antwortet mit HMAC(Token, Nonce), dann `hello` mit HMAC des Hosts über
 Alraunes Nonce – das Token aus `extension-bridge.json` (0600) geht nie über die Leitung (ältere Hosts: `hello` mit Token);
 sonst trennt Alraune. Die Erweiterung sieht das Token nie. `hello.location` (aus `alraune-location.json` der Kopie) zeigt
-eine Erweiterung aus einem alten Datenordner an. Chrome startet den Host nur für `allowed_origins` = diese ID. Erlaubt sind
+eine Erweiterung aus einem alten Datenordner an. Popup (`popup.js`, 340 px): Status-Pille, je arbeitendem Agent eine Zeile mit
+Harness-Logo (`harness-icons.js`, erzeugt aus `brand-icons.ts`), Schritt und Stopp; Klick öffnet die Seitenleiste bei
+diesem Thread (`sidepanel.html#<Schlüssel>`). „Alraune öffnen“ über `alraune://open`. Symbolleisten-Icon ohne Kachel, hell
+oder dunkel nach System (setzen Popup/Seitenleiste). Bilder aller Zustände: `scripts/shoot-extension-popup.cjs`. Chrome startet den Host nur für `allowed_origins` = diese ID. Erlaubt sind
 nur `stop` (wie der Stopp-Knopf, plus Fenster schließen), `focus` und `message` (wie eine Nachricht des Nutzers, nur an
 Threads mit Browser-Lauf). Datenquelle ist `live.ts` (service.ts meldet jeden Schritt; Fenster-ID über
 `Browser.getWindowForTarget`, nur Chrome-Modi). Eingerichtet wird nur auf Klick (Einstellungen → Browser für Tests →

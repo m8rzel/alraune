@@ -1,7 +1,7 @@
 // App-Schema alraune://link/…: nur gültige http(s)-Link-Adressen (…/l/<id>#<schlüssel>) kommen durch, alles andere
 // wird verworfen. Die Web-Ansicht (server/web/app-link.js) baut genau das Format, das die App versteht.
 import { describe, expect, it } from 'vitest'
-import { appLinkFromArgv, parseAppLink, receiveAppLink, takeIncomingLink, toAppLink } from '../src/main/app-link'
+import { OPEN_APP_LINK, appLinkFromArgv, isOpenAppLink, parseAppLink, receiveAppLink, takeIncomingLink, toAppLink } from '../src/main/app-link'
 import { appLink } from '../server/web/app-link.js'
 
 const ID = 'AbCdEfGhIjKlMnOp12'
@@ -59,6 +59,15 @@ describe('Befehlszeile und Abholen', () => {
     expect(appLinkFromArgv(['/opt/Alraune/alraune', '--flag', toAppLink(HTTPS)])).toBe(HTTPS)
     expect(appLinkFromArgv(['/opt/Alraune/alraune', HTTPS])).toBeNull()
     expect(appLinkFromArgv(['/opt/Alraune/alraune', 'alraune://link/file/etc/passwd#x'])).toBeNull()
+  })
+
+  it('alraune://open holt nur die App nach vorn (auch über argv), ist aber kein Lese-Link', () => {
+    expect(isOpenAppLink('alraune://open')).toBe(true)
+    expect(isOpenAppLink('ALRAUNE://open/')).toBe(true)
+    expect(isOpenAppLink('alraune://open/x')).toBe(false)
+    expect(isOpenAppLink('alraune://opener')).toBe(false)
+    expect(parseAppLink('alraune://open')).toBeNull()
+    expect(appLinkFromArgv(['C:\\Alraune\\Alraune.exe', 'alraune://open/'])).toBe(OPEN_APP_LINK)
   })
 
   it('legt nur gültige Adressen ab, einmal abholbar, nichts wird übernommen', () => {

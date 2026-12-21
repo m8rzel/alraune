@@ -251,7 +251,7 @@ for w in list where (w["kCGWindowOwnerPID"] as? Int) == ${Number(pid)} {
     if (!opened) await c.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 380, deviceScaleFactor: 2, mobile: false }, ppS)
     await sleep(600)
     const popupText = await c.evaluate(ppS, 'document.body.innerText')
-    check('Popup zeigt Verbindung und arbeitenden Agenten', /Verbunden/.test(popupText) && /1 Agent arbeitet/.test(popupText), popupText.slice(0, 200))
+    check('Popup zeigt den arbeitenden Agenten', /1 arbeitet/.test(popupText) && /Arbeitet gerade/i.test(popupText) && !/\bnull\b/.test(popupText), popupText.slice(0, 200))
     await shot(ppS, '06-popup-hell.png')
     await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, ppS)
     await sleep(300)

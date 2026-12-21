@@ -13,7 +13,12 @@ export function connectUi(onState) {
       }
     })
     // Hintergrund wurde neu gestartet: wieder verbinden
-    port.onDisconnect.addListener(() => setTimeout(open, 500))
+    port.onDisconnect.addListener(() => {
+      // offene Anfragen nicht hängen lassen (sonst bleibt z. B. ein Stopp-Knopf gesperrt)
+      for (const done of waiting.values()) done({ ok: false, error: 'Verbindung zur Erweiterung unterbrochen' })
+      waiting.clear()
+      setTimeout(open, 500)
+    })
   }
   open()
   return {
@@ -39,6 +44,20 @@ export function el(tag, attrs = {}, ...children) {
   }
   for (const c of children) if (c) e.append(c)
   return e
+}
+
+/**
+ * Symbol in der Symbolleiste passend zum System (hell: dunkles Zeichen, dunkel: helles). Der Hintergrund-Worker kennt das
+ * Farbschema nicht; Popup und Seitenleiste setzen es, sobald sie offen sind, und bei jedem Wechsel.
+ */
+export function syncToolbarIcon() {
+  const mq = matchMedia('(prefers-color-scheme: dark)')
+  const apply = () => {
+    const v = mq.matches ? 'dark' : 'light'
+    chrome.action.setIcon({ path: { 16: `icons/toolbar-${v}-16.png`, 32: `icons/toolbar-${v}-32.png`, 48: `icons/toolbar-${v}-48.png` } }).catch(() => {})
+  }
+  apply()
+  mq.addEventListener('change', apply)
 }
 
 export function logo() {

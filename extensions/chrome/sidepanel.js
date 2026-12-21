@@ -1,10 +1,11 @@
 // Seitenleiste: je Thread, der gerade den Browser nutzt, eine Karte mit aktuellem Schritt, Vorschaubildern, Verlauf,
 // Stopp-Knopf und einem Feld für eine Nachricht an den Thread.
-import { connectUi, el, logo } from './client.js'
+import { connectUi, el, logo, syncToolbarIcon } from './client.js'
 import { metaLine, orderSessions, relTime, shortUrl, statusPill } from './lib.js'
 
 const main = document.getElementById('main')
 document.getElementById('logo').replaceWith(logo())
+syncToolbarIcon()
 let current = { app: null, reason: 'connecting', sessions: [] }
 let windowId = null
 const cards = new Map()
@@ -206,7 +207,23 @@ function render() {
       c.root.remove()
       cards.delete(k)
     }
+  focusFromHash()
 }
+
+/** Aus dem Popup geöffnet (sidepanel.html#<Schlüssel>): diese Karte einmal hervorheben und hinscrollen. */
+let focusedHash = ''
+function focusFromHash() {
+  const key = decodeURIComponent(location.hash.slice(1))
+  if (!key || location.hash === focusedHash) return
+  const c = cards.get(key)
+  if (!c) return
+  focusedHash = location.hash
+  for (const other of cards.values()) delete other.root.dataset.focus
+  c.root.dataset.focus = 'true'
+  c.root.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  setTimeout(() => delete c.root.dataset.focus, 2400)
+}
+window.addEventListener('hashchange', focusFromHash)
 
 // Zeitangaben („vor 12 s“) laufen weiter
 setInterval(() => {
