@@ -120,6 +120,7 @@ export type TableName = (typeof TABLE_ORDER)[number]
 export const HANDOFF_EXCLUDED_TABLES: Record<string, string> = {
   devices: 'Geräteliste ist je Gerät eigen (isSelf, Tailscale-Adressen)',
   applied_migrations: 'Migrationsstand der lokalen Datenbank',
+  deleted_messages: 'Löschmarken gelten nur auf dem Gerät, auf dem gelöscht wurde (wie deleted_threads)',
   deleted_threads: 'Löschmarken gelten nur auf dem Gerät, auf dem gelöscht wurde; andere Geräte behalten ihre Kopie (wie beim Löschen eines Projekts)',
   harness_quota: 'Kontingente gehören zum Konto/Gerät, nicht zum Projekt',
   location_checks: 'Prüfergebnis gilt nur für das prüfende Gerät (Erreichbarkeit, Docker, SSH-Schlüssel)',

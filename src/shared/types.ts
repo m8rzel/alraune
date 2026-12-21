@@ -342,6 +342,8 @@ export type UiEvent =
   /** Stand der App-Updates geändert (update.state neu lesen) */
   | { type: 'update.changed' }
   | { type: 'message.created'; projectId: string; threadId: string | null; message: Message }
+  /** Eigene Nachricht gelöscht (vorläufige Listen entfernen sie; neu geladen wird über thread.updated bzw. chat.changed) */
+  | { type: 'message.deleted'; projectId: string; threadId: string | null; messageId: string }
   | { type: 'message.delta'; projectId: string; threadId: string | null; messageId: string; text: string }
   | { type: 'thread.updated'; projectId: string; threadId: string }
   | { type: 'checklist.updated'; projectId: string; threadId: string }

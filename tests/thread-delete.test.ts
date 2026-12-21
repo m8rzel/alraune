@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getCtx, getRepo, initContext } from '../src/main/context'
 import { applyRecord, collectProject } from '../src/main/sync/records'
+import { deleteUserMessage } from '../src/main/messages/delete'
 import { deleteBlocker, deleteThread } from '../src/main/threads/delete-thread'
 import { ensureInbox, scratchDir } from '../src/main/threads/inbox'
 import { prepareWorkdir } from '../src/main/threads/worktree'
@@ -101,5 +102,25 @@ describe('Thread löschen', () => {
     for (const r of recs) expect(applyRecord(repo, getCtx().dataDir, r)).toMatchObject({ changed: false })
     expect(repo.getThread(t.id)).toBeNull()
     expect(repo.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE thread_id = ?').get(t.id)).toEqual({ n: 0 })
+  })
+
+  it('eigene Nachricht löschen: nur role user, andere bleiben, Abgleich legt sie nicht neu an', () => {
+    const repo = getRepo()
+    const inbox = ensureInbox()
+    const t = repo.createThread({ projectId: inbox.id, title: 'Chat', harness: 'claude-code', status: 'review' })
+    const mine = repo.addMessage({ projectId: inbox.id, threadId: t.id, role: 'user', content: 'Bitte löschen' })
+    const answer = repo.addMessage({ projectId: inbox.id, threadId: t.id, role: 'thread', content: 'Antwort' })
+    const recs = collectProject(repo, inbox.id).filter((r) => r.t === 'message')
+    expect(() => deleteUserMessage(answer.id)).toThrow(/eigenen Nachrichten/)
+    deleteUserMessage(mine.id)
+    expect(repo.getMessage(mine.id)).toBeNull()
+    expect(repo.listMessages(inbox.id, t.id).map((m) => m.content)).toEqual(['Antwort'])
+    for (const r of recs) applyRecord(repo, getCtx().dataDir, r)
+    expect(repo.getMessage(mine.id)).toBeNull()
+    // Auf einem anderen Gerät: gesperrt
+    const other = repo.addMessage({ projectId: inbox.id, threadId: t.id, role: 'user', content: 'Zwei' })
+    repo.db.prepare('UPDATE threads SET locked_by_device = ? WHERE id = ?').run('MacBook', t.id)
+    expect(() => deleteUserMessage(other.id)).toThrow()
+    expect(repo.getMessage(other.id)).not.toBeNull()
   })
 })

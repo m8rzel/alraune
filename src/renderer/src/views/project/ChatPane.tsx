@@ -73,6 +73,7 @@ export function ChatPane() {
             return { ...prev, [e.messageId]: (prev[e.messageId] ?? '') + e.text }
           })
         }
+        if (e.type === 'message.deleted' && e.projectId === pid && e.threadId === null) setPending((p) => p.filter((m) => m.id !== e.messageId))
         if (e.type === 'message.created' && e.projectId === pid && e.threadId === null) {
           // Bekannte Nachricht (z. B. aktualisierte Artefakt-Karte) ersetzen statt doppelt anhängen
           setPending((p) => (p.some((m) => m.id === e.message.id) ? p.map((m) => (m.id === e.message.id ? e.message : m)) : [...p, e.message]))

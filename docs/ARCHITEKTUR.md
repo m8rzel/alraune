@@ -715,6 +715,10 @@ Peer-Server des Gerätewechsels (eigene Tailscale-IP, Port 47821, `x-leitstand: 
   Artefakte bleiben in der Bibliothek (thread_id NULL). Der Chat-Ordner `<Daten>/scratch/<threadId>` geht in den Papierkorb
   (`shell.trashItem`). Der Abgleich löscht auf anderen Geräten nichts; die Tabelle `deleted_threads` sorgt nur dafür, dass
   `applyRecord` Thread und Nachrichten aus fremden Logs hier nicht neu anlegt (wandert beim Gerätewechsel nicht mit).
+- **Eigene Nachricht löschen** (`messages/delete.ts`, `messages.delete`; „···“ in der Hover-Leiste, mit Rückfrage): nur
+  `role = user`, nicht während des Schreibens, nicht wenn Projekt oder Chat auf einem anderen Gerät liegen. Die Zeile verschwindet
+  aus `messages`; die Sitzung der Harness bzw. des Koordinators kennt den Text weiterhin. Ereignis `message.deleted` (vorläufige
+  Listen), dazu `thread.updated` bzw. `chat.changed`; Löschmarke `deleted_messages` wie bei Threads.
 - **Angeheftete Dateien** (`pins.ts`, Tabelle `project_pins`, wandert beim Gerätewechsel mit): Pfad relativ zum Projektordner,
   geprüft per realpath (kein Symlink-Ausbruch, nicht `.git`). `buildProjectContext` nennt die Pfade (keine Inhalte) als Abschnitt
   „Angeheftete Dateien“ – damit sehen Koordinator und Threads sie.

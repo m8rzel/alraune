@@ -53,5 +53,16 @@ export const migrations: FeatureMigration[] = [
         deleted_at TEXT NOT NULL
       );
     `
+  },
+  {
+    // Gelöschte eigene Nachrichten: wie deleted_threads, damit der Abgleich sie nicht neu anlegt.
+    name: 'projects-6-deleted-messages',
+    sql: `
+      CREATE TABLE IF NOT EXISTS deleted_messages (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        deleted_at TEXT NOT NULL
+      );
+    `
   }
 ]

@@ -116,6 +116,8 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubAp
   'chat.prewarm': (projectId: string) => void
   /** Eigene Reaktion auf eine Nachricht an- oder ausschalten (Projekt-Chat, Thread, Chat ohne Projekt). */
   'messages.react': (messageId: string, emoji: string) => Message
+  /** Eigene Nachricht löschen (nur role user, nicht auf einem anderen Gerät). */
+  'messages.delete': (messageId: string) => void
 
   /** Koordinator: Harness, Modell, Aufwand. Jede installierte und angemeldete Harness ist wählbar. */
   'coordinator.effective': (projectId: string) => CoordinatorChoice & { inherited: boolean }

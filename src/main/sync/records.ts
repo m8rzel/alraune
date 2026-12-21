@@ -288,6 +288,7 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord, opts: { 
   const v = r.v
   if (!SHARED_KINDS.has(v.kind)) return { projectId: v.project_id, changed: false }
   if (v.thread_id && isDeletedThread(repo, v.thread_id)) return { projectId: v.project_id, changed: false }
+  if (repo.db.prepare('SELECT 1 FROM deleted_messages WHERE id = ?').get(v.id)) return { projectId: v.project_id, changed: false }
   if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(v.project_id)) return { projectId: v.project_id, changed: false, orphan: true }
   if (v.thread_id && !db.prepare('SELECT 1 FROM threads WHERE id = ? AND project_id = ?').get(v.thread_id, v.project_id)) return { projectId: v.project_id, changed: false, orphan: true }
   const meta = cleanMeta(v.meta)

@@ -3,13 +3,14 @@
 // unter der Nachricht, gespeichert an der Nachricht selbst (ziehen beim Gerätewechsel mit); Klick auf die eigene nimmt
 // sie zurück, der Hinweis zeigt, von wem sie ist. Harness und Koordinator reagieren über das Werkzeug message_react.
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, Copy, CornerUpLeft, MessageSquarePlus, MoreHorizontal, Pencil, RotateCcw, Search, SmilePlus } from 'lucide-react'
+import { Check, Copy, CornerUpLeft, MessageSquarePlus, MoreHorizontal, Pencil, RotateCcw, Search, SmilePlus, Trash2 } from 'lucide-react'
 import { reactionsOf } from '@shared/reactions'
 import type { Message, MessageReaction } from '@shared/types'
 import { friendlyError, invoke } from '../lib/api'
 import { cx, relTime } from '../lib/format'
 import { toast } from '../lib/toast'
 import { MenuButton, Popover, type MenuEntry } from './Menu'
+import { confirmDialog } from './controls'
 import { MessageAuthorLine } from './MessageAuthor'
 
 const FREQUENT = ['👍', '👎', '❤️', '😂', '🎉', '🤔', '👀', '🙏']
@@ -225,6 +226,11 @@ export function MessageShell({
     ...(markdown ? [{ label: 'Als Markdown kopieren', icon: <Copy size={14} />, onSelect: () => copy(text, false) }] : []),
     ...(onContinue && !locked ? [{ label: 'In neuem Thread fortsetzen', icon: <MessageSquarePlus size={14} />, onSelect: onContinue }] : [])
   ]
+  // Eigene Nachrichten lassen sich löschen (der Hauptprozess prüft Rolle und Sperren noch einmal)
+  if (m.role === 'user' && !locked && m.meta.streaming !== true) {
+    if (more.length) more.push({ kind: 'separator' })
+    more.push({ label: 'Löschen', icon: <Trash2 size={14} />, danger: true, onSelect: () => void deleteMessage(m) })
+  }
   // Leiste bleibt sichtbar, solange die Emoji-Auswahl oder das Menü offen ist
   const pinned = !!picker || menuOpen
   const when = relTime(m.createdAt)
@@ -288,6 +294,21 @@ export function MessageShell({
       )}
     </div>
   )
+}
+
+/** Eigene Nachricht nach Rückfrage löschen. */
+async function deleteMessage(m: Message): Promise<void> {
+  const ok = await confirmDialog('Die Nachricht verschwindet aus dem Verlauf. Was der Agent schon gelesen hat, weiß er weiterhin.', {
+    title: 'Nachricht löschen?',
+    confirmLabel: 'Löschen',
+    danger: true
+  })
+  if (!ok) return
+  try {
+    await invoke('messages.delete', m.id)
+  } catch (err) {
+    toast.error(friendlyError(err))
+  }
 }
 
 /** Zitat einer Nachricht für „Antworten“ (Markdown-Zitat, gekürzt). */
