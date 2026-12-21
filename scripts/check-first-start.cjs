@@ -107,7 +107,8 @@ async function uiAudit(app, w, data) {
 ;(async () => {
   if (!existsSync(APP)) throw new Error(`Gepackte App fehlt: ${APP} – erst npm run dist:dir`)
   const data = mkdtempSync(join(tmpdir(), 'leitstand-first-start-'))
-  const real = join(homedir(), 'Library', 'Application Support', 'leitstand')
+  // echter Datenordner (seit dem Umzug „Alraune“, davor „leitstand“): darf durch den Prüflauf nicht entstehen oder sich ändern
+  const real = join(homedir(), 'Library', 'Application Support', existsSync(join(homedir(), 'Library', 'Application Support', 'Alraune')) ? 'Alraune' : 'leitstand')
   const realBefore = existsSync(real)
   const app = await _electron.launch({
     executablePath: APP,

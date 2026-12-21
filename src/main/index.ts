@@ -6,7 +6,8 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { UI_EVENT_CHANNEL } from '@shared/ipc'
 import type { UiEvent } from '@shared/types'
-import { INTERNAL_NAME, PRODUCT_NAME } from '@shared/brand'
+import { DATA_FOLDER_NAME, INTERNAL_NAME, PRODUCT_NAME } from '@shared/brand'
+import { MIGRATION_MARKER, migrateUserData, type MigrationResult } from './user-data-migration'
 import { handleArtifactProtocol, registerArtifactScheme, urlHasRuntimeManifest } from './artifact-protocol'
 import { blockRuntimeNavigation } from './runtime/page-script'
 import { registerRuntimeIpc } from './runtime/ipc'
@@ -40,12 +41,21 @@ import { discardWarmRuns, hasPendingNewChat, runningCount, stopAllThreads, warmR
 import { closeAllPtys } from './threads/pty'
 import { closeAllBridgeSessions } from './hub/connector-bridge'
 
-// Sichtbar heißt die App PRODUCT_NAME (Bundle-Name, zuvor „Konrad“ und „Leitstand“). Intern bleibt sie „leitstand“: gleicher Datenordner unter
-// Application Support und gleicher Schlüsselbund-Eintrag („leitstand Safe Storage“) wie vor der Umbenennung –
-// muss vor allem anderen passieren, sonst legt Electron Ordner und Schlüssel unter dem neuen Namen an.
+// Sichtbar heißt die App PRODUCT_NAME (Bundle-Name, zuvor „Konrad“ und „Leitstand“). Der App-Name bleibt „leitstand“:
+// gleicher Schlüsselbund-Eintrag („leitstand Safe Storage“) wie vor der Umbenennung, sonst wären verschlüsselte Werte
+// nicht mehr lesbar. Der Datenordner heißt seit 0.2 DATA_FOLDER_NAME; beim ersten Start wird der alte kopiert
+// (user-data-migration.ts). Muss vor allem anderen passieren (DB, Server, Brücke, Sitzungen/Partitionen, Einzel-Instanz-Sperre).
+let dataMigration: MigrationResult | null = null
 if (app.isPackaged) {
   app.setName(INTERNAL_NAME)
-  app.setPath('userData', join(app.getPath('appData'), INTERNAL_NAME))
+  if (!process.env.LEITSTAND_DATA_DIR) {
+    dataMigration = migrateUserData({ appData: app.getPath('appData'), from: INTERNAL_NAME, to: DATA_FOLDER_NAME })
+    if (dataMigration.status === 'failed') console.error('[datenordner] Umzug fehlgeschlagen, alter Ordner bleibt in Gebrauch:', dataMigration.error)
+    app.setPath('userData', dataMigration.userData)
+  } else app.setPath('userData', join(app.getPath('appData'), INTERNAL_NAME))
+} else if (!process.env.LEITSTAND_DATA_DIR && existsSync(join(app.getPath('appData'), DATA_FOLDER_NAME, MIGRATION_MARKER))) {
+  // Entwicklung: zieht nicht selbst um (die gepackte App könnte gerade laufen), nimmt aber den umgezogenen Ordner
+  app.setPath('userData', join(app.getPath('appData'), DATA_FOLDER_NAME))
 }
 // Zweite Instanz für Tests/Gerätewechsel: LEITSTAND_DATA_DIR=/pfad npm run dev
 const dataDir = process.env.LEITSTAND_DATA_DIR || join(app.getPath('userData'), 'data')
@@ -182,6 +192,10 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(async () => {
+  if (dataMigration?.status === 'failed' && !dataMigration.gaveUp) {
+    const detail = `${dataMigration.error ?? ''}\n\n${PRODUCT_NAME} nutzt weiter den bisherigen Ordner ${dataMigration.userData}. ${dataMigration.attemptsLeft ? `Der Umzug wird beim nächsten Start erneut versucht (noch ${dataMigration.attemptsLeft}-mal).` : 'Der Umzug wird nicht mehr automatisch versucht.'}`
+    void import('electron').then(({ dialog }) => dialog.showMessageBox({ type: 'warning', message: 'Datenordner konnte nicht umziehen', detail }))
+  }
   setSyncAppVersion(app.getVersion())
   // Ungepackt (Entwicklung) zeigt das Dock sonst das Electron-Symbol. Fehlt das Bild (z. B. nur out/ kopiert),
   // darf das den Start nie aufhalten – ein Fehler hier bräche sonst den ganzen whenReady-Block ab.

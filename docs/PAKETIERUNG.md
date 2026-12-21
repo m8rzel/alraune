@@ -14,7 +14,7 @@ bis sie signiert und notarisiert ist.
 Aus dem Finder gestartet übernimmt die App den PATH der Login-Shell (`src/main/index.ts`, `adoptLoginShellPath`),
 damit `claude`, `codex`, `gemini` und `opencode` gefunden werden.
 
-Daten liegen in `~/Library/Application Support/leitstand/data` (überschreibbar mit `LEITSTAND_DATA_DIR`).
+Daten liegen in `~/Library/Application Support/Alraune/data` (überschreibbar mit `LEITSTAND_DATA_DIR`). Bis 0.1.x hieß der Ordner `leitstand`; beim ersten Start der neuen Version wird er kopiert und geprüft, der alte bleibt als Sicherung liegen (`src/main/user-data-migration.ts`).
 
 ## Was für Signierung, Notarisierung und Auto-Update fehlt
 
@@ -93,4 +93,4 @@ Was unter Windows und Linux anders ist:
 - **Schlüssel:** `safeStorage` nutzt unter Windows DPAPI, unter Linux den Schlüsselbund der Sitzung (libsecret/kwallet).
   Ohne laufenden Schlüsselbund lassen sich Connector-Werte und Sync-Schlüssel nicht sicher speichern.
 - **Plugins aus Zip-Archiven** brauchen unter Linux `bsdtar` (Paket `libarchive-tools`); .tgz geht immer.
-- Daten liegen unter `%APPDATA%\leitstand` bzw. `~/.config/leitstand`.
+- Daten liegen unter `%APPDATA%\Alraune` bzw. `~/.config/Alraune` (früher `leitstand`, wird beim ersten Start kopiert).

@@ -10,6 +10,12 @@ export const PRODUCT_NAME = 'Alraune'
  * Schlüssel, und gespeicherte Connector-Geheimnisse ließen sich nicht mehr entschlüsseln.
  */
 export const INTERNAL_NAME = 'leitstand'
+/**
+ * Name des Datenordners (Application Support, %APPDATA%, ~/.config). Bis 0.1.x hieß er wie INTERNAL_NAME; der Umzug
+ * steht in src/main/user-data-migration.ts. Bewusst fest, nicht PRODUCT_NAME: ein neuer Produktname soll keinen
+ * weiteren Umzug auslösen. Der App-Name (und damit der Schlüsselbund-Eintrag) bleibt INTERNAL_NAME.
+ */
+export const DATA_FOLDER_NAME = 'Alraune'
 
 /**
  * Zeichen K1 („Knoten aus drei Schlaufen“, Original) aus dem Design-Canvas „Namen und Logos“, unverändert übernommen

@@ -146,9 +146,12 @@ Der Dateiname `build/brand/konrad-k1.svg` bleibt (intern).
 
 Damit kein Nutzerstand und keine erteilte Berechtigung verloren geht:
 
-- Datenordner `~/Library/Application Support/leitstand` (die gepackte App setzt Electron-Name und `userData` beim Start
-  auf `INTERNAL_NAME = 'leitstand'`, klein wie bisher `name` in package.json) und der Schlüsselbund-Eintrag
-  „leitstand Safe Storage“ – groß geschrieben entstünde ein neuer Schlüssel, gespeicherte Connector-Geheimnisse wären verloren
+- Electron-Name `INTERNAL_NAME = 'leitstand'` (klein wie bisher `name` in package.json) und damit der Schlüsselbund-Eintrag
+  „leitstand Safe Storage“ – groß geschrieben entstünde ein neuer Schlüssel, gespeicherte Connector-Geheimnisse wären verloren.
+  Der Datenordner heißt seit 0.2 `~/Library/Application Support/Alraune` (`DATA_FOLDER_NAME`); der alte Ordner `leitstand`
+  wird beim ersten Start kopiert, geprüft und bleibt als Sicherung liegen (`src/main/user-data-migration.ts`).
+  Interne Bezeichner wie die Partition `persist:leitstand-browser`, der MCP-Servername `leitstand` und `.leitstand`-Ordner
+  bleiben – eine Umbenennung hätte Anmeldungen bzw. Harness-Einstellungen gekostet.
 - Bundle-Kennung `io.spacelane.leitstand` (Mikrofon, Spracherkennung, Bedienungshilfen hängen daran)
 - Umgebungsvariablen `LEITSTAND_*`, Projektordner `.leitstand/`, Protokolle `leitstand-artifact:` und
   `leitstand-attachment:`, MCP-Servername `leitstand` (Werkzeuge `mcp__leitstand__*`)

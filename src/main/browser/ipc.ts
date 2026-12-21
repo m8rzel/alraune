@@ -29,7 +29,7 @@ import { CHROME_INSPECT_URL, findChrome } from './chrome-launch'
 import { TestChromeInstaller } from './chrome-for-testing'
 import { RoutingBrowserDriver } from './router'
 import type { ExtensionStatus } from '@shared/extension-bridge'
-import { copyExtension, createBridgeHandlers, hostInstalled, installNativeHost, readBridgeConfig, startBridgeServer, writeHostProgram, type BridgeServer } from './extension-bridge'
+import { createBridgeHandlers, hostInstalled, installNativeHost, readBridgeConfig, refreshNativeHost, startBridgeServer, type BridgeServer } from './extension-bridge'
 import { listLive, onLiveChange, setLiveField } from './live'
 import { sendToThread, stopThread } from '../threads/manager'
 
@@ -196,11 +196,10 @@ function registerExtensionBridge(): void {
   })
   app.on('will-quit', () => void server?.close())
   if (readBridgeConfig(dataDir)) {
-    // Eingerichtet wurde früher: Erweiterung, Host-Programm und Start-Skript auf den Stand dieser App bringen
-    // (Update, App verschoben, dev ↔ gepackt). Die Host-Manifeste zeigen auf den festen Pfad im Datenordner.
+    // Eingerichtet wurde früher: Kopplung, Erweiterung, Host-Programm, Start-Skript und Host-Manifeste still auf den Stand
+    // dieser App bringen (Update, App verschoben/umbenannt, dev ↔ gepackt, neuer Datenordner nach dem Umzug).
     try {
-      writeHostProgram({ dataDir, execPath: process.execPath, hostSource: hostSource() })
-      copyExtension(dataDir, join(extensionsRoot(), 'chrome'))
+      refreshNativeHost({ dataDir, execPath: process.execPath, hostSource: hostSource(), extensionSource: join(extensionsRoot(), 'chrome'), hostDirs: nativeHostDirs() })
     } catch {
       /* alte Kopie bleibt */
     }

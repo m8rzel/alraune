@@ -41,7 +41,7 @@ npm run dist:dir
 Die App liegt danach unter `dist/mac-arm64/Alraune.app`. Weil sie nicht signiert ist, beim ersten Start per
 Rechtsklick → Öffnen starten. `npm run dist:mac` baut zusätzlich ein DMG.
 
-Daten liegen in `~/Library/Application Support/leitstand/data` (SQLite; der Ordnername bleibt nach der Umbenennung). Eine zweite, getrennte Instanz, etwa zum
+Daten liegen in `~/Library/Application Support/Alraune/data` (SQLite; bis 0.1.x `leitstand`, beim ersten Start der neuen Version kopiert, der alte Ordner bleibt als Sicherung). Eine zweite, getrennte Instanz, etwa zum
 Testen oder für den Gerätewechsel auf einem Rechner:
 
 ```bash

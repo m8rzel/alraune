@@ -345,6 +345,34 @@ export function installNativeHost(o: InstallOptions): InstallResult {
   return { extensionDir: copyExtension(o.dataDir, o.extensionSource), manifests }
 }
 
+/**
+ * Bei jedem App-Start, wenn die Verbindung einmal eingerichtet wurde: Kopplung (Socket-Pfad), Host-Programm, Start-Skript
+ * und Host-Manifeste auf den aktuellen Stand bringen – App verschoben oder umbenannt, Update, neuer Datenordner (Umzug).
+ * Manifeste werden nur dort neu geschrieben, wo schon eines von uns liegt oder der Browser-Ordner existiert. Still,
+ * ohne Rückfrage. Gibt die geschriebenen Manifeste zurück; null = nicht eingerichtet, nichts getan.
+ */
+export function refreshNativeHost(o: InstallOptions): string[] | null {
+  if (!readBridgeConfig(o.dataDir)) return null
+  ensureBridgeConfig(o.dataDir)
+  const launcher = writeHostProgram(o)
+  copyExtension(o.dataDir, o.extensionSource)
+  const want = JSON.stringify(nativeHostManifest(launcher), null, 2)
+  const written: string[] = []
+  for (const dir of o.hostDirs) {
+    const file = join(dir, `${NATIVE_HOST_NAME}.json`)
+    if (!existsSync(file) && !existsSync(dirname(dir))) continue
+    try {
+      if (existsSync(file) && readFileSync(file, 'utf8') === want) continue
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(file, want)
+      written.push(file)
+    } catch {
+      /* Ordner nicht beschreibbar: beim Klick auf „Verbindung einrichten“ kommt die Meldung */
+    }
+  }
+  return written
+}
+
 /** Ist eingerichtet: Kopplung da und mindestens ein Host-Manifest zeigt auf unser Start-Skript. */
 export function hostInstalled(dataDir: string, hostDirs: string[]): boolean {
   if (!readBridgeConfig(dataDir)) return false
