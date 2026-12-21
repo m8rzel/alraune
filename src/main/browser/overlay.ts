@@ -69,7 +69,7 @@ export type OverlayCommand =
   | { op: 'status'; title: string; step: string }
   /** Cursor zum Element gleiten lassen, Rahmen setzen; löst nach der Bewegung auf. */
   | { op: 'point'; title: string; step: string; ref: string; animate: boolean; mode?: OverlayPointMode }
-  /** Klick: Pfeil drückt ein, zwei Ringe pulsieren an der Spitze aus. */
+  /** Klick: der Pfeil drückt kurz ein (keine Ringe, kein Kreis um den Cursor). */
   | { op: 'pulse' }
   /** Für das Bildschirmfoto des Agenten aus- und danach wieder einblenden. */
   | { op: 'hide' }
@@ -143,12 +143,6 @@ const CSS = `
 .pill .kbd { display: none; width: 13px; height: 13px; flex: none; }
 .pill.typing .kbd { display: block; } .pill.typing .mark { display: none; }
 
-.ring { position: fixed; left: 0; top: 0; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%;
-  border: 2px solid #3E63FF; background: rgba(62,99,255,.16); opacity: 0; transform: scale(.3); }
-.ring.b { background: none; border-width: 1.5px; }
-.ring.go { animation: ring .6s cubic-bezier(.2,.7,.3,1); }
-.ring.b.go { animation: ring .75s cubic-bezier(.2,.7,.3,1) .09s; }
-
 .frame { position: fixed; border: 2px solid #3E63FF; border-radius: 9px; background: rgba(62,99,255,.06);
   box-shadow: 0 0 0 4px rgba(62,99,255,.14), 0 0 22px rgba(62,99,255,.30); opacity: 0;
   transition: opacity .25s ease, left .3s cubic-bezier(.2,.8,.2,1), top .3s cubic-bezier(.2,.8,.2,1),
@@ -157,17 +151,13 @@ const CSS = `
 .frame.typing { animation: glow 1.4s ease-in-out infinite; }
 
 @keyframes press { 0% { transform: scale(1); } 40% { transform: scale(.88); } 100% { transform: scale(1); } }
-@keyframes ring { 0% { opacity: .95; transform: scale(.3); } 100% { opacity: 0; transform: scale(1.5); } }
 @keyframes breathe { 50% { box-shadow: 0 0 0 5px rgba(62,99,255,0); } 0%, 100% { box-shadow: 0 0 0 0 rgba(62,99,255,.45); } }
 @keyframes dot { 0%, 100% { opacity: .35; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-1.5px); } }
 @keyframes glow { 50% { box-shadow: 0 0 0 5px rgba(62,99,255,.20), 0 0 30px rgba(62,99,255,.45); } }
 @media (prefers-reduced-motion: reduce) {
   .tilt, .frame, .pill { transition: opacity .2s ease; }
   .arrow.press, .badge, .dots i, .frame.typing { animation: none; }
-  .ring.go { animation: fade .4s ease-out; transform: scale(1); }
-  .ring.b.go { animation: none; }
 }
-@keyframes fade { 0% { opacity: .8; } 100% { opacity: 0; } }
 `
 
 const KEYBOARD_SVG =
@@ -175,7 +165,7 @@ const KEYBOARD_SVG =
   '<path d="M4.3 7h.01M6.8 7h.01M9.3 7h.01M11.8 7h.01M5.5 9.7h5" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>'
 
 const OVERLAY_HTML =
-  '<div class="frame"></div><div class="ring a"></div><div class="ring b"></div>' +
+  '<div class="frame"></div>' +
   '<div class="cursor"><div class="tilt"><div class="arrow">' + CURSOR_SVG + '</div>' +
   `<div class="pill">${markSvg('alr-k1-pill', 13)}${KEYBOARD_SVG}<span class="name"></span><span class="dots"><i></i><i></i><i></i></span></div></div></div>` +
   `<div class="bar"><span class="badge">${markSvg('alr-k1-bar', 15)}</span><span class="title"></span><span class="sep">·</span><span class="step"></span></div>`
@@ -255,10 +245,6 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
     if (o.x === null) return false;
     const arrow = q('.arrow');
     arrow.classList.remove('press'); void arrow.offsetWidth; arrow.classList.add('press');
-    for (const ring of o.root.querySelectorAll('.ring')) {
-      ring.style.left = o.x + 'px'; ring.style.top = o.y + 'px';
-      ring.classList.remove('go'); void ring.offsetWidth; ring.classList.add('go');
-    }
     wake();
     return true;
   }

@@ -36,6 +36,9 @@ export function normalizeTestChromeIdleMinutes(v: unknown): number {
   return Math.min(240, Math.max(1, Math.round(n)))
 }
 
+/** Chrome-Modi: je Thread ein eigenes Fenster statt eines Tabs im vorderen Fenster (Standard aus = Tab). */
+export const CHROME_WINDOW_PER_THREAD_SETTING_KEY = 'browser.chromeWindowPerThread'
+
 /** Stand des eigenen Test-Chrome (Chrome for Testing im Datenordner von Alraune). */
 export interface TestChromeStatus {
   state: 'missing' | 'downloading' | 'ready' | 'error' | 'unsupported'
@@ -54,6 +57,8 @@ export interface BrowserEngineInfo {
   testChrome: TestChromeStatus
   /** Minuten ohne Browser-Werkzeug, nach denen das Test-Chrome beendet wird. */
   testChromeIdleMinutes: number
+  /** Chrome-Modi: eigenes Fenster je Thread (sonst Tab im vorderen Fenster). */
+  chromeWindowPerThread: boolean
   /** Cursor und Statusleiste in der gesteuerten Seite anzeigen. */
   overlay: boolean
 }

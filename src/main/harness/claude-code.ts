@@ -108,6 +108,8 @@ export function buildClaudeCoordinatorArgs(input: HarnessRunInput, mcpConfigPath
     args.push('--mcp-config', mcpConfigPath, '--strict-mcp-config')
   } else args.push('--strict-mcp-config') // ohne eigenen Werkzeug-Endpunkt (eigene Rückmeldung des Koordinators): auch keine MCP-Server aus der Nutzer-Konfiguration
   args.push('--setting-sources', 'project', '--permission-mode', 'default')
+  // Kein „Claude in Chrome“: Browser gehen in Alraune über die eigenen Browser-Werkzeuge (Einstellung „Browser für Tests“)
+  args.push('--no-chrome')
   if (skillsDir) args.push('--add-dir', skillsDir)
   args.push('--tools', CLAUDE_COORDINATOR_TOOLS.join(','))
   args.push('--disallowedTools', 'Bash,Edit,Write,MultiEdit,NotebookEdit')
@@ -144,6 +146,9 @@ export function buildClaudeArgs(input: HarnessRunInput, extraArgs: string[] = []
   if (input.model) args.push('--model', input.model)
   if (input.effort) args.push('--effort', input.effort)
   if (input.systemContext.trim()) args.push('--append-system-prompt', input.systemContext)
+  // Kein „Claude in Chrome“ aus der Nutzer-Konfiguration: Threads nutzen Alraunes Browser-Werkzeuge, die je nach Einstellung
+  // den eingebauten Browser, das Test-Chrome oder „Mein Chrome“ steuern. Ändert nichts an ~/.claude.
+  args.push('--no-chrome')
   if (claudeNeedsMcpConfig(input)) {
     if (!mcpConfigPath) throw new Error('MCP-Konfigurationsdatei fehlt')
     args.push('--mcp-config', mcpConfigPath)

@@ -8,6 +8,7 @@ import {
   BROWSER_ENGINE_SETTING_KEY,
   BROWSER_OVERLAY_SETTING_KEY,
   TEST_CHROME_IDLE_SETTING_KEY,
+  CHROME_WINDOW_PER_THREAD_SETTING_KEY,
   normalizeBrowserEngine,
   normalizeOverlaySetting,
   normalizeTestChromeIdleMinutes,
@@ -33,6 +34,7 @@ import { listLive, onLiveChange, setLiveField } from './live'
 import { sendToThread, stopThread } from '../threads/manager'
 
 const readEngine = (): BrowserEngine => normalizeBrowserEngine(getRepo().getSetting<unknown>(BROWSER_ENGINE_SETTING_KEY, null))
+const readWindowPerThread = (): boolean => getRepo().getSetting<unknown>(CHROME_WINDOW_PER_THREAD_SETTING_KEY, false) === true
 const readIdleMinutes = (): number => normalizeTestChromeIdleMinutes(getRepo().getSetting<unknown>(TEST_CHROME_IDLE_SETTING_KEY, null))
 
 /**
@@ -50,6 +52,7 @@ const engineInfo = (): BrowserEngineInfo => ({
   chromeInstalled: !!findChrome(),
   testChrome: testChrome().status(),
   testChromeIdleMinutes: readIdleMinutes(),
+  chromeWindowPerThread: readWindowPerThread(),
   overlay: overlayEnabled()
 })
 
@@ -65,9 +68,10 @@ export function registerBrowserIpc(): void {
           mode: 'profile',
           profileDir: testChromeProfileDir(),
           chromePath: () => testChrome().ensure(),
-          idleMs: () => readIdleMinutes() * 60_000
+          idleMs: () => readIdleMinutes() * 60_000,
+          windowPerThread: readWindowPerThread
         }),
-      'chrome-user': () => new ChromeDriver({ mode: 'user' })
+      'chrome-user': () => new ChromeDriver({ mode: 'user', windowPerThread: readWindowPerThread })
     },
     readEngine
   )
@@ -91,6 +95,10 @@ export function registerBrowserIpc(): void {
   })
   handle('browser.installTestChrome', () => {
     installInBackground()
+    return engineInfo()
+  })
+  handle('browser.setChromeWindowPerThread', (v) => {
+    getRepo().setSetting(CHROME_WINDOW_PER_THREAD_SETTING_KEY, v === true)
     return engineInfo()
   })
   handle('browser.setTestChromeIdle', (v) => {

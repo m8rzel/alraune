@@ -167,6 +167,11 @@ export class RoutingBrowserDriver implements BrowserDriver {
     return c?.d.windowIdOf ? c.d.windowIdOf(key) : null
   }
 
+  tabMarkerOf(key: string): string | null {
+    const c = this.current(key)
+    return c?.d.tabMarkerOf ? c.d.tabMarkerOf(key) : null
+  }
+
   /** Chrome-Tabs von Projekten, die inzwischen auf „ablehnen“ stehen, schließen. */
   enforceNetwork(): void {
     for (const key of [...this.owned.keys()]) this.current(key)

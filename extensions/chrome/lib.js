@@ -1,14 +1,17 @@
 // Reine Hilfsfunktionen der Erweiterung (ohne chrome.*), auch in den Tests von Alraune genutzt.
 export const HOST_NAME = 'work.alraune.bridge'
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 export const ACCENT = '#3E63FF'
 
 /**
- * Welche Tabs eines Agenten-Fensters noch in die Gruppe „Alraune“ müssen. Alraune öffnet für jeden Agenten ein eigenes
- * Fenster; alle Tabs darin gehören dem Agenten. null = nichts zu tun.
+ * Welche Tabs eines Fensters noch in die Gruppe „Alraune“ müssen. Eigenes Fenster je Agent (ownTabIds fehlt): alle Tabs
+ * darin gehören dem Agenten. Tab-Modus: nur die Tabs aus ownTabIds (über die Startkennung erkannt), nie fremde Tabs.
+ * null = nichts zu tun.
  */
-export function groupPlan(tabs, groupId) {
-  const tabIds = tabs.filter((t) => typeof t.id === 'number' && (groupId === null || t.groupId !== groupId)).map((t) => t.id)
+export function groupPlan(tabs, groupId, ownTabIds = null) {
+  const tabIds = tabs
+    .filter((t) => typeof t.id === 'number' && (!ownTabIds || ownTabIds.has(t.id)) && (groupId === null || t.groupId !== groupId))
+    .map((t) => t.id)
   if (!tabIds.length) return null
   return { tabIds, groupId: groupId ?? null }
 }
@@ -79,4 +82,10 @@ export function orderSessions(sessions, windowId) {
     if (a.running !== b.running) return a.running ? -1 : 1
     return String(b.updatedAt).localeCompare(String(a.updatedAt))
   })
+}
+
+/** Startkennung eines Alraune-Tabs aus seiner Adresse (about:blank#alraune-…), sonst null. */
+export function tabMarkerFromUrl(url) {
+  const m = /^about:blank#(alraune-[0-9a-f]{8,64})$/.exec(typeof url === 'string' ? url : '')
+  return m ? m[1] : null
 }

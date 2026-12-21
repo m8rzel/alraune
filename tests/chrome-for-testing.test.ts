@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cftExecutableRelPath, cftPlatform, md5FromGoogHash, pickCftDownload, TestChromeInstaller, type CftPlatform } from '../src/main/browser/chrome-for-testing'
 import { OWN_BROWSER_TEST_RULE } from '../src/main/browser/own-browser-rule'
+import { buildClaudeArgs, buildClaudeCoordinatorArgs } from '../src/main/harness/claude-code'
 import { normalizeTestChromeIdleMinutes } from '../src/shared/browser-engine'
 
 const index = (url: string, version = '159.0.8154.112') => ({
@@ -54,6 +55,14 @@ describe('Chrome for Testing: Grundlagen', () => {
     expect(OWN_BROWSER_TEST_RULE).toContain('/Applications/Google Chrome.app')
     expect(OWN_BROWSER_TEST_RULE).toMatch(/Chrome for Testing/)
     expect(OWN_BROWSER_TEST_RULE).toMatch(/beende den Browser/)
+    expect(OWN_BROWSER_TEST_RULE).toContain('browser_open')
+    expect(OWN_BROWSER_TEST_RULE).toMatch(/Claude in Chrome.*kein Weg/s)
+  })
+  it('Claude Code startet in Threads und beim Koordinator ohne „Claude in Chrome“', () => {
+    const base = { threadId: 't', projectId: 'p', location: { kind: 'local' as const, cwd: '/wt' }, prompt: 'x', systemContext: '', mcp: { url: '', token: '' } }
+    expect(buildClaudeArgs(base)).toContain('--no-chrome')
+    expect(buildClaudeArgs(base)).not.toContain('--chrome')
+    expect(buildClaudeCoordinatorArgs(base)).toContain('--no-chrome')
   })
 })
 

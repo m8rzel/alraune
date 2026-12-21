@@ -96,6 +96,8 @@ export interface BrowserApi {
   'browser.setEngine': (engine: BrowserEngine) => BrowserEngineInfo
   /** Eigenes Test-Chrome laden (Chrome for Testing), falls es fehlt; Fortschritt über browser.engine. */
   'browser.installTestChrome': () => BrowserEngineInfo
+  /** Chrome-Modi: eigenes Fenster je Thread statt Tab (gilt für neu geöffnete). */
+  'browser.setChromeWindowPerThread': (on: boolean) => BrowserEngineInfo
   /** Minuten ohne Browser-Werkzeug, nach denen das Test-Chrome beendet wird. */
   'browser.setTestChromeIdle': (minutes: number) => BrowserEngineInfo
   /** Cursor und Statusleiste in der gesteuerten Seite an/aus; aus entfernt sie aus offenen Fenstern. */

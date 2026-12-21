@@ -9,7 +9,8 @@
 /** Fest über den öffentlichen Schlüssel „key“ in extensions/chrome/manifest.json (ID = sha256 des Schlüssels, a–p). */
 export const ALRAUNE_EXTENSION_ID = 'nekiokkgegjibofmklchepphlejnljjc'
 export const NATIVE_HOST_NAME = 'work.alraune.bridge'
-export const BRIDGE_PROTOCOL_VERSION = 1
+/** 2: Tab-Modus (chromeTabMarker/chromeOwnWindow). Erweiterungen mit 1 bekommen bei Tabs keine chromeWindowId. */
+export const BRIDGE_PROTOCOL_VERSION = 2
 /** Größte Nachricht in beide Richtungen (Native Messaging erlaubt zur Erweiterung 1 MB). */
 export const BRIDGE_MAX_MESSAGE = 900_000
 /** Längste Nachricht an einen Thread aus der Seitenleiste. */
@@ -37,6 +38,13 @@ export interface LiveBrowserSession {
   engine: 'builtin' | 'chrome-profile' | 'chrome-user'
   /** Fenster-ID im Chrome (gleich der windowId der Erweiterungs-API), nur bei Chrome-Modi. */
   chromeWindowId: number | null
+  /**
+   * Nur im Tab-Modus: Kennung, mit der der Tab angelegt wurde (about:blank#alraune-…). Die Erweiterung merkt sich darüber
+   * die Tab-ID und legt nur diese Tabs in die Gruppe „Alraune“.
+   */
+  chromeTabMarker?: string | null
+  /** true = eigenes Fenster je Thread: alle Tabs dieses Fensters gehören Alraune. Nur dann gruppiert die Erweiterung das ganze Fenster. */
+  chromeOwnWindow?: boolean
   step: string
   url: string | null
   title: string | null
@@ -100,4 +108,13 @@ export interface ExtensionStatus {
   /** Ordner der entpackten Erweiterung (zum Laden in chrome://extensions). */
   extensionDir: string | null
   lastSeenAt: string | null
+}
+
+/**
+ * Sitzungen für eine Erweiterung mit diesem Protokoll. Ältere Erweiterungen (1) legen jeden Tab eines Fensters mit
+ * chromeWindowId in die Gruppe „Alraune“ – im Tab-Modus wäre das das Fenster des Nutzers. Sie bekommen dort keine Fenster-ID.
+ */
+export function sessionsForProtocol(sessions: LiveBrowserSession[], protocol: number): LiveBrowserSession[] {
+  if (protocol >= 2) return sessions
+  return sessions.map((s) => (s.chromeOwnWindow ? s : { ...s, chromeWindowId: null }))
 }

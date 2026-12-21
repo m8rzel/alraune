@@ -14,6 +14,7 @@ import {
   ALRAUNE_EXTENSION_ID,
   BRIDGE_MAX_MESSAGE,
   BRIDGE_PROTOCOL_VERSION,
+  sessionsForProtocol,
   NATIVE_HOST_NAME,
   parseFromExtension,
   type BridgeFromExtension,
@@ -124,9 +125,11 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
     const line = JSON.stringify(msg)
     if (line.length <= BRIDGE_MAX_MESSAGE) s.write(line + '\n')
   }
-  const sessionsMsg = (): BridgeToExtension => {
+  /** Protokoll je Verbindung (aus hello) */
+  const protocols = new Map<Socket, number>()
+  const sessionsMsg = (protocol: number): BridgeToExtension => {
     // Vorschaubilder kürzen, bis die Nachricht in das Native-Messaging-Limit passt
-    let sessions = handlers.list()
+    let sessions = sessionsForProtocol(handlers.list(), protocol)
     let msg: BridgeToExtension = { type: 'sessions', sessions }
     while (JSON.stringify(msg).length > BRIDGE_MAX_MESSAGE && sessions.some((s) => s.thumbnails.length)) {
       sessions = sessions.map((s) => ({ ...s, thumbnails: s.thumbnails.slice(1) }))
@@ -179,9 +182,10 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
           clearTimeout(timer)
           authed.add(s)
           version = m.extensionVersion
+          protocols.set(s, m.protocol)
           seen = new Date().toISOString()
           write(s, { type: 'welcome', app: opts.appName, appVersion: opts.appVersion, protocol: BRIDGE_PROTOCOL_VERSION })
-          write(s, sessionsMsg())
+          write(s, sessionsMsg(m.protocol))
           continue
         }
         if (m) {
@@ -193,6 +197,7 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
     const gone = () => {
       clearTimeout(timer)
       authed.delete(s)
+      protocols.delete(s)
     }
     s.on('close', gone)
     s.on('error', gone)
@@ -210,8 +215,7 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
   return {
     broadcast() {
       if (!authed.size) return
-      const msg = sessionsMsg()
-      for (const s of authed) write(s, msg)
+      for (const s of authed) write(s, sessionsMsg(protocols.get(s) ?? 1))
     },
     clients: () => authed.size,
     extensionVersion: () => version,

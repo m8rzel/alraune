@@ -55,6 +55,13 @@ export function BrowserEngineSetting() {
     if ((await act('browser.setEngine', v)) !== undefined) s.reload()
     setBusy(false)
   }
+  const windowPerThread = s.data?.chromeWindowPerThread ?? false
+  const toggleWindowPerThread = async (on: boolean) => {
+    if (busy) return
+    setBusy(true)
+    if ((await act('browser.setChromeWindowPerThread', on)) !== undefined) s.reload()
+    setBusy(false)
+  }
   const overlay = s.data?.overlay ?? true
   const toggleOverlay = async (on: boolean) => {
     if (busy) return
@@ -157,6 +164,17 @@ export function BrowserEngineSetting() {
             </Button>
           </span>
         </div>
+      )}
+      {current !== 'builtin' && (
+        <label className={cx('mt-1 flex items-start gap-2 text-[13.5px]', busy ? 'text-muted' : 'cursor-pointer')}>
+          <Checkbox className="mt-[3px]" checked={windowPerThread} disabled={busy} onChange={(v) => void toggleWindowPerThread(v)} />
+          <span className="flex min-w-0 flex-col">
+            <span>Eigenes Fenster je Thread</span>
+            <span className="text-[12.5px] leading-snug text-muted">
+              Aus (Standard): Agenten öffnen einen Tab im Hintergrund in deinem vorderen Chrome-Fenster, in der Tab-Gruppe „{PRODUCT_NAME}“, ohne dir den Fokus zu nehmen. Gilt für neu geöffnete Tabs.
+            </span>
+          </span>
+        </label>
       )}
       <label className={cx('mt-1 flex items-start gap-2 text-[13.5px]', busy ? 'text-muted' : 'cursor-pointer')}>
         <Checkbox className="mt-[3px]" checked={overlay} disabled={busy} onChange={(v) => void toggleOverlay(v)} />

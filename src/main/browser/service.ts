@@ -112,6 +112,11 @@ function liveStep(scope: BrowserScope, key: string, step: OverlayStep, fresh = t
     )
     // Fenster-ID im Chrome (für die Tab-Gruppe der Erweiterung) einmal nachschlagen
     if (isNew && d.windowIdOf) void d.windowIdOf(key).then((id) => id !== null && setLiveField(key, { chromeWindowId: id }), () => {})
+    if (isNew && d.tabMarkerOf) {
+      const marker = d.tabMarkerOf(key)
+      const engine = d.engineOf?.(key)
+      setLiveField(key, { chromeTabMarker: marker, chromeOwnWindow: !!engine && engine !== 'builtin' && marker === null })
+    }
   } catch {
     /* Zuschauen darf die Werkzeuge nie stören */
   }

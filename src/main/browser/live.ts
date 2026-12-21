@@ -55,7 +55,7 @@ export function getLive(key: string): LiveBrowserSession | null {
 }
 
 /** Ändert ein Feld ohne neuen Schritt (z. B. running nach Thread-Ende). */
-export function setLiveField(key: string, fields: Partial<Pick<LiveBrowserSession, 'running' | 'threadTitle' | 'chromeWindowId'>>): void {
+export function setLiveField(key: string, fields: Partial<Pick<LiveBrowserSession, 'running' | 'threadTitle' | 'chromeWindowId' | 'chromeTabMarker' | 'chromeOwnWindow'>>): void {
   const s = sessions.get(key)
   if (!s) return
   sessions.set(key, { ...s, ...fields })

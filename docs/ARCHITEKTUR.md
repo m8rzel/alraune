@@ -736,8 +736,19 @@ ohne Weiterleitungen, Abbruch nach 30 s Stillstand. Profil `userData/test-chrome
 Storage“. Beendet nach `browser.testChromeIdleMinutes` (Standard 10) ohne Browser-Werkzeug, beim Wechsel der Einstellung
 und beim Beenden von Alraune, zur Not per `kill` in `process 'exit'`. Das alte `userData/chrome-profile` bleibt liegen) oder `chrome-user` (laufendes Chrome des Nutzers, Chrome 144+: Port aus
 `DevToolsActivePort` im Standard-Profilordner, WebSocket, Zustimmungsdialog in Chrome). Eigene CDP-Anbindung ohne
-Abhängigkeit (`cdp.ts`). Alraune öffnet je Fensterschlüssel ein eigenes Chrome-Fenster und fasst andere Tabs nie an
-(keine Target-Erkennung); beim Beenden schließt es nur eigene Tabs.
+Abhängigkeit (`cdp.ts`). Alraune öffnet je Fensterschlüssel einen eigenen Tab: standardmäßig im Hintergrund im vorderen
+Chrome-Fenster (`Target.createTarget` mit `background`, ohne Fokus zu nehmen; ohne offenes Fenster ein neues), Startadresse
+`about:blank#alraune-<zufall>` – darüber erkennt die Erweiterung den Tab und legt nur ihn in die Gruppe „Alraune“ (eine
+Gruppe je Fenster; das ganze Fenster nur bei `chromeOwnWindow`). Die Zuordnung Kennung → Tab-ID hält die Erweiterung nur
+im Speicher: nach Neuladen der Erweiterung werden schon offene Agenten-Tabs nicht mehr gruppiert. Brückenprotokoll 2;
+Erweiterungen mit Protokoll 1 bekommen bei Tabs keine `chromeWindowId` (sie würden das ganze Fenster gruppieren).
+Einstellung `browser.chromeWindowPerThread` = eigenes Fenster je Thread. Hintergrund-Tabs bekommen
+`Emulation.setFocusEmulationEnabled` und `Page.setWebLifecycleState active`. Andere Tabs fasst Alraune nie an (keine
+Target-Erkennung); beim Beenden schließt es nur eigene Tabs.
+
+Regel für Threads (`own-browser-rule.ts`, in Thread- und Koordinator-Anweisungen): Browser-Arbeit über die
+Alraune-Browser-Werkzeuge, nicht „Claude in Chrome“; eigene Automatisierung nur auf Verlangen und nie mit dem installierten
+Google Chrome. Claude Code startet in Threads und beim Koordinator mit `--no-chrome`.
 
 - Projekte mit „Netzwerk: ablehnen“ laufen immer im eingebauten Browser: WebSocket, Service Worker und WebRTC laufen an
   Fetch des Chrome-Tabs vorbei. Wechselt ein Projekt auf „ablehnen“, schließt der Router dessen Chrome-Tabs.

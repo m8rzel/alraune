@@ -1,7 +1,7 @@
 // Hintergrund der Alraune-Erweiterung: hält die Verbindung zur App (Native Messaging), zeigt das Abzeichen am Symbol
 // und fasst die Tabs, in denen Agenten arbeiten, in der Tab-Gruppe „Alraune“ zusammen.
 // Die Erweiterung steuert keine Seiten und zeichnet nichts hinein – Cursor und Statusleiste setzt Alraune selbst.
-import { HOST_NAME, PROTOCOL, groupPlan, badgeFor, hostErrorReason } from './lib.js'
+import { HOST_NAME, PROTOCOL, groupPlan, badgeFor, hostErrorReason, tabMarkerFromUrl } from './lib.js'
 
 const state = { app: null, reason: 'connecting', sessions: [], appVersion: null }
 const ui = new Set()
@@ -11,6 +11,25 @@ let retryMs = 2000
 let retryTimer = null
 /** windowId → Tab-Gruppe, die wir angelegt haben */
 const groups = new Map()
+/**
+ * Tab-Modus: Startkennung (about:blank#alraune-…) → Tab-ID. Nur im Speicher: solange die Native-Messaging-Verbindung
+ * steht, bleibt der Service Worker wach; ohne zusätzliches Recht („storage“).
+ */
+const markers = new Map()
+
+function rememberMarker(tab) {
+  const m = tabMarkerFromUrl(tab.pendingUrl || tab.url)
+  if (!m || typeof tab.id !== 'number' || markers.get(m) === tab.id) return
+  markers.set(m, tab.id)
+  void syncGroups()
+}
+chrome.tabs.onCreated.addListener(rememberMarker)
+chrome.tabs.onUpdated.addListener((_id, info, tab) => {
+  if (info.url) rememberMarker(tab)
+})
+chrome.tabs.onRemoved.addListener((id) => {
+  for (const [m, t] of markers) if (t === id) markers.delete(m)
+})
 
 function publish() {
   for (const p of ui) p.postMessage({ type: 'state', state })
@@ -80,13 +99,29 @@ function onHostMessage(msg) {
   publish()
 }
 
-/** Agenten-Tabs je Fenster in die Gruppe „Alraune“ (blau) legen. */
+/**
+ * Agenten-Tabs in die Gruppe „Alraune“ (blau) legen, eine Gruppe je Fenster: übersichtlicher als eine Gruppe je Thread,
+ * welcher Tab zu welchem Thread gehört, zeigen Tab-Titel und Seitenleiste. Eigenes Fenster je Agent: alle Tabs darin;
+ * Tab-Modus: nur die über ihre Startkennung erkannten Tabs.
+ */
 async function syncGroups() {
-  const windows = state.sessions.map((s) => s.chromeWindowId).filter((id) => typeof id === 'number')
-  for (const windowId of new Set(windows)) {
+  const windows = new Map()
+  for (const s of state.sessions) {
+    if (typeof s.chromeWindowId !== 'number') continue
+    const w = windows.get(s.chromeWindowId) || { own: null }
+    // Ganzes Fenster nur, wenn Alraune es ausdrücklich als eigenes meldet; sonst nur über die Kennung erkannte Tabs
+    if (s.chromeOwnWindow === true) w.all = true
+    else if (s.chromeTabMarker) {
+      w.own = w.own || new Set()
+      const id = markers.get(s.chromeTabMarker)
+      if (typeof id === 'number') w.own.add(id)
+    }
+    windows.set(s.chromeWindowId, w)
+  }
+  for (const [windowId, w] of windows) {
     try {
       const tabs = await chrome.tabs.query({ windowId })
-      const plan = groupPlan(tabs, groups.get(windowId) ?? null)
+      const plan = groupPlan(tabs, groups.get(windowId) ?? null, w.all ? null : w.own || new Set())
       if (!plan) continue
       const groupId = await chrome.tabs.group(plan.groupId === null ? { tabIds: plan.tabIds, createProperties: { windowId } } : { tabIds: plan.tabIds, groupId: plan.groupId })
       groups.set(windowId, groupId)

@@ -6,7 +6,7 @@ import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { ALRAUNE_EXTENSION_ID, BRIDGE_MAX_MESSAGE, BRIDGE_PROTOCOL_VERSION, NATIVE_HOST_NAME, extensionIdFromKey, parseFromExtension, type LiveBrowserSession } from '../src/shared/extension-bridge'
+import { ALRAUNE_EXTENSION_ID, BRIDGE_MAX_MESSAGE, BRIDGE_PROTOCOL_VERSION, NATIVE_HOST_NAME, extensionIdFromKey, parseFromExtension, sessionsForProtocol, type LiveBrowserSession } from '../src/shared/extension-bridge'
 import {
   BRIDGE_CONFIG_FILE,
   assertOwnPrivateDir,
@@ -22,7 +22,7 @@ import {
 } from '../src/main/browser/extension-bridge'
 import { clearLive, endLive, listLive, updateLive } from '../src/main/browser/live'
 // @ts-expect-error reines JS der Erweiterung
-import { HOST_NAME, PROTOCOL, badgeFor, groupPlan, hostErrorReason, metaLine, orderSessions, relTime, statusPill } from '../extensions/chrome/lib.js'
+import { HOST_NAME, PROTOCOL, badgeFor, groupPlan, hostErrorReason, metaLine, orderSessions, relTime, statusPill, tabMarkerFromUrl } from '../extensions/chrome/lib.js'
 // @ts-expect-error reines CommonJS des Hosts
 import hostLib from '../extensions/native-host/alraune-bridge-host.cjs'
 
@@ -209,7 +209,7 @@ describe('Kopplung und Socket', () => {
       { type: 'message', id: 'd', threadId: 'thr_x', text: 'hallo' },
       { type: 'evaluate', id: 'e', code: 'alert(1)' }
     ])
-    expect(r.msgs[0]).toMatchObject({ type: 'welcome', app: 'Alraune', appVersion: '9.9.9', protocol: 1 })
+    expect(r.msgs[0]).toMatchObject({ type: 'welcome', app: 'Alraune', appVersion: '9.9.9', protocol: BRIDGE_PROTOCOL_VERSION })
     expect(r.msgs[1]).toMatchObject({ type: 'sessions', sessions: [{ key: 'thr_1', threadTitle: 'Login testen' }] })
     const results = Object.fromEntries(r.msgs.filter((m) => m.type === 'result').map((m) => [m.id, m]))
     expect(results.a).toMatchObject({ ok: true })
@@ -352,6 +352,18 @@ describe('Erweiterung: Hilfsfunktionen', () => {
     expect(groupPlan([{ id: 1, groupId: -1 }, { id: 2, groupId: -1 }], null)).toEqual({ tabIds: [1, 2], groupId: null })
     expect(groupPlan([{ id: 1, groupId: 5 }, { id: 2, groupId: -1 }], 5)).toEqual({ tabIds: [2], groupId: 5 })
     expect(groupPlan([{ id: 1, groupId: 5 }], 5)).toBeNull()
+    // Tab-Modus: nur eigene Tabs, nie fremde Tabs im selben Fenster
+    expect(groupPlan([{ id: 1, groupId: -1 }, { id: 2, groupId: -1 }, { id: 3, groupId: -1 }], null, new Set([2]))).toEqual({ tabIds: [2], groupId: null })
+    expect(groupPlan([{ id: 1, groupId: -1 }], null, new Set())).toBeNull()
+    expect(tabMarkerFromUrl('about:blank#alraune-0123456789abcdef01')).toBe('alraune-0123456789abcdef01')
+    expect(tabMarkerFromUrl('https://x.test/#alraune-0123456789abcdef01')).toBeNull()
+    expect(tabMarkerFromUrl(undefined)).toBeNull()
+  })
+  it('alte Erweiterung (Protokoll 1) bekommt im Tab-Modus keine Fenster-ID – sie würde das ganze Fenster gruppieren', () => {
+    const tab = session({ key: 'a', chromeWindowId: 3, chromeTabMarker: 'alraune-00112233445566778899' })
+    const own = session({ key: 'b', chromeWindowId: 4, chromeOwnWindow: true })
+    expect(sessionsForProtocol([tab, own], 1).map((s) => s.chromeWindowId)).toEqual([null, 4])
+    expect(sessionsForProtocol([tab, own], 2).map((s) => s.chromeWindowId)).toEqual([3, 4])
   })
 
   it('Abzeichen zählt arbeitende Agenten, leer ohne Verbindung', () => {

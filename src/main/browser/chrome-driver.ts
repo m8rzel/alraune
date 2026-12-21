@@ -4,8 +4,9 @@
 //   Zeit lang kein Browser-Werkzeug mehr kam (idleMs), beim Wechsel der Einstellung und beim Beenden von Alraune.
 // - 'user':    Verbindung zum laufenden Chrome des Nutzers (Chrome 144+, chrome://inspect/#remote-debugging).
 //
-// Je Fensterschlüssel (Thread bzw. project:<id>) ein eigenes Chrome-Fenster mit einem Tab, den Alraune selbst angelegt
-// hat. Andere Tabs werden nie angefasst: keine Target-Erkennung, keine Anmeldung an fremden Tabs, beim Beenden werden
+// Je Fensterschlüssel (Thread bzw. project:<id>) ein Tab, den Alraune selbst angelegt hat: standardmäßig im Hintergrund
+// im vorderen Chrome-Fenster (ohne Fokus zu nehmen, die Erweiterung legt ihn in die Gruppe „Alraune“), auf Wunsch
+// (windowPerThread) in einem eigenen Fenster. Andere Tabs werden nie angefasst: keine Target-Erkennung, keine Anmeldung an fremden Tabs, beim Beenden werden
 // nur die eigenen Tabs geschlossen (das Chrome des Nutzers läuft weiter).
 //
 // Schutzregeln wie im eingebauten Browser (window.ts):
@@ -21,6 +22,7 @@
 // - JavaScript-Dialoge werden abgelehnt, Dateiauswahl abgefangen, neue Fenster der Seite (window.open) im selben Tab
 //   geöffnet, wenn erlaubt.
 import type { ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import type { BrowserDriver, CaptureResult, PageState, WindowOptions } from './driver'
 import { CdpConnection, CdpError } from './cdp'
 import { connectUserChrome, launchProfileChrome } from './chrome-launch'
@@ -85,6 +87,8 @@ interface Tab {
   loaderId: string
   waiters: Set<() => void>
   closed: boolean
+  /** Tab-Modus: Kennung aus der Startadresse (about:blank#alraune-…), für die Tab-Gruppe der Erweiterung. */
+  marker: string | null
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
@@ -109,6 +113,11 @@ export interface ChromeDriverOptions {
   extraArgs?: string[]
   /** Programm für 'profile': das Test-Chrome (lädt es bei Bedarf). Nie das installierte Google Chrome. */
   chromePath?: () => string | null | Promise<string | null>
+  /**
+   * true = je Thread ein eigenes Fenster; sonst (Standard) ein Tab im Hintergrund im vorderen Fenster, ohne den Fokus zu
+   * nehmen. Ist kein Fenster offen, legt Chrome eins an.
+   */
+  windowPerThread?: () => boolean
   /** 'profile': nach so vielen ms ohne Werkzeug-Aufruf das Test-Chrome beenden (Standard 10 Min.). */
   idleMs?: () => number
 }
@@ -318,7 +327,16 @@ export class ChromeDriver implements BrowserDriver {
 
   private async createTab(opts: WindowOptions): Promise<Tab> {
     const conn = await this.connection()
-    const { targetId } = await conn.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', newWindow: true, background: true })
+    const ownWindow = this.o.windowPerThread?.() ?? false
+    const marker = ownWindow ? null : `alraune-${randomBytes(9).toString('hex')}`
+    // background: der Nutzer behält Fenster und Tab im Vordergrund; newWindow false = Tab im zuletzt aktiven Fenster
+    const create = (newWindow: boolean) =>
+      conn.send<{ targetId: string }>('Target.createTarget', { url: marker ? `about:blank#${marker}` : 'about:blank', newWindow, background: true })
+    // Kein normales Fenster offen (z. B. Test-Chrome gerade gestartet): dann eben ein neues Fenster
+    const { targetId } = await create(ownWindow).catch((err) => {
+      if (!ownWindow && err instanceof CdpError && /no browser is open/i.test(err.message)) return create(true)
+      throw err
+    })
     let sessionId: string
     try {
       ;({ sessionId } = await conn.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true }))
@@ -339,7 +357,8 @@ export class ChromeDriver implements BrowserDriver {
       world: null,
       loaderId: '',
       waiters: new Set(),
-      closed: false
+      closed: false,
+      marker
     }
     this.bySession.set(sessionId, tab)
     try {
@@ -353,6 +372,10 @@ export class ChromeDriver implements BrowserDriver {
         patterns.push({ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }, { urlPattern: '*', resourceType: 'Other', requestStage: 'Response' })
       await s('Fetch.enable', { patterns })
       await s('Page.setInterceptFileChooserDialog', { enabled: true }).catch(() => {})
+      // Hintergrund-Tab: wie ein Tab im Vordergrund behandeln (Fokus-Ereignisse, keine Einfrierung), damit Laden, Klicks,
+      // Skripte und Bildschirmfotos auch ohne Aktivieren zuverlässig laufen
+      await s('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {})
+      await s('Page.setWebLifecycleState', { state: 'active' }).catch(() => {})
       // Neue Fenster der Seite anhängen (wartend), um sie im eigenen Tab zu öffnen statt frei im Chrome
       await s('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }).catch(() => {})
       await s('Runtime.runIfWaitingForDebugger').catch(() => {})
@@ -574,6 +597,10 @@ export class ChromeDriver implements BrowserDriver {
     } catch {
       return null
     }
+  }
+
+  tabMarkerOf(key: string): string | null {
+    return this.has(key) ? this.tabs.get(key)!.marker : null
   }
 
   /** Offene Schlüssel (für den Wechsel der Einstellung). */

@@ -55,6 +55,8 @@ export interface BrowserDriver {
   engineOf?(key: string): string | null
   /** Fenster-ID im Chrome (gleich der windowId der Erweiterungs-API); null beim eingebauten Browser. */
   windowIdOf?(key: string): Promise<number | null>
+  /** Tab-Modus: Kennung des Tabs für die Tab-Gruppe der Erweiterung; null = eigenes Fenster bzw. eingebauter Browser. */
+  tabMarkerOf?(key: string): string | null
 }
 
 let driver: BrowserDriver | null = null

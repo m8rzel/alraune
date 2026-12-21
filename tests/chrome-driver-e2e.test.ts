@@ -221,8 +221,29 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     await driver.evaluate('t1', `document.getElementById('q').style.marginLeft = ''; true`, 3_000)
     // unbekannte ref: kein Fehler, nur false
     expect(await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref: 'e9999', animate: true }), 3_000)).toBe(false)
+    // Klick-Rückmeldung: nur der Pfeil drückt ein, kein Kreis oder Ring um den Cursor
+    expect(await driver.evaluate('t1', buildOverlayScript({ op: 'pulse' }), 3_000)).toBe(true)
+    const round = `(() => { const r = window.__leitstand.overlay.root; return { rings: r.querySelectorAll('.ring').length, press: r.querySelector('.arrow').classList.contains('press'),
+      round: [...r.querySelectorAll('*')].filter((e) => e.closest('.bar') === null && e.closest('.pill') === null && getComputedStyle(e).borderRadius === '50%').length } })()`
+    expect(await driver.evaluate('t1', round, 3_000)).toEqual({ rings: 0, press: true, round: 0 })
     // Klicks gehen durch das Overlay hindurch
     expect(await driver.evaluate('t1', `document.elementFromPoint(innerWidth / 2, innerHeight - 20)?.tagName.toLowerCase()`, 3_000)).not.toBe(OVERLAY_TAG)
+  })
+
+  it('Tab-Modus (Standard): zweiter Thread bekommt einen Tab im Hintergrund mit Kennung, Bildschirmfoto geht auch dort', async () => {
+    await driver.open(opts('t1'), `${base}/`, 25_000)
+    await driver.open(opts('bg'), `${base}/zwei`, 25_000)
+    const m1 = driver.tabMarkerOf('t1')
+    const m2 = driver.tabMarkerOf('bg')
+    expect(m1).toMatch(/^alraune-[0-9a-f]{18}$/)
+    expect(m2).toMatch(/^alraune-[0-9a-f]{18}$/)
+    expect(m1).not.toBe(m2)
+    // beide Tabs im selben Fenster (kein eigenes Fenster je Thread)
+    expect(await driver.windowIdOf('bg')).toBe(await driver.windowIdOf('t1'))
+    const shot = await driver.capture('bg')
+    expect(shot.width).toBeGreaterThan(100)
+    expect(await driver.evaluate('bg', 'document.title', 3_000)).toBe('Zwei')
+    driver.close('bg')
   })
 
   it('schließt nur den eigenen Tab und meldet das', async () => {
@@ -233,6 +254,21 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     // zweiter Schlüssel bekommt einen eigenen Tab
     await driver.open(opts('t2'), `${base}/zwei`, 25_000)
     expect(driver.keys()).toEqual(['t2'])
+  })
+
+  it('eigenes Fenster je Thread auf Wunsch: ohne Kennung, eigenes Fenster', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'alraune-chrome-win-'))
+    const d = new ChromeDriver({ mode: 'profile', profileDir: dir, chromePath: () => chrome, windowPerThread: () => true, extraArgs: ['--headless=new'] })
+    try {
+      await d.open(opts('w1'), `${base}/`, 25_000)
+      await d.open(opts('w2'), `${base}/zwei`, 25_000)
+      expect(d.tabMarkerOf('w1')).toBeNull()
+      expect(await d.windowIdOf('w1')).not.toBe(await d.windowIdOf('w2'))
+    } finally {
+      await d.shutdown()
+      for (let i = 0; i < 50 && launchedChromeCount() > 0; i++) await new Promise((r) => setTimeout(r, 100))
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    }
   })
 })
 
