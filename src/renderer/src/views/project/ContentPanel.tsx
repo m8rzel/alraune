@@ -1,7 +1,7 @@
 // Inhalts-Panel wie bei claude.ai: Artefakte, Anhänge und Änderungen eines Threads öffnen als Tabs rechts neben dem
 // Gespräch statt als Dialog. Kopfzeile mit Tab-Pillen (Symbol, Titel, ×), rechts „Erweitern“ und „Panel ausblenden“.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ExternalLink, FileText, GitCompare, History, LayoutTemplate, Maximize2, Minimize2, PanelRightClose, Paperclip, RotateCw, X } from 'lucide-react'
+import { ExternalLink, FileText, GitCompare, History, LayoutTemplate, Maximize2, Minimize2, MoreHorizontal, PanelRightClose, Paperclip, RotateCw, X } from 'lucide-react'
 import type { HubArtifact } from '@shared/api/hub'
 import { AttachmentContent } from '../../components/Attachments'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
@@ -19,6 +19,9 @@ import { toast } from '../../lib/toast'
 import { useProjectData } from './ProjectData'
 import { ThreadChanges } from './ThreadChanges'
 import { HeaderLead } from '../../components/HeaderLead'
+import { MenuButton, type MenuEntry } from '../../components/Menu'
+import { useArtifactMenu } from '../../components/hub/artifactMenu'
+import { useStore } from '../../lib/store'
 
 const TAB_DRAG_TYPE = 'application/x-leitstand-tab'
 
@@ -89,6 +92,7 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
         <button type="button" className={btn} onClick={() => setNonce((n) => n + 1)}>
           <RotateCw size={13} /> Neu laden
         </button>
+        <PanelArtifactMenu artifact={a} version={a.version} onGone={() => closeContent(scope, tabId)} />
       </div>
       {err && <div className="m-auto text-[13px] text-muted">{err}</div>}
       {!err && !url && (
@@ -110,6 +114,21 @@ function ArtifactContent({ scope, tabId, title, artifactId, board }: { scope: st
       {url && a.kind !== 'link' && a.kind !== 'html' && a.kind !== 'markdown' && design === false && <iframe key={nonce} title={a.title} src={url} sandbox="allow-scripts" className="min-h-0 w-full flex-1 border-0 bg-white" />}
       {detail && <ArtifactDetail artifact={detail} onClose={() => setDetail(null)} onChanged={() => setNonce((n) => n + 1)} />}
     </div>
+  )
+}
+
+/** „···“ im Inhalts-Panel: dieselben Einträge wie das Titel-Menü der Artefakt-Seite (artifactMenu.tsx) */
+function PanelArtifactMenu({ artifact, version, onGone }: { artifact: Parameters<typeof useArtifactMenu>[0]; version: number; onGone: () => void }) {
+  const s = useStore()
+  const menu = useArtifactMenu(artifact, { version, onMoved: onGone, onDeleted: onGone })
+  const items: MenuEntry[] = [{ label: 'Als Seite öffnen', icon: <Maximize2 size={14} />, onSelect: () => s.openArtifact(artifact.id) }, ...menu.entries]
+  return (
+    <>
+      <MenuButton items={items} label={`Menü für ${artifact.title}`} width={260} placement="bottom-end" className="ml-auto flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink">
+        <MoreHorizontal size={15} />
+      </MenuButton>
+      {menu.dialogs}
+    </>
   )
 }
 
