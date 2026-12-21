@@ -21,6 +21,7 @@ import { LibraryView } from './views/LibraryView'
 import { ProjectView } from './views/project/ProjectView'
 import { ProjectsView } from './views/ProjectsView'
 import { SharedView } from './views/SharedView'
+import { ShareDialog } from './components/share/ShareDialog'
 import { ScheduleView } from './views/ScheduleView'
 import { SettingsDialog } from './components/settings/SettingsDialog'
 
@@ -166,6 +167,8 @@ function Dialogs() {
       return <AboutDialog onClose={close} />
     case 'feedback':
       return <FeedbackDialog projectId={d.projectId} onClose={close} />
+    case 'share':
+      return <ShareDialog projectId={d.projectId} threadId={d.threadId} onClose={close} />
   }
 }
 

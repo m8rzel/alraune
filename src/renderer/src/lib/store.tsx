@@ -35,6 +35,7 @@ export type DialogState =
   | { kind: 'shortcuts' }
   | { kind: 'about' }
   | { kind: 'feedback'; projectId: string }
+  | { kind: 'share'; projectId: string; threadId?: string | null }
   | { kind: 'newThread'; projectId: string }
   | { kind: 'handoff'; projectId: string; threadIds?: string[] }
   | null

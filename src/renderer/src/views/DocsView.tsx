@@ -233,6 +233,7 @@ function CommentItem({
 }
 
 function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void }) {
+  const s = useStore()
   const [title, setTitle] = useState(doc.title)
   const [draft, setDraft] = useState(doc.content)
   // Stand, von dem die Bearbeitung ausging: kommt eine neuere Fassung von anderswo, bleibt der Entwurf und wird beim
@@ -385,7 +386,8 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
               moveTo={async (pid) => {
                 const moved = await act('hub.docs.move', doc.id, pid)
                 if (!moved) return false
-                onSaved(moved)
+                // Links das Zielprojekt wählen und das Doc dort öffnen
+                s.openDoc(pid, doc.id)
                 return true
               }}
             />

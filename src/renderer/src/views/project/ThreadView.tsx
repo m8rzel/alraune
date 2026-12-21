@@ -599,6 +599,7 @@ export function ThreadView({ threadId }: { threadId: string }) {
           projectId={project.id}
           threadId={t.id}
           compact
+          movingThreadId={inbox ? t.id : undefined}
           moveTo={async (pid) => {
             const res = await act('threads.move', t.id, pid)
             if (!res) return false
