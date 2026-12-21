@@ -30,10 +30,10 @@ const THEME = {
   brightWhite: '#3F3F46'
 }
 const THEME_DARK = {
-  background: '#161618',
+  background: '#232327',
   foreground: '#EDEDEF',
   cursor: '#7B93FF',
-  cursorAccent: '#161618',
+  cursorAccent: '#232327',
   selectionBackground: 'rgba(123,147,255,0.3)',
   black: '#1F1F23',
   red: '#E5867A',
