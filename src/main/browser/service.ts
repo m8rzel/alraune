@@ -125,7 +125,8 @@ const overlayStatus = (scope: BrowserScope, key: string, step: OverlayStep, fres
 /** Cursor zum Element gleiten lassen (wartet die Bewegung ab), dann Klick-Puls, falls geklickt wird. */
 async function overlayPoint(scope: BrowserScope, key: string, ref: string, step: OverlayStep): Promise<void> {
   liveStep(scope, key, step)
-  await overlay(key, { op: 'point', title: overlayHeading(scope), step: overlayStepText(step), ref, animate: true })
+  const mode = step.action === 'click' || step.action === 'type' || step.action === 'select' ? step.action : undefined
+  await overlay(key, { op: 'point', title: overlayHeading(scope), step: overlayStepText(step), ref, animate: true, mode })
   if (step.action === 'click') await overlay(key, { op: 'pulse' })
 }
 

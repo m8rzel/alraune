@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ChromeDriver } from '../src/main/browser/chrome-driver'
 import { findChrome } from '../src/main/browser/chrome-launch'
 import type { WindowOptions } from '../src/main/browser/driver'
-import { buildOverlayScript, OVERLAY_TAG } from '../src/main/browser/overlay'
+import { buildOverlayScript, CURSOR_MOVE_MIN_MS, OVERLAY_TAG, TIP_X, TIP_Y } from '../src/main/browser/overlay'
 import { buildElementScript, buildSnapshotScript, sanitizeRawSnapshot, formatSnapshot, type ElementInfo } from '../src/main/browser/snapshot'
 
 const chrome = findChrome()
@@ -177,17 +177,23 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
   it('Overlay: Cursor gleitet zum Element und rahmt es ein', async () => {
     const snap = formatSnapshot(sanitizeRawSnapshot(await driver.evaluate('t1', buildSnapshotScript(), 8_000)))
     const ref = /(e\d+)[^\n]*Suche/.exec(snap)![1]
+    // headless ist der Tab verborgen: dort springt der Cursor (niemand schaut zu), sichtbar gleitet er
+    const visible = await driver.evaluate<boolean>('t1', `document.visibilityState === 'visible'`, 3_000)
     const t0 = Date.now()
-    expect(await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'Tippt in „Suche“', ref, animate: true }), 3_000)).toBe(true)
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(400)
+    expect(await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'Tippt in „Suche“', ref, animate: true, mode: 'type' }), 3_000)).toBe(true)
+    if (visible) expect(Date.now() - t0).toBeGreaterThanOrEqual(CURSOR_MOVE_MIN_MS)
+    // Spitze des Pfeils steht im Feld, das Schild zeigt den Tipp-Zustand
+    const tip = `(() => { const r = window.__leitstand.overlay.root; const c = r.querySelector('.cursor').getBoundingClientRect(); const i = document.getElementById('q').getBoundingClientRect();
+      return { inside: c.left + ${TIP_X} >= i.left && c.left <= i.right && c.top + ${TIP_Y} >= i.top && c.top <= i.bottom, typing: r.querySelector('.pill').classList.contains('typing'), name: r.querySelector('.name').textContent } })()`
+    expect(await driver.evaluate('t1', tip, 3_000)).toEqual({ inside: true, typing: true, name: 'tippt' })
     const t1 = Date.now()
     await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref, animate: false }), 3_000)
     expect(Date.now() - t1).toBeLessThan(300)
     // Fenster schmaler / Element verschoben (z. B. Seitenleiste geöffnet): Rahmen folgt dem Element
     const frameVsInput = `(() => { const f = window.__leitstand.overlay.root.querySelector('.frame').getBoundingClientRect(); const i = document.getElementById('q').getBoundingClientRect(); return Math.round(f.left - i.left) })()`
-    expect(await driver.evaluate('t1', frameVsInput, 3_000)).toBe(-3)
+    expect(await driver.evaluate('t1', frameVsInput, 3_000)).toBe(-4)
     await driver.evaluate('t1', `document.getElementById('q').style.marginLeft = '180px'; dispatchEvent(new Event('resize')); true`, 3_000)
-    expect(await driver.evaluate('t1', frameVsInput, 3_000)).toBe(-3)
+    expect(await driver.evaluate('t1', frameVsInput, 3_000)).toBe(-4)
     await driver.evaluate('t1', `document.getElementById('q').style.marginLeft = ''; true`, 3_000)
     // unbekannte ref: kein Fehler, nur false
     expect(await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref: 'e9999', animate: true }), 3_000)).toBe(false)

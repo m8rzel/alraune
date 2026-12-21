@@ -1,7 +1,17 @@
 // Overlay zum Zuschauen (Cursor, Statusleiste): Schritt-Texte, Einstellung und Aufbau der Skripte.
 import { describe, expect, it } from 'vitest'
 import { normalizeOverlaySetting } from '@shared/browser-engine'
-import { buildOverlayScript, OVERLAY_MARKER, OVERLAY_TAG, overlayStepText, overlayTitle } from '../src/main/browser/overlay'
+import {
+  buildOverlayScript,
+  CURSOR_MOVE_MAX_MS,
+  CURSOR_MOVE_MIN_MS,
+  cursorMoveMs,
+  OVERLAY_MARKER,
+  OVERLAY_TAG,
+  overlayStepText,
+  overlayTitle,
+  type OverlayCommand
+} from '../src/main/browser/overlay'
 
 describe('Schritt-Texte', () => {
   it('beschreibt jeden Schritt kurz', () => {
@@ -48,9 +58,44 @@ describe('Skripte', () => {
     // der Befehl steht als JSON im Skript, das Skript bleibt gültiges JavaScript
     expect(() => new Function(s)).not.toThrow()
   })
-  it('wartet nur bei animiertem Zeigen', () => {
+  it('springt ohne Animation, bei reduzierter Bewegung und im Hintergrund-Tab sofort', () => {
     const s = buildOverlayScript({ op: 'point', title: 'T', step: 'S', ref: 'e1', animate: false })
-    expect(s).toContain('if (cmd.animate) await')
-    expect(() => new Function(s)).not.toThrow()
+    expect(s).toContain('if (!cmd.animate || reduced() || dist < 2 || document.hidden)')
+    expect(s).toContain('prefers-reduced-motion: reduce')
+  })
+  it('ist für jeden Befehl gültiges JavaScript', () => {
+    const cmds: OverlayCommand[] = [
+      { op: 'status', title: 'T', step: 'S' },
+      { op: 'point', title: 'T', step: 'S', ref: 'e1', animate: true, mode: 'type' },
+      { op: 'point', title: 'T', step: 'S', ref: 'e1', animate: true },
+      { op: 'pulse' },
+      { op: 'hide' },
+      { op: 'show' },
+      { op: 'remove' }
+    ]
+    for (const c of cmds) expect(() => new Function(buildOverlayScript(c))).not.toThrow()
+  })
+  it('zeichnet einen eigenen Pfeil, das Namens-Schild mit K1 und den Tipp-Zustand', () => {
+    const s = buildOverlayScript({ op: 'point', title: 'T', step: 'S', ref: 'e1', animate: true, mode: 'type' })
+    expect(s).toContain('class=\\"arrow-svg\\"')
+    expect(s).toContain('class=\\"pill\\"')
+    expect(s).toContain('alr-k1-pill')
+    expect(s).toContain("'tippt'")
+    expect(s).toContain('"mode":"type"')
+    expect(s).toContain('backdrop-filter')
+  })
+})
+
+describe('Cursor-Bewegung', () => {
+  it('dauert je nach Strecke 250–600 ms', () => {
+    expect(cursorMoveMs(0)).toBe(CURSOR_MOVE_MIN_MS)
+    expect(cursorMoveMs(200)).toBeGreaterThan(CURSOR_MOVE_MIN_MS)
+    expect(cursorMoveMs(200)).toBeLessThan(CURSOR_MOVE_MAX_MS)
+    expect(cursorMoveMs(5_000)).toBe(CURSOR_MOVE_MAX_MS)
+    expect(cursorMoveMs(400)).toBeGreaterThan(cursorMoveMs(100))
+  })
+  it('nutzt im Seiten-Skript dieselben Grenzen', () => {
+    const s = buildOverlayScript({ op: 'point', title: 'T', step: 'S', ref: 'e1', animate: true })
+    expect(s).toContain(`Math.min(${CURSOR_MOVE_MAX_MS}, Math.max(${CURSOR_MOVE_MIN_MS},`)
   })
 })
