@@ -780,11 +780,17 @@ Feste Erweiterungs-ID über `key` im Manifest (`ALRAUNE_EXTENSION_ID`).
 
 Weg: Erweiterung ⇄ Native Messaging ⇄ Host-Programm (`extensions/native-host/alraune-bridge-host.cjs`, läuft mit
 `ELECTRON_RUN_AS_NODE` der App) ⇄ Unix-Socket im Datenordner (Ordner 0700, Socket 0600) ⇄ Alraune. Kein TCP-Port. Erste
-Zeile muss `hello` mit dem Kopplungs-Token aus `extension-bridge.json` (0600) sein, sonst trennt Alraune; das Token setzt
-der Host ein, die Erweiterung sieht es nie. Chrome startet den Host nur für `allowed_origins` = diese ID. Erlaubt sind
+Anmeldung: Host schickt `auth` mit Nonce, Alraune antwortet mit HMAC(Token, Nonce), dann `hello` mit HMAC des Hosts über
+Alraunes Nonce – das Token aus `extension-bridge.json` (0600) geht nie über die Leitung (ältere Hosts: `hello` mit Token);
+sonst trennt Alraune. Die Erweiterung sieht das Token nie. `hello.location` (aus `alraune-location.json` der Kopie) zeigt
+eine Erweiterung aus einem alten Datenordner an. Chrome startet den Host nur für `allowed_origins` = diese ID. Erlaubt sind
 nur `stop` (wie der Stopp-Knopf, plus Fenster schließen), `focus` und `message` (wie eine Nachricht des Nutzers, nur an
 Threads mit Browser-Lauf). Datenquelle ist `live.ts` (service.ts meldet jeden Schritt; Fenster-ID über
 `Browser.getWindowForTarget`, nur Chrome-Modi). Eingerichtet wird nur auf Klick (Einstellungen → Browser für Tests →
-Chrome-Erweiterung): Host + Start-Skript in den Datenordner, Host-Manifest ins Alraune-Chrome-Profil und ins normale
-Chrome, Erweiterung nach `<Datenordner>/chrome-extension` zum Laden im Entwicklermodus. Test-Instanzen schreiben nie
-ins normale Chrome. Prüflauf: `scripts/check-chrome-extension.cjs` (Chrome for Testing, eigenes Profil).
+Chrome-Erweiterung): Host + Start-Skript in den Datenordner, Host-Manifest ins Alraune-Test-Chrome und in jeden
+installierten Chromium-Browser (Chrome samt Kanälen, Chromium, Edge, Brave, Vivaldi, Arc; `native-host-targets.ts`),
+Erweiterung nach `<Datenordner>/chrome-extension` zum Laden im Entwicklermodus. Danach frischt jeder Start das alles still
+auf (`refreshNativeHost`: App verschoben, Update, Datenordner-Umzug). Windows: Manifest im Datenordner, Registry-Schlüssel
+unter HKCU, `.bat` als Start-Skript, benannte Pipe statt Socket. `allowed_origins` nimmt zusätzlich eine Store-ID
+(`ALRAUNE_STORE_EXTENSION_ID`). Was getestet ist und was für den Web Store fehlt: `docs/ERWEITERUNG-VERTEILEN.md`.
+Test-Instanzen schreiben nie in echte Browser. Prüflauf: `scripts/check-chrome-extension.cjs` (Chrome for Testing, eigenes Profil).

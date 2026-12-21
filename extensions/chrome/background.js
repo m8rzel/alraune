@@ -31,6 +31,12 @@ chrome.tabs.onRemoved.addListener((id) => {
   for (const [m, t] of markers) if (t === id) markers.delete(m)
 })
 
+/** Aus welchem Alraune-Datenordner diese Kopie stammt (legt Alraune beim Kopieren an; fehlt bei Entwickler-Kopien) */
+const location = fetch(chrome.runtime.getURL('alraune-location.json'))
+  .then((r) => (r.ok ? r.json() : null))
+  .then((j) => (j && typeof j.dataDir === 'string' ? j.dataDir : null))
+  .catch(() => null)
+
 function publish() {
   for (const p of ui) p.postMessage({ type: 'state', state })
   const b = badgeFor(state.sessions, state.app)
@@ -55,7 +61,10 @@ function connect() {
     pending.clear()
     scheduleRetry(reason)
   })
-  port.postMessage({ type: 'hello', extensionVersion: chrome.runtime.getManifest().version, protocol: PROTOCOL })
+  const p = port
+  void location.then((dataDir) => {
+    if (port === p) p.postMessage({ type: 'hello', extensionVersion: chrome.runtime.getManifest().version, protocol: PROTOCOL, ...(dataDir ? { location: dataDir } : {}) })
+  })
 }
 
 function scheduleRetry(reason) {

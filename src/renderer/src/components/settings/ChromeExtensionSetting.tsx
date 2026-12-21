@@ -60,6 +60,23 @@ export function ChromeExtensionSetting({ chromeInstalled }: { chromeInstalled: b
         <li>In Chrome chrome://extensions öffnen und oben rechts den Entwicklermodus einschalten.</li>
         <li>„Entpackte Erweiterung laden“ und den Ordner wählen, den „Ordner im Finder zeigen“ öffnet.</li>
       </ol>
+      {st?.extensionReload && (
+        <span className="rounded-[7px] bg-warn/10 px-2.5 py-2 text-ink" role="status" data-testid="chrome-extension-reload">
+          {st.extensionReload.reason === 'other-folder'
+            ? `Chrome nutzt noch die Erweiterung aus dem alten Ordner (${st.extensionReload.from}).`
+            : 'Chrome nutzt noch eine ältere Version der Erweiterung.'}{' '}
+          In chrome://extensions die Alraune-Erweiterung entfernen und über „Entpackte Erweiterung laden“ den Ordner unten neu wählen.
+        </span>
+      )}
+      {st?.extensionDir && (
+        <span className="break-all font-mono text-[11.5px] text-faint" data-testid="chrome-extension-dir">
+          {st.extensionDir}
+        </span>
+      )}
+      <span className="text-faint">
+        Geht genauso in Chrome Beta/Canary, Chromium, Edge, Brave, Vivaldi und Arc: dort die Erweiterung aus demselben Ordner laden. Die Verbindung hält sich nach Updates selbst aktuell; eine
+        neue Version der Erweiterung übernimmt Chrome mit „Neu laden“ auf chrome://extensions.
+      </span>
       <span className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => void install()} disabled={busy}>
           {st?.hostInstalled ? 'Verbindung neu einrichten' : 'Verbindung einrichten'}

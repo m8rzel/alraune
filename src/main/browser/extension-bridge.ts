@@ -1,17 +1,19 @@
 // Verbindung zur optionalen Alraune-Chrome-Erweiterung (extensions/chrome). Ohne Electron, testbar; verdrahtet in ipc.ts.
 //
-// Alraune lauscht auf einem Unix-Socket im App-Datenordner (Ordner 0700, Socket 0600) – kein TCP-Port. Wer sich
+// Alraune lauscht auf einem Unix-Socket im App-Datenordner (Ordner 0700, Socket 0600), unter Windows auf einer benannten
+// Pipe – kein TCP-Port. Wer sich
 // verbindet, muss als erste Zeile hello mit dem Kopplungs-Token schicken (extension-bridge.json, 0600); sonst wird
 // die Verbindung nach kurzer Zeit getrennt. Das Token kennt nur das Host-Programm, das Chrome ausschließlich für die
 // Erweiterung mit ALRAUNE_EXTENSION_ID startet (allowed_origins). Die Erweiterung darf nur: Sitzungen lesen, einen Lauf
 // stoppen, ein Fenster nach vorn holen, dem Thread eine Nachricht schicken – wie der Nutzer in Alraune selbst.
-import { randomBytes, timingSafeEqual, createHash } from 'node:crypto'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
-  ALRAUNE_EXTENSION_ID,
+  allowedExtensionIds,
   BRIDGE_MAX_MESSAGE,
   BRIDGE_PROTOCOL_VERSION,
   sessionsForProtocol,
@@ -22,8 +24,11 @@ import {
   type LiveBrowserSession
 } from '@shared/extension-bridge'
 import { PRODUCT_NAME } from '@shared/brand'
+import { regAddArgs, type HostPlatform } from './native-host-targets'
 
 export const BRIDGE_CONFIG_FILE = 'extension-bridge.json'
+/** In der Kopie der Erweiterung: aus welchem Datenordner sie stammt */
+export const EXTENSION_LOCATION_FILE = 'alraune-location.json'
 const HELLO_TIMEOUT_MS = 5_000
 
 export interface BridgeConfig {
@@ -31,8 +36,16 @@ export interface BridgeConfig {
   token: string
 }
 
-/** Socket-Pfad: im Datenordner, außer der Pfad wird für Unix-Sockets zu lang (macOS: 104 Byte). */
-export function bridgeSocketPath(dataDir: string): string {
+/** Windows: benannte Pipe statt Unix-Socket (\\.\pipe\…) – liegt nicht im Dateisystem, Ordner-Prüfungen entfallen. */
+export const PIPE_PREFIX = '\\\\.\\pipe\\'
+export const isPipePath = (p: string) => p.startsWith(PIPE_PREFIX)
+
+/**
+ * Socket-Pfad: im Datenordner, außer der Pfad wird für Unix-Sockets zu lang (macOS: 104 Byte). Windows: benannte Pipe
+ * je Datenordner.
+ */
+export function bridgeSocketPath(dataDir: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') return `${PIPE_PREFIX}alraune-${createHash('sha256').update(dataDir.toLowerCase()).digest('hex').slice(0, 16)}`
   const inData = join(dataDir, 'run', 'bridge.sock')
   if (Buffer.byteLength(inData) < 100) return inData
   const h = createHash('sha256').update(dataDir).digest('hex').slice(0, 12)
@@ -72,6 +85,11 @@ function writeConfig(file: string, c: BridgeConfig): void {
   chmodSync(file, 0o600)
 }
 
+/** Nachweis ohne Token im Klartext (siehe alraune-bridge-host.cjs): HMAC(token, '<rolle>|<nonce>') */
+export function bridgeProof(token: string, role: 'app' | 'host', nonce: string): string {
+  return createHmac('sha256', token).update(`${role}|${nonce}`).digest('hex')
+}
+
 function tokenMatches(expected: string, got: unknown): boolean {
   if (typeof got !== 'string') return false
   const a = Buffer.from(expected)
@@ -98,6 +116,8 @@ export interface BridgeServer {
   broadcast(): void
   clients(): number
   extensionVersion(): string | null
+  /** Datenordner, aus dem die verbundene Erweiterung geladen ist (null = ältere Erweiterung, unbekannt) */
+  extensionLocation(): string | null
   lastSeenAt(): string | null
   close(): Promise<void>
 }
@@ -112,11 +132,14 @@ export interface BridgeServerOptions {
 /** Startet den Socket-Server. Ein alter Socket (abgestürzte App) wird ersetzt. */
 export async function startBridgeServer(opts: BridgeServerOptions): Promise<BridgeServer> {
   const { config, handlers } = opts
-  const dir = dirname(config.socket)
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
-  assertOwnPrivateDir(dir)
-  chmodSync(dir, 0o700)
-  rmSync(config.socket, { force: true })
+  const pipe = isPipePath(config.socket)
+  if (!pipe) {
+    const dir = dirname(config.socket)
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    assertOwnPrivateDir(dir)
+    chmodSync(dir, 0o700)
+    rmSync(config.socket, { force: true })
+  }
   const authed = new Set<Socket>()
   let version: string | null = null
   let seen: string | null = null
@@ -138,8 +161,13 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
     return msg
   }
 
+  /** Nonce, die Alraune dem Host je Verbindung geschickt hat (auth) */
+  const appNonces = new Map<Socket, string>()
+  /** Datenordner, aus dem die verbundene Erweiterung stammt (hello.location) */
+  let location: string | null = null
+
   const handle = async (s: Socket, m: BridgeFromExtension) => {
-    if (m.type === 'hello') return
+    if (m.type === 'hello' || m.type === 'auth') return
     const reply = (ok: boolean, error?: string) => write(s, { type: 'result', id: m.id, ok, ...(error ? { error } : {}) })
     try {
       if (m.type === 'stop') {
@@ -177,10 +205,19 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
         }
         const m = parseFromExtension(raw)
         if (!authed.has(s)) {
-          // Erste Nachricht muss hello mit dem richtigen Token sein
-          if (!m || m.type !== 'hello' || !tokenMatches(config.token, m.token)) return s.destroy()
+          // Neuer Host: erst auth (beide weisen sich per HMAC aus), dann hello mit proof. Ältere Hosts: hello mit Token.
+          if (m?.type === 'auth' && !appNonces.has(s)) {
+            const nonce = randomBytes(32).toString('hex')
+            appNonces.set(s, nonce)
+            write(s, { type: 'auth', nonce, proof: bridgeProof(config.token, 'app', m.nonce) })
+            continue
+          }
+          const nonce = appNonces.get(s)
+          const ok = m?.type === 'hello' && (nonce ? tokenMatches(bridgeProof(config.token, 'host', nonce), m.proof) : tokenMatches(config.token, m.token))
+          if (!ok || m?.type !== 'hello') return s.destroy()
           clearTimeout(timer)
           authed.add(s)
+          location = m.location ?? null
           version = m.extensionVersion
           protocols.set(s, m.protocol)
           seen = new Date().toISOString()
@@ -198,6 +235,7 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
       clearTimeout(timer)
       authed.delete(s)
       protocols.delete(s)
+      appNonces.delete(s)
     }
     s.on('close', gone)
     s.on('error', gone)
@@ -210,7 +248,7 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
       resolve()
     })
   })
-  chmodSync(config.socket, 0o600)
+  if (!pipe) chmodSync(config.socket, 0o600)
 
   return {
     broadcast() {
@@ -219,12 +257,13 @@ export async function startBridgeServer(opts: BridgeServerOptions): Promise<Brid
     },
     clients: () => authed.size,
     extensionVersion: () => version,
+    extensionLocation: () => location,
     lastSeenAt: () => seen,
     close: () =>
       new Promise<void>((resolve) => {
         for (const s of authed) s.destroy()
         server.close(() => {
-          rmSync(config.socket, { force: true })
+          if (!pipe) rmSync(config.socket, { force: true })
           resolve()
         })
       })
@@ -270,21 +309,43 @@ export function createBridgeHandlers(d: BridgeDeps): BridgeHandlers {
 
 // ---------- Einrichten des Host-Programms ----------
 
-/** Host-Manifest für Chrome: nur die Alraune-Erweiterung darf den Host starten. */
-export function nativeHostManifest(launcherPath: string): Record<string, unknown> {
+/** Host-Manifest: nur die Alraune-Erweiterung (entpackt und, falls veröffentlicht, aus dem Store) darf den Host starten. */
+export function nativeHostManifest(launcherPath: string, storeExtensionId?: string | null): Record<string, unknown> {
   return {
     name: NATIVE_HOST_NAME,
     description: `${PRODUCT_NAME} – Verbindung der Chrome-Erweiterung zur App`,
     path: launcherPath,
     type: 'stdio',
-    allowed_origins: [`chrome-extension://${ALRAUNE_EXTENSION_ID}/`]
+    allowed_origins: allowedExtensionIds(storeExtensionId).map((id) => `chrome-extension://${id}/`)
   }
 }
 
-const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+const manifestJson = (launcher: string, storeExtensionId?: string | null) => JSON.stringify(nativeHostManifest(launcher, storeExtensionId), null, 2)
 
-/** Start-Skript: führt das Host-Programm mit Alraunes eigener Laufzeit aus (ELECTRON_RUN_AS_NODE). */
-export function launcherScript(execPath: string, hostScript: string, configFile: string): string {
+const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+/** cmd.exe: in Anführungszeichen ist nur % besonders (Anführungszeichen selbst kann ein Windows-Pfad nicht enthalten). */
+const batQuote = (s: string) => `"${s.replace(/%/g, '%%')}"`
+
+/**
+ * Start-Skript: führt das Host-Programm mit Alraunes eigener Laufzeit aus (ELECTRON_RUN_AS_NODE).
+ * Windows (.bat): cmd.exe liest Batch-Dateien in der OEM-Codepage. Host-Skript und Kopplung werden deshalb über %~dp0
+ * (Ordner der .bat, vom System in Unicode geliefert) angesprochen, für den Programmpfad schaltet chcp 65001 auf UTF-8.
+ * hostScript muss dort neben der .bat liegen, configFile eine Ebene darüber (so legt writeHostProgram sie an).
+ */
+export function launcherScript(execPath: string, hostScript: string, configFile: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') {
+    const host = hostScript.split(/[\\/]/).pop() as string
+    const config = configFile.split(/[\\/]/).pop() as string
+    return [
+      '@echo off',
+      'chcp 65001 >nul',
+      `rem Von ${PRODUCT_NAME} angelegt (Einstellungen - Browser fuer Tests - Chrome-Erweiterung). Startet die Verbindung zur App.`,
+      `set "ALRAUNE_BRIDGE_CONFIG=%~dp0..\\${config.replace(/%/g, '%%')}"`,
+      'set "ELECTRON_RUN_AS_NODE=1"',
+      `${batQuote(execPath)} "%~dp0${host.replace(/%/g, '%%')}" %*`,
+      ''
+    ].join('\r\n')
+  }
   return [
     '#!/bin/sh',
     `# Von ${PRODUCT_NAME} angelegt (Einstellungen → Browser für Tests → Chrome-Erweiterung). Startet die Verbindung zur App.`,
@@ -292,6 +353,40 @@ export function launcherScript(execPath: string, hostScript: string, configFile:
     ''
   ].join('\n')
 }
+
+/** Pfad des Start-Skripts im Datenordner (Windows: .bat). */
+export function launcherPath(dataDir: string, platform: NodeJS.Platform = process.platform): string {
+  return join(dataDir, 'native-host', platform === 'win32' ? 'alraune-bridge-host.bat' : 'alraune-bridge-host')
+}
+
+/** Windows: Manifest-Datei im Datenordner, auf die die Registry-Schlüssel zeigen. */
+export function windowsManifestPath(dataDir: string): string {
+  return join(dataDir, 'native-host', `${NATIVE_HOST_NAME}.json`)
+}
+
+/**
+ * Windows: welche Registry-Schlüssel Alraune auf welches Manifest gesetzt hat. Gelesen wird die Registry nie (reg query
+ * liefert Text in der OEM-Codepage, Umlaute kämen kaputt an; und der Status wird alle paar Sekunden abgefragt).
+ * Zieht mit dem Datenordner um, daher weiß das Auffrischen nach dem Umzug, welche Schlüssel umzubiegen sind.
+ */
+export const REGISTRY_RECORD_FILE = 'registry.json'
+interface RegistryRecord {
+  manifest: string
+  keys: string[]
+}
+
+function readRegistryRecord(dataDir: string): RegistryRecord | null {
+  try {
+    const r = JSON.parse(readFileSync(join(dataDir, 'native-host', REGISTRY_RECORD_FILE), 'utf8')) as RegistryRecord
+    return typeof r.manifest === 'string' && Array.isArray(r.keys) ? { manifest: r.manifest, keys: r.keys.filter((k) => typeof k === 'string') } : null
+  } catch {
+    return null
+  }
+}
+
+/** reg.exe ausführen (Windows); in Tests ersetzbar. Wirft bei Fehler. Argumente gehen als UTF-16 an den Prozess. */
+export type RegRunner = (args: string[]) => void
+const defaultReg: RegRunner = (args) => void execFileSync('reg', args, { stdio: 'ignore', windowsHide: true, timeout: 10_000 })
 
 export interface InstallOptions {
   dataDir: string
@@ -301,8 +396,15 @@ export interface InstallOptions {
   hostSource: string
   /** extensions/chrome der App */
   extensionSource: string
-  /** NativeMessagingHosts-Ordner, in die das Host-Manifest geschrieben wird. */
+  /** macOS/Linux: NativeMessagingHosts-Ordner, in die das Host-Manifest geschrieben wird. */
   hostDirs: string[]
+  /** Windows: Registry-Schlüssel (HKCU\…\NativeMessagingHosts\work.alraune.bridge), die auf das Manifest zeigen. */
+  registryKeys?: string[]
+  /** Standard: process.platform */
+  platform?: HostPlatform
+  /** Store-ID zusätzlich zur entpackten Erweiterung (allowed_origins) */
+  storeExtensionId?: string | null
+  reg?: RegRunner
 }
 
 export interface InstallResult {
@@ -310,37 +412,77 @@ export interface InstallResult {
   manifests: string[]
 }
 
+const platformOf = (o: Pick<InstallOptions, 'platform'>): HostPlatform => o.platform ?? (process.platform as HostPlatform)
+
 /** Erweiterung in den Datenordner kopieren (stabiler Pfad zum Laden in Chrome, auch nach App-Updates). */
 export function copyExtension(dataDir: string, extensionSource: string): string {
   const target = join(dataDir, 'chrome-extension')
   if (!existsSync(join(extensionSource, 'manifest.json'))) throw new Error('Erweiterung fehlt im App-Paket')
   rmSync(target, { recursive: true, force: true })
   cpSync(extensionSource, target, { recursive: true })
+  // Herkunft der Kopie: die Erweiterung meldet sie im hello, so erkennt Alraune eine Kopie aus einem alten Datenordner
+  writeFileSync(join(target, EXTENSION_LOCATION_FILE), JSON.stringify({ dataDir }))
   return target
 }
 
 /** Host-Programm und Start-Skript (neu) schreiben – beim Einrichten und bei jedem App-Start (Update, App verschoben). */
-export function writeHostProgram(o: Pick<InstallOptions, 'dataDir' | 'execPath' | 'hostSource'>): string {
+export function writeHostProgram(o: Pick<InstallOptions, 'dataDir' | 'execPath' | 'hostSource' | 'platform'>): string {
+  const platform = platformOf(o)
   const hostDir = join(o.dataDir, 'native-host')
   mkdirSync(hostDir, { recursive: true, mode: 0o700 })
   const hostScript = join(hostDir, 'alraune-bridge-host.cjs')
   writeFileSync(hostScript, readFileSync(o.hostSource))
-  const launcher = join(hostDir, 'alraune-bridge-host')
-  writeFileSync(launcher, launcherScript(o.execPath, hostScript, join(o.dataDir, BRIDGE_CONFIG_FILE)), { mode: 0o700 })
+  const launcher = launcherPath(o.dataDir, platform)
+  writeFileSync(launcher, launcherScript(o.execPath, hostScript, join(o.dataDir, BRIDGE_CONFIG_FILE), platform), { mode: 0o700 })
   chmodSync(launcher, 0o700)
   return launcher
+}
+
+/** Windows: Manifest-Datei schreiben (falls geändert). Gibt zurück, ob geschrieben wurde. */
+function writeWindowsManifest(o: InstallOptions, launcher: string): boolean {
+  const file = windowsManifestPath(o.dataDir)
+  const want = manifestJson(launcher, o.storeExtensionId)
+  if (existsSync(file) && readFileSync(file, 'utf8') === want) return false
+  writeFileSync(file, want)
+  return true
+}
+
+function setRegistryKeys(o: InstallOptions, keys: string[], strict: boolean): string[] {
+  const reg = o.reg ?? defaultReg
+  const file = windowsManifestPath(o.dataDir)
+  const done: string[] = []
+  let failed: unknown = null
+  for (const key of keys) {
+    try {
+      reg(regAddArgs(key, file))
+      done.push(key)
+    } catch (err) {
+      failed ??= err
+    }
+  }
+  // Auch bei Fehlern merken, was gesetzt wurde – sonst biegt das Auffrischen diese Schlüssel nach einem Umzug nicht um
+  const record: RegistryRecord = { manifest: file, keys: done }
+  writeFileSync(join(o.dataDir, 'native-host', REGISTRY_RECORD_FILE), JSON.stringify(record, null, 2))
+  if (strict && failed) throw failed
+  return done
 }
 
 /** Legt Kopplung, Host-Programm, Start-Skript und Host-Manifeste an. Nur auf Klick des Nutzers. */
 export function installNativeHost(o: InstallOptions): InstallResult {
   ensureBridgeConfig(o.dataDir)
   const launcher = writeHostProgram(o)
-  const manifests: string[] = []
-  for (const dir of o.hostDirs) {
-    mkdirSync(dir, { recursive: true })
-    const file = join(dir, `${NATIVE_HOST_NAME}.json`)
-    writeFileSync(file, JSON.stringify(nativeHostManifest(launcher), null, 2))
-    manifests.push(file)
+  let manifests: string[]
+  if (platformOf(o) === 'win32') {
+    writeWindowsManifest(o, launcher)
+    manifests = [windowsManifestPath(o.dataDir), ...setRegistryKeys(o, o.registryKeys ?? [], true)]
+  } else {
+    manifests = []
+    for (const dir of o.hostDirs) {
+      mkdirSync(dir, { recursive: true })
+      const file = join(dir, `${NATIVE_HOST_NAME}.json`)
+      writeFileSync(file, manifestJson(launcher, o.storeExtensionId))
+      manifests.push(file)
+    }
   }
   return { extensionDir: copyExtension(o.dataDir, o.extensionSource), manifests }
 }
@@ -348,15 +490,22 @@ export function installNativeHost(o: InstallOptions): InstallResult {
 /**
  * Bei jedem App-Start, wenn die Verbindung einmal eingerichtet wurde: Kopplung (Socket-Pfad), Host-Programm, Start-Skript
  * und Host-Manifeste auf den aktuellen Stand bringen – App verschoben oder umbenannt, Update, neuer Datenordner (Umzug).
- * Manifeste werden nur dort neu geschrieben, wo schon eines von uns liegt oder der Browser-Ordner existiert. Still,
- * ohne Rückfrage. Gibt die geschriebenen Manifeste zurück; null = nicht eingerichtet, nichts getan.
+ * Manifeste werden nur dort neu geschrieben, wo schon eines von uns liegt oder der Browser-Ordner existiert. Windows: nur
+ * die Schlüssel, die Alraune laut REGISTRY_RECORD_FILE gesetzt hat, und nur wenn sie auf ein anderes Manifest zeigten.
+ * Still, ohne Rückfrage. Gibt zurück, was geschrieben wurde; null = nicht eingerichtet, nichts getan.
  */
 export function refreshNativeHost(o: InstallOptions): string[] | null {
   if (!readBridgeConfig(o.dataDir)) return null
   ensureBridgeConfig(o.dataDir)
   const launcher = writeHostProgram(o)
   copyExtension(o.dataDir, o.extensionSource)
-  const want = JSON.stringify(nativeHostManifest(launcher), null, 2)
+  if (platformOf(o) === 'win32') {
+    const written = writeWindowsManifest(o, launcher) ? [windowsManifestPath(o.dataDir)] : []
+    const record = readRegistryRecord(o.dataDir)
+    if (record && record.keys.length && record.manifest !== windowsManifestPath(o.dataDir)) written.push(...setRegistryKeys(o, record.keys, false))
+    return written
+  }
+  const want = manifestJson(launcher, o.storeExtensionId)
   const written: string[] = []
   for (const dir of o.hostDirs) {
     const file = join(dir, `${NATIVE_HOST_NAME}.json`)
@@ -373,16 +522,25 @@ export function refreshNativeHost(o: InstallOptions): string[] | null {
   return written
 }
 
-/** Ist eingerichtet: Kopplung da und mindestens ein Host-Manifest zeigt auf unser Start-Skript. */
-export function hostInstalled(dataDir: string, hostDirs: string[]): boolean {
+/**
+ * Ist eingerichtet: Kopplung da und mindestens ein Host-Manifest zeigt auf unser Start-Skript. Windows: das Manifest im
+ * Datenordner zeigt darauf und laut REGISTRY_RECORD_FILE zeigt mindestens ein Schlüssel auf dieses Manifest.
+ */
+export function hostInstalled(dataDir: string, hostDirs: string[], o: Pick<InstallOptions, 'platform'> = {}): boolean {
   if (!readBridgeConfig(dataDir)) return false
-  const launcher = join(dataDir, 'native-host', 'alraune-bridge-host')
+  const platform = platformOf(o)
+  const launcher = launcherPath(dataDir, platform)
   if (!existsSync(launcher)) return false
-  return hostDirs.some((d) => {
+  const pointsToLauncher = (file: string) => {
     try {
-      return (JSON.parse(readFileSync(join(d, `${NATIVE_HOST_NAME}.json`), 'utf8')) as { path?: string }).path === launcher
+      return (JSON.parse(readFileSync(file, 'utf8')) as { path?: string }).path === launcher
     } catch {
       return false
     }
-  })
+  }
+  if (platform === 'win32') {
+    const record = readRegistryRecord(dataDir)
+    return pointsToLauncher(windowsManifestPath(dataDir)) && !!record && record.manifest === windowsManifestPath(dataDir) && record.keys.length > 0
+  }
+  return hostDirs.some((d) => pointsToLauncher(join(d, `${NATIVE_HOST_NAME}.json`)))
 }

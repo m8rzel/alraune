@@ -9,6 +9,39 @@
 /** Fest über den öffentlichen Schlüssel „key“ in extensions/chrome/manifest.json (ID = sha256 des Schlüssels, a–p). */
 export const ALRAUNE_EXTENSION_ID = 'nekiokkgegjibofmklchepphlejnljjc'
 export const NATIVE_HOST_NAME = 'work.alraune.bridge'
+/**
+ * ID der Erweiterung im Chrome Web Store, sobald sie dort veröffentlicht ist (der Store vergibt sie; der „key“ aus dem
+ * Manifest wird beim Hochladen entfernt). null = noch nicht veröffentlicht. Zusätzlich per ALRAUNE_STORE_EXTENSION_ID setzbar.
+ */
+export const ALRAUNE_STORE_EXTENSION_ID: string | null = null
+
+/** Versionen wie „0.2.0“ vergleichen: < 0, 0, > 0 */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split('.').map((x) => parseInt(x, 10) || 0)
+  const pb = b.split('.').map((x) => parseInt(x, 10) || 0)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0)
+  return 0
+}
+
+/** Muss die geladene Erweiterung neu geladen werden? (siehe ExtensionStatus.extensionReload) */
+export function extensionReloadNeeded(o: { connected: boolean; location: string | null; version: string | null; dataDir: string; shippedVersion: string | null }): ExtensionStatus['extensionReload'] {
+  if (!o.connected) return null
+  if (o.location && o.location !== o.dataDir) return { reason: 'other-folder', from: o.location }
+  if (o.version && o.shippedVersion && compareVersions(o.version, o.shippedVersion) < 0) return { reason: 'outdated', from: null }
+  return null
+}
+
+/** Chrome-Erweiterungs-IDs bestehen aus 32 Buchstaben a–p. */
+export function isExtensionId(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-p]{32}$/.test(id)
+}
+
+/** Erweiterungen, die den Host starten dürfen: die entpackte (fester Schlüssel) und, falls gesetzt, die aus dem Store. */
+export function allowedExtensionIds(storeId: string | null | undefined = ALRAUNE_STORE_EXTENSION_ID): string[] {
+  const ids = [ALRAUNE_EXTENSION_ID]
+  if (isExtensionId(storeId) && storeId !== ALRAUNE_EXTENSION_ID) ids.push(storeId)
+  return ids
+}
 /** 2: Tab-Modus (chromeTabMarker/chromeOwnWindow). Erweiterungen mit 1 bekommen bei Tabs keine chromeWindowId. */
 export const BRIDGE_PROTOCOL_VERSION = 2
 /** Größte Nachricht in beide Richtungen (Native Messaging erlaubt zur Erweiterung 1 MB). */
@@ -61,10 +94,18 @@ export type BridgeToExtension =
   | { type: 'result'; id: string; ok: boolean; error?: string }
   /** Nur vom Host: Verbindung zu Alraune steht (app) oder nicht. */
   | { type: 'status'; app: boolean; reason?: string }
+  /** Nur zwischen Host und Alraune: Alraune weist sich aus (proof = HMAC(token, 'app|'+Nonce des Hosts)) */
+  | { type: 'auth'; nonce: string; proof: string }
 
 /** Erweiterung → Alraune (der Host setzt bei hello das Token ein; die Erweiterung kennt es nie) */
 export type BridgeFromExtension =
-  | { type: 'hello'; token?: string; extensionVersion: string; protocol: number }
+  /** Nur zwischen Host und Alraune: Host bittet um Nachweis */
+  | { type: 'auth'; nonce: string }
+  /**
+   * proof = HMAC(token, 'host|'+Nonce von Alraune); token nur noch von älteren Hosts. location = Datenordner, aus dem die
+   * geladene Erweiterung stammt (alraune-location.json in ihrer Kopie), um eine Kopie aus einem alten Ordner zu erkennen.
+   */
+  | { type: 'hello'; token?: string; proof?: string; extensionVersion: string; protocol: number; location?: string }
   | { type: 'stop'; id: string; key: string }
   | { type: 'message'; id: string; threadId: string; text: string }
   | { type: 'focus'; id: string; key: string }
@@ -76,9 +117,18 @@ export function parseFromExtension(v: unknown): BridgeFromExtension | null {
   const str = (x: unknown, max = 200) => typeof x === 'string' && x.length > 0 && x.length <= max
   const id = str(o.id, 64)
   switch (o.type) {
+    case 'auth':
+      return typeof o.nonce === 'string' && /^[0-9a-f]{32,128}$/.test(o.nonce) ? { type: 'auth', nonce: o.nonce } : null
     case 'hello':
       return typeof o.extensionVersion === 'string' && typeof o.protocol === 'number'
-        ? { type: 'hello', token: typeof o.token === 'string' ? o.token : undefined, extensionVersion: o.extensionVersion.slice(0, 40), protocol: o.protocol }
+        ? {
+            type: 'hello',
+            token: typeof o.token === 'string' ? o.token : undefined,
+            proof: typeof o.proof === 'string' ? o.proof : undefined,
+            extensionVersion: o.extensionVersion.slice(0, 40),
+            protocol: o.protocol,
+            location: typeof o.location === 'string' ? o.location.slice(0, 1000) : undefined
+          }
         : null
     case 'stop':
     case 'focus':
@@ -107,6 +157,12 @@ export interface ExtensionStatus {
   extensionVersion: string | null
   /** Ordner der entpackten Erweiterung (zum Laden in chrome://extensions). */
   extensionDir: string | null
+  /**
+   * Chrome nutzt nicht die aktuelle Kopie: other-folder = Kopie aus einem anderen (alten) Datenordner, z. B. nach dem
+   * Umzug von „leitstand“ nach „Alraune“ (from = jener Ordner); outdated = ältere Version als die der App. In beiden
+   * Fällen in chrome://extensions entfernen und aus extensionDir neu laden. null = passt oder nicht verbunden.
+   */
+  extensionReload: { reason: 'other-folder' | 'outdated'; from: string | null } | null
   lastSeenAt: string | null
 }
 

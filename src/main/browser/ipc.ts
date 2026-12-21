@@ -1,8 +1,8 @@
 // IPC und Hintergrunddienste für Browser und Bedienungshilfen. Wird in src/main/index.ts aufgerufen.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { app, shell, systemPreferences } from 'electron'
 import {
   BROWSER_ENGINE_SETTING_KEY,
@@ -28,8 +28,9 @@ import { ChromeDriver } from './chrome-driver'
 import { CHROME_INSPECT_URL, findChrome } from './chrome-launch'
 import { TestChromeInstaller } from './chrome-for-testing'
 import { RoutingBrowserDriver } from './router'
-import type { ExtensionStatus } from '@shared/extension-bridge'
+import { extensionReloadNeeded, isExtensionId, type ExtensionStatus } from '@shared/extension-bridge'
 import { createBridgeHandlers, hostInstalled, installNativeHost, readBridgeConfig, refreshNativeHost, startBridgeServer, type BridgeServer } from './extension-bridge'
+import { browserHostTargets } from './native-host-targets'
 import { listLive, onLiveChange, setLiveField } from './live'
 import { sendToThread, stopThread } from '../threads/manager'
 
@@ -139,18 +140,49 @@ export function registerBrowserIpc(): void {
 // ---------- Chrome-Erweiterung (extension-bridge.ts) ----------
 
 const extensionsRoot = () => (app.isPackaged ? join(process.resourcesPath, 'extensions') : join(app.getAppPath(), 'extensions'))
+let shippedVersion: string | null | undefined
+/** Version der Erweiterung, die diese App mitbringt (extensions/chrome/manifest.json) */
+function shippedExtensionVersion(): string | null {
+  if (shippedVersion === undefined) {
+    try {
+      shippedVersion = (JSON.parse(readFileSync(join(extensionsRoot(), 'chrome', 'manifest.json'), 'utf8')) as { version?: string }).version ?? null
+    } catch {
+      shippedVersion = null
+    }
+  }
+  return shippedVersion
+}
 const hostSource = () => join(extensionsRoot(), 'native-host', 'alraune-bridge-host.cjs')
 
+const isTestInstance = () => process.env.LEITSTAND_TEST === '1' || !!process.env.LEITSTAND_DATA_DIR
+
 /**
- * NativeMessagingHosts-Ordner für das Host-Manifest: das eigene Chrome-Profil von Alraune und – nur in der echten App –
- * das normale Chrome des Nutzers. Test-Instanzen schreiben nie in das echte Chrome (LEITSTAND_NATIVE_HOST_DIRS für Prüfläufe).
+ * NativeMessagingHosts-Ordner für das Host-Manifest (macOS/Linux): das eigene Test-Chrome von Alraune und – nur in der
+ * echten App – jeder installierte Chromium-Browser (Chrome samt Beta/Dev/Canary, Chromium, Edge, Brave, Vivaldi, Arc;
+ * Google Chrome immer). Test-Instanzen schreiben nie in echte Browser (LEITSTAND_NATIVE_HOST_DIRS für Prüfläufe).
  */
 function nativeHostDirs(): string[] {
   const own = join(testChromeProfileDir(), 'NativeMessagingHosts')
-  const extra = (process.env.LEITSTAND_NATIVE_HOST_DIRS ?? '').split(':').filter(Boolean)
-  if (process.env.LEITSTAND_TEST === '1' || process.env.LEITSTAND_DATA_DIR) return [own, ...extra]
-  const user = process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts') : join(homedir(), '.config', 'google-chrome', 'NativeMessagingHosts')
-  return [own, user, ...extra]
+  const extra = (process.env.LEITSTAND_NATIVE_HOST_DIRS ?? '').split(delimiter).filter(Boolean)
+  if (isTestInstance() || process.platform === 'win32') return [own, ...extra]
+  const browsers = browserHostTargets(process.platform === 'darwin' ? 'darwin' : 'linux', homedir())
+    .filter((t, i) => t.dir && (i === 0 || existsSync(dirname(t.dir))))
+    .map((t) => t.dir as string)
+  return [own, ...browsers, ...extra]
+}
+
+/** Alles, was Einrichten, Auffrischen und Status brauchen. Windows: Registry statt Ordner (nie in Test-Instanzen). */
+function hostOptions(dataDir: string) {
+  const storeId = process.env.ALRAUNE_STORE_EXTENSION_ID
+  return {
+    dataDir,
+    execPath: process.execPath,
+    hostSource: hostSource(),
+    extensionSource: join(extensionsRoot(), 'chrome'),
+    hostDirs: nativeHostDirs(),
+    registryKeys: process.platform === 'win32' && !isTestInstance() ? browserHostTargets('win32', homedir()).map((t) => t.registryKey as string) : [],
+    storeExtensionId: isExtensionId(storeId) ? storeId : undefined
+  }
 }
 
 function registerExtensionBridge(): void {
@@ -199,7 +231,7 @@ function registerExtensionBridge(): void {
     // Eingerichtet wurde früher: Kopplung, Erweiterung, Host-Programm, Start-Skript und Host-Manifeste still auf den Stand
     // dieser App bringen (Update, App verschoben/umbenannt, dev ↔ gepackt, neuer Datenordner nach dem Umzug).
     try {
-      refreshNativeHost({ dataDir, execPath: process.execPath, hostSource: hostSource(), extensionSource: join(extensionsRoot(), 'chrome'), hostDirs: nativeHostDirs() })
+      refreshNativeHost(hostOptions(dataDir))
     } catch {
       /* alte Kopie bleibt */
     }
@@ -213,19 +245,20 @@ function registerExtensionBridge(): void {
       connected: (server?.clients() ?? 0) > 0,
       extensionVersion: server?.extensionVersion() ?? null,
       extensionDir: existsSync(join(dir, 'manifest.json')) ? dir : null,
+      extensionReload: extensionReloadNeeded({
+        connected: (server?.clients() ?? 0) > 0,
+        location: server?.extensionLocation() ?? null,
+        version: server?.extensionVersion() ?? null,
+        dataDir,
+        shippedVersion: shippedExtensionVersion()
+      }),
       lastSeenAt: server?.lastSeenAt() ?? null
     }
   }
   handle('browser.extensionStatus', () => status())
   // Nur auf Klick des Nutzers
   handle('browser.installExtensionHost', async () => {
-    installNativeHost({
-      dataDir,
-      execPath: process.execPath,
-      hostSource: hostSource(),
-      extensionSource: join(extensionsRoot(), 'chrome'),
-      hostDirs: nativeHostDirs()
-    })
+    installNativeHost(hostOptions(dataDir))
     await start()
     return status()
   })
