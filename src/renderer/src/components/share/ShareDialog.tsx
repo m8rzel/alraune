@@ -486,7 +486,7 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
   const [password, setPassword] = useState('')
   // Einzelnes Stück: der Link zeigt genau dieses Stück (Artefakt bzw. Doc wie im Lese-Link-Dialog), keine Auswahl
   const [target, setTarget] = useState<LinkTargetValue>(piece?.kind === 'artifact' ? `artifact:${piece.itemId}` : piece?.kind === 'doc' ? `doc:${piece.itemId}` : 'project')
-  // „Skripte ausführen“ (Standard an): Seiten und Boards mit Skripten laufen im Link wie in der App, ohne Netz
+  // „Skripte ausführen“ (Standard an): Seiten und Boards mit Skripten laufen im Link wie in der App
   const [scripts, setScripts] = useState(true)
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState<Record<string, ShareLink>>({})
@@ -534,7 +534,7 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
         <Checkbox checked={scripts} onChange={setScripts} label="Skripte ausführen" testId="link-scripts" />
         <span className="leading-snug">
           Skripte ausführen
-          <span className="block text-[12px] text-muted">Seiten und Designs mit interaktiven Teilen laufen im Link wie in der App – ohne Netz. Live-Daten bleiben beim gezeigten Stand.</span>
+          <span className="block text-[12px] text-muted">Seiten und Designs mit interaktiven Teilen laufen im Link wie in der App. Live-Daten bleiben beim gezeigten Stand.</span>
         </span>
       </label>
       )}

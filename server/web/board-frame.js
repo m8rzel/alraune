@@ -3,7 +3,7 @@
 // allow-scripts), eigener undurchsichtiger Origin (kein allow-same-origin), keine Formulare, Pop-ups, Navigation nach
 // oben. Inhalt per srcdoc (nichts wird nachgeladen); die CSP der Seite gilt im Rahmen zusätzlich (wird vererbt).
 // Getestet: server/test/web-board-frame.test.ts (Attribute), tests/link-docs-e2e.test.ts (Chromium, Mutationsprobe).
-// Ausnahme mit Option „Skripte ausführen“ des Links: scriptFrame unten (nur allow-scripts, eigene Rahmenseite ohne Netz).
+// Ausnahme mit Option „Skripte ausführen“ des Links: scriptFrame unten (nur allow-scripts, eigene Rahmenseite, Bibliotheken übers Netz wie in der App).
 
 /** Sandbox-Liste der Board-Rahmen: absichtlich leer */
 export const BOARD_SANDBOX = ''
@@ -28,7 +28,7 @@ export function boardFrame(doc, html, title) {
  * Fragment), Cookies oder Speicher. Ohne allow-top-navigation, allow-popups, allow-forms, allow-modals.
  */
 export const SCRIPT_SANDBOX = 'allow-scripts'
-/** Rahmenseite mit eigener CSP ohne Netz (server/src/share-routes.ts FRAME_CSP) */
+/** Rahmenseite mit eigener CSP, Bibliotheken übers Netz wie in der App (server/src/share-routes.ts FRAME_CSP) */
 export const SCRIPT_FRAME_SRC = '/l/assets/frame.html'
 
 /**

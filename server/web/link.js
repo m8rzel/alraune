@@ -2,7 +2,7 @@
 // Der Schlüssel steht nur im Fragment (#…) und verlässt den Browser nie. Inhalte werden ausschließlich per
 // textContent/createElement eingesetzt – nie als HTML (Markdown: markdown.js). Einzige Ausnahme: Board-HTML aus Designs,
 // und Seiten, und das nur in <iframe sandbox="" srcdoc> bzw. – mit „Skripte ausführen“ – im Rahmen mit nur allow-scripts
-// und eigener CSP ohne Netz (board-frame.js). Gebündelt von build.mjs nach web/dist/link.js.
+// und eigener CSP (board-frame.js). Gebündelt von build.mjs nach web/dist/link.js.
 import { LinkPasswordError, isPasswordLink, openLink } from '../../packages/protocol/src/share.ts'
 import { appLink } from './app-link.js'
 import { boardFrame, scriptFrame } from './board-frame.js'
@@ -115,7 +115,7 @@ function designSection(d, single) {
   const section = el('section', 'design')
   if (!single) section.append(el('h2', '', d.title || 'Design'))
   const boards = d.mode === 'whiteboard' && typeof d.whiteboard === 'string' ? [{ ...WHITEBOARD, html: d.whiteboard }] : d.boards
-  const facts = [boards.length === 1 ? '1 Board' : `${boards.length} Boards`, d.scripts ? 'Interaktiv wie in der App – ohne Netz' : 'Vorschau ohne Skripte – interaktive Teile laufen hier nicht']
+  const facts = [boards.length === 1 ? '1 Board' : `${boards.length} Boards`, d.scripts ? 'Interaktiv wie in der App' : 'Vorschau ohne Skripte – interaktive Teile laufen hier nicht']
   if (d.imagesOmitted) facts.push(d.imagesOmitted === 1 ? '1 Bild nur als Platzhalter' : `${d.imagesOmitted} Bilder nur als Platzhalter`)
   section.append(el('p', 'meta', facts.join(' · ')))
   if (!boards.length) {
@@ -199,7 +199,7 @@ function downloadButton(a, bytes) {
 
 /** Hinweiszeile über der Seite: woher der Stand kommt */
 function sourceNote(a) {
-  if (a.scripts) return 'Interaktiv wie in der App – Skripte laufen abgeschottet, ohne Netz und ohne Zugriff auf diese Seite.'
+  if (a.scripts) return 'Interaktiv wie in der App – Skripte laufen abgeschottet, ohne Zugriff auf diese Seite.'
   if (a.source === 'rendered') {
     const t = a.renderedAt ? new Date(a.renderedAt) : null
     const time = t && !Number.isNaN(t.getTime()) ? t.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : ''
@@ -210,7 +210,7 @@ function sourceNote(a) {
 }
 
 /**
- * Einzelnes Artefakt: Seite (<iframe sandbox> ohne Skripte; mit a.scripts im Rahmen mit allow-scripts ohne Netz), Markdown, Text, Bild (data:), PDF (blob:-Rahmen plus
+ * Einzelnes Artefakt: Seite (<iframe sandbox> ohne Skripte; mit a.scripts im Rahmen mit allow-scripts), Markdown, Text, Bild (data:), PDF (blob:-Rahmen plus
  * Herunterladen – manche Browser zeigen PDFs nicht eingebettet).
  */
 function artifactSection(a) {

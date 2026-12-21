@@ -93,15 +93,17 @@ describe('Board-Rahmen der Link-Ansicht', () => {
     expect(listeners).toEqual([])
   })
 
-  it('CSP der Rahmenseite: Skripte inline, aber kein Netz, keine Formulare, nur hier einbettbar', () => {
+  it('CSP der Rahmenseite: Skripte inline und Bibliotheken übers Netz, keine Formulare, nur hier einbettbar', () => {
     const d = directives(FRAME_CSP)
     expect(d.get('default-src')).toEqual(["'none'"])
-    expect(d.get('connect-src')).toEqual(["'none'"])
+    // Designs mit Bibliotheken (three.js, GSAP …) und Schriften von CDNs laufen wie in der App
+    for (const k of ['script-src', 'style-src', 'img-src', 'font-src', 'connect-src']) expect(d.get(k)).toContain('https:')
     expect(d.get('form-action')).toEqual(["'none'"])
     expect(d.get('base-uri')).toEqual(["'none'"])
     expect(d.get('frame-src')).toEqual(["'none'"])
     expect(d.get('frame-ancestors')).toEqual(["'self'"])
-    for (const [, v] of d) expect(v.join(' ')).not.toMatch(/unsafe-eval|https?:|\*|'self'(?!$)/)
+    // nur https, nie unverschlüsselt oder alles
+    for (const [, v] of d) expect(v.join(' ')).not.toMatch(/(^|\s)http:|\*/)
     const page = readFileSync(join(import.meta.dirname, '..', 'web', 'frame.html'), 'utf8')
     // nimmt nur vom einbettenden Fenster an, genau einmal
     expect(page).toContain('e.source !== window.parent')

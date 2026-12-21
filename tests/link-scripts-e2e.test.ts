@@ -145,14 +145,13 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Link mit Skripten
     await a.links.refresh(off.id)
     expect((await open(off.url!)).artifact!.html).not.toContain('<script')
 
-    // Rahmenseite: eigene CSP ohne Netz, einbettbar nur von hier; Web-Ansicht erlaubt den Rahmen
+    // Rahmenseite: eigene CSP (Bibliotheken über https wie in der App), einbettbar nur von hier; Web-Ansicht erlaubt den Rahmen
     const fr = await fetch(`${URL_}/l/assets/frame.html`)
     expect(fr.status).toBe(200)
     const fcsp = fr.headers.get('content-security-policy') ?? ''
-    expect(fcsp).toContain("connect-src 'none'")
+    expect(fcsp).toMatch(/script-src [^;]*https:/)
     expect(fcsp).toContain("form-action 'none'")
     expect(fcsp).toContain("frame-ancestors 'self'")
-    expect(fcsp).not.toContain('unsafe-eval')
     expect(fr.headers.get('x-frame-options')).toBe('SAMEORIGIN')
     const view = await fetch(on.url!.split('#')[0])
     expect(view.headers.get('content-security-policy') ?? '').toMatch(/frame-src 'self' blob:/)

@@ -94,7 +94,7 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
   const [expiry, setExpiry] = useState<ExpiryChoice>('7')
   const [password, setPassword] = useState('')
   const [follow, setFollow] = useState(false)
-  // „Skripte ausführen“: Seiten ohne Live-Daten und Boards laufen im Link wie in der App (abgeschottet, ohne Netz)
+  // „Skripte ausführen“: Seiten ohne Live-Daten und Boards laufen im Link wie in der App (abgeschottet)
   const [scripts, setScripts] = useState(true)
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState<Record<string, ShareLink>>({})
@@ -129,7 +129,7 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
           {runtime
             ? 'Live-Seite: In den Link kommt der Stand, den die geöffnete Vorschau gerade zeigt – mit den Daten, die sie aus deinen Connectors geladen hat. Prüfe vorher, ob alles davon nach außen darf. Ohne geöffnete Vorschau zeigt der Link nur den Aufbau der Seite ohne Daten.'
             : scripts
-              ? 'Diese Seite hat Skripte. Im Link laufen sie wie in der App – abgeschottet und ohne Netz: Rechner, Schalter und Ähnliches funktionieren, Daten von außen lädt die Seite nicht.'
+              ? 'Diese Seite hat Skripte. Im Link laufen sie wie in der App – abgeschottet, aber mit Bibliotheken und Schriften aus dem Netz: Rechner, Schalter, 3D und Animationen funktionieren.'
               : 'Diese Seite baut sich mit Skripten auf. Der Link zeigt den fertig gerenderten Stand ohne Skripte – interaktive Teile laufen dort nicht.'}
         </span>
       )}
@@ -165,7 +165,7 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
               <Checkbox checked={scripts} onChange={setScripts} label="Skripte ausführen" testId="link-scripts" />
               <span className="leading-snug">
                 Skripte ausführen
-                <span className="block text-[12px] text-muted">Interaktive Teile laufen im Link wie in der App – ohne Netz und ohne Zugriff auf die Seite außen herum.</span>
+                <span className="block text-[12px] text-muted">Interaktive Teile laufen im Link wie in der App – ohne Zugriff auf die Seite außen herum.</span>
               </span>
             </label>
           )}

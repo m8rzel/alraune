@@ -256,8 +256,9 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
   (Hell und Dunkel, Desktop und Mobil, Varianten) sind ein Design mit Boards. Lose HTML-Dateien im Arbeitsordner oder per
   result_attach sind kein Ersatz; als Datei nur, wenn der Nutzer ausdrücklich eine Datei verlangt oder du es ins Repo
   einbaust. Eigene Screenshots, mit denen du dein Ergebnis prüfst, hängst du nicht an. Artefakte und Boards laufen ohne
-  Zugriff auf den Arbeitsordner: lokale CSS-, Skript- und Bilddateien bettet ${PRODUCT_NAME} beim Speichern ein, alles
-  andere (CDN-Fonts ausgenommen) gehört inline ins HTML. Siehst du die ${PRODUCT_NAME}-Werkzeuge
+  Zugriff auf den Arbeitsordner: lokale CSS-, Skript- und Bilddateien bettet ${PRODUCT_NAME} beim Speichern ein.
+  Bibliotheken, Schriften, Bilder und Modelle über https (CDNs wie jsdelivr, unpkg, esm.sh, cdnjs, Google Fonts) laden
+  normal, auch WebGL/three.js, Canvas, WebAssembly und Worker. Siehst du die ${PRODUCT_NAME}-Werkzeuge
   nicht direkt, lade sie mit der Werkzeugsuche (z. B. ToolSearch „leitstand artifact design“).
 - Live-Seiten (Daten aus Connectors des Nutzers, z. B. offene Tickets): erst als HTML-Artefakt anlegen, dann mit
   artifact_declare erklären, welche Connectors und lesenden Werkzeuge die Seite nutzt. In der Seite

@@ -555,22 +555,24 @@ Bausteine bleiben libsodium; nichts selbst erfunden.
   `share.linkScripts` in den Einstellungen des anlegenden Geräts, gilt auch für Aktualisieren und Folgen; Links von
   vor der Option bleiben ohne Skripte; nach dem Anlegen nicht umschaltbar – dafür neuen Link anlegen). Mit Option
   behält eine HTML-Seite ohne Live-Laufzeit ihre Skripte (eigene Skriptdateien aus dem Versionsordner eingebettet, keine
-  Verknüpfungen, zusammen höchstens 1 MiB, `<base>` entfernt; bei Boards aus dem Board-Ordner; fremde `src` bleiben stehen und laden nicht), Feld
+  Verknüpfungen, zusammen höchstens 1 MiB, `<base>` entfernt; bei Boards aus dem Board-Ordner; fremde `src` bleiben stehen und laden über https), Feld
   `artifact.scripts` bzw. `design.scripts`. Die Web-Ansicht zeigt sie in `<iframe sandbox="allow-scripts">` – **ohne**
   `allow-same-origin`, `allow-top-navigation`, `allow-popups`, `allow-forms`, `allow-modals` – mit der Rahmenseite
   `/l/assets/frame.html` (`scriptFrame` in `server/web/board-frame.js`). Sie hat eine eigene CSP (`FRAME_CSP` in
-  `server/src/share-routes.ts`) wie die Vorschau der App: Inline-Skripte, `data:`/`blob:`, aber `connect-src 'none'`,
-  keine fremden Skripte, Stile, Bilder, Schriften oder Rahmen, `form-action 'none'`, `base-uri 'none'`, kein
-  `unsafe-eval`, `frame-ancestors 'self'` und `X-Frame-Options: SAMEORIGIN`. Die Seite der Web-Ansicht selbst erlaubt
+  `server/src/share-routes.ts`) wie die Vorschau der App (`OPEN_CSP`): Inline-Skripte, `data:`/`blob:`, `unsafe-eval`,
+  WebAssembly und alles über `https:` (Bibliotheken von CDNs wie three.js, Schriften, Bilder, Netz – seit 21.12.2026 auf
+  Marcels Wunsch, damit Designs mit beliebigen Bibliotheken laufen), aber keine Rahmen, `form-action 'none'`,
+  `base-uri 'none'`, `frame-ancestors 'self'` und `X-Frame-Options: SAMEORIGIN`. Die Seite der Web-Ansicht selbst erlaubt
   dafür nur `frame-src 'self' blob:`. Den Inhalt schreibt die Rahmenseite per `document.write`, nachdem sie ihn genau
   einmal per `postMessage` vom einbettenden Fenster bekommen hat (Absender über `e.source` geprüft; die Web-Ansicht
   schickt nur an `contentWindow` dieses Rahmens). Die CSP der Antwort gilt für das geschriebene Dokument weiter.
   **Bedrohungsmodell:** Wer einen Link anlegt, gibt fremdem Code Ausführung beim Leser – im Browser des Lesers, in einem
   undurchsichtigen Origin (`origin` ist `null`). Er erreicht weder das DOM der Web-Ansicht noch deren Adresse mit dem
   Schlüssel im Fragment (die Adresse des Rahmens ist `/l/assets/frame.html` ohne Link-ID oder Schlüssel, Referrer ist
-  aus), keine Cookies oder Speicher des Servers, kein Netz (fetch, XHR, WebSocket, Bilder, Formulare blockiert),
-  keine Navigation des Hauptfensters, keine Pop-ups. Was bleibt: Rechenzeit (eine Endlosschleife hängt den Rahmen),
-  Inhalte, die nur aus der Momentaufnahme selbst stammen, und Phishing-Optik innerhalb des Rahmens – die Web-Ansicht
+  aus), keine Cookies oder Speicher des Servers, keine Formulare, keine Navigation des Hauptfensters, keine Pop-ups.
+  Was bleibt: Rechenzeit (eine Endlosschleife hängt den Rahmen), Netz über https (die Seite kann Inhalte der
+  Momentaufnahme nach außen schicken und verrät dem Ziel die IP des Lesers – die Momentaufnahme hat der Leser ohnehin,
+  der Schlüssel bleibt draußen) und Phishing-Optik innerhalb des Rahmens – die Web-Ansicht
   sagt darüber „Interaktiv wie in der App“. `postMessage` an das Elternfenster ist möglich; die Web-Ansicht wertet von
   dort nur die eine Bereit-Meldung aus. Live-Seiten (`alraune.json`, Connectors, Speicher, Fragen an Claude) laufen
   im Link nie: sie bleiben beim erfassten Stand ohne Skripte, mit Hinweis. Der Rahmen darf sich selbst auf andere

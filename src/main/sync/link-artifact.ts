@@ -1,8 +1,8 @@
 // Lese-Link auf ein einzelnes Artefakt (scope 'artifact'): HTML-Seite ohne design.json, Markdown, PDF, Bild, Textdatei.
 // Designs (mit design.json) laufen weiter über link-content.ts (scope 'design').
 // HTML: Mit „Skripte ausführen“ (Standard) kommt eine Seite ohne Live-Laufzeit samt Skripten in den Link (eigene
-// Skriptdateien eingebettet) und läuft in der Web-Ansicht in <iframe sandbox="allow-scripts"> ohne Netz
-// (server/web/board-frame.js scriptFrame) – so wie in der Vorschau der App (dort ebenfalls connect-src 'none').
+// Skriptdateien eingebettet) und läuft in der Web-Ansicht in <iframe sandbox="allow-scripts">
+// (server/web/board-frame.js scriptFrame) – so wie in der Vorschau der App (Bibliotheken und Netz über https).
 // Live-Seiten (Connectors, Speicher, Fragen) und Links ohne die Option: ohne Skripte – der fertig gerenderte Stand aus
 // der Vorschau (RenderedPage), sonst der Quelltext ohne Skripte mit Hinweis; gezeigt in <iframe sandbox> ohne Skripte.
 // Grenzen: LINK_SNAPSHOT_MAX_BYTES für die ganze Momentaufnahme; Dateien (PDF, Bild) höchstens LINK_FILE_MAX_BYTES roh.

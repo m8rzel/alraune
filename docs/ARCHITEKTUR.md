@@ -282,7 +282,10 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
 ## Live-Artefakte (Stufe 1, `src/main/runtime/`)
 
 Eine HTML-Seite darf Daten aus den Connectors des Nutzers lesen, ohne selbst ins Netz zu dürfen: iframe bleibt
-`sandbox="allow-scripts"` (ohne allow-same-origin, ohne allow-popups), CSP bleibt `connect-src 'none'`.
+`sandbox="allow-scripts"` (ohne allow-same-origin, ohne allow-popups), CSP bleibt `connect-src 'none'` (`LIVE_CSP` in
+`artifact-protocol.ts`: gilt für jede Version mit gültigem `alraune.json`). Normale Seiten und Boards ohne Manifest haben
+seit 21.12.2026 `OPEN_CSP`: Skripte, Stile, Schriften, Bilder, Medien, Worker und Netz über `https:` plus `unsafe-eval`
+und WebAssembly, damit Designs mit beliebigen Bibliotheken (three.js/WebGL, GSAP, p5 …) und Web-Schriften laufen.
 
 - **Manifest** `alraune.json` im Versionsordner (`…/v<n>/`, neben der Hauptdatei):
   `{runtime: 1, capabilities: {mcp: {servers: [{server, match?, tools: [], write?: []}]}}}`. Streng geprüft

@@ -79,14 +79,16 @@ export const LINK_CSP =
 
 /**
  * CSP des Rahmens für geteilte Seiten mit Skripten (/l/assets/frame.html) – gilt auch für die per document.write
- * hineingeschriebene Seite. Wie die Vorschau der App (artifact-protocol.ts): Inline-Skripte und data:/blob:, aber kein
- * Netz (connect-src 'none'), keine fremden Skripte, Stile, Bilder oder Schriften, keine Formulare, kein <base>, keine
- * eingebetteten Rahmen. Nur von der eigenen Web-Ansicht einbettbar. Der Rahmen hat einen undurchsichtigen Origin
- * (sandbox ohne allow-same-origin): er liest weder die Adresse mit dem Schlüssel noch die Seite außen herum.
+ * hineingeschriebene Seite. Wie die Vorschau der App (artifact-protocol.ts, OPEN_CSP): Inline-Skripte, data:/blob: und
+ * alles über https (Bibliotheken von CDNs wie three.js, Schriften, Bilder, Texturen, Netz), aber keine Formulare, kein
+ * <base>, keine eingebetteten Rahmen. Live-Seiten kommen nie mit Skripten in einen Link. Nur von der eigenen Web-Ansicht
+ * einbettbar. Der Rahmen hat einen undurchsichtigen Origin (sandbox ohne allow-same-origin): er liest weder die Adresse
+ * mit dem Schlüssel noch die Seite außen herum.
  */
 export const FRAME_CSP =
-  "default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; " +
-  "media-src data: blob:; worker-src blob: data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https: data: blob:; style-src 'unsafe-inline' https: data:; " +
+  "img-src https: data: blob:; font-src https: data:; media-src https: data: blob:; worker-src https: blob: data:; connect-src https: wss: data: blob:; " +
+  "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 
 export function parseGrant(json: string | null | undefined): MemberGrant | null {
   if (!json) return null

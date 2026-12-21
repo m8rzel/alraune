@@ -72,7 +72,7 @@ export function linkCreateOptionsOf(v: unknown): LinkCreateOptions {
  * Zu groß (LINK_SNAPSHOT_MAX_BYTES): erst ohne eingebettete Bilder, dann Fehler mit Hinweis.
  * Ziel 'artifact': ein Design ergibt scope 'design', alles andere scope 'artifact'; rendered = erfasster Stand der
  * Vorschau (nur für HTML-Seiten). scripts: Option „Skripte ausführen“ (Seiten ohne Live-Laufzeit und Boards behalten
- * ihre Skripte; die Web-Ansicht lässt sie in einem abgeschotteten Rahmen ohne Netz laufen).
+ * ihre Skripte; die Web-Ansicht lässt sie in einem abgeschotteten Rahmen laufen).
  */
 export function buildSnapshot(
   repo: Repo,

@@ -41,6 +41,10 @@ describe('Artefakt-Schema: Content-Type', () => {
     expect(mimeFor('/x/DATEN.TSV')).toBe('text/tab-separated-values; charset=utf-8')
     expect(mimeFor('/x/bericht.pdf')).toBe('application/pdf')
     expect(cspFor('/x/bericht.pdf')).toBe("default-src 'none'")
-    expect(cspFor('/x/index.html')).toContain("connect-src 'none'")
+    // normale Seiten: Bibliotheken, Schriften und Netz über https (three.js, GSAP …); Live-Seiten ohne Netz
+    expect(cspFor('/x/index.html')).toMatch(/script-src [^;]*https:/)
+    expect(cspFor('/x/index.html')).toMatch(/connect-src [^;]*https:/)
+    expect(cspFor('/x/index.html', true)).toContain("connect-src 'none'")
+    expect(cspFor('/x/index.html', true)).not.toContain('https:')
   })
 })

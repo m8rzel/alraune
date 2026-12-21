@@ -206,7 +206,7 @@ ab. Web-Ansicht: Seite im abgeschotteten Rahmen (mit oder ohne Skripte, siehe un
 „Aus Link übernehmen“ nur für Markdown (wird ein Doc); Seiten, PDFs und Bilder bleiben Ansicht.
 „Skripte ausführen“ (Option pro Link, Standard an, im Lese-Link-Dialog des Artefakts und im Teilen-Dialog): Seiten ohne
 Live-Laufzeit und Boards von Designs laufen im Link wie in der App – ein Rechner rechnet, Schalter schalten. Sie laufen
-im Rahmen mit nur `allow-scripts` und eigener CSP ohne Netz (Einzelheiten und Bedrohungsmodell in KRYPTO.md, „Seiten
+im Rahmen mit nur `allow-scripts` und eigener CSP, Bibliotheken und Netz über https wie in der App (Einzelheiten und Bedrohungsmodell in KRYPTO.md, „Seiten
 und Boards mit Skripten im Lese-Link“); die Web-Ansicht sagt „Interaktiv wie in der App“. Server-Fähigkeit
 `link-scripts`. Option aus: wie bisher ohne Skripte.
 Live-Seiten und Skriptseiten ohne Option: In den Link kommt der fertig gerenderte Stand ohne Skripte mit Hinweis „Stand von …“. Seiten mit
@@ -226,7 +226,7 @@ Export über 4 GiB (ZIP64), Aufbewahrungsfrist der Sicherungen (bestimmt, wann e
 
 Offen (Teilen): Lesen einzelner Artefakte innerhalb eines Projekts einschränken (geht kryptografisch nicht, siehe unten); Entferntes Mitglied: der Hinweis zeigt nicht, wer entfernt hat; im Abgleich gelöschte Design-Dateien bleiben als Blob beim Server; ein offenes Board lädt ein eingetroffenes Bild erst beim nächsten Öffnen neu. Links: Anhänge gehen
 nicht mit; Bilder in Designs nur bis zu den Grenzen (darüber Platzhalter), Bilder in Docs gar nicht; Seiten und Boards
-mit Skripten laufen im Link ohne Netz (was Daten von außen lädt, bleibt dort leer), Live-Seiten nur als Stand; Dateien über 2,2 MB (PDF, Bilder)
+mit Skripten laufen im Link wie in der App (mit Bibliotheken und Netz über https), Live-Seiten nur als Stand; Dateien über 2,2 MB (PDF, Bilder)
 gehen als Lese-Link nicht, Live-Seiten folgen nur bei geöffneter Vorschau; „In Alraune öffnen“ wirkt erst mit installierter, gepackter App (ohne sie
 passiert beim Klick nichts – dann Adresse kopieren); übernommene Threads tragen keine Harness-Sitzung mit.
 

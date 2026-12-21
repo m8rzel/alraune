@@ -1,5 +1,5 @@
 // Abgeschottete Artefakt-Vorschau: eigenes Schema leitstand-artifact://<artifactId>/<pfad>.
-// Liefert nur Dateien aus <dataDir>/artifacts/<projektordner des Artefakts>, mit strenger CSP und ohne Zugriff auf die App.
+// Liefert nur Dateien aus <dataDir>/artifacts/<projektordner des Artefakts>, ohne Zugriff auf die App; Netz offen für normale Seiten, gesperrt für Live-Seiten (siehe OPEN_CSP/LIVE_CSP).
 import { protocol } from 'electron'
 import { readFile, realpath } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
@@ -28,7 +28,22 @@ export function registerArtifactScheme(): void {
   ])
 }
 
-const CSP = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' data: blob:; style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'"
+/**
+ * Normale Seiten und Boards dürfen alles aus dem Netz laden, was ein Design braucht: Bibliotheken von CDNs (three.js,
+ * GSAP, p5, D3 …), Schriften, Bilder, Texturen, Modelle, WebAssembly, Worker. Die Seite bleibt trotzdem abgeschottet:
+ * iframe sandbox="allow-scripts" ohne allow-same-origin (eigener, undurchsichtiger Ursprung, kein Zugriff auf die App).
+ */
+export const OPEN_CSP =
+  "default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https: data: blob:; " +
+  "style-src 'self' 'unsafe-inline' https: data:; img-src 'self' https: data: blob:; font-src 'self' https: data:; " +
+  "media-src 'self' https: data: blob:; connect-src 'self' https: wss: data: blob:; worker-src 'self' https: data: blob:"
+/**
+ * Live-Seiten (gültiges alraune.json) lesen Daten aus den Connectors des Nutzers – die dürfen nicht ins Netz abfließen:
+ * kein eigenes Netz (connect-src 'none'), keine fremden Skripte, Stile, Bilder oder Schriften. Netz nur über die
+ * Fähigkeit fetch des Vermittlers (runtime/fetch.ts).
+ */
+export const LIVE_CSP = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' data: blob:; style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'"
+const CSP = LIVE_CSP
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -39,8 +54,11 @@ const MIME: Record<string, string> = {
   '.csv': 'text/csv; charset=utf-8', '.tsv': 'text/tab-separated-values; charset=utf-8'
 }
 export const mimeFor = (f: string): string => MIME[extname(f).toLowerCase()] ?? 'application/octet-stream'
-/** PDFs zeigt die Oberfläche ohne sandbox im eingebauten Betrachter – dafür darf die Antwort selbst nichts nachladen. */
-export const cspFor = (f: string): string => (extname(f).toLowerCase() === '.pdf' ? "default-src 'none'" : CSP)
+/**
+ * PDFs zeigt die Oberfläche ohne sandbox im eingebauten Betrachter – dafür darf die Antwort selbst nichts nachladen.
+ * live: die Version hat ein Live-Manifest (urlHasRuntimeManifest) → strenge CSP ohne Netz, sonst offen.
+ */
+export const cspFor = (f: string, live = false): string => (extname(f).toLowerCase() === '.pdf' ? "default-src 'none'" : live ? LIVE_CSP : OPEN_CSP)
 
 /**
  * Löst eine Anfrage-URL auf einen Dateipfad auf oder null, wenn sie aus dem Artefakt-Ordner ausbrechen würde.
@@ -144,8 +162,9 @@ export async function readArtifactForRemote(artifactId: string, rel: string, run
   // Live-Seite in der iPhone-Vorschau: dasselbe Laufzeit-Skript; die App beantwortet es über die Fernsteuerung (nur lesend)
   // nur die Fassung, an die das Token gebunden ist (keine ältere unter @v<n>/, keine inzwischen neuere)
   const runtime = runtimeVersion !== null && getRepo().getArtifact(artifactId)?.version === runtimeVersion
-  if (runtime && !/^@v\d+(\/|$)/.test(rel) && /\.html?$/i.test(file) && urlHasRuntimeManifest(url)) body = Buffer.from(withRuntime(body.toString('utf8')), 'utf8')
-  return { body, contentType: mimeFor(file), csp: cspFor(file) }
+  const live = urlHasRuntimeManifest(url)
+  if (runtime && !/^@v\d+(\/|$)/.test(rel) && /\.html?$/i.test(file) && live) body = Buffer.from(withRuntime(body.toString('utf8')), 'utf8')
+  return { body, contentType: mimeFor(file), csp: cspFor(file, live) }
 }
 
 export function handleArtifactProtocol(): void {
@@ -172,10 +191,11 @@ export function handleArtifactProtocol(): void {
     else if (u.searchParams.get('ls-pins') === '1' && /\.html?$/i.test(file) && !isEditableBoard(u.pathname, file) && !existsSync(join(dirname(file), 'design.json'))) body = withPagePins(body.toString('utf8'))
     // Live-Artefakt: Brücke zur Oberfläche (nicht im Board-Editor und nicht auf der Druckseite)
     const editing = u.searchParams.get('ls-edit') === '1' || u.searchParams.get('ls-print') === '1'
-    if (!editing && /\.html?$/i.test(file) && urlHasRuntimeManifest(req.url)) body = withRuntime(body.toString('utf8'))
+    const live = urlHasRuntimeManifest(req.url)
+    if (!editing && /\.html?$/i.test(file) && live) body = withRuntime(body.toString('utf8'))
     return new Response(body, {
       status: 200,
-      headers: { 'Content-Type': mimeFor(file), 'Content-Security-Policy': cspFor(file), 'X-Content-Type-Options': 'nosniff' }
+      headers: { 'Content-Type': mimeFor(file), 'Content-Security-Policy': cspFor(file, live), 'X-Content-Type-Options': 'nosniff' }
     })
   })
 }

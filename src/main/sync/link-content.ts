@@ -56,7 +56,7 @@ const SCRIPTS_TOTAL_BYTES = 1024 * 1024
 /**
  * Eigene Skriptdateien (<script src="relativ.js">) einbetten – in der Web-Ansicht lädt nichts nach (wie bei den
  * Stylesheets: nur Dateien im Versionsordner, keine Verknüpfungen, zusammen höchstens SCRIPTS_TOTAL_BYTES). Fremde
- * Adressen (CDN) bleiben stehen: die Web-Ansicht lädt sie so wenig wie die Vorschau der App (CSP). <base> fällt weg.
+ * Adressen (CDN) bleiben stehen: die Web-Ansicht lädt sie wie die Vorschau der App (OPEN_CSP/FRAME_CSP). <base> fällt weg.
  */
 export function inlineScripts(html: string, dir: string, root: string): string {
   let left = SCRIPTS_TOTAL_BYTES
@@ -184,7 +184,7 @@ function designRows(repo: Repo, dataDir: string, projectId: string, artifactId: 
   return rows.filter((r) => designDir(dataDir, r) !== null)
 }
 
-/** scripts: Option „Skripte ausführen“ – Boards mit Skripten laufen in der Web-Ansicht im abgeschotteten Rahmen ohne Netz */
+/** scripts: Option „Skripte ausführen“ – Boards mit Skripten laufen in der Web-Ansicht im abgeschotteten Rahmen (Bibliotheken übers Netz wie in der App) */
 export function designsFor(repo: Repo, dataDir: string, projectId: string, artifactId: string | null, budget: ImageBudget, scripts = false): LinkDesign[] {
   const rows = designRows(repo, dataDir, projectId, artifactId)
   if (artifactId && !rows.length) throw new Error('Design nicht gefunden')
