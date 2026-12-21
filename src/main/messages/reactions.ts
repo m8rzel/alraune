@@ -1,8 +1,11 @@
 // Reaktionen auf Nachrichten (Emoji unter einer Nachricht), gespeichert in messages.meta.reactions – damit ziehen sie beim
 // Gerätewechsel mit. Der Nutzer schaltet seine eigene Reaktion an und aus; Harness und Koordinator setzen über das
-// Werkzeug message_react eine eigene (z. B. 👀 „gesehen“). 👍/👎 des Nutzers auf eine Antwort geht beim nächsten Zug als
-// Hinweis mit – ohne einen neuen Lauf anzustoßen.
-import type { Message, MessageReaction } from '@shared/types'
+// Werkzeug message_react eine eigene (z. B. 👀 „gesehen“) und nehmen sie mit message_unreact zurück. 👍/👎 des Nutzers auf
+// eine Antwort geht beim nächsten Zug als Hinweis mit – ohne einen neuen Lauf anzustoßen.
+// Wie bei Claude zeigt der Projekt-Chat außerdem von selbst, was aus einer Nachricht wurde: Gibt der Koordinator sie an
+// einen Thread weiter, bekommt sie 👀; sind alle ihre Threads fertig, wird daraus ✅ (scheitert einer, fällt 👀 weg).
+import type { Message, MessageReaction, ThreadStatus } from '@shared/types'
+import { routedThreadsOf } from '@shared/thread-routing'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
 import { reactionsOf } from '@shared/reactions'
@@ -11,6 +14,11 @@ import { assertProjectUnlocked, assertThreadUnlocked } from '../services/locks'
 const MAX_EMOJI = 16
 const MAX_REACTIONS = 24
 
+/** Name, unter dem der Koordinator reagiert (Werkzeug und automatische Status-Reaktionen). */
+export const COORDINATOR_REACTOR = 'Koordinator'
+/** Status-Reaktionen im Projekt-Chat: in Arbeit bzw. erledigt. */
+export const WORKING_EMOJI = '👀'
+export const DONE_EMOJI = '✅'
 
 function checkEmoji(emoji: string): string {
   const e = emoji.trim()
@@ -57,6 +65,78 @@ export function addAgentReaction(scope: { projectId: string; threadId: string | 
   if (list.some((r) => r.by === 'agent' && r.emoji === e && r.name === name)) return m
   if (list.length >= MAX_REACTIONS) throw new Error('Zu viele Reaktionen auf dieser Nachricht')
   return save(m, [...list, { emoji: e, by: 'agent', name }])
+}
+
+/**
+ * Nimmt eine eigene Reaktion einer Harness bzw. des Koordinators zurück. Ohne messageId: die jüngste Nachricht im Bezug,
+ * die diese Reaktion von diesem Absender trägt. Gibt es sie nicht, passiert nichts (null).
+ */
+export function removeAgentReaction(scope: { projectId: string; threadId: string | null }, emoji: string, name: string, messageId?: string): Message | null {
+  const e = checkEmoji(emoji)
+  const repo = getRepo()
+  const mine = (r: MessageReaction) => r.by === 'agent' && r.emoji === e && r.name === name
+  const m = messageId ? repo.getMessage(messageId) : repo.recentMessages(scope.projectId, scope.threadId, 100).find((x) => reactionsOf(x).some(mine)) ?? null
+  if (messageId && (!m || m.projectId !== scope.projectId || (m.threadId ?? null) !== (scope.threadId ?? null))) throw new Error('Nachricht gibt es in diesem Verlauf nicht')
+  if (!m) return null
+  const list = reactionsOf(m)
+  if (!list.some(mine)) return m
+  return save(m, list.filter((r) => !mine(r)))
+}
+
+// ---------- Status-Reaktionen im Projekt-Chat ----------
+
+/** thread_start/thread_message hat diese Nutzer-Nachricht weitergegeben: 👀 vom Koordinator (✅ fällt weg, es geht weiter). */
+export function markRoutedWorking(projectId: string, messageId: string): void {
+  const m = getRepo().getMessage(messageId)
+  if (!m || m.projectId !== projectId || m.threadId !== null) return
+  const list = reactionsOf(m).filter((r) => !(r.by === 'agent' && r.name === COORDINATOR_REACTOR && r.emoji === DONE_EMOJI))
+  if (list.some((r) => r.by === 'agent' && r.name === COORDINATOR_REACTOR && r.emoji === WORKING_EMOJI)) return
+  if (list.length >= MAX_REACTIONS) return
+  save(m, [...list, { emoji: WORKING_EMOJI, by: 'agent', name: COORDINATOR_REACTOR }])
+}
+
+const FINISHED: ReadonlySet<string> = new Set<ThreadStatus>(['done', 'review'])
+const GAVE_UP: ReadonlySet<string> = new Set<ThreadStatus>(['failed', 'stopped'])
+
+/**
+ * Ein Thread ist beendet: An den Nutzer-Nachrichten, die an ihn gingen und noch 👀 tragen, wird daraus ✅ – sobald alle
+ * Threads dieser Nachricht fertig sind. Ist einer gescheitert oder gestoppt, fällt 👀 am Ende nur weg (die Meldung steht im
+ * Chat). Solange einer noch läuft oder auf den Nutzer wartet, bleibt 👀.
+ */
+export function settleRoutedReactions(projectId: string, threadId: string, status: string): void {
+  if (!FINISHED.has(status) && !GAVE_UP.has(status)) return
+  const repo = getRepo()
+  const working = (r: MessageReaction) => r.by === 'agent' && r.name === COORDINATOR_REACTOR && r.emoji === WORKING_EMOJI
+  for (const m of repo.recentMessages(projectId, null, 200)) {
+    if (m.role !== 'user') continue
+    const routed = routedThreadsOf(m.meta)
+    if (!routed.some((x) => x.threadId === threadId)) continue
+    const list = reactionsOf(m)
+    if (!list.some(working)) continue
+    // Stand aller Threads dieser Nachricht (der gerade beendete mit dem gemeldeten Status; gelöschte zählen als fertig)
+    const states = routed.map((x) => (x.threadId === threadId ? status : repo.getThread(x.threadId)?.status ?? 'done'))
+    if (states.some((st) => !FINISHED.has(st) && !GAVE_UP.has(st))) continue // es arbeitet noch einer
+    const next = list.filter((r) => !working(r))
+    if (states.some((st) => GAVE_UP.has(st))) {
+      save(m, next)
+      continue
+    }
+    if (!next.some((r) => r.by === 'agent' && r.name === COORDINATOR_REACTOR && r.emoji === DONE_EMOJI)) next.push({ emoji: DONE_EMOJI, by: 'agent', name: COORDINATOR_REACTOR })
+    save(m, next)
+  }
+}
+
+/**
+ * Ein Thread-Lauf ist zu Ende: 👀 der Harness im Thread hat sich erledigt (falls sie vergessen hat, es zurückzunehmen).
+ * Andere Reaktionen bleiben.
+ */
+export function clearThreadWorking(projectId: string, threadId: string): void {
+  for (const m of getRepo().recentMessages(projectId, threadId, 100)) {
+    if (m.role !== 'user') continue
+    const list = reactionsOf(m)
+    if (!list.some((r) => r.by === 'agent' && r.emoji === WORKING_EMOJI)) continue
+    save(m, list.filter((r) => !(r.by === 'agent' && r.emoji === WORKING_EMOJI)))
+  }
 }
 
 // ---------- Hinweise für den nächsten Zug ----------

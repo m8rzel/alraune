@@ -583,6 +583,13 @@ Thread Statuszeile „Vom Koordinator fortgesetzt.“ und der Hinweis als Koordi
 `thread_message`; mit Hinweis außerdem der Weitergabe-Vermerk `messaged` unter der Nutzer-Nachricht), `thread_rename` (Markdown fällt weg wie beim Anlegen, `plainInline`, höchstens 120 Zeichen). Alle prüfen
 Projektzugehörigkeit und Sperre (Projekt und Thread, Gerätewechsel).
 
+Reaktionen (`messages/reactions.ts`, gespeichert in `meta.reactions`): Nutzer schaltet eigene an/aus; Koordinator und
+Harness setzen eigene mit `message_react` und nehmen sie mit `message_unreact` zurück. Status-Reaktionen wie bei Claude
+setzt die App selbst (Name „Koordinator“): `noteRoutedThread` setzt 👀 an die weitergegebene Nutzer-Nachricht (ein altes ✅
+fällt dabei weg); bei `thread.finished` macht `settleRoutedReactions` daraus ✅, sobald alle Threads dieser Nachricht
+`review`/`done` sind, und entfernt 👀 nur, wenn einer `failed`/`stopped` ist und keiner mehr läuft. `needs_you` lässt 👀
+stehen. `clearThreadWorking` räumt am Lauf-Ende ein vergessenes 👀 der Harness im Thread weg.
+
 ## Abmachungen Koordinator / Routing / MCP
 
 - **Streaming im Projekt-Chat:** `message.delta` trägt in `text` nur das **neue Stück** (anhängen). `messageId` ist eine vorläufige
@@ -628,6 +635,9 @@ Projektzugehörigkeit und Sperre (Projekt und Thread, Gerätewechsel).
 
 - Markdown-Pins hängen an einem Block (`block:N`, Index über h1–h6, p, li, pre, blockquote, td, th, img), PDF-Pins an einer
   Seite (`page:N`, Lage in pt von oben links). `library.ts` prüft beide Anker; ältere Versionen zeigen weiter die alte Vorschau.
+- Markdown zeigt jede Ansicht gerendert (Inhalts-Panel, Vorschau-Dialog, Detailansicht, Ergebnisdateien eines Threads),
+  nie als Rohtext. Die abgelegte Vorschauseite (`index.html` neben der Quelle, für iPhone-Vorschau und iframe) setzt
+  `hub/markdown-page.ts` mit micromark/GFM; ältere Rohtext-Seiten rendert das Artefakt-Schema beim Ausliefern aus der Quelle neu.
 - PDFs rendert `pdfjs-dist` (devDependency, wird gebündelt). Seiten zeichnen erst in Sichtnähe und geben die Leinwand fern
   wieder frei. CMaps, Standardschriften, wasm und ICC-Profile kopiert das Vite-Plugin `pdfjsAssets()` in
   `electron.vite.config.ts` nach `out/renderer/pdfjs/`; die Daten kommen über `hub.artifacts.pdfData` (nur .pdf, ≤ 64 MB).

@@ -7,8 +7,6 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { downloadOptions, type DownloadFormat } from '@shared/download'
 import type { Artifact } from '@shared/types'
-import { micromark } from 'micromark'
-import { gfm, gfmHtml } from 'micromark-extension-gfm'
 import { PRODUCT_NAME } from '@shared/brand'
 import { ARTIFACT_SCHEME } from '../artifact-protocol'
 import { getCtx, getRepo } from '../context'
@@ -17,6 +15,7 @@ import { capturePng, exportBoardPng, exportDesignPdf } from './design-pdf'
 import { designDirOf, getVersionPath } from './library'
 import { exportArtifact } from './library-browse'
 import { buildZip } from './zip'
+import { markdownDocument, markdownToHtml } from './markdown-page'
 
 const MAX_TOTAL = 200 * 1024 * 1024
 const MAX_INLINE = 25 * 1024 * 1024
@@ -179,19 +178,6 @@ function markdownSource(dir: string): string {
   return readFileSync(join(dir, md), 'utf8')
 }
 
-function markdownDocument(title: string, body: string): string {
-  return `<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<style>
-:root{color-scheme:light dark}body{font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:760px;margin:48px auto;padding:0 24px}
-h1,h2,h3{line-height:1.25}img{max-width:100%}pre,code{font:13px/1.5 ui-monospace,Menlo,monospace}pre{padding:12px 14px;border-radius:8px;background:#8881;overflow:auto}
-table{border-collapse:collapse}th,td{border:1px solid #8884;padding:6px 10px}blockquote{margin:0;padding-left:14px;border-left:3px solid #8886;color:#777}
-</style></head><body>
-${body}
-</body></html>
-`
-}
-
 /** Eigenständige HTML-Datei des Artefakts. */
 export function selfContainedHtml(artifactId: string, version?: number): string {
   const a = requireArtifact(artifactId)
@@ -204,7 +190,7 @@ export function selfContainedHtml(artifactId: string, version?: number): string 
   if (a.kind === 'markdown') {
     // Vollständig gesetzt (GFM: Tabellen, Aufgaben, Links, Bilder), rohes HTML im Text wird nicht übernommen
     const { dir } = versionFiles(a, v)
-    const body = micromark(markdownSource(dir), { extensions: [gfm()], htmlExtensions: [gfmHtml()] })
+    const body = markdownToHtml(markdownSource(dir))
     return inlineHtml(markdownDocument(a.title, body), dir, dir)
   }
   throw new Error('Für diese Art gibt es keine HTML-Datei')

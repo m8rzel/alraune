@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { registerAppControlMcpTools } from '../accessibility/mcp-tools'
 import { registerBrowserMcpTools } from '../browser/mcp-tools'
 import { getRepo } from '../context'
-import { addAgentReaction } from '../messages/reactions'
+import { addAgentReaction, removeAgentReaction } from '../messages/reactions'
 import { HARNESS_LABELS } from '@shared/types'
 import { coordinatorToolDefs } from '../coordinator/tools'
 import { designToolDefs } from './design-tools'
@@ -120,7 +120,7 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
   server.registerTool(
     MCP_TOOL_NAMES.messageReact,
     {
-      description: 'Reagiert mit einem Emoji auf eine Nachricht im Verlauf (ohne message_id: die letzte Nachricht des Nutzers), z. B. 👀 für „gesehen, arbeite daran“ oder ✅ für „erledigt“. Sparsam einsetzen; ersetzt keine Antwort.',
+      description: 'Reagiert mit einem Emoji auf eine Nachricht im Verlauf (ohne message_id: die letzte Nachricht des Nutzers), z. B. 👀 für „gesehen, arbeite daran“ (danach mit message_unreact zurücknehmen) oder 👍 auf eine Nachricht, die keine Antwort braucht. Sparsam einsetzen; ersetzt keine Antwort auf eine Frage.',
       inputSchema: { emoji: z.string().min(1).max(16), message_id: z.string().optional() }
     },
     async ({ emoji, message_id }) =>
@@ -129,6 +129,21 @@ export function buildThreadMcpServer(scope: McpScope): McpServer {
         if (!t) throw new ToolError('Thread nicht gefunden')
         addAgentReaction({ projectId: scope.projectId, threadId: t.id }, emoji, HARNESS_LABELS[t.harness], message_id || undefined)
         return text(`Reaktion ${emoji} gesetzt.`)
+      })
+  )
+
+  server.registerTool(
+    MCP_TOOL_NAMES.messageUnreact,
+    {
+      description: 'Nimmt eine eigene Reaktion zurück (ohne message_id: an der jüngsten Nachricht, die sie trägt), z. B. 👀, sobald die Antwort da ist.',
+      inputSchema: { emoji: z.string().min(1).max(16), message_id: z.string().optional() }
+    },
+    async ({ emoji, message_id }) =>
+      run(() => {
+        const t = getRepo().getThread(needThread())
+        if (!t) throw new ToolError('Thread nicht gefunden')
+        const m = removeAgentReaction({ projectId: scope.projectId, threadId: t.id }, emoji, HARNESS_LABELS[t.harness], message_id || undefined)
+        return text(m ? `Reaktion ${emoji} entfernt.` : `Keine Reaktion ${emoji} von dir gefunden.`)
       })
   )
 

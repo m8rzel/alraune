@@ -5,6 +5,7 @@ import { invoke, friendlyError } from '../lib/api'
 import { KIND_TINT } from '../lib/artifacts'
 import { Modal, Spinner } from './ui'
 import { useArtifactRuntime } from './hub/ArtifactRuntime'
+import { CurrentMarkdown } from './hub/DocPins'
 
 /** Abgeschottete Vorschau: eigenes Schema, iframe ohne allow-same-origin. */
 export function ArtifactPreview({ artifact, onClose }: { artifact: Artifact; onClose: () => void }) {
@@ -47,7 +48,8 @@ export function ArtifactPreview({ artifact, onClose }: { artifact: Artifact; onC
             <ExternalLink size={14} /> {url}
           </a>
         )}
-        {url && artifact.kind !== 'link' && <iframe ref={frame} title={artifact.title} src={url} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />}
+        {url && artifact.kind === 'markdown' && <CurrentMarkdown artifact={artifact} />}
+        {url && artifact.kind !== 'link' && artifact.kind !== 'markdown' && <iframe ref={frame} title={artifact.title} src={url} sandbox="allow-scripts" className="h-full w-full flex-1 border-0 bg-white" />}
         {runtime.badge && <div className="absolute top-3 right-3 flex gap-2">{runtime.badge}</div>}
         {runtime.overlay}
       </div>

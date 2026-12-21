@@ -53,7 +53,7 @@ const OWN: Record<string, string> = {
   design_create: 'Design anlegen', design_update: 'Design ändern', design_read: 'Design lesen', design_add_board: 'Board hinzufügen',
   design_set_board: 'Board ändern', design_comments: 'Kommentare lesen', design_reply_comment: 'Kommentar beantworten',
   design_resolve_comment: 'Kommentar erledigen', whiteboard_create: 'Whiteboard anlegen', whiteboard_edit: 'Whiteboard ändern',
-  whiteboard_read: 'Whiteboard lesen', memory_read: 'Gedächtnis lesen', memory_write: 'Gedächtnis speichern', message_react: 'Reagieren',
+  whiteboard_read: 'Whiteboard lesen', memory_read: 'Gedächtnis lesen', memory_write: 'Gedächtnis speichern', message_react: 'Reagieren', message_unreact: 'Reaktion zurücknehmen',
   thread_start: 'Thread starten', thread_message: 'An Thread schreiben', thread_list: 'Threads auflisten', thread_stop: 'Thread anhalten', thread_resume: 'Thread fortsetzen', thread_rename: 'Thread umbenennen', message_coordinator: 'An Koordinator schreiben', handoff_start: 'Gerätewechsel',
   routing_resolve: 'Routing wählen', routing_suggest: 'Routing vorschlagen', routing_rule_save: 'Routing-Regel speichern',
   routing_feedback: 'Routing-Rückmeldung', permission_request: 'Freigabe anfragen', browser_open: 'Webseite öffnen',

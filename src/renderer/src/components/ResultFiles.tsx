@@ -10,6 +10,7 @@ import { cx } from '../lib/format'
 import { toast } from '../lib/toast'
 import { Select } from './controls'
 import { Modal, Spinner } from './ui'
+import { Markdown } from './Markdown'
 
 /** Ab so vielen Dateien bündelt die Antwort („+ N weitere“) */
 const BUNDLE_AT = 6
@@ -251,6 +252,10 @@ function FileGallery({ files, root, infos, missingNote, start, onClose }: { file
           </div>
         ) : big ? (
           <img src={big} alt={nameOf(f.path)} className="max-h-full max-w-full object-contain" />
+        ) : head !== null && f.kind === 'text' && /\.(md|markdown)$/i.test(f.path) ? (
+          <div className="selectable h-full w-full overflow-auto bg-surface px-8 py-6">
+            <Markdown text={head} className="mx-auto max-w-[760px]" />
+          </div>
         ) : head !== null && f.kind === 'text' ? (
           <pre className="selectable m-0 h-full w-full overflow-auto p-4 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap text-ink2">{head}</pre>
         ) : state === 'loading' && pct !== undefined ? (

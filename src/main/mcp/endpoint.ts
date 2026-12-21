@@ -31,6 +31,7 @@ export const MCP_TOOL_NAMES = {
   whiteboardEdit: 'whiteboard_edit',
   resultAttach: 'result_attach',
   messageReact: 'message_react',
+  messageUnreact: 'message_unreact',
   // Eingebauter Browser (src/main/browser). Eigene Rechte-Karten je Website/Formular, daher ohne permission_request erlaubt.
   browserOpen: 'browser_open',
   browserSnapshot: 'browser_snapshot',
@@ -106,6 +107,7 @@ export const COORDINATOR_MCP_TOOL_NAMES = [
   'whiteboard_read',
   'whiteboard_edit',
   'message_react',
+  'message_unreact',
   'routing_resolve',
   'routing_rule_save',
   'routing_suggest',
