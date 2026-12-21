@@ -5,6 +5,7 @@
 import { addRoutedThread, routedThreadsOf, type RoutedThread } from '@shared/thread-routing'
 import { emitUi } from '../bus'
 import { getRepo } from '../context'
+import { markRoutedWorking } from '../messages/reactions'
 
 /** Nutzer-Nachrichten, die auf den nächsten Zug warten (je Projekt) */
 const queued = new Map<string, string[]>()
@@ -48,5 +49,11 @@ export function noteRoutedThread(projectId: string, entry: RoutedThread): boolea
   repo.updateMessage(m.id, { meta })
   // Wie bei Reaktionen: dieselbe Nachricht noch einmal melden, die Oberfläche ersetzt sie
   emitUi({ type: 'message.created', projectId, threadId: null, message: { ...m, meta } })
+  // Wie bei Claude: 👀 an der Nachricht, solange ihre Threads arbeiten (wird zu ✅, siehe messages/reactions)
+  try {
+    markRoutedWorking(projectId, m.id)
+  } catch (err) {
+    console.warn('[koordinator] Status-Reaktion nicht gesetzt:', (err as Error).message)
+  }
   return true
 }

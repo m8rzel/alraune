@@ -583,6 +583,13 @@ Thread Statuszeile „Vom Koordinator fortgesetzt.“ und der Hinweis als Koordi
 `thread_message`; mit Hinweis außerdem der Weitergabe-Vermerk `messaged` unter der Nutzer-Nachricht), `thread_rename` (Markdown fällt weg wie beim Anlegen, `plainInline`, höchstens 120 Zeichen). Alle prüfen
 Projektzugehörigkeit und Sperre (Projekt und Thread, Gerätewechsel).
 
+Reaktionen (`messages/reactions.ts`, gespeichert in `meta.reactions`): Nutzer schaltet eigene an/aus; Koordinator und
+Harness setzen eigene mit `message_react` und nehmen sie mit `message_unreact` zurück. Status-Reaktionen wie bei Claude
+setzt die App selbst (Name „Koordinator“): `noteRoutedThread` setzt 👀 an die weitergegebene Nutzer-Nachricht (ein altes ✅
+fällt dabei weg); bei `thread.finished` macht `settleRoutedReactions` daraus ✅, sobald alle Threads dieser Nachricht
+`review`/`done` sind, und entfernt 👀 nur, wenn einer `failed`/`stopped` ist und keiner mehr läuft. `needs_you` lässt 👀
+stehen. `clearThreadWorking` räumt am Lauf-Ende ein vergessenes 👀 der Harness im Thread weg.
+
 ## Abmachungen Koordinator / Routing / MCP
 
 - **Streaming im Projekt-Chat:** `message.delta` trägt in `text` nur das **neue Stück** (anhängen). `messageId` ist eine vorläufige

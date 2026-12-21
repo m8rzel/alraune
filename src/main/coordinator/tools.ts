@@ -19,7 +19,7 @@ import { emitUi } from '../bus'
 import { plainInline, plainTitle } from '@shared/notice-text'
 import { postMessage } from './chat'
 import { noteRoutedThread } from './turn-origin'
-import { addAgentReaction } from '../messages/reactions'
+import { addAgentReaction, COORDINATOR_REACTOR, removeAgentReaction } from '../messages/reactions'
 import { designToolDefs } from '../mcp/design-tools'
 import { ARTIFACT_DECLARE_DESCRIPTION, artifactDeclareSchema, runArtifactDeclare } from '../runtime/declare-tool'
 
@@ -247,12 +247,22 @@ export function coordinatorToolDefs(projectId: string, signal: () => AbortSignal
     ),
     tool(
       'message_react',
-      'Reagiert mit einem Emoji auf eine Nachricht im Verlauf (ohne message_id: die letzte Nachricht des Nutzers), z. B. 👀 für „gesehen, arbeite daran“ oder ✅ für „erledigt“. Sparsam einsetzen; ersetzt keine Antwort.',
+      'Reagiert mit einem Emoji auf eine Nachricht im Verlauf (ohne message_id: die letzte Nachricht des Nutzers). Für Nachrichten, die keine Antwort brauchen (Danke, ok, reine Info), z. B. 👍 statt einer Textantwort. 👀/✅ an weitergegebenen Nachrichten setzt die App selbst.',
       { emoji: z.string().min(1).max(16), message_id: z.string().optional() },
       async (a) =>
         run(() => {
-          addAgentReaction({ projectId, threadId: null }, a.emoji, 'Koordinator', a.message_id || undefined)
+          addAgentReaction({ projectId, threadId: null }, a.emoji, COORDINATOR_REACTOR, a.message_id || undefined)
           return text(`Reaktion ${a.emoji} gesetzt.`)
+        })
+    ),
+    tool(
+      'message_unreact',
+      'Nimmt eine eigene Reaktion zurück (ohne message_id: an der jüngsten Nachricht, die sie trägt).',
+      { emoji: z.string().min(1).max(16), message_id: z.string().optional() },
+      async (a) =>
+        run(() => {
+          const m = removeAgentReaction({ projectId, threadId: null }, a.emoji, COORDINATOR_REACTOR, a.message_id || undefined)
+          return text(m ? `Reaktion ${a.emoji} entfernt.` : `Keine Reaktion ${a.emoji} von dir gefunden.`)
         })
     ),
     tool('artifact_list', 'Listet die Artefakte des Projekts (id, Titel, Art, Version) – egal, welche Harness sie erstellt hat.', {}, async () =>

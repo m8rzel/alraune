@@ -27,7 +27,7 @@ import { buildProjectContext } from '../services/memory'
 import { assertProjectUnlocked } from '../services/locks'
 import { harnessPolicyBlock } from '../sync/harness-policy'
 import { postMessage, pushCoordinatorNote, takeCoordinatorNotes } from './chat'
-import { takeReactionHints } from '../messages/reactions'
+import { clearThreadWorking, settleRoutedReactions, takeReactionHints } from '../messages/reactions'
 import { buildCoordinatorSystemContext } from './prompt'
 import { beginTurnOrigin, clearQueuedOrigins, endTurnOrigin, queueTurnOrigin } from './turn-origin'
 import { coordinatorToolsSignature } from './tools'
@@ -583,6 +583,12 @@ export function initCoordinator(): void {
       pushCoordinatorNote(e.projectId, `Thread „${title}“ (${e.threadId}) ist beendet, Status ${e.status}${summary}`, { threadId: e.threadId, finished: true })
     } catch (err) {
       console.warn('[koordinator] thread.finished nicht verarbeitet:', err)
+    }
+    try {
+      settleRoutedReactions(e.projectId, e.threadId, e.status)
+      clearThreadWorking(e.projectId, e.threadId)
+    } catch (err) {
+      console.warn('[koordinator] Status-Reaktion nicht aktualisiert:', err)
     }
   })
 }
