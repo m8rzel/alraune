@@ -599,7 +599,8 @@ export function DocsView() {
             ))}
           </div>
         </nav>
-        {projects.length === 0 ? (
+        {/* Ein einzeln geteiltes Doc (z. B. „Mit mir geteilt“) geht auch ganz ohne eigene Projekte auf */}
+        {projects.length === 0 && !doc ? (
           <div className="flex-1 pt-14">
             <Empty title="Noch keine Projekte">Docs gehören zu einem Projekt. Lege zuerst ein Projekt an.</Empty>
           </div>
