@@ -32,6 +32,7 @@ import {
   Route,
   Square,
   TerminalSquare,
+  Trash2,
   Wrench,
   X
 } from 'lucide-react'
@@ -50,6 +51,7 @@ import { Markdown } from '../../components/Markdown'
 import { MenuButton, type MenuEntry } from '../../components/Menu'
 import { continueInNewThread, MessageShell, quoteFor } from '../../components/MessageActions'
 import { MoveThreadDialog } from '../../components/MoveThreadDialog'
+import { confirmDeleteThread } from '../../components/deleteThread'
 import { VirtualList } from '../../components/VirtualList'
 import { TerminalView } from '../../components/TerminalView'
 import { Button, Chip, Empty, IconButton, Spinner } from '../../components/ui'
@@ -549,7 +551,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
     )
   }
 
-  const titleItems = (): MenuEntry[] => [...moreItems(), { kind: 'separator' }, { label: 'Verschieben', icon: <ArrowRightLeft size={14} />, submenu: moveItems() }]
+  const titleItems = (): MenuEntry[] => [
+    ...moreItems(),
+    { kind: 'separator' },
+    { label: 'Verschieben', icon: <ArrowRightLeft size={14} />, submenu: moveItems() },
+    { kind: 'separator' },
+    { label: 'Löschen', icon: <Trash2 size={14} />, danger: true, onSelect: () => void confirmDeleteThread(t, s) }
+  ]
   // Status-Pille nur, wenn sie etwas sagt: bei Chats ohne Projekt nie, bei laufenden Threads zeigt der Verlauf den Fortschritt
   const showChip = !inbox && !isRunning
   const details = (

@@ -42,5 +42,16 @@ export const migrations: FeatureMigration[] = [
       UPDATE projects SET updated_at = MAX(created_at, COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.project_id = projects.id), created_at))
         WHERE EXISTS (SELECT 1 FROM messages m WHERE m.project_id = projects.id);
     `
+  },
+  {
+    // Gelöschte Threads: der Abgleich darf sie (und ihre Nachrichten) aus dem Log eines anderen Geräts nicht neu anlegen.
+    name: 'projects-5-deleted-threads',
+    sql: `
+      CREATE TABLE IF NOT EXISTS deleted_threads (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        deleted_at TEXT NOT NULL
+      );
+    `
   }
 ]

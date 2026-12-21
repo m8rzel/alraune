@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleHelp,
+  FolderInput,
   FolderOpen,
   Gauge,
   Info,
@@ -21,12 +22,13 @@ import {
   Search,
   Settings,
   Shapes,
+  Trash2,
   SquareStack,
   Users,
   WifiOff
 } from 'lucide-react'
 import { toastUpdateResult, UpdateNotice, useUpdateState } from './UpdateNotice'
-import { INBOX_PROJECT_ID, type Project } from '@shared/types'
+import { INBOX_PROJECT_ID, type Project, type Thread } from '@shared/types'
 import { act, invoke, useApi } from '../lib/api'
 import { activityOf, useProjectActivity, type ProjectActivity } from '../lib/activity'
 import { cx, initials } from '../lib/format'
@@ -39,6 +41,8 @@ import { useOnline } from '../lib/online'
 import { InterruptedNotice } from './InterruptedNotice'
 import { Menu, MenuButton, useContextMenu, withClose, type MenuEntry } from './Menu'
 import { projectMenuItems } from './projectMenu'
+import { confirmDeleteThread } from './deleteThread'
+import { MoveThreadDialog } from './MoveThreadDialog'
 import { quotaColor, quotaPercent } from './composer/UsageRing'
 import { ProjectIcon } from './ui'
 import { HarnessLogo } from './HarnessLogo'
@@ -214,6 +218,52 @@ function Group({ id, label, children, count }: { id: string; label: string; chil
   )
 }
 
+/** Chat ohne Projekt: Klick öffnet, „···“ bei Hover (und Rechtsklick) mit Verschieben und Löschen wie bei claude.ai. */
+function ChatRow({ t, active, rowRef }: { t: Thread; active: boolean; rowRef: (el: HTMLElement | null) => void }) {
+  const s = useStore()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [moving, setMoving] = useState(false)
+  const open = () => s.openThread(INBOX_PROJECT_ID, t.id, t.title)
+  const items = (): MenuEntry[] => [
+    { label: 'In ein Projekt verschieben', icon: <FolderInput size={15} />, onSelect: () => setMoving(true) },
+    { kind: 'separator' },
+    { label: 'Löschen', icon: <Trash2 size={15} />, danger: true, onSelect: () => void confirmDeleteThread(t, s) }
+  ]
+  const ctx = useContextMenu(items, 240)
+  return (
+    <div
+      ref={rowRef}
+      className={cx(row, active && rowActive, (menuOpen || ctx.open) && !active && 'bg-hover')}
+      role="button"
+      tabIndex={0}
+      aria-label={`Chat ${t.title}`}
+      title={t.title}
+      onClick={open}
+      onKeyDown={(e) => e.key === 'Enter' && open()}
+      onContextMenu={ctx.onContextMenu}
+    >
+      <HarnessLogo harness={t.harness} size={18} />
+      <span className="min-w-0 flex-1 truncate">{t.title}</span>
+      <span className={cx('flex items-center gap-1.5', menuOpen || ctx.open ? 'hidden' : 'group-hover:hidden')}>
+        {t.status === 'running' && <span className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-accent" aria-label="läuft" />}
+        {t.status === 'needs_you' && <span className="h-1.5 w-1.5 flex-none rounded-full bg-[#D97706]" aria-label="wartet auf dich" />}
+        {t.lockedByDevice && <span title={`Läuft auf ${t.lockedByDevice}`} className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />}
+      </span>
+      <span className={cx(menuOpen ? 'flex' : 'hidden group-hover:flex')} onClick={(e) => e.stopPropagation()}>
+        <MenuButton label="Weitere Optionen" items={items} width={240} onOpenChange={setMenuOpen} className="flex h-5 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
+          <MoreHorizontal size={15} />
+        </MenuButton>
+      </span>
+      {ctx.element}
+      {moving && (
+        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+          <MoveThreadDialog thread={t} onClose={() => setMoving(false)} />
+        </span>
+      )}
+    </div>
+  )
+}
+
 /** Chats ohne Projekt (eingebautes Projekt „Ohne Projekt“): die letzten zehn, neueste zuerst. */
 function ChatsGroup() {
   const s = useStore()
@@ -226,15 +276,7 @@ function ChatsGroup() {
       <div className="flex flex-col gap-px" {...listProps}>
       {ordered.map((t) => {
         const active = s.view === 'project' && s.projectId === INBOX_PROJECT_ID && s.threadId === t.id
-        return (
-          <button key={t.id} ref={itemRef(t.id)} className={cx(row, active && rowActive)} onClick={() => s.openThread(INBOX_PROJECT_ID, t.id, t.title)} title={t.title}>
-            <HarnessLogo harness={t.harness} size={18} />
-            <span className="min-w-0 flex-1 truncate">{t.title}</span>
-            {t.status === 'running' && <span className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-accent" aria-label="läuft" />}
-            {t.status === 'needs_you' && <span className="h-1.5 w-1.5 flex-none rounded-full bg-[#D97706]" aria-label="wartet auf dich" />}
-            {t.lockedByDevice && <span title={`Läuft auf ${t.lockedByDevice}`} className="h-[7px] w-[7px] flex-none rounded-full bg-[#2F6FEB]" />}
-          </button>
-        )
+        return <ChatRow key={t.id} t={t} active={active} rowRef={itemRef(t.id)} />
       })}
       </div>
     </Group>

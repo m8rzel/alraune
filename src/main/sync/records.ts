@@ -194,6 +194,11 @@ export function stampAuthors(
   return n
 }
 
+/** Thread wurde auf diesem Gerät gelöscht (Tabelle deleted_threads) */
+export function isDeletedThread(repo: Repo, threadId: string): boolean {
+  return !!repo.db.prepare('SELECT 1 FROM deleted_threads WHERE id = ?').get(threadId)
+}
+
 /** Ordner für Projekte, die von einem anderen Gerät kommen (der echte Ordner bleibt dort) */
 export function syncedProjectDir(dataDir: string, projectId: string): string {
   return join(dataDir, 'geteilt', projectId)
@@ -227,6 +232,8 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord): { proje
   if (r.t === 'thread') {
     const v = r.v
     if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(v.project_id)) return { projectId: v.project_id, changed: false, orphan: true }
+    // Hier gelöscht (threads/delete-thread): nicht aus dem Log eines anderen Geräts zurückholen
+    if (isDeletedThread(repo, v.id)) return { projectId: v.project_id, changed: false }
     const cur = db.prepare('SELECT updated_at FROM threads WHERE id = ?').get(v.id) as { updated_at: string } | undefined
     if (!cur) {
       db.prepare(
@@ -244,6 +251,7 @@ export function applyRecord(repo: Repo, dataDir: string, r: SyncRecord): { proje
   }
   const v = r.v
   if (!SHARED_KINDS.has(v.kind)) return { projectId: v.project_id, changed: false }
+  if (v.thread_id && isDeletedThread(repo, v.thread_id)) return { projectId: v.project_id, changed: false }
   if (!db.prepare('SELECT 1 FROM projects WHERE id = ?').get(v.project_id)) return { projectId: v.project_id, changed: false, orphan: true }
   if (v.thread_id && !db.prepare('SELECT 1 FROM threads WHERE id = ? AND project_id = ?').get(v.thread_id, v.project_id)) return { projectId: v.project_id, changed: false, orphan: true }
   const meta = cleanMeta(v.meta)

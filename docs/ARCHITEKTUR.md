@@ -697,6 +697,13 @@ Peer-Server des Gerätewechsels (eigene Tailscale-IP, Port 47821, `x-leitstand: 
   (Dateien bleiben im Artefaktordner des Quellprojekts, Pfad bleibt gültig; der Gerätewechsel nimmt sie als `artifact-file` mit).
   Harness-Sitzungen werden gelöscht (anderer Arbeitsordner) – der nächste Lauf bekommt den Verlauf als Zusammenfassung.
   Projekt-Chat-Karten (thread_id NULL) bleiben im Quellprojekt; Statuszeile `thread.moved` in beiden Chats.
+- **Thread löschen** (`threads/delete-thread.ts`, `threads.delete`; Seitenleiste „···“/Rechtsklick an jedem Chat, Titelmenü im
+  Thread, immer mit Rückfrage): nicht bei laufendem Thread (aktiver Lauf oder running/queued), nicht wenn Chat oder Projekt auf
+  einem anderen Gerät liegt, nur bei lokalen Projekten, und nie mit eigenem Git-Worktree (erst übernehmen oder verwerfen).
+  Weg sind Thread, Nachrichten, Checkliste, Karten, Routing, Harness-Sitzungen (CASCADE), Ereignisse (Kosten) und Werkzeug-Bilder;
+  Artefakte bleiben in der Bibliothek (thread_id NULL). Der Chat-Ordner `<Daten>/scratch/<threadId>` geht in den Papierkorb
+  (`shell.trashItem`). Der Abgleich löscht auf anderen Geräten nichts; die Tabelle `deleted_threads` sorgt nur dafür, dass
+  `applyRecord` Thread und Nachrichten aus fremden Logs hier nicht neu anlegt (wandert beim Gerätewechsel nicht mit).
 - **Angeheftete Dateien** (`pins.ts`, Tabelle `project_pins`, wandert beim Gerätewechsel mit): Pfad relativ zum Projektordner,
   geprüft per realpath (kein Symlink-Ausbruch, nicht `.git`). `buildProjectContext` nennt die Pfade (keine Inhalte) als Abschnitt
   „Angeheftete Dateien“ – damit sehen Koordinator und Threads sie.

@@ -137,6 +137,8 @@ export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubAp
   'threads.setStatus': (threadId: string, status: ThreadStatus) => void
   'threads.setReminder': (threadId: string, at: string | null) => void
   'threads.markRead': (threadId: string) => void
+  /** Thread/Chat endgültig löschen (nicht bei laufenden, gesperrten oder Threads mit eigenem Worktree). trashedFolder: Chat-Ordner im Papierkorb. */
+  'threads.delete': (threadId: string) => { trashedFolder: string | null }
 
   'decisions.list': (projectId: string) => Decision[]
   'decisions.answer': (decisionId: string, answer: string) => void

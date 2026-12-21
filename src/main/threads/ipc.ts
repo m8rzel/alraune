@@ -1,4 +1,5 @@
 // IPC des Thread-Moduls: threads.*, pty.*, harness.*
+import { shell } from 'electron'
 import type { ThreadDetail } from '@shared/ipc'
 import { displayTitle } from '@shared/notice-text'
 import { HARNESS_IDS, type Thread } from '@shared/types'
@@ -7,6 +8,7 @@ import { getRepo } from '../context'
 import { listHarnesses, refreshHarnesses } from '../harness/registry'
 import { handle } from '../ipc/handle'
 import { assertThreadUnlocked } from '../services/locks'
+import { deleteThread } from './delete-thread'
 import { dismissInterrupted, interruptedNotice, resumeInterrupted } from './interrupted'
 import { prewarmNewChat, prewarmThread, resumeThread, sendToThread, startThread, stopThread } from './manager'
 import { closePty, openPty, resizePty, writePty } from './pty'
@@ -59,6 +61,7 @@ export function registerThreadIpc(): void {
     const t = repo.updateThread(threadId, at ? { reminderAt: at, status: 'reminder' } : { reminderAt: null, status: cur.status === 'reminder' ? 'review' : cur.status })
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })
   })
+  handle('threads.delete', (threadId) => deleteThread(threadId, { trash: (path) => shell.trashItem(path) }))
   handle('threads.markRead', (threadId) => {
     const t = getRepo().updateThread(threadId, { unread: false })
     emitUi({ type: 'thread.updated', projectId: t.projectId, threadId })

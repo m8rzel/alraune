@@ -58,8 +58,8 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=Testgerät npm run dev
   auf der Karte; im Thread selbst gibt es Folge-Nachrichten, Stopp und Fortsetzen sowie ein Terminal im Worktree.
 - **Änderungen prüfen:** Je Thread den Diff ansehen, dann übernehmen (Squash oder Merge, Konflikte werden vorher
   erkannt), verwerfen oder als Pull Request öffnen. Läuft ein Thread noch, sind diese Aktionen gesperrt.
-- **Projekt-Werkzeuge:** Threads in ein anderes Projekt verschieben, Dateien als Kontext anheften, Speicherplatz der
-  Worktrees ansehen und aufräumen.
+- **Projekt-Werkzeuge:** Threads in ein anderes Projekt verschieben oder löschen (Chats in der Seitenleiste über „···“),
+  Dateien als Kontext anheften, Speicherplatz der Worktrees ansehen und aufräumen.
 - **Bibliothek:** Artefakte der Threads mit Vorschau, Suche, Filtern, Umbenennen, Versionen und Import. Kommentar-Pins auf
   Designs, HTML-Seiten, Markdown und PDF gehen gesammelt an den Chat. Herunterladen als HTML, ZIP, PDF, PNG (1× oder 2×),
   ein ganzes Projekt als ZIP über das Projektmenü.
