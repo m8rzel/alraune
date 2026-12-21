@@ -7,7 +7,7 @@ import { CHROME_INSPECT_URL as INSPECT_URL, type BrowserEngine } from '@shared/b
 import { act, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
-import { Radio, RadioGroup } from '../controls'
+import { Checkbox, Radio, RadioGroup } from '../controls'
 import { Button } from '../ui'
 
 const OPTIONS: [BrowserEngine, string, string][] = [
@@ -34,6 +34,13 @@ export function BrowserEngineSetting() {
     if (v !== 'builtin' && !chromeInstalled) return
     setBusy(true)
     if ((await act('browser.setEngine', v)) !== undefined) s.reload()
+    setBusy(false)
+  }
+  const overlay = s.data?.overlay ?? true
+  const toggleOverlay = async (on: boolean) => {
+    if (busy) return
+    setBusy(true)
+    if ((await act('browser.setOverlay', on)) !== undefined) s.reload()
     setBusy(false)
   }
   const openInspect = async () => {
@@ -88,6 +95,15 @@ export function BrowserEngineSetting() {
           </span>
         </div>
       )}
+      <label className={cx('mt-1 flex items-start gap-2 text-[13.5px]', busy ? 'text-muted' : 'cursor-pointer')}>
+        <Checkbox className="mt-[3px]" checked={overlay} disabled={busy} onChange={(v) => void toggleOverlay(v)} />
+        <span className="flex min-w-0 flex-col">
+          <span>Cursor und Status anzeigen</span>
+          <span className="text-[12.5px] leading-snug text-muted">
+            In der gesteuerten Seite zeigt ein blauer Cursor, wohin der Agent klickt und tippt, und eine Leiste, was er gerade tut. Der Agent selbst sieht davon nichts. Aus: keine Verzögerung durch die Animation.
+          </span>
+        </span>
+      </label>
     </div>
   )
 }

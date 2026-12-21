@@ -59,6 +59,8 @@ export function profileChromeArgs(profileDir: string): string[] {
     '--remote-debugging-pipe',
     '--no-first-run',
     '--no-default-browser-check',
+    // kein leeres Startfenster: Alraune öffnet je Thread ein eigenes Fenster (dort kann man sich auch anmelden)
+    '--no-startup-window',
     // Bildschirmfotos und Skripte auch in Fenstern im Hintergrund
     '--disable-background-timer-throttling',
     '--disable-backgrounding-occluded-windows',

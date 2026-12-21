@@ -210,7 +210,8 @@ export class ChromeDriver implements BrowserDriver {
       } catch {
         ok = false
       }
-      if (ok) void conn.send('Page.navigate', { url }, tab.sessionId).catch(() => {})
+      // kurz warten: das Skript, das das Fenster geöffnet hat (Klick), soll erst noch antworten
+      if (ok) setTimeout(() => void conn.send('Page.navigate', { url }, tab.sessionId).catch(() => {}), 50)
       else tab.blocked = url
     })
   }

@@ -32,7 +32,7 @@ src/main/handoff/          service.ts (Vertrag), Gerätewechsel per Tailscale, i
 src/main/permissions/      Rechte je Projekt (rules.ts Abgleich, store.ts, harness-args.ts Abbildung auf die CLIs), ipc.ts (Phase 2)
 src/main/quota/            Kontingente aus Stream-Events und CLI-Dateien (nur lesend), Ollama-Erkennung
 src/main/browser/          Browser-Werkzeuge browser_*: eingebautes Fenster (window.ts) oder Chrome über CDP (chrome-driver.ts),
-                           verteilt von router.ts; Website-Rechte, Aktivitätskarten
+                           verteilt von router.ts; Website-Rechte, Aktivitätskarten, Overlay zum Zuschauen (overlay.ts)
 src/main/accessibility/    App-Steuerung per Bedienungshilfen (MCP app_*, Rechte-Karte je App, Swift-Helfer mit JXA-Rückfall;
                            fordert die Berechtigung nie selbst an; Alraune selbst, Terminals und Sicherheits-Apps gesperrt)
 src/main/locations/        Arbeitsorte Docker und SSH (Erkennung, Ordner, Container, entfernter Start mit MCP-Tunnel);
@@ -731,3 +731,14 @@ Abhängigkeit (`cdp.ts`). Alraune öffnet je Fensterschlüssel ein eigenes Chrom
   Skripte in `Page.createIsolatedWorld`, neue Fenster werden wartend angehängt, geschlossen und – wenn erlaubt – im
   eigenen Tab geöffnet. Downloads und Berechtigungen: im eigenen Profil global verweigert; im Chrome des Nutzers werden
   Antworten mit Anhang abgebrochen, Berechtigungs-Abfragen kann nur der Nutzer selbst beantworten.
+- Chrome mit eigenem Profil startet mit `--no-startup-window`: kein leeres Startfenster, nur die Fenster der Threads.
+
+### Zuschauen (`src/main/browser/overlay.ts`)
+
+Einstellung `browser.overlay` (Standard an, „Cursor und Status anzeigen“): service.ts setzt vor jedem Schritt eine
+Statusleiste („Alraune steuert diesen Tab – <Thread>“ + Schritt) in die Seite und lässt vor Klick/Tippen einen Cursor
+zum Element gleiten (420 ms), mit Rahmen und Klick-Puls. Gleicher Weg in allen Treibern: Skript in der isolierten Welt,
+Host `<alraune-overlay>` an `<html>` mit geschlossenem Shadow-Root, `pointer-events: none`. Nicht im Snapshot
+(der liest `body`), vor dem Bildschirmfoto für den Agenten ausgeblendet. Nach einer Navigation setzt der nächste Schritt
+es wieder ein. Fehler im Overlay lassen kein Werkzeug scheitern; aus = keine Skripte, keine Wartezeit. Die Seite kann den
+Host im DOM sehen (nicht hinein).

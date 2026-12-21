@@ -38,6 +38,7 @@ function answer(raw) {
   }
   out({ type: 'system', subtype: 'init', cwd: process.cwd(), session_id: session, tools: [], model: 'ersatz' })
   if (process.env.FAKE_HARNESS_SCENARIO === 'mcp-image') return mcpImageScenario(prompt)
+  if (process.env.FAKE_HARNESS_SCENARIO === 'browser-tour') return browserTourScenario(prompt)
   if (process.env.FAKE_HARNESS_SCENARIO === 'coordinator-route' && coordinatorSpec()) return coordinatorRouteScenario(prompt)
   // Eigene Rückmeldung des Koordinators (auto-reply.ts): kurze Meldung aus der ersten Ereigniszeile
   const event = /<ereignisse>\n- ([^\n]+)/.exec(prompt)
@@ -91,6 +92,10 @@ async function runTurns() {
     turnNo++
     if (process.env.FAKE_HARNESS_SCENARIO === 'mcp-image') {
       await mcpImageScenario(textOf(batch[0]), true)
+      continue
+    }
+    if (process.env.FAKE_HARNESS_SCENARIO === 'browser-tour') {
+      await browserTourScenario(textOf(batch[0]), true)
       continue
     }
     const steps = process.env.FAKE_HARNESS_SCENARIO === 'steps' ? Number(process.env.FAKE_HARNESS_STEPS ?? 3) : 0
@@ -316,4 +321,56 @@ if (streamInput) {
     if (buf.includes('\n') || buf.length > 4096) answer(buf)
   })
   process.stdin.on('end', () => answer(buf || '(leer)'))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Szene „browser-tour“ (FAKE_HARNESS_SCENARIO=browser-tour): fährt mit den Browser-Werkzeugen des Leitstand-MCP eine
+// feste Runde über die Adresse aus der Zeile „Tour: <url>“ – öffnen, lesen, ins Feld „Suche“ tippen, auf „Weiter“
+// klicken, Bildschirmfoto. Pause je Schritt FAKE_HARNESS_TOUR_MS (Standard 2500), damit man zuschauen kann.
+// Ruft kein Modell auf; nur für Prüfläufe in einer Test-Instanz.
+function leitstandSpec() {
+  const i = args.indexOf('--mcp-config')
+  if (i < 0 || !args[i + 1]) return null
+  try {
+    const raw = args[i + 1].trim()
+    return JSON.parse(raw.startsWith('{') ? raw : readFileSync(raw, 'utf8'))?.mcpServers?.leitstand ?? null
+  } catch {
+    return null
+  }
+}
+
+async function browserTourScenario(prompt, stream = false) {
+  const spec = leitstandSpec()
+  const url = /Tour: (\S+)/.exec(prompt)?.[1]
+  const pause = Number(process.env.FAKE_HARNESS_TOUR_MS ?? 2500)
+  let k = 0
+  const log = []
+  const step = async (name, input) => {
+    const id = 'toolu_ersatz_tour_' + ++k
+    out({ type: 'assistant', message: { id: 'msg_tour_' + k, role: 'assistant', content: [{ type: 'tool_use', id, name: `mcp__leitstand__${name}`, input }] }, parent_tool_use_id: null, session_id: session })
+    let r
+    try {
+      r = await callTool(spec, name, input)
+    } catch (err) {
+      r = `Fehler: ${err.message}`
+    }
+    out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: r }] }, parent_tool_use_id: null, session_id: session })
+    log.push(`${name}: ${String(r).split('\n')[0].slice(0, 80)}`)
+    await sleep(pause)
+    return String(r)
+  }
+  if (spec && url) {
+    await step('browser_open', { url })
+    const snap = await step('browser_snapshot', {})
+    const refFor = (word) => snap.split('\n').find((l) => l.includes(word) && /\be\d+\b/.test(l))?.match(/\b(e\d+)\b/)?.[1]
+    const suche = refFor('Suche')
+    if (suche) await step('browser_type', { ref: suche, text: 'Kleeblatt' })
+    const weiter = refFor('Weiter')
+    if (weiter) await step('browser_click', { ref: weiter })
+    await step('browser_screenshot', {})
+  }
+  const text = spec && url ? `Ersatz-Harness: Browser-Runde fertig (${log.join(' | ')})` : 'Ersatz-Harness: keine Browser-Runde (kein Leitstand-MCP oder keine „Tour:“-Zeile)'
+  out({ type: 'assistant', message: { id: 'msg_tour_end', role: 'assistant', content: [{ type: 'text', text }] }, parent_tool_use_id: null, session_id: session })
+  out({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1, result: text, session_id: session, total_cost_usd: 0 })
+  if (!stream) setTimeout(() => process.exit(0), 20)
 }

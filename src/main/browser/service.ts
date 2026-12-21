@@ -9,6 +9,8 @@ import { revokeGrant, sqliteGrantStore } from './grants-repo'
 import { BrowserToolError, parseTarget, SiteAccess, siteChoiceFromAnswer, siteOf, SITE_OPTIONS } from './origins'
 import { buildElementScript, buildSnapshotScript, formatSnapshot, sanitizeRawSnapshot, type ElementInfo } from './snapshot'
 import { PRODUCT_NAME } from '@shared/brand'
+import { BROWSER_OVERLAY_SETTING_KEY, normalizeOverlaySetting } from '@shared/browser-engine'
+import { buildOverlayScript, overlayStepText, overlayTitle, type OverlayCommand, type OverlayStep } from './overlay'
 
 export interface BrowserScope {
   projectId: string
@@ -42,6 +44,54 @@ function windowTitle(scope: BrowserScope): string {
   const t = scope.threadId ? getRepo().getThread(scope.threadId) : null
   const p = getRepo().getProject(scope.projectId)
   return `${PRODUCT_NAME}-Browser – ${t?.title ?? p?.name ?? 'Projekt'}`
+}
+
+// ── Zuschauen: Cursor und Statusleiste in der Seite (overlay.ts) ──────────────────────────────────────────────
+
+/** Fenster, in denen gerade ein Overlay stehen kann (zum Entfernen beim Abschalten). */
+const overlayKeys = new Set<string>()
+
+export function overlayEnabled(): boolean {
+  try {
+    return normalizeOverlaySetting(getRepo().getSetting<unknown>(BROWSER_OVERLAY_SETTING_KEY, true))
+  } catch {
+    return false
+  }
+}
+
+function overlayHeading(scope: BrowserScope): string {
+  const t = scope.threadId ? getRepo().getThread(scope.threadId) : null
+  return overlayTitle(t?.title ?? getRepo().getProject(scope.projectId)?.name ?? null)
+}
+
+/** Overlay-Befehl ausführen. Scheitert nie nach außen: das Zuschauen darf die Arbeit des Agenten nicht stören. */
+async function overlay(key: string, cmd: OverlayCommand): Promise<void> {
+  if (!overlayEnabled()) return
+  overlayKeys.add(key)
+  try {
+    await getBrowserDriver().evaluate(key, buildOverlayScript(cmd), 1_500)
+  } catch {
+    /* Seite lädt gerade o. Ä. – nächster Schritt setzt es wieder ein */
+  }
+}
+
+const overlayStatus = (scope: BrowserScope, key: string, step: OverlayStep) =>
+  overlay(key, { op: 'status', title: overlayHeading(scope), step: overlayStepText(step) })
+
+/** Cursor zum Element gleiten lassen (wartet die Bewegung ab), dann Klick-Puls, falls geklickt wird. */
+async function overlayPoint(scope: BrowserScope, key: string, ref: string, step: OverlayStep): Promise<void> {
+  await overlay(key, { op: 'point', title: overlayHeading(scope), step: overlayStepText(step), ref, animate: true })
+  if (step.action === 'click') await overlay(key, { op: 'pulse' })
+}
+
+/** Einstellung abgeschaltet: Overlays in offenen Fenstern entfernen. */
+export async function removeOverlays(): Promise<void> {
+  const d = getBrowserDriver()
+  for (const key of [...overlayKeys]) {
+    overlayKeys.delete(key)
+    if (!d.has(key)) continue
+    await d.evaluate(key, buildOverlayScript({ op: 'remove' }), 2_000).catch(() => {})
+  }
 }
 
 /**
@@ -178,7 +228,10 @@ export async function browserOpen(scope: BrowserScope, rawUrl: string, signal?: 
         // sonst wie bisher frei – geprüft wird dann nur der Seitenwechsel per Karte
         isRequestAllowed: (u) => !projectNetworkDenied(scope.projectId) || isOfflineRequestAllowed(u),
         isNetworkDenied: () => projectNetworkDenied(scope.projectId),
-        onClosed: () => access.endSession(key)
+        onClosed: () => {
+          overlayKeys.delete(key)
+          access.endSession(key)
+        }
       },
       target.url,
       TIMEOUTS.load
@@ -188,12 +241,14 @@ export async function browserOpen(scope: BrowserScope, rawUrl: string, signal?: 
     throw new BrowserToolError(`Seite konnte nicht geladen werden: ${err instanceof Error ? err.message : String(err)}${note}`)
   }
   const note = blockedNote(key)
+  await overlayStatus(scope, key, { action: 'open' })
   recordBrowserActivity(scope, key, { action: 'open', url: page.url, title: page.title })
   return `${pageLine(page)}${note}\nMit browser_snapshot den Inhalt und die Bedienelemente lesen.`
 }
 
 export async function browserSnapshot(scope: BrowserScope): Promise<string> {
   const { key } = requireWindow(scope)
+  await overlayStatus(scope, key, { action: 'snapshot' })
   const raw = sanitizeRawSnapshot(await getBrowserDriver().evaluate<unknown>(key, buildSnapshotScript(), TIMEOUTS.script))
   recordBrowserActivity(scope, key, { action: 'snapshot', url: raw.url, title: raw.title })
   return formatSnapshot(raw)
@@ -222,8 +277,17 @@ export async function browserClick(scope: BrowserScope, ref: string, signal?: Ab
     )
   }
   const d = getBrowserDriver()
-  await d.evaluate(key, buildElementScript(ref, 'click'), TIMEOUTS.script)
+  const step: OverlayStep = { action: 'click', label }
+  await overlayPoint(scope, key, ref, step)
+  try {
+    await d.evaluate(key, buildElementScript(ref, 'click'), TIMEOUTS.script)
+  } catch (err) {
+    // Der Klick hat die Seite gewechselt, bevor das Skript antworten konnte (Chrome): kein Fehler, settle wartet ab
+    if (!/Inspected target navigated or closed/i.test(err instanceof Error ? err.message : String(err))) throw err
+  }
   const after = await d.settle(key, TIMEOUTS.settle)
+  // nach einer Navigation steht das Overlay in der neuen Seite noch nicht
+  await overlayStatus(scope, key, step)
   const note = blockedNote(key)
   recordBrowserActivity(scope, key, { action: 'click', url: after.url, title: after.title, detail: label })
   return `Geklickt: ${label}\n${pageLine(after)}${note}`
@@ -239,6 +303,7 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
     )
   const d = getBrowserDriver()
   if (info.isSelect) {
+    await overlayPoint(scope, key, ref, { action: 'select', label })
     const r = await d.evaluate<ElementInfo & { error?: string; selected?: string }>(key, buildElementScript(ref, 'select', text), TIMEOUTS.script)
     if (r?.error) throw new BrowserToolError(r.error)
     recordBrowserActivity(scope, key, { action: 'type', url: page.url, title: page.title, detail: `${label} = „${clip(r?.selected ?? text, 40)}“` })
@@ -256,6 +321,7 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
       signal
     )
   }
+  await overlayPoint(scope, key, ref, { action: 'type', label })
   // Fokussieren, prüfen (Fokus noch auf dem Ziel, kein Passwort-/Zahlungsfeld) und einfügen in einem Skript
   const typed = await d.evaluate<ElementInfo>(key, buildElementScript(ref, 'type', text), TIMEOUTS.script)
   const guard = (r: ElementInfo | null | undefined) => {
@@ -273,6 +339,7 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
   if (opts.submit) {
     await d.pressEnter(key)
     after = await d.settle(key, TIMEOUTS.settle)
+    await overlayStatus(scope, key, { action: 'type', label })
   }
   const note = blockedNote(key)
   const detail = info.inLoginForm ? label : `${label} ← „${clip(text, 40)}“`
@@ -282,7 +349,15 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
 
 export async function browserScreenshot(scope: BrowserScope): Promise<{ text: string; pngBase64: string }> {
   const { key, page } = requireWindow(scope)
-  const shot = await getBrowserDriver().capture(key)
+  await overlayStatus(scope, key, { action: 'screenshot' })
+  // Das Bild ist für den Agenten: ohne Cursor und Statusleiste
+  await overlay(key, { op: 'hide' })
+  let shot
+  try {
+    shot = await getBrowserDriver().capture(key)
+  } finally {
+    await overlay(key, { op: 'show' })
+  }
   recordBrowserActivity(scope, key, { action: 'screenshot', url: page.url, title: page.title, thumbnail: shot.thumbnailDataUrl })
   return { text: `Bildschirmfoto (${shot.width}×${shot.height}) von ${page.url}`, pngBase64: shot.pngBase64 }
 }
@@ -296,6 +371,7 @@ export async function browserBack(scope: BrowserScope): Promise<string> {
     getBrowserDriver().close(key)
     throw new BrowserToolError(`Zurück führte zu ${site} ohne Erlaubnis; das Fenster wurde geschlossen.`)
   }
+  await overlayStatus(scope, key, { action: 'back' })
   recordBrowserActivity(scope, key, { action: 'back', url: page.url, title: page.title })
   return `Zurück.\n${pageLine(page)}`
 }
@@ -306,6 +382,7 @@ export function browserClose(scope: BrowserScope): string {
   if (!d.has(key)) return 'Es war kein Browser-Fenster offen.'
   const page = d.state(key)
   d.close(key)
+  overlayKeys.delete(key)
   access.endSession(key)
   recordBrowserActivity(scope, key, { action: 'close', url: page?.url ?? null, title: page?.title ?? null })
   return 'Browser-Fenster geschlossen. Einmal-Erlaubnisse sind damit verfallen.'

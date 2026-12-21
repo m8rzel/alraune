@@ -5,6 +5,8 @@
 export type BrowserEngine = 'builtin' | 'chrome-profile' | 'chrome-user'
 
 export const BROWSER_ENGINE_SETTING_KEY = 'browser.engine'
+/** Cursor und Statusleiste in der gesteuerten Seite anzeigen (Standard an). */
+export const BROWSER_OVERLAY_SETTING_KEY = 'browser.overlay'
 /** Dort schaltet der Nutzer in Chrome 144+ die Fernsteuerung für „Mein Chrome“ ein. */
 export const CHROME_INSPECT_URL = 'chrome://inspect/#remote-debugging'
 
@@ -24,4 +26,10 @@ export interface BrowserEngineInfo {
   engine: BrowserEngine
   /** Google Chrome gefunden? Ohne Chrome gehen die beiden Chrome-Werte nicht. */
   chromeInstalled: boolean
+  /** Cursor und Statusleiste in der gesteuerten Seite anzeigen. */
+  overlay: boolean
+}
+
+export function normalizeOverlaySetting(v: unknown): boolean {
+  return v !== false
 }

@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ChromeDriver } from '../src/main/browser/chrome-driver'
 import { findChrome } from '../src/main/browser/chrome-launch'
 import type { WindowOptions } from '../src/main/browser/driver'
+import { buildOverlayScript, OVERLAY_TAG } from '../src/main/browser/overlay'
 import { buildElementScript, buildSnapshotScript, sanitizeRawSnapshot, formatSnapshot, type ElementInfo } from '../src/main/browser/snapshot'
 
 const chrome = findChrome()
@@ -147,6 +148,45 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     expect(shot.width).toBeGreaterThan(100)
     expect(Buffer.from(shot.pngBase64, 'base64').subarray(1, 4).toString()).toBe('PNG')
     expect(shot.thumbnailDataUrl.startsWith('data:image/jpeg;base64,')).toBe(true)
+  })
+
+  it('Overlay: erscheint, steht nicht im Snapshot und nicht im Bildschirmfoto für den Agenten', async () => {
+    await driver.open(opts(), `${base}/zwei`, 25_000)
+    const clean = await driver.capture('t1')
+    await driver.open(opts(), `${base}/`, 25_000)
+    await driver.open(opts(), `${base}/zwei`, 25_000)
+    expect(await driver.evaluate('t1', buildOverlayScript({ op: 'status', title: 'Alraune steuert diesen Tab – Test', step: 'Liest die Seite' }), 3_000)).toBe(true)
+    // im DOM (Host), aber geschlossen: die Seite kommt nicht hinein
+    expect(await driver.evaluate('t1', `!!document.querySelector('${OVERLAY_TAG}') && document.querySelector('${OVERLAY_TAG}').shadowRoot === null`, 3_000)).toBe(true)
+    const snap = formatSnapshot(sanitizeRawSnapshot(await driver.evaluate('t1', buildSnapshotScript(), 8_000)))
+    expect(snap).toContain('Seite zwei')
+    expect(snap).not.toContain('steuert diesen Tab')
+    expect(snap).not.toContain('Liest die Seite')
+    // mit Overlay sieht das Bild anders aus, ausgeblendet wie ohne Overlay
+    const withOverlay = await driver.capture('t1')
+    expect(withOverlay.pngBase64).not.toBe(clean.pngBase64)
+    expect(await driver.evaluate('t1', buildOverlayScript({ op: 'hide' }), 3_000)).toBe(true)
+    const hidden = await driver.capture('t1')
+    await driver.evaluate('t1', buildOverlayScript({ op: 'show' }), 3_000)
+    expect(hidden.pngBase64).toBe(clean.pngBase64)
+    // nach einer Navigation ist es weg, bis der nächste Schritt es wieder einsetzt
+    await driver.open(opts(), `${base}/`, 25_000)
+    expect(await driver.evaluate('t1', `!!document.querySelector('${OVERLAY_TAG}')`, 3_000)).toBe(false)
+  })
+
+  it('Overlay: Cursor gleitet zum Element und rahmt es ein', async () => {
+    const snap = formatSnapshot(sanitizeRawSnapshot(await driver.evaluate('t1', buildSnapshotScript(), 8_000)))
+    const ref = /(e\d+)[^\n]*Suche/.exec(snap)![1]
+    const t0 = Date.now()
+    expect(await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'Tippt in „Suche“', ref, animate: true }), 3_000)).toBe(true)
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(400)
+    const t1 = Date.now()
+    await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref, animate: false }), 3_000)
+    expect(Date.now() - t1).toBeLessThan(300)
+    // unbekannte ref: kein Fehler, nur false
+    expect(await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref: 'e9999', animate: true }), 3_000)).toBe(false)
+    // Klicks gehen durch das Overlay hindurch
+    expect(await driver.evaluate('t1', `document.elementFromPoint(innerWidth / 2, innerHeight - 20)?.tagName.toLowerCase()`, 3_000)).not.toBe(OVERLAY_TAG)
   })
 
   it('schließt nur den eigenen Tab und meldet das', async () => {

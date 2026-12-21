@@ -12,6 +12,8 @@ import { setBrowserDriver, type BrowserDriver, type PageState, type WindowOption
 import { listGrants } from '../src/main/browser/grants-repo'
 import { browserClick, browserClose, browserOpen, browserScreenshot, browserSnapshot, browserType, isOfflineRequestAllowed } from '../src/main/browser/service'
 import type { ElementInfo } from '../src/main/browser/snapshot'
+import { OVERLAY_MARKER } from '../src/main/browser/overlay'
+import { BROWSER_OVERLAY_SETTING_KEY } from '@shared/browser-engine'
 import { getMcpEndpoint, setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
 import { answerDecision } from '../src/main/services/decisions'
@@ -26,6 +28,8 @@ const elements: Record<string, ElementInfo> = {
   e5: { found: true, tag: 'input', role: 'textbox', name: 'E-Mail', editable: true, inLoginForm: true }
 }
 const calls: string[] = []
+/** Overlay-Befehle (Cursor, Statusleiste), getrennt von den eigentlichen Seitenaktionen. */
+const overlayCalls: string[] = []
 /** Simuliert eine Seite, die den Fokus beim Fokussieren auf ein anderes Feld umlenkt. */
 let stealFocus = false
 const windows = new Map<string, { opts: WindowOptions; page: PageState }>()
@@ -42,6 +46,10 @@ const fake: BrowserDriver = {
   state: (k) => windows.get(k)?.page ?? null,
   async evaluate<T>(k: string, script: string): Promise<T> {
     const page = windows.get(k)!.page
+    if (script.includes(OVERLAY_MARKER)) {
+      overlayCalls.push(/"op":"(\w+)"/.exec(script)?.[1] ?? '?')
+      return true as T
+    }
     if (script.includes('moreElements: more'))
       return { url: page.url, title: page.title, text: 'Hallo', elements: [{ ref: 'e1', role: 'link', name: 'Mehr', tag: 'a' }], moreElements: 0 } as T
     const ref = /const ref = "(e\d+)"/.exec(script)?.[1] ?? ''
@@ -64,6 +72,7 @@ const fake: BrowserDriver = {
     return null
   },
   async capture() {
+    overlayCalls.push('capture')
     return { pngBase64: 'iVBORw0KGgo=', thumbnailDataUrl: 'data:image/jpeg;base64,AAAA', width: 800, height: 600 }
   },
   takeBlocked: () => null,
@@ -105,6 +114,7 @@ afterAll(async () => {
 })
 beforeEach(() => {
   calls.length = 0
+  overlayCalls.length = 0
   questions.length = 0
   nextAnswers = []
 })
@@ -192,6 +202,32 @@ describe('Browser-Dienst', () => {
     expect(meta.steps.map((s) => s.action)).toEqual(['snapshot', 'screenshot'])
     expect(meta.thumbnail).toBe('data:image/jpeg;base64,AAAA')
     expect(meta.windowKey).toBe(threadId)
+  })
+
+  it('Overlay: Cursor vor dem Klick, Bildschirmfoto für den Agenten ohne Overlay', async () => {
+    await browserOpen(scope(), 'https://example.com')
+    expect(overlayCalls).toEqual(['status'])
+    overlayCalls.length = 0
+    calls.length = 0
+    await browserClick(scope(), 'e1')
+    // erst zeigen und pulsieren, dann klicken, danach Status (neue Seite)
+    expect(overlayCalls).toEqual(['point', 'pulse', 'status'])
+    overlayCalls.length = 0
+    await browserScreenshot(scope())
+    expect(overlayCalls).toEqual(['status', 'hide', 'capture', 'show'])
+  })
+
+  it('Overlay aus: keine Overlay-Skripte', async () => {
+    getRepo().setSetting(BROWSER_OVERLAY_SETTING_KEY, false)
+    try {
+      await browserOpen(scope(), 'https://example.com')
+      await browserSnapshot(scope())
+      await browserClick(scope(), 'e1')
+      await browserScreenshot(scope())
+      expect(overlayCalls).toEqual(['capture'])
+    } finally {
+      getRepo().setSetting(BROWSER_OVERLAY_SETTING_KEY, true)
+    }
   })
 
   it('tippt nicht, wenn die Seite den Fokus umlenkt', async () => {
