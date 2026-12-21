@@ -451,8 +451,13 @@ export function ThreadView({ threadId }: { threadId: string }) {
       label: 'Auf ein anderes Gerät',
       description: inbox ? 'zieht diesen Chat um' : 'zieht das ganze Projekt um',
       icon: <Laptop size={14} />,
-      disabled: lockedBy ? `Läuft gerade auf ${lockedBy}` : false,
-      onSelect: () => s.setDialog(inbox ? { kind: 'handoff', projectId: project.id, threadIds: [t.id] } : { kind: 'handoff', projectId: project.id })
+      // Einzeln geteilter Chat (eigene Hülle): wandert über den Abgleich auf die eigenen Geräte, nicht per Übergabe
+      disabled: lockedBy
+        ? `Läuft gerade auf ${lockedBy}`
+        : inbox && project.id !== INBOX_PROJECT_ID
+          ? 'Einzeln geteilt – deine anderen Geräte bekommen den Chat über den Abgleich'
+          : false,
+      onSelect: () => s.setDialog(inbox ? { kind: 'handoff', projectId: INBOX_PROJECT_ID, threadIds: [t.id] } : { kind: 'handoff', projectId: project.id })
     } satisfies MenuEntry,
     {
       label: inbox ? 'In ein Projekt' : 'In ein anderes Projekt',

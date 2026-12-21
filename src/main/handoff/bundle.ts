@@ -25,6 +25,7 @@ import { nowIso } from '../db/db'
 import type { Repo } from '../db/repo'
 import { fileMatches, toManifestEntry, volumeSpace, walkTree } from './files'
 import { exportLibrary, importLibrary, libraryRootsToSkip, validateLibrary } from './library'
+import { isHull } from '../sync/pieces'
 import {
   claudeProjectDirName,
   isInside,
@@ -85,6 +86,9 @@ export async function exportBundle(opts: ExportOptions): Promise<ExportedBundle>
   const scope = opts.projectId === INBOX_PROJECT_ID ? [...new Set(opts.threadIds ?? [])] : null
   if (scope && !scope.length) throw new Error('Keine Chats ohne Projekt ausgewählt')
   if (!scope && opts.threadIds) throw new Error('Einzelne Threads wandern nur bei Chats ohne Projekt')
+  // Hülle eines einzeln geteilten Stücks: kommt über den Abgleich (share_pieces geht nicht mit), nie per Übergabe –
+  // sonst stünde sie auf dem Zielgerät als gewöhnliches Projekt
+  if (isHull(opts.repo, opts.projectId)) throw new Error('Einzeln geteilte Stücke kommen über den Abgleich auf deine anderen Geräte')
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(opts.projectId) as Row | undefined
   if (!project) throw new Error('Projekt nicht gefunden')
   const location = String(project.location ?? 'local')
