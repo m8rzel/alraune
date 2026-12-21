@@ -21,6 +21,7 @@ import {
   moveAvailability,
   moveConsequences,
   accessOptions,
+  NOT_ORG_ADMIN_TARGET,
   accessTarget,
   accessValue,
   notOrgAdminText,
@@ -213,6 +214,19 @@ describe('Projekt in Organisation verschieben', () => {
     expect(opts.every((o) => !o.disabled)).toBe(true)
     const locked = accessOptions([{ id: 'o', name: 'Agentur', memberCount: 2, teams: [] }, { id: 'p', name: 'Firma', memberCount: 1, teams: [] }], (id) => (id === 'o' ? undefined : 'gesperrt'))
     expect(locked.map((o) => o.disabled)).toEqual(['gesperrt', undefined, 'gesperrt'])
+  })
+
+  it('Organisationen ohne Verwaltungsrecht: nur der aktuelle Ort bleibt wählbar', () => {
+    const orgs = [
+      { id: 'o', name: 'Agentur', memberCount: 4, teams: [{ id: 't', name: 'Design', memberCount: 1 }], manage: false },
+      { id: 'p', name: 'Firma', memberCount: 2, teams: [], manage: true }
+    ]
+    // Projekt liegt im Team einer Organisation, in der man nur Mitglied ist: alles außer dem Team gesperrt
+    const inTeam = accessOptions(orgs, undefined, accessValue({ orgId: 'o', teamId: 't' }))
+    expect(inTeam.map((o) => o.disabled)).toEqual([NOT_ORG_ADMIN_TARGET, NOT_ORG_ADMIN_TARGET, undefined, NOT_ORG_ADMIN_TARGET])
+    // Projekt ist privat: die fremde Organisation ist kein Ziel, die eigene schon
+    const priv = accessOptions(orgs, undefined, accessValue({ orgId: null, teamId: null }))
+    expect(priv.map((o) => o.disabled)).toEqual([undefined, NOT_ORG_ADMIN_TARGET, NOT_ORG_ADMIN_TARGET, undefined])
   })
 
   it('Richtlinie „Teilen nach außen“ sperrt das Herausnehmen aus der Organisation', () => {

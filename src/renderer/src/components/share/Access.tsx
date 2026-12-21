@@ -11,7 +11,7 @@ import { Select } from '../controls'
 import { Button, Spinner } from '../ui'
 import { onShareEvent } from './shareApi'
 import {
-  LEAVE_ORG_BLOCKED, accessOptions, accessTarget, accessValue, adminOrgs, leavingOrgBlocked, moveAvailability, moveConsequences, moveErrorText,
+  LEAVE_ORG_BLOCKED, accessOptions, accessTarget, accessValue, isOrgAdmin, leavingOrgBlocked, moveAvailability, moveConsequences, moveErrorText,
   notOrgAdminText, projectTeam, type AccessOrg, type MoveTarget
 } from './shareModel'
 
@@ -19,15 +19,18 @@ function SectionTitle({ children }: { children: string }) {
   return <h3 className="m-0 text-[13px] font-medium text-muted">{children}</h3>
 }
 
-/** Details (mit Teams) der Organisationen, in die man teilen darf; lädt neu bei Änderungen am Teilen */
-function useOrgDetails(ids: string[]): Record<string, OrgDetail> {
-  const [details, setDetails] = useState<Record<string, OrgDetail>>({})
+/** Details (mit Teams) der Organisationen, in die man teilen darf, und die Kennungen, deren Laden fehlschlug; lädt neu bei Änderungen am Teilen */
+function useOrgDetails(ids: string[]): { details: Record<string, OrgDetail>; failed: string[] } {
+  const [state, setState] = useState<{ details: Record<string, OrgDetail>; failed: string[] }>({ details: {}, failed: [] })
   const key = ids.join('|')
   useEffect(() => {
     let alive = true
     const load = () =>
-      void Promise.all(ids.map((id) => invoke('org.get', id).then((d) => [id, d] as const, () => null))).then((r) => {
-        if (alive) setDetails(Object.fromEntries(r.filter((x): x is readonly [string, OrgDetail] => x !== null)))
+      void Promise.all(ids.map((id) => invoke('org.get', id).then((d) => ({ id, d }), () => ({ id, d: null })))).then((r) => {
+        if (!alive) return
+        const details: Record<string, OrgDetail> = {}
+        for (const x of r) if (x.d) details[x.id] = x.d
+        setState({ details, failed: r.filter((x) => !x.d).map((x) => x.id) })
       })
     load()
     const off = onUiEvent((e) => {
@@ -37,9 +40,8 @@ function useOrgDetails(ids: string[]): Record<string, OrgDetail> {
       alive = false
       off()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
-  return details
+  return state
 }
 
 export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () => void }) {
@@ -48,8 +50,8 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
   const list = orgs.data ?? []
   const fromOrg = share.scope === 'org' ? share.orgId : null
   // Ziele: Organisationen, in denen ich verwalte, und die, in der das Projekt gerade liegt
-  const targets = list.filter((o) => !o.locked && (adminOrgs([o]).length > 0 || o.id === fromOrg))
-  const details = useOrgDetails(targets.map((o) => o.id))
+  const targets = list.filter((o) => !o.locked && (isOrgAdmin(o.role) || o.id === fromOrg))
+  const { details, failed } = useOrgDetails(targets.map((o) => o.id))
   const [choice, setChoice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -78,14 +80,23 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
   const current = fromOrg ? details[fromOrg] : undefined
   const currentTarget: MoveTarget = fromOrg ? { orgId: fromOrg, teamId: projectTeam(current, share.projectId)?.id ?? null } : { orgId: null, teamId: null }
   const currentValue = accessValue(currentTarget)
-  const blocked = (orgId: string | null) => (leavingOrgBlocked(fromOrg, orgId, current?.policies.allowExternalSharing) ? LEAVE_ORG_BLOCKED : undefined)
+  // Richtlinie unbekannt, weil die Organisation nicht lädt: Herausnehmen vorsichtshalber gesperrt (Server-Standard ist „aus“)
+  const allowExternal = current ? current.policies.allowExternalSharing : fromOrg && failed.includes(fromOrg) ? false : undefined
+  const blocked = (orgId: string | null) => (leavingOrgBlocked(fromOrg, orgId, allowExternal) ? LEAVE_ORG_BLOCKED : undefined)
   const accessOrgs: AccessOrg[] = targets.map((o) => {
     const d = details[o.id]
-    return { id: o.id, name: d?.name ?? o.name, memberCount: d?.members.length ?? o.memberCount, teams: d ? d.teams.map((t) => ({ id: t.id, name: t.name, memberCount: t.members.length })) : null }
+    return {
+      id: o.id,
+      name: d?.name ?? o.name,
+      memberCount: d?.members.length ?? o.memberCount,
+      teams: d ? d.teams.map((t) => ({ id: t.id, name: t.name, memberCount: t.members.length })) : null,
+      manage: isOrgAdmin(o.role)
+    }
   })
-  const options = accessOptions(accessOrgs, blocked)
-  // Solange das Team des Projekts noch nicht feststeht, nichts anbieten, was falsch „schon dort“ wäre
-  const loadingCurrent = fromOrg !== null && !current
+  const options = accessOptions(accessOrgs, blocked, currentValue)
+  // Solange das Team des Projekts noch nicht feststeht, nichts anbieten, was falsch „schon dort“ wäre – außer das Laden schlug fehl
+  const currentFailed = fromOrg !== null && failed.includes(fromOrg)
+  const loadingCurrent = fromOrg !== null && !current && !currentFailed
   const value = choice ?? currentValue
 
   const chosen = choice ? accessTarget(choice) : null
@@ -94,6 +105,8 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
   const destName = !chosen ? '' : chosen.orgId === null ? 'Nur eingeladene Personen' : teamName ? `Team „${teamName}“` : `alle in „${destOrg?.name ?? 'Organisation'}“`
   const others = share.members.filter((m) => !m.self).map((m) => m.email)
   const targetMembers = !chosen?.orgId || !destOrg ? [] : chosen.teamId ? (destOrg.teams.find((t) => t.id === chosen.teamId)?.members.map((m) => m.email) ?? []) : destOrg.members.map((m) => m.email)
+  const destFailed = !!chosen?.orgId && failed.includes(chosen.orgId)
+  const orgName = (id: string) => list.find((o) => o.id === id)?.name ?? 'Organisation'
   const result = chosen ? moveConsequences(chosen, { orgName: destOrg?.name, teamName }, others, targetMembers) : null
 
   const reset = () => {
@@ -134,6 +147,11 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
         />
         {loadingCurrent && <Spinner />}
       </div>
+      {currentFailed && fromOrg && (
+        <span className="text-[12.5px] leading-relaxed text-danger">
+          „{orgName(fromOrg)}“ ließ sich nicht laden – Teams, wer gerade Zugriff hat und ihre Richtlinien sind deshalb nicht zu sehen. Öffne den Dialog später noch einmal.
+        </span>
+      )}
       {!chosen && (
         <span className="text-[12.5px] leading-relaxed text-muted">
           {fromOrg
@@ -153,6 +171,9 @@ export function Access({ share, onMoved }: { share: ProjectShare; onMoved: () =>
           )}
           {share.scope === 'shared' && others.length > 0 && chosen.orgId !== null && (
             <span className="text-[12.5px] leading-relaxed text-muted">Einzelne Freigaben an diesem Projekt enden; Zugriff regelt danach die Organisation.</span>
+          )}
+          {destFailed && chosen.orgId && (
+            <span className="text-[12.5px] leading-relaxed text-danger">„{orgName(chosen.orgId)}“ ließ sich nicht laden – öffne den Dialog später noch einmal.</span>
           )}
           {error && <span className="text-[12.5px] leading-relaxed text-danger">{error}</span>}
           <div className="flex flex-wrap gap-2">

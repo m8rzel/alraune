@@ -384,7 +384,11 @@ export interface AccessOrg {
   name: string
   memberCount: number
   teams: { id: string; name: string; memberCount: number }[] | null
+  /** false: man ist dort nicht Eigentümer oder Verwaltende – die Organisation ist kein wählbares Ziel */
+  manage?: boolean
 }
+
+export const NOT_ORG_ADMIN_TARGET = 'Ändern dürfen hier nur Eigentümer und Verwaltende der Organisation.'
 
 /** Wert der Auswahl „Wer Zugriff hat“: privat, ganze Organisation oder Team einer Organisation */
 export function accessValue(t: MoveTarget): string {
@@ -405,24 +409,39 @@ const people = (n: number) => (n === 1 ? '1 Person' : `${n} Personen`)
 /**
  * Auswahl „Wer Zugriff hat“: zuerst „Nur eingeladene Personen“, dann je Organisation „Alle in …“ und ihre Teams.
  * blocked: Grund, warum ein Ziel gesperrt ist (Richtlinie der Organisation), sonst undefined.
+ * current: Wert des aktuellen Orts – bleibt immer wählbar. Liegt das Projekt in einer Organisation ohne Verwaltungsrecht
+ * (manage false), ist außer dem aktuellen Ort nichts wählbar; Organisationen ohne Verwaltungsrecht sind nie Ziel.
  */
 export function accessOptions(
   orgs: AccessOrg[],
-  blocked: (orgId: string | null) => string | undefined = () => undefined
+  blocked: (orgId: string | null) => string | undefined = () => undefined,
+  current?: string
 ): { value: string; label: string; description: string; disabled?: string }[] {
+  const currentOrg = current ? accessTarget(current)?.orgId : null
+  const sourceLocked = currentOrg ? orgs.find((o) => o.id === currentOrg)?.manage === false : false
+  const reason = (value: string, org: AccessOrg | null): string | undefined => {
+    if (value === current) return undefined
+    if (sourceLocked || org?.manage === false) return NOT_ORG_ADMIN_TARGET
+    return blocked(org ? org.id : null)
+  }
+  const why = reason(PRIVATE_TARGET, null)
   const out: { value: string; label: string; description: string; disabled?: string }[] = [
-    { value: PRIVATE_TARGET, label: 'Nur eingeladene Personen', description: blocked(null) ?? 'Du gibst das Projekt einzeln per E-Mail frei.', disabled: blocked(null) }
+    { value: PRIVATE_TARGET, label: 'Nur eingeladene Personen', description: why ?? 'Du gibst das Projekt einzeln per E-Mail frei.', disabled: why }
   ]
   for (const o of orgs) {
-    const why = blocked(o.id)
-    out.push({ value: accessValue({ orgId: o.id, teamId: null }), label: `Alle in „${o.name}“`, description: why ?? `Ganze Organisation · ${people(o.memberCount)}, auch wer später dazukommt`, disabled: why })
-    for (const t of o.teams ?? [])
+    const value = accessValue({ orgId: o.id, teamId: null })
+    const orgWhy = reason(value, o)
+    out.push({ value, label: `Alle in „${o.name}“`, description: orgWhy ?? `Ganze Organisation · ${people(o.memberCount)}, auch wer später dazukommt`, disabled: orgWhy })
+    for (const t of o.teams ?? []) {
+      const teamValue = accessValue({ orgId: o.id, teamId: t.id })
+      const teamWhy = reason(teamValue, o)
       out.push({
-        value: accessValue({ orgId: o.id, teamId: t.id }),
+        value: teamValue,
         label: `Team „${t.name}“`,
-        description: why ?? `In „${o.name}“ · ${t.memberCount === 0 ? 'noch niemand im Team' : people(t.memberCount)}`,
-        disabled: why
+        description: teamWhy ?? `In „${o.name}“ · ${t.memberCount === 0 ? 'noch niemand im Team' : people(t.memberCount)}`,
+        disabled: teamWhy
       })
+    }
   }
   return out
 }
