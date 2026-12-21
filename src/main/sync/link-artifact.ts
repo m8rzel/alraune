@@ -1,0 +1,224 @@
+// Lese-Link auf ein einzelnes Artefakt (scope 'artifact'): HTML-Seite ohne design.json, Markdown, PDF, Bild, Textdatei.
+// Designs (mit design.json) laufen weiter über link-content.ts (scope 'design').
+// HTML kommt ohne Skripte in den Link: entweder die Seite, wie sie ist, oder – bei Live- und Skriptseiten – der fertig
+// gerenderte Stand aus der Vorschau der App (RenderedPage), sonst der Quelltext ohne Skripte mit Hinweis.
+// Die Web-Ansicht zeigt HTML zusätzlich nur in <iframe sandbox> ohne allow-scripts (server/web/board-frame.js).
+// Grenzen: LINK_SNAPSHOT_MAX_BYTES für die ganze Momentaufnahme; Dateien (PDF, Bild) höchstens LINK_FILE_MAX_BYTES roh.
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import type { LinkArtifact } from '@protocol'
+import type { ArtifactLinkInfo, RenderedPage } from '@shared/api/share'
+import type { Repo } from '../db/repo'
+import { readManifestFor } from '../runtime/manifest'
+import { designDir, inlineBoardImages, LINK_SNAPSHOT_MAX_BYTES, type ImageBudget } from './link-content'
+
+/**
+ * Größte Datei (PDF, Bild), die in einen Link passt: base64 macht ein Drittel mehr, dazu kommen Titel und JSON-Rahmen.
+ * 2 200 000 Byte roh ergeben knapp 2 940 000 Byte base64 – unter LINK_SNAPSHOT_MAX_BYTES.
+ */
+export const LINK_FILE_MAX_BYTES = 2_200_000
+/** Größter erfasster Stand einer Seite aus der Vorschau (Zeichen); mehr wird abgelehnt, bevor etwas eingebettet wird */
+export const RENDERED_MAX_CHARS = LINK_SNAPSHOT_MAX_BYTES
+/** Eingebettete Stylesheets einer Seite zusammen (Rohbytes) */
+const STYLES_TOTAL_BYTES = 512 * 1024
+
+const IMAGE_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.svg': 'image/svg+xml'
+}
+const TEXT_EXT = new Set(['.txt', '.csv', '.tsv', '.json', '.yaml', '.yml', '.xml', '.log', '.ts', '.tsx', '.js', '.jsx', '.css', '.py', '.go', '.sh', '.sql', '.toml', '.ini'])
+
+export interface ArtifactRow {
+  id: string
+  project_id: string
+  title: string
+  kind: string
+  path: string
+  version: number
+}
+
+export function artifactRow(repo: Repo, id: string): ArtifactRow | null {
+  return (repo.db.prepare('SELECT id, project_id, title, kind, path, version FROM artifacts WHERE id = ?').get(id) as ArtifactRow | undefined) ?? null
+}
+
+/** Hauptdatei eines Artefakts – nur innerhalb des Artefakt-Ordners (wie library-browse.ts mainFile), sonst null */
+export function artifactFile(dataDir: string, path: string): string | null {
+  const root = resolve(dataDir, 'artifacts')
+  const f = resolve(root, path)
+  return f.startsWith(root + sep) ? f : null
+}
+
+const mb = (n: number): string => (n / 1_000_000).toLocaleString('de-DE', { maximumFractionDigits: 1 })
+
+/** Hat die Seite Skripte (script-Elemente oder on…-Handler)? Dann zeigt nur ein erfasster Stand, was man in der App sieht. */
+export function hasScripts(html: string): boolean {
+  return /<script\b/i.test(html) || /\son[a-z]+\s*=/i.test(html)
+}
+
+/**
+ * Skripte entfernen: script- und noscript-Elemente (noscript erschiene im Rahmen ohne Skripte doppelt), on…-Handler,
+ * javascript:-Adressen und Basis-Adressen. Sicherheit hängt nicht daran (sandbox ohne allow-scripts), es spart Platz
+ * und verhindert, dass die Seite im Rahmen anders aussieht als gedacht.
+ */
+export function stripScripts(html: string): string {
+  return html
+    .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
+    .replace(/<script\b[^>]*\/?>/gi, '')
+    .replace(/<noscript\b[\s\S]*?<\/noscript\s*>/gi, '')
+    .replace(/<base\b[^>]*>/gi, '')
+    .replace(/(<[^>]*?)\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '$1')
+    .replace(/(\b(?:href|src|action|formaction)\s*=\s*)(["'])\s*javascript:[^"']*\2/gi, '$1$2#$2')
+}
+
+/** Liegt file (nach Verknüpfungen) innerhalb von root? */
+function inside(root: string, file: string): boolean {
+  try {
+    const rel = relative(realpathSync(root), realpathSync(file))
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('..')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Eigene Stylesheets (<link rel="stylesheet" href="relativ.css">) als <style> einbetten – in der Web-Ansicht lädt
+ * nichts nach. Nur Dateien im Versionsordner, keine Verknüpfungen, zusammen höchstens STYLES_TOTAL_BYTES.
+ * Bilder in den eingebetteten Stilen bettet danach inlineBoardImages ein (url(...)).
+ */
+export function inlineStylesheets(html: string, dir: string, root: string): string {
+  let left = STYLES_TOTAL_BYTES
+  return html.replace(/<link\b[^>]*>/gi, (tag) => {
+    if (!/\brel\s*=\s*["']?stylesheet/i.test(tag)) return tag
+    const href = /\bhref\s*=\s*(["'])([^"']*)\1/i.exec(tag)?.[2] ?? /\bhref\s*=\s*([^\s>]+)/i.exec(tag)?.[1]
+    if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) return ''
+    let clean: string
+    try {
+      clean = decodeURIComponent(href.split(/[?#]/)[0])
+    } catch {
+      return ''
+    }
+    const file = isAbsolute(clean) ? null : resolve(dir, clean)
+    if (!file || !existsSync(file) || lstatSync(file).isSymbolicLink() || !inside(root, file)) return ''
+    const css = readFileSync(file)
+    if (css.length > left) return ''
+    left -= css.length
+    // </style> im Stylesheet würde das Element vorzeitig schließen
+    return `<style>${css.toString('utf8').replace(/<\/style/gi, '<\\/style')}</style>`
+  })
+}
+
+/** Markdown-Quelle eines Markdown-Artefakts: die Datei selbst oder die .md neben der Vorschau-Seite */
+function markdownSource(file: string): string {
+  if (/\.(md|markdown)$/i.test(file)) return readFileSync(file, 'utf8')
+  const dir = dirname(file)
+  const md = readdirSync(dir).find((f) => /\.(md|markdown)$/i.test(f) && lstatSync(join(dir, f)).isFile())
+  if (!md) throw new Error('Die Markdown-Datei dieses Artefakts fehlt')
+  return readFileSync(join(dir, md), 'utf8')
+}
+
+/** Ist die Seite eine Live-Seite (gültiges alraune.json im Versionsordner)? */
+function isLive(file: string): boolean {
+  try {
+    return readManifestFor(file) !== null
+  } catch {
+    return false
+  }
+}
+
+/** Was ein Link von diesem Artefakt zeigen würde; type null mit Begründung, wenn die Art nicht geht */
+export function artifactLinkInfo(repo: Repo, dataDir: string, id: string): ArtifactLinkInfo {
+  const a = artifactRow(repo, id)
+  if (!a) return { type: null, reason: 'Artefakt nicht gefunden', live: false, runtime: false }
+  return infoFor(a, dataDir)
+}
+
+function infoFor(a: ArtifactRow, dataDir: string): ArtifactLinkInfo {
+  if (a.kind === 'link') return { type: null, reason: 'Ein verlinktes Artefakt ist schon eine Adresse – teile sie direkt.', live: false, runtime: false }
+  if (a.kind === 'html' && designDir(dataDir, a)) return { type: 'design', reason: null, live: false, runtime: false }
+  const file = artifactFile(dataDir, a.path)
+  if (!file || !existsSync(file)) return { type: null, reason: 'Die Datei dieses Artefakts fehlt auf diesem Gerät', live: false, runtime: false }
+  const ext = extname(file).toLowerCase()
+  if (a.kind === 'html') {
+    let scripts = false
+    try {
+      scripts = hasScripts(readFileSync(file, 'utf8'))
+    } catch {
+      scripts = false
+    }
+    const runtime = isLive(file)
+    return { type: 'html', reason: null, live: runtime || scripts, runtime }
+  }
+  if (a.kind === 'markdown') return { type: 'markdown', reason: null, live: false, runtime: false }
+  if (a.kind === 'image' || IMAGE_MIME[ext]) {
+    return IMAGE_MIME[ext] ? { type: 'image', reason: null, live: false, runtime: false } : { type: null, reason: `Bilder im Format ${ext || 'ohne Endung'} gehen in Lese-Links nicht`, live: false, runtime: false }
+  }
+  if (ext === '.pdf') return { type: 'pdf', reason: null, live: false, runtime: false }
+  if (ext === '.md' || ext === '.markdown') return { type: 'markdown', reason: null, live: false, runtime: false }
+  if (TEXT_EXT.has(ext)) return { type: 'text', reason: null, live: false, runtime: false }
+  return {
+    type: null,
+    reason: `Dateien wie „${basename(file)}“ lassen sich nicht als Lese-Link teilen – nur Seiten, Designs, Markdown, PDF, Bilder und Textdateien.`,
+    live: false,
+    runtime: false
+  }
+}
+
+/** Größe einer Datei prüfen, bevor sie gelesen wird (klare Meldung statt eines zu großen Links) */
+function readLimited(file: string, what: string): Buffer {
+  const size = statSync(file).size
+  if (size > LINK_FILE_MAX_BYTES)
+    throw new Error(`${what} ist zu groß für einen Lese-Link (${mb(size)} MB, höchstens ${mb(LINK_FILE_MAX_BYTES)} MB). Bitte verkleinern oder anders teilen.`)
+  return readFileSync(file)
+}
+
+/**
+ * Inhalt eines Artefakt-Links. rendered: erfasster Stand der Vorschau (nur für HTML-Seiten verwendet).
+ * budget: für eingebettete Bilder einer Seite (images=false: nur Platzhalter – zweiter Versuch bei zu großer Seite).
+ */
+export function artifactFor(repo: Repo, dataDir: string, projectId: string, id: string, rendered: RenderedPage | null, budget: ImageBudget): LinkArtifact {
+  const a = artifactRow(repo, id)
+  if (!a || a.project_id !== projectId) throw new Error('Artefakt nicht gefunden')
+  const info = infoFor(a, dataDir)
+  if (!info.type) throw new Error(info.reason ?? 'Dieses Artefakt lässt sich nicht als Lese-Link teilen')
+  if (info.type === 'design') throw new Error('Designs laufen über das Ziel „design“')
+  const file = artifactFile(dataDir, a.path)!
+  const title = a.title || basename(file)
+  const base = { id: a.id, title, fileName: basename(file) }
+  if (info.type === 'markdown') return { ...base, type: 'markdown', text: markdownSource(file) }
+  if (info.type === 'text') return { ...base, type: 'text', text: readLimited(file, 'Die Datei').toString('utf8') }
+  if (info.type === 'image') return { ...base, type: 'image', mime: IMAGE_MIME[extname(file).toLowerCase()], data: readLimited(file, 'Das Bild').toString('base64') }
+  if (info.type === 'pdf') {
+    const data = readLimited(file, 'Das PDF')
+    if (data.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error('Die Datei ist kein gültiges PDF')
+    return { ...base, type: 'pdf', mime: 'application/pdf', data: data.toString('base64') }
+  }
+  // HTML-Seite
+  const dir = dirname(file)
+  const root = join(dataDir, 'artifacts', dirname(a.path))
+  let html: string
+  let source: LinkArtifact['source']
+  let renderedAt: string | undefined
+  if (rendered && typeof rendered.html === 'string' && rendered.html.trim()) {
+    if (rendered.html.length > RENDERED_MAX_CHARS) throw new Error(`Der erfasste Stand der Seite ist zu groß (${mb(rendered.html.length)} MB, höchstens ${mb(LINK_SNAPSHOT_MAX_BYTES)} MB).`)
+    html = rendered.html
+    source = 'rendered'
+    renderedAt = isIso(rendered.at) ? rendered.at : new Date().toISOString()
+  } else {
+    html = readFileSync(file, 'utf8')
+    source = info.live ? 'source' : 'page'
+  }
+  // erst einbetten, dann Skripte entfernen: auch nichts, was ein Stylesheet mitbringt, bleibt stehen
+  html = stripScripts(inlineStylesheets(html, dir, root))
+  const r = inlineBoardImages(html, dir, root, budget)
+  const out: LinkArtifact = { ...base, type: 'html', html: r.html, source }
+  if (renderedAt) out.renderedAt = renderedAt
+  if (r.omitted) out.imagesOmitted = r.omitted
+  return out
+}
+
+const isIso = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v))

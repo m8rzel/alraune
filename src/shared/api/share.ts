@@ -47,10 +47,12 @@ export interface ShareLink {
   threadTitle?: string | null
   /** Was der Link zeigt, wenn nicht das ganze Projekt (Thread, Doc oder Design); nur auf dem anlegenden Gerät bekannt. title null: inzwischen gelöscht */
   target?: { kind: LinkTargetKind; id: string; title: string | null } | null
+  /** „Link folgt der neuesten Version“: dieses Gerät aktualisiert ihn bei neuen Versionen selbst (nur hier bekannt) */
+  follow?: boolean
 }
 
-/** Einzelnes Ziel eines Lese-Links (sonst das ganze Projekt) */
-export type LinkTargetKind = 'thread' | 'doc' | 'design'
+/** Einzelnes Ziel eines Lese-Links (sonst das ganze Projekt). artifact: einzelnes Artefakt jeder Art (Designs wie design) */
+export type LinkTargetKind = 'thread' | 'doc' | 'design' | 'artifact'
 export interface LinkTarget {
   kind: LinkTargetKind
   id: string
@@ -58,6 +60,30 @@ export interface LinkTarget {
 /** Auswahl im Teilen-Dialog: Threads, Docs und Designs des Projekts */
 export interface LinkTargetOption extends LinkTarget {
   title: string
+}
+
+/** Fertig gerenderter Stand einer Seite aus der Vorschau (Live- oder Skriptseite), ohne Skripte; at: ISO-Zeitpunkt */
+export interface RenderedPage {
+  html: string
+  at: string
+}
+
+/** Weitere Angaben beim Anlegen: follow = Link folgt der neuesten Version; rendered = erfasster Stand der Vorschau */
+export interface LinkCreateOptions {
+  follow?: boolean
+  rendered?: RenderedPage | null
+}
+
+/**
+ * Was ein Lese-Link von diesem Artefakt zeigen würde. type null: diese Art geht nicht (reason sagt warum).
+ * live: Seite mit Skripten oder Live-Laufzeit – der Link zeigt dann den Stand aus der geöffneten Vorschau.
+ */
+export interface ArtifactLinkInfo {
+  type: 'design' | 'html' | 'markdown' | 'pdf' | 'image' | 'text' | null
+  reason: string | null
+  live: boolean
+  /** Live-Laufzeit (alraune.json, Daten aus Connectors): Stand nur aus der geöffneten Vorschau, sonst Quelltext ohne Skripte */
+  runtime: boolean
 }
 
 /** Ergebnis von „Aus Link übernehmen“: neues lokales Projekt oder Rückfrage nach dem Passwort */
@@ -268,11 +294,17 @@ export interface ShareApi {
    * Lese-Link (Momentaufnahme) anlegen; expiresInDays null = ohne Ablauf; target: null = ganzes Projekt, Text = nur dieser Thread
    * als Kopie (älterer Aufruf), sonst { kind, id } für einen Thread, ein Doc oder ein Design; password optional (mind. 8 Zeichen)
    */
-  'share.linkCreate': (projectId: string, expiresInDays: number | null, target?: string | LinkTarget | null, password?: string | null) => ShareLink
+  'share.linkCreate': (projectId: string, expiresInDays: number | null, target?: string | LinkTarget | null, password?: string | null, options?: LinkCreateOptions | null) => ShareLink
   /** Was ein Link dieses Projekts zeigen kann (Threads, Docs, Designs) */
   'share.linkTargets': (projectId: string) => LinkTargetOption[]
-  /** Momentaufnahme neu hochladen (gleiche Adresse) */
-  'share.linkRefresh': (linkId: string) => ShareLink
+  /** Momentaufnahme neu hochladen (gleiche Adresse); rendered: erfasster Stand der Vorschau (Live- und Skriptseiten) */
+  'share.linkRefresh': (linkId: string, rendered?: RenderedPage | null) => ShareLink
+  /** Was ein Lese-Link dieses Artefakts zeigen würde (für den Link-Knopf im Artefakt-Kopf) */
+  'share.artifactLinkInfo': (artifactId: string) => ArtifactLinkInfo
+  /** Live-Seite mit „Link folgt der neuesten Version“: ist eine Aktualisierung fällig (höchstens alle 15 Minuten)? */
+  'share.linkFollowDue': (artifactId: string) => boolean
+  /** Erfasster Stand einer Live-Seite: folgende Links aktualisieren, wenn fällig und geändert. Ergebnis: Zahl aktualisierter Links */
+  'share.linkFollowRendered': (artifactId: string, rendered: RenderedPage) => number
   'share.linkDelete': (linkId: string) => boolean
   /** Ablauf eines eigenen Links ändern (Tage ab jetzt; null = ohne Ablauf). Abgelaufene Links lassen sich nicht verlängern. */
   'share.linkSetExpiry': (linkId: string, expiresInDays: number | null) => ShareLink

@@ -169,7 +169,11 @@ export function importSnapshot(
     // Docs: neue Docs mit erster Version von „link“ (fremd)
     const addDoc = repo.db.prepare('INSERT INTO hub_docs (id, project_id, title, content, version, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)')
     const addDocVersion = repo.db.prepare('INSERT INTO hub_doc_versions (id, doc_id, version, title, content, author, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)')
-    for (const d of snap.docs ?? []) {
+    // Einzelnes Markdown-Artefakt (scope 'artifact') wird ein Doc; andere Arten lehnt importLink vorher ab
+    const md = snap.artifact?.type === 'markdown' && typeof snap.artifact.text === 'string'
+      ? [{ id: snap.artifact.id, title: snap.artifact.title, markdown: snap.artifact.text, updatedAt: snap.createdAt }]
+      : []
+    for (const d of [...(snap.docs ?? []), ...md]) {
       const id = newId('doc')
       const title = (d.title || 'Doc').slice(0, 200)
       const content = d.markdown.slice(0, MAX_IMPORT_DOC_CHARS)
@@ -229,6 +233,8 @@ export async function importLink(
     if (e instanceof LinkPasswordError) return { status: 'password', wrong: e.reason === 'wrong' }
     throw new Error('Entschlüsseln fehlgeschlagen – ist der Link vollständig und unverändert?')
   }
+  if (snap.scope === 'artifact' && snap.artifact?.type !== 'markdown')
+    throw new Error('Seiten, PDFs, Bilder und Dateien aus einem Lese-Link lassen sich nicht übernehmen – öffne den Link im Browser. Nur Markdown wird zum Doc.')
   const r = importSnapshot(repo, dataDir, snap, `${link.origin}/l/${link.id}`)
   return { status: 'imported', projectId: r.projectId, title: r.name, threads: r.threads, messages: r.messages, docs: r.docs, designs: r.designs }
 }

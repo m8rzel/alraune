@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Radio } from 'lucide-react'
 import type { RuntimeInfo, RuntimeLogEntry, RuntimeReply } from '@shared/api/runtime'
+import type { RenderedPage } from '@shared/api/share'
 import { friendlyError, invoke, onUiEvent } from '../../lib/api'
 import { agoShort } from '../../lib/format'
 import { useStore } from '../../lib/store'
@@ -51,6 +52,40 @@ const INSTANCE_OPS = new Set(['room.join', 'room.leave', 'room.emit', 'room.pres
 
 const toolKey = (server: string, tool: string) => `${server}/${tool}`
 
+// ---------- Erfasster Stand für Lese-Links ----------
+
+/** Offene Vorschau-Rahmen je Artefakt (nur Live-Seiten antworten auf die Anfrage, page-snapshot.ts im Hauptprozess) */
+const openFrames = new Map<string, Set<RefObject<HTMLIFrameElement | null>>>()
+
+/**
+ * Fertig gerenderten Stand einer geöffneten Live-Seite holen: Anfrage an den Rahmen (postMessage, die Seite bleibt
+ * ohne same-origin), Antwort nur vom selben Rahmen mit passender Kennung. null: keine Vorschau offen oder keine Antwort.
+ */
+export function captureRendered(artifactId: string, timeoutMs = 3000): Promise<RenderedPage | null> {
+  const frames = [...(openFrames.get(artifactId) ?? [])].map((r) => r.current?.contentWindow).filter((w): w is Window => !!w)
+  if (!frames.length) return Promise.resolve(null)
+  const nonce = crypto.randomUUID()
+  return new Promise((resolve) => {
+    const done = (v: RenderedPage | null) => {
+      window.removeEventListener('message', onMsg)
+      clearTimeout(timer)
+      resolve(v)
+    }
+    const onMsg = (e: MessageEvent) => {
+      if (!frames.includes(e.source as Window)) return
+      const d = e.data as { __ls?: unknown; type?: unknown; nonce?: unknown; html?: unknown } | null
+      if (!d || d.__ls !== 1 || d.type !== 'snapshot' || d.nonce !== nonce) return
+      done(typeof d.html === 'string' && d.html.trim() ? { html: d.html, at: new Date().toISOString() } : null)
+    }
+    const timer = setTimeout(() => done(null), timeoutMs)
+    window.addEventListener('message', onMsg)
+    for (const w of frames) w.postMessage({ __ls: 1, type: 'snapshot-request', nonce }, '*')
+  })
+}
+
+/** „Link folgt der neuesten Version“ bei Live-Seiten: so oft fragt die offene Vorschau, ob eine Aktualisierung fällig ist */
+const FOLLOW_CHECK_MS = 60_000
+
 /** Brücke für ein iframe mit Artefakt-Seite. Liefert die Fähigkeiten und die nötigen Overlays (Dialog, Hinweis, Anzeige). */
 export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, artifact: { id: string; version: number; title: string }) {
   const [info, setInfo] = useState<RuntimeInfo | null>(null)
@@ -80,6 +115,39 @@ export function useArtifactRuntime(frame: RefObject<HTMLIFrameElement | null>, a
     setMissing(null)
     void loadInfo()
   }, [artifact.id, artifact.version, loadInfo])
+
+  // Rahmen für captureRendered anmelden, solange diese Vorschau offen ist
+  useEffect(() => {
+    const set = openFrames.get(artifact.id) ?? new Set()
+    set.add(frame)
+    openFrames.set(artifact.id, set)
+    return () => {
+      set.delete(frame)
+      if (!set.size) openFrames.delete(artifact.id)
+    }
+  }, [artifact.id, frame])
+
+  // Live-Seite mit folgendem Lese-Link: fällig (höchstens alle 15 Minuten)? Dann Stand erfassen; der Hauptprozess lädt
+  // nur hoch, wenn er sich geändert hat
+  const live = !!info
+  useEffect(() => {
+    if (!live) return
+    const id = artifact.id
+    let stop = false
+    const tick = async () => {
+      const due = await invoke('share.linkFollowDue', id).catch(() => false)
+      if (!due || stop) return
+      const r = await captureRendered(id)
+      if (r && !stop) await invoke('share.linkFollowRendered', id, r).catch(() => 0)
+    }
+    const first = setTimeout(() => void tick(), 8000)
+    const t = setInterval(() => void tick(), FOLLOW_CHECK_MS)
+    return () => {
+      stop = true
+      clearTimeout(first)
+      clearInterval(t)
+    }
+  }, [artifact.id, live])
 
   /** Zustimmung erfragen; gleichzeitige Aufrufe teilen sich einen Dialog. */
   const askConsent = useCallback((): Promise<boolean> => {

@@ -110,11 +110,11 @@ async function renderTo(id: string, version: number, kind: string, path: string,
  * ohne allow-modals/popups/forms) – Skripte dürfen zeichnen, sonst nichts. Sobald sie geladen hat und kurz gewartet
  * wurde, setzt die Hülle ihren Titel auf „__ready“.
  */
-function framed(src: string): string {
+export function framed(src: string, settleMs = 600): string {
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${ARTIFACT_SCHEME}:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}iframe{border:0;width:100%;height:100%;display:block}</style></head>
 <body><iframe sandbox="allow-scripts" src="${src.replace(/"/g, '%22')}"></iframe>
-<script>document.querySelector('iframe').addEventListener('load', () => setTimeout(() => { document.title = '__ready' }, 600))</script></body></html>`
+<script>document.querySelector('iframe').addEventListener('load', () => setTimeout(() => { document.title = '__ready' }, ${settleMs}))</script></body></html>`
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
 

@@ -1466,6 +1466,12 @@ export class SyncEngine {
 
   /** Fähigkeiten des Servers (ServerInfo.features), 10 min zwischengespeichert; nicht erreichbar = keine */
   private features: { at: number; url: string; list: string[] } | null = null
+  /** Wie serverHasFeature, aber null, wenn der Server gerade nicht antwortet (statt „kann er nicht“) */
+  async serverFeature(f: string): Promise<boolean | null> {
+    if (await this.serverHasFeature(f)) return true
+    return this.features && this.features.url === (this.serverUrl() ?? '') ? false : null
+  }
+
   private async serverHasFeature(f: string): Promise<boolean> {
     const url = this.serverUrl() ?? ''
     if (!this.features || this.features.url !== url || Date.now() - this.features.at > 10 * 60_000) {

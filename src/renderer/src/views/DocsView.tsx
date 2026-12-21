@@ -15,6 +15,7 @@ import { keyBelongsElsewhere } from '../lib/keys'
 import { confirmDialog, Select } from '../components/controls'
 import { ArtifactLockChip, ArtifactRightsButton, useArtifactLock } from '../components/share/ArtifactRights'
 import { ShareButton } from '../components/share/ShareDialog'
+import { ArtifactLinkButton } from '../components/share/ArtifactLink'
 import { INBOX_PROJECT_ID } from '@shared/types'
 
 type Side = 'comments' | 'versions'
@@ -387,6 +388,18 @@ function DocEditor({ doc, onSaved }: { doc: HubDoc; onSaved: (d: HubDoc) => void
                 const moved = await act('hub.docs.move', doc.id, pid)
                 if (!moved) return false
                 // Links das Zielprojekt wählen und das Doc dort öffnen
+                s.openDoc(pid, doc.id)
+                return true
+              }}
+            />
+            {/* Lese-Link nur für dieses Doc (ArtifactLink.tsx) */}
+            <ArtifactLinkButton
+              projectId={doc.projectId}
+              target={{ kind: 'doc', id: doc.id }}
+              title={doc.title}
+              moveTo={async (pid) => {
+                const moved = await act('hub.docs.move', doc.id, pid)
+                if (!moved) return false
                 s.openDoc(pid, doc.id)
                 return true
               }}

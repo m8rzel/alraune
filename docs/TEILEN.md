@@ -192,6 +192,28 @@ als Markdown, Designs als Kacheln mit Board-Namen, Klick zeigt das Board verklei
 Skripte und ohne gleichen Origin (`server/web/board-frame.js`). „Aus Link übernehmen“ legt Docs (Version von „link“,
 im Verlauf „Aus Link übernommen – fremder Inhalt“) und Designs (Quelle „Link“, Version von „link“) mit an.
 
+Lese-Link für ein einzelnes Artefakt oder Doc direkt aus dessen Kopf: Knopf „Link“ (im Artefakt auch Titel-Menü
+„Lese-Link kopieren …“) öffnet einen kleinen Dialog (`components/share/ArtifactLink.tsx`): Ablauf, optional Passwort,
+„Link folgt der neuesten Version“ (Standard aus), „Link anlegen und kopieren“; darunter die Links dieses Geräts für dieses
+Stück (kopieren, aktualisieren, Ablauf ändern, löschen). Nur wer Links anlegen darf (`canCreateLinks`) und nicht per
+„Rechte je Artefakt“ eingeschränkt ist. Aus „Ohne Projekt“ zuerst ein Projekt wählen und verschieben (wie im
+Teilen-Dialog) – der Link zeigt danach trotzdem nur dieses Stück. Ziel `{ kind: 'artifact', id }`: Designs ergeben wie
+bisher `scope: 'design'`, alle anderen Arten `scope: 'artifact'` (`src/main/sync/link-artifact.ts`): HTML-Seite ohne
+design.json (ohne Skripte, eigene Stylesheets und Bilder eingebettet), Markdown, PDF, Bild (png/jpg/gif/webp/avif/svg),
+Textdatei (csv, json, txt, Code …). Andere Dateien (z. B. .docx) und verlinkte Adressen lehnt der Dialog mit Begründung
+ab. Web-Ansicht: Seite nur im Rahmen ohne Skripte, Markdown wie Docs, Text als `<pre>`, Bild als `data:`, PDF im
+`blob:`-Rahmen mit dem Betrachter des Browsers plus „Herunterladen“ (Browser ohne eingebetteten Betrachter, z. B. Android).
+„Aus Link übernehmen“ nur für Markdown (wird ein Doc); Seiten, PDFs und Bilder bleiben Ansicht.
+Live- und Skriptseiten: In den Link kommt der fertig gerenderte Stand ohne Skripte mit Hinweis „Stand von …“. Seiten mit
+Live-Laufzeit (`alraune.json`, Daten aus Connectors) liefert die geöffnete Vorschau über die Brücke (`postMessage`,
+`runtime/page-snapshot.ts`, die Seite bleibt ohne same-origin) – der Dialog warnt, dass damit Connector-Daten nach außen
+gehen; ohne offene Vorschau der Aufbau ohne Skripte. Skriptseiten ohne Live-Laufzeit rendert die App unsichtbar
+(`sync/links-render.ts`, wie die Miniaturen). „Link folgt der neuesten Version“: Das anlegende Gerät lädt bei einer neuen
+Version des Artefakts bzw. Docs selbst unter derselben Adresse hoch, nur wenn sich der Inhalt geändert hat (Prüfsumme
+ohne Zeitpunkte); Live-Seiten nur, solange ihre Vorschau offen ist, höchstens alle 15 Minuten. Ältere Server ohne die
+Fähigkeit `artifact-links` (`/v1/info`): die App legt keinen solchen Link an und sagt, dass der Server zu alt ist; ältere
+Apps lehnen einen solchen Link beim Übernehmen mit „Unbekanntes Format“ ab.
+
 Rechte je Artefakt: eigener Abschnitt unten.
 
 Offen (Cloud): Domain und Betrieb (DNS, echter SMTP, S3 mit TLS, Sicherungen, Stripe-Konto), Rechtstexte,
@@ -199,8 +221,8 @@ Export über 4 GiB (ZIP64), Aufbewahrungsfrist der Sicherungen (bestimmt, wann e
 
 Offen (Teilen): Lesen einzelner Artefakte innerhalb eines Projekts einschränken (geht kryptografisch nicht, siehe unten); Entferntes Mitglied: der Hinweis zeigt nicht, wer entfernt hat; im Abgleich gelöschte Design-Dateien bleiben als Blob beim Server; ein offenes Board lädt ein eingetroffenes Bild erst beim nächsten Öffnen neu. Links: Anhänge gehen
 nicht mit; Bilder in Designs nur bis zu den Grenzen (darüber Platzhalter), Bilder in Docs gar nicht; Boards laufen in
-der Web-Ansicht ohne Skripte (interaktive Prototypen sind dort nur ein Standbild); einzelne HTML-Seiten (keine Designs)
-gehen nicht mit; „In Alraune öffnen“ wirkt erst mit installierter, gepackter App (ohne sie
+der Web-Ansicht ohne Skripte (interaktive Prototypen sind dort nur ein Standbild); Dateien über 2,2 MB (PDF, Bilder)
+gehen als Lese-Link nicht, Live-Seiten folgen nur bei geöffneter Vorschau; „In Alraune öffnen“ wirkt erst mit installierter, gepackter App (ohne sie
 passiert beim Klick nichts – dann Adresse kopieren); übernommene Threads tragen keine Harness-Sitzung mit.
 
 ## Rechte je Artefakt

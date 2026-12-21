@@ -88,16 +88,23 @@ export function dateText(iso: string): string {
 export function linkScopeText(l: Pick<ShareLink, 'threadId' | 'threadTitle'> & Partial<Pick<ShareLink, 'target'>>): string {
   const t = l.target
   if (t && t.kind !== 'thread') {
-    const what = t.kind === 'doc' ? 'Doc' : 'Design'
+    const what = t.kind === 'doc' ? 'Doc' : t.kind === 'artifact' ? 'Artefakt' : 'Design'
     return t.title ? `Nur ${what} „${t.title}“` : `Nur ein ${what} (inzwischen gelöscht)`
   }
   if (!l.threadId) return 'Ganzes Projekt'
   return l.threadTitle ? `Nur Thread „${l.threadTitle}“` : 'Nur ein Thread (inzwischen gelöscht)'
 }
 
+/** Gehört ein Link zu diesem Stück (Link-Dialog im Kopf)? Ein Artefakt kann auch als „design“ verlinkt sein (Teilen-Dialog) */
+export function linkIsFor(l: Pick<ShareLink, 'target'>, target: { kind: LinkTargetOption['kind']; id: string }): boolean {
+  const t = l.target
+  if (!t || t.id !== target.id) return false
+  return target.kind === 'doc' ? t.kind === 'doc' : t.kind === 'artifact' || t.kind === 'design'
+}
+
 /** Auswahl „Inhalt des Links“: Wert 'project' oder '<art>:<id>' */
 export type LinkTargetValue = 'project' | `${LinkTargetOption['kind']}:${string}`
-const TARGET_KIND_LABEL: Record<LinkTargetOption['kind'], string> = { thread: 'Thread', doc: 'Doc', design: 'Design' }
+const TARGET_KIND_LABEL: Record<LinkTargetOption['kind'], string> = { thread: 'Thread', doc: 'Doc', design: 'Design', artifact: 'Artefakt' }
 
 export function linkTargetSelectOptions(options: LinkTargetOption[]): { value: LinkTargetValue; label: string; description?: string }[] {
   return [

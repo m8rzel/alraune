@@ -5,14 +5,23 @@
 // Variante „Als Kopie teilen“: nur ein Thread (threadId) – welcher, merkt sich nur dieses Gerät (wie den Schlüssel).
 // Daneben kann ein Link nur ein Doc oder nur ein Design zeigen; zum ganzen Projekt gehören Docs und Designs mit
 // (link-content.ts: Markdown, Manifest + Board-HTML, Bilder bis zu Grenzen eingebettet).
-import { randomBytes } from 'node:crypto'
-import { b64, isPasswordLink, linkUrl as protocolLinkUrl, newKey, resealPasswordLink, sealLink, sealLinkWithPassword, unb64, type LinkSnapshot, type LinkWire, type SpaceRole } from '@protocol'
-import type { LinkTarget, LinkTargetOption, ShareLink } from '@shared/api/share'
+// Ein einzelnes Artefakt jeder Art (Ziel 'artifact', link-artifact.ts): Designs wie 'design', sonst Seite, Markdown,
+// PDF, Bild oder Text. „Link folgt der neuesten Version“ (follow): dieses Gerät lädt bei neuer Version selbst neu hoch;
+// Live-Seiten nur mit erfasstem Stand aus der Vorschau, höchstens alle 15 Minuten und nur bei geändertem Inhalt.
+import { createHash, randomBytes } from 'node:crypto'
+import {
+  b64, isPasswordLink, linkUrl as protocolLinkUrl, newKey, resealPasswordLink, sealLink, sealLinkWithPassword, SERVER_FEATURE_ARTIFACT_LINKS, unb64,
+  type LinkSnapshot, type LinkWire, type SpaceRole
+} from '@protocol'
+import type { ArtifactLinkInfo, LinkCreateOptions, LinkTarget, LinkTargetOption, RenderedPage, ShareLink } from '@shared/api/share'
 import { neutralizePaths, withoutLocalPaths } from '@shared/attachments'
 import type { Repo } from '../db/repo'
+import type { DocKey } from './collab-local'
 import type { SyncEngine } from './engine'
+import { SyncHttpError } from './client'
 import { canWrite } from './keyring'
-import { LINK_SNAPSHOT_MAX_BYTES, docsFor, designsFor, linkTargetOptions, newImageBudget, targetTitle } from './link-content'
+import { artifactFor, artifactLinkInfo, artifactRow } from './link-artifact'
+import { LINK_SNAPSHOT_MAX_BYTES, designDir, docsFor, designsFor, linkTargetOptions, newImageBudget, targetTitle } from './link-content'
 import { vaultGet, vaultSet } from './vault'
 
 /** Adresse eines Links: Schlüssel nur im Fragment (geht nie an den Server) */
@@ -37,7 +46,7 @@ const isStreaming = (meta: string): boolean => {
 export function toTarget(raw: string | LinkTarget | null | undefined): LinkTarget | null {
   if (raw === null || raw === undefined || raw === '') return null
   if (typeof raw === 'string') return { kind: 'thread', id: raw }
-  if (typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id || !['thread', 'doc', 'design'].includes(raw.kind)) throw new Error('Ungültiges Ziel für den Link')
+  if (typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id || !['thread', 'doc', 'design', 'artifact'].includes(raw.kind)) throw new Error('Ungültiges Ziel für den Link')
   return { kind: raw.kind, id: raw.id }
 }
 
@@ -48,17 +57,33 @@ const mb = (n: number): string => (n / 1_000_000).toLocaleString('de-DE', { maxi
  * target: null = ganzes Projekt; Thread („Als Kopie teilen“), Doc oder Design = nur dieses, Titel ist dann dessen Titel.
  * dataDir: Datenordner (Designs liegen unter <dataDir>/artifacts); leer = ohne Designs.
  * Zu groß (LINK_SNAPSHOT_MAX_BYTES): erst ohne eingebettete Bilder, dann Fehler mit Hinweis.
+ * Ziel 'artifact': ein Design ergibt scope 'design', alles andere scope 'artifact'; rendered = erfasster Stand der
+ * Vorschau (nur für HTML-Seiten).
  */
 export function buildSnapshot(
   repo: Repo,
   projectId: string,
   now = new Date().toISOString(),
   target: string | LinkTarget | null = null,
-  dataDir = ''
+  dataDir = '',
+  rendered: RenderedPage | null = null
 ): LinkSnapshot {
-  const t = toTarget(target)
+  let t = toTarget(target)
   const p = repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) as { name: string } | undefined
   if (!p) throw new Error('Projekt nicht gefunden')
+  if (t?.kind === 'artifact') {
+    const a = artifactRow(repo, t.id)
+    if (!a || a.project_id !== projectId) throw new Error('Artefakt nicht gefunden')
+    if (a.kind === 'html' && designDir(dataDir, a)) t = { kind: 'design', id: t.id }
+    else {
+      for (const images of [true, false]) {
+        const artifact = artifactFor(repo, dataDir, projectId, t.id, rendered, newImageBudget(images))
+        const snap: LinkSnapshot = { v: 1, title: artifact.title, createdAt: now, threads: [], scope: 'artifact', artifact }
+        if (fits(snap, images && artifact.type === 'html')) return snap
+      }
+      throw new Error('Die Momentaufnahme ist zu groß')
+    }
+  }
   if (t?.kind === 'doc') {
     const docs = docsFor(repo, projectId, t.id)
     return checkSize({ v: 1, title: docs[0].title, createdAt: now, threads: [], scope: 'doc', docs })
@@ -90,7 +115,7 @@ function fits(snap: LinkSnapshot, retry: boolean): boolean {
   if (retry) return false
   throw new Error(
     `Die Momentaufnahme ist zu groß (${mb(size)} MB, höchstens ${mb(LINK_SNAPSHOT_MAX_BYTES)} MB). ` +
-      (snap.scope === 'doc' || snap.scope === 'design' || snap.copy ? 'Bitte Inhalt kürzen.' : 'Bitte nur einen Thread, ein Doc oder ein Design teilen.')
+      (snap.scope === 'doc' || snap.scope === 'design' || snap.scope === 'artifact' || snap.copy ? 'Bitte Inhalt kürzen.' : 'Bitte nur einen Thread, ein Doc oder ein Design teilen.')
   )
 }
 
@@ -143,6 +168,46 @@ function checkDays(days: number | null): void {
 const THREADS_KEY = 'share.linkThreads'
 /** Link → Doc bzw. Design, wenn der Link nur das zeigt (wie THREADS_KEY; Threads bleiben dort, damit ältere Einträge gelten) */
 const TARGETS_KEY = 'share.linkTargets'
+/** Link → Stand beim letzten Hochladen, wenn er der neuesten Version folgt (nur dieses Gerät) */
+const FOLLOW_KEY = 'share.linkFollow'
+/** Live-Seiten: höchstens so oft neu hochladen */
+export const FOLLOW_LIVE_INTERVAL_MS = 15 * 60_000
+/** version: Version des Ziels beim letzten Hochladen; hash: Inhalt (ohne Zeitpunkte); at: letzter Abgleich (ms) */
+interface FollowEntry {
+  version: number
+  hash: string
+  at: number
+  /** Letzter Versuch scheiterte vorübergehend (offline, Server-Fehler): nicht vor FOLLOW_RETRY_MS erneut */
+  failedAt?: number
+}
+/** Nach einem vorübergehenden Fehler frühestens so spät erneut versuchen */
+export const FOLLOW_RETRY_MS = 5 * 60_000
+
+/**
+ * Wie mit einem Fehler beim Nachziehen umgehen: 'drop' = Link gibt es nicht mehr oder er ist abgelaufen (Eintrag weg),
+ * 'later' = vorübergehend (Netz, Server, Anmeldung), 'skip' = an diesem Stand liegt es (zu groß, verschoben) – erst die
+ * nächste Version versucht es wieder.
+ */
+export function followFailure(e: unknown): 'drop' | 'later' | 'skip' {
+  // Nur eine Antwort des Servers selbst zählt als „weg“: eine rohe 404 (Proxy, falsche Adresse) oder ein ruhender
+  // Passwort-Link („… oder gelöscht“) kann wieder gelten. Andere Ablehnungen (fehlende Rechte, zu groß) liegen am Stand.
+  if (e instanceof SyncHttpError) {
+    if (e.status === 410 || (e.status === 404 && e.message === 'Link nicht gefunden')) return 'drop'
+    if (e.status >= 400 && e.status < 500 && ![401, 404, 408, 426, 429].includes(e.status)) return 'skip'
+    return 'later'
+  }
+  if (e instanceof Error && e.message === 'Link nicht gefunden') return 'drop'
+  if (e instanceof TypeError) return 'later'
+  return 'skip'
+}
+type FollowStore = Record<string, FollowEntry>
+
+/** Prüfsumme des Inhalts einer Momentaufnahme ohne Zeitpunkte: gleich = nichts Neues hochzuladen */
+export function snapshotHash(snap: LinkSnapshot): string {
+  const copy: LinkSnapshot = { ...snap, createdAt: '' }
+  if (copy.artifact) copy.artifact = { ...copy.artifact, renderedAt: undefined }
+  return createHash('sha256').update(JSON.stringify(copy)).digest('hex')
+}
 
 /** Warum diese Rolle keinen Link anlegen darf – null, wenn sie darf. Gäste nie; sonst nur mit Schreibrecht (wie der Server). */
 export function linkCreateBlock(role: SpaceRole | null | undefined): string | null {
@@ -152,8 +217,28 @@ export function linkCreateBlock(role: SpaceRole | null | undefined): string | nu
 }
 
 export class LinkService {
-  /** dataDir: Datenordner (Designs unter <dataDir>/artifacts); leer = Links ohne Designs */
-  constructor(private engine: SyncEngine, private repo: Repo, private emit: () => void, private dataDir = '') {}
+  /**
+   * dataDir: Datenordner (Designs unter <dataDir>/artifacts); leer = Links ohne Designs.
+   * render: Skriptseite ohne Live-Laufzeit unsichtbar laufen lassen und den Stand erfassen (links-render.ts; fehlt in Tests)
+   */
+  constructor(
+    private engine: SyncEngine,
+    private repo: Repo,
+    private emit: () => void,
+    private dataDir = '',
+    private render: ((artifactId: string, version: number) => Promise<RenderedPage | null>) | null = null
+  ) {}
+
+  /**
+   * Stand für eine Skriptseite ohne mitgegebenen Stand: unsichtbar rendern (nur ohne Live-Laufzeit – deren Daten gibt es
+   * nur in der geöffneten Vorschau). null = Quelltext ohne Skripte.
+   */
+  private async autoRender(t: LinkTarget | null, given: RenderedPage | null): Promise<RenderedPage | null> {
+    if (given || t?.kind !== 'artifact' || !this.render) return given
+    const info = artifactLinkInfo(this.repo, this.dataDir, t.id)
+    if (info.type !== 'html' || !info.live || info.runtime) return null
+    return this.render(t.id, this.targetVersion(t)).catch(() => null)
+  }
 
   private keys(): KeyStore {
     const raw = vaultGet(this.repo, 'links')
@@ -188,7 +273,7 @@ export class LinkService {
     const threadId = this.threads()[id]
     if (threadId) return { kind: 'thread', id: threadId }
     const t = this.repo.getSetting<TargetStore>(TARGETS_KEY, {})[id]
-    return t && (t.kind === 'doc' || t.kind === 'design') && typeof t.id === 'string' ? t : null
+    return t && (t.kind === 'doc' || t.kind === 'design' || t.kind === 'artifact') && typeof t.id === 'string' ? t : null
   }
 
   private setTarget(id: string, target: LinkTarget | null): void {
@@ -211,8 +296,35 @@ export class LinkService {
       hasPassword: typeof e === 'object' && e !== null,
       threadId: target?.kind === 'thread' ? target.id : null,
       threadTitle: target?.kind === 'thread' ? title : null,
-      target: target ? { kind: target.kind, id: target.id, title } : null
+      target: target ? { kind: target.kind, id: target.id, title } : null,
+      follow: l.id in this.follows()
     }
+  }
+
+  private follows(): FollowStore {
+    return this.repo.getSetting<FollowStore>(FOLLOW_KEY, {})
+  }
+
+  private setFollow(id: string, entry: FollowEntry | null): void {
+    const all = this.follows()
+    if (entry) all[id] = entry
+    else if (id in all) delete all[id]
+    else return
+    this.repo.setSetting(FOLLOW_KEY, all)
+  }
+
+  /** Aktuelle Version des Ziels (Artefakt oder Doc); 0 = unbekannt oder gelöscht */
+  private targetVersion(t: LinkTarget | null): number {
+    if (!t || t.kind === 'thread') return 0
+    const row = (t.kind === 'doc' ? this.repo.db.prepare('SELECT version FROM hub_docs WHERE id = ?') : this.repo.db.prepare('SELECT version FROM artifacts WHERE id = ?')).get(t.id) as
+      | { version: number }
+      | undefined
+    return row?.version ?? 0
+  }
+
+  /** Was ein Link dieses Artefakts zeigen würde (Link-Knopf im Artefakt-Kopf) */
+  artifactInfo(artifactId: string): ArtifactLinkInfo {
+    return artifactLinkInfo(this.repo, this.dataDir, artifactId)
   }
 
   /** Was ein Link dieses Projekts zeigen kann (Auswahl im Teilen-Dialog) */
@@ -229,13 +341,30 @@ export class LinkService {
    * target: null = ganzes Projekt; Text = nur dieser Thread als Kopie (älterer Aufruf); { kind, id } = nur dieser Thread,
    * dieses Doc oder dieses Design. password: optional, dann braucht der Empfänger zusätzlich das Passwort
    */
-  async create(projectId: string, expiresInDays: number | null, rawTarget: string | LinkTarget | null = null, password: string | null = null): Promise<ShareLink> {
+  async create(
+    projectId: string,
+    expiresInDays: number | null,
+    rawTarget: string | LinkTarget | null = null,
+    password: string | null = null,
+    options: LinkCreateOptions | null = null
+  ): Promise<ShareLink> {
     checkDays(expiresInDays)
     if (password && password.length < MIN_LINK_PASSWORD) throw new Error(`Das Passwort braucht mindestens ${MIN_LINK_PASSWORD} Zeichen`)
     const target = toTarget(rawTarget)
+    const follow = options?.follow === true && !!target && target.kind !== 'thread'
+    // Rechte je Artefakt bzw. Doc: wer dort nur lesen oder kommentieren darf, legt keinen Lese-Link dafür an
+    if (target && target.kind !== 'thread') {
+      const key: DocKey = target.kind === 'doc' ? `doc:${target.id}` : `design:${target.id}`
+      if (this.engine.lockedDocs(projectId).get(key)) throw new Error('Für dieses Stück hast du nur eingeschränkte Rechte – Lese-Links legt an, wer es bearbeiten darf.')
+    }
+    // Einzelne Artefakte zeigt nur eine neuere Web-Ansicht: vor allem anderen (auch vor dem unsichtbaren Rendern) prüfen
+    if (target?.kind === 'artifact') {
+      const type = artifactLinkInfo(this.repo, this.dataDir, target.id).type
+      if (type && type !== 'design') await this.requireArtifactLinks()
+    }
     // Ein Link hängt an einem Objekt auf dem Server: Projekt dafür abgleichen (privat, falls noch lokal)
     // Erst die Momentaufnahme (prüft auch, ob Thread, Doc oder Design zum Projekt gehören), dann erst etwas auf dem Server anlegen
-    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir)
+    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, options?.rendered ?? null))
     const row = await this.engine.ensureObject(projectId)
     // Rolle im Bereich bekannt (geteiltes Projekt): vorab prüfen, statt erst den Server ablehnen zu lassen
     const role = this.engine.space(row.space_id)?.role
@@ -254,26 +383,54 @@ export class LinkService {
     // Schlüssel vor dem Hochladen sichern: sonst gäbe es einen Link, dessen Adresse niemand mehr kennt
     this.setKey(id, entry)
     this.setTarget(id, target)
+    if (follow) this.setFollow(id, { version: this.targetVersion(target), hash: snapshotHash(snapshot), at: Date.now() })
     let l: LinkWire
     try {
       l = await this.engine.http().req<LinkWire>('POST', '/v1/links', { id, object: row.object_id, body, expiresAt })
     } catch (e) {
       this.setKey(id, null)
       this.setTarget(id, null)
+      this.setFollow(id, null)
       throw e
     }
     this.emit()
     return this.toShare(l)
   }
 
-  async refresh(linkId: string): Promise<ShareLink> {
-    const e = this.keys()[linkId]
-    if (!e) throw new Error('Dieser Link wurde auf einem anderen Gerät angelegt – nur dort lässt er sich aktualisieren')
-    const cur = (await this.engine.http().req<LinkWire[]>('GET', '/v1/links')).find((l) => l.id === linkId)
+  /** Server zeigt Links auf einzelne Artefakte? Sonst klare Meldung statt eines Links, den die Web-Ansicht nicht kennt */
+  private async requireArtifactLinks(): Promise<void> {
+    const ok = await this.engine.serverFeature(SERVER_FEATURE_ARTIFACT_LINKS)
+    if (ok === true) return
+    if (ok === null) throw new Error('Der Server ist gerade nicht erreichbar – bitte gleich noch einmal versuchen')
+    throw new Error('Dein Server kennt Lese-Links auf einzelne Seiten, Dateien und Bilder noch nicht. Bitte den Server aktualisieren – Designs, Docs und Threads gehen schon.')
+  }
+
+  /** Projekt (lokale ID) eines Links auf dem Server; list: schon geholte Liste der eigenen Links */
+  private async projectOf(linkId: string, list: LinkWire[] | null = null): Promise<string> {
+    const cur = (list ?? (await this.engine.http().req<LinkWire[]>('GET', '/v1/links'))).find((l) => l.id === linkId)
     if (!cur) throw new Error('Link nicht gefunden')
     const row = this.repo.db.prepare('SELECT local_id FROM sync_objects WHERE object_id = ?').get(cur.object) as { local_id: string } | undefined
     if (!row) throw new Error('Das Projekt zu diesem Link wird hier nicht abgeglichen')
-    const snapshot = buildSnapshot(this.repo, row.local_id, undefined, this.target(linkId), this.dataDir)
+    return row.local_id
+  }
+
+  /** rendered: erfasster Stand der Vorschau (Live- und Skriptseiten); ohne ihn zeigt eine solche Seite den Quelltext ohne Skripte */
+  async refresh(linkId: string, rendered: RenderedPage | null = null): Promise<ShareLink> {
+    if (!this.keys()[linkId]) throw new Error('Dieser Link wurde auf einem anderen Gerät angelegt – nur dort lässt er sich aktualisieren')
+    const target = this.target(linkId)
+    const projectId = await this.projectOf(linkId)
+    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, rendered))
+    if (snapshot.scope === 'artifact') await this.requireArtifactLinks()
+    const l = await this.upload(linkId, snapshot)
+    const f = this.follows()[linkId]
+    if (f) this.setFollow(linkId, { version: this.targetVersion(target), hash: snapshotHash(snapshot), at: Date.now() })
+    return l
+  }
+
+  /** Neue Momentaufnahme unter derselben Adresse hochladen */
+  private async upload(linkId: string, snapshot: LinkSnapshot): Promise<ShareLink> {
+    const e = this.keys()[linkId]
+    if (!e) throw new Error('Dieser Link wurde auf einem anderen Gerät angelegt – nur dort lässt er sich aktualisieren')
     let body: string
     if (typeof e === 'object') {
       // Passwort-Link: Salt und verschlossenes C bleiben, nur der Inhalt wird neu verschlossen
@@ -299,7 +456,92 @@ export class LinkService {
     await this.engine.http().req('DELETE', `/v1/links/${encodeURIComponent(linkId)}`)
     this.setKey(linkId, null)
     this.setTarget(linkId, null)
+    this.setFollow(linkId, null)
     this.emit()
     return true
+  }
+
+  // ---------- „Link folgt der neuesten Version“ ----------
+
+  /** Ist das Ziel eine Live-Seite (Live-Laufzeit: Stand nur aus der geöffneten Vorschau)? */
+  private isLiveTarget(t: LinkTarget | null): boolean {
+    return t?.kind === 'artifact' && artifactLinkInfo(this.repo, this.dataDir, t.id).runtime
+  }
+
+  private following: Promise<void> = Promise.resolve()
+
+  /**
+   * Nach Änderungen (Ereignis project.updated): folgende Links, deren Ziel eine neue Version hat, neu hochladen –
+   * nur wenn sich der Inhalt wirklich geändert hat. Live-Seiten nicht hier (followRendered, mit Stand aus der Vorschau).
+   * Läuft nacheinander und still: Link weg oder abgelaufen → Eintrag entfernt; vorübergehender Fehler → frühestens
+   * nach FOLLOW_RETRY_MS erneut; Fehler am Inhalt (zu groß, verschoben) → erst bei der nächsten Version wieder.
+   */
+  followChanges(now = Date.now()): Promise<void> {
+    this.following = this.following.then(async () => {
+      let list: LinkWire[] | null = null
+      for (const [linkId, f] of Object.entries(this.follows())) {
+        const t = this.target(linkId)
+        if (!t) {
+          this.setFollow(linkId, null)
+          continue
+        }
+        const version = this.targetVersion(t)
+        if (!version || version === f.version || this.isLiveTarget(t)) continue
+        if (f.failedAt && now - f.failedAt < FOLLOW_RETRY_MS) continue
+        try {
+          list ??= await this.engine.http().req<LinkWire[]>('GET', '/v1/links')
+          const projectId = await this.projectOf(linkId, list)
+          const snapshot = buildSnapshot(this.repo, projectId, undefined, t, this.dataDir, await this.autoRender(t, null))
+          const hash = snapshotHash(snapshot)
+          if (hash !== f.hash) await this.upload(linkId, snapshot)
+          this.setFollow(linkId, { version, hash, at: now })
+        } catch (e) {
+          const how = followFailure(e)
+          if (how === 'drop') this.setFollow(linkId, null)
+          else if (how === 'later') this.setFollow(linkId, { ...f, failedAt: now })
+          else this.setFollow(linkId, { ...f, version, at: now })
+        }
+      }
+    })
+    return this.following
+  }
+
+  /** Folgende Links auf diese Live-Seite, deren Intervall abgelaufen ist */
+  private dueLive(artifactId: string, now: number): string[] {
+    return Object.entries(this.follows())
+      .filter(([linkId, f]) => {
+        const t = this.target(linkId)
+        return t?.kind === 'artifact' && t.id === artifactId && now - f.at >= FOLLOW_LIVE_INTERVAL_MS
+      })
+      .map(([linkId]) => linkId)
+  }
+
+  /** Ist für diese Live-Seite eine Aktualisierung fällig? (Die Vorschau erfasst ihren Stand nur dann.) */
+  followDue(artifactId: string, now = Date.now()): boolean {
+    return this.isLiveTarget({ kind: 'artifact', id: artifactId }) && this.dueLive(artifactId, now).length > 0
+  }
+
+  /** Erfasster Stand einer Live-Seite: fällige folgende Links neu hochladen, wenn sich der Inhalt geändert hat */
+  async followRendered(artifactId: string, rendered: RenderedPage, now = Date.now()): Promise<number> {
+    let done = 0
+    for (const linkId of this.dueLive(artifactId, now)) {
+      const t = this.target(linkId)
+      const f = this.follows()[linkId]
+      if (!t || !f) continue
+      try {
+        const snapshot = buildSnapshot(this.repo, await this.projectOf(linkId), undefined, t, this.dataDir, rendered)
+        const hash = snapshotHash(snapshot)
+        if (hash !== f.hash) {
+          await this.upload(linkId, snapshot)
+          done++
+        }
+        this.setFollow(linkId, { version: this.targetVersion(t), hash, at: now })
+      } catch (e) {
+        // weg oder abgelaufen: Eintrag entfernen; sonst nicht erneut im Minutentakt versuchen
+        if (followFailure(e) === 'drop') this.setFollow(linkId, null)
+        else this.setFollow(linkId, { ...f, at: now })
+      }
+    }
+    return done
   }
 }

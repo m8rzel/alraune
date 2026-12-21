@@ -530,10 +530,23 @@ Bausteine bleiben libsodium; nichts selbst erfunden.
   Link“ (Zahl in `imagesOmitted`). Passt auch das nicht, lehnt die App das Anlegen mit Hinweis ab („nur einen Thread,
   ein Doc oder ein Design teilen“). Bilder von fremden Adressen bleiben im HTML stehen, lädt die Web-Ansicht aber nie
   (CSP). `openLink` prüft die Form von `docs`/`designs` wie die der Threads.
+- **Einzelnes Artefakt im Lese-Link** (`src/main/sync/link-artifact.ts`, `scope: 'artifact'`, Feld `artifact`): dieselbe
+  Hülle, nur das eine Artefakt, nichts sonst aus dem Projekt. HTML-Seiten ohne Skripte (script/noscript/base, on…-Handler,
+  `javascript:`-Adressen entfernt), eigene Stylesheets (nur Versionsordner, keine Verknüpfungen, zusammen höchstens
+  512 KiB) und Bilder (Grenzen wie bei Boards) eingebettet. PDF und Bilder als base64, Datei höchstens **2 200 000 Byte**
+  (base64 knapp 2,94 MB, unter der Grenze der Momentaufnahme); darüber lehnt die App mit Größe ab. PDF nur mit Anfang
+  `%PDF-`. `openLink` prüft die Form: Art aus einer festen Liste, Bilder nur mit Bild-MIME-Typ, PDF nur `application/pdf`.
+  Live- und Skriptseiten: erfasster DOM-Stand (Eingabewerte, Canvas als Bild, CSSOM-Stile) aus der Vorschau oder einem
+  unsichtbaren Fenster; danach werden Skripte trotzdem entfernt. Der Stand einer Live-Seite enthält, was ihre Connectors
+  geladen haben – der Dialog sagt das vor dem Anlegen. „Link folgt der neuesten Version“ lädt nur auf dem anlegenden
+  Gerät neu hoch (Schlüssel bleiben dort), gleiche Adresse und gleicher Schlüssel.
+- **PDF in der Web-Ansicht**: `blob:`-Adresse mit festem Typ `application/pdf` im Rahmen, gezeigt vom PDF-Betrachter des
+  Browsers. Die CSP erlaubt dafür `frame-src blob:` und `object-src blob:` – keine fremden Adressen. Board-Rahmen ohne
+  Skripte können keine `blob:`-Adressen erzeugen.
 - **Board-HTML in der Web-Ansicht** ist fremder Inhalt im Origin des Servers. Es läuft nur in `<iframe sandbox="">`
   (leere Liste: keine Skripte, undurchsichtiger eigener Origin, keine Formulare, Pop-ups oder Navigation nach oben) mit
   `srcdoc` (nichts wird nachgeladen; `server/web/board-frame.js`). Der Rahmen erbt die CSP der Seite: Inline-Skripte und
-  Event-Handler sind auch dadurch gesperrt, `frame-src 'none'` verhindert weitere eingebettete Seiten. Damit Boards
+  Event-Handler sind auch dadurch gesperrt, `frame-src blob:` verhindert fremde eingebettete Seiten. Damit Boards
   aussehen wie gestaltet, erlaubt die CSP Inline-Stile (`style-src 'unsafe-inline'`) und `data:` für Bilder und Schriften
   – nie für Skripte, nie fremde Adressen. Rest-Risiko: CSS-Tricks im Board können das Aussehen der Vorschau verfälschen,
   aber nichts ausführen oder nach außen senden. Interaktive Prototypen sind in der Web-Ansicht nur ein Standbild.

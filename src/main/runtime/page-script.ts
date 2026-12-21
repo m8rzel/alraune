@@ -6,6 +6,7 @@
 // die App (mobile/src/lib/artifactRuntime.ts) und reicht nur lesende Anfragen an den Mac.
 import { PRODUCT_NAME } from '@shared/brand'
 import { EDITOR_MARK } from '../hub/design-editor'
+import { SNAPSHOT_RESPONDER } from './page-snapshot'
 
 export const RUNTIME_MARK = 'data-ls-runtime'
 
@@ -352,6 +353,8 @@ export const RUNTIME_SCRIPT = String.raw`(function () {
   var api = Object.freeze({ use: use, version: 1 })
   try { Object.defineProperty(window, 'alraune', { value: api, writable: false, configurable: false }) } catch (e) {}
   if (!('claude' in window)) { try { Object.defineProperty(window, 'claude', { value: api, writable: false, configurable: false }) } catch (e) {} }
+  // Lese-Link: fertig gerenderten Stand an die Vorschau geben (nur auf Anfrage des Elternfensters, page-snapshot.ts)
+  ${SNAPSHOT_RESPONDER}
 })()`
 
 /** Setzt das Laufzeit-Skript an den Anfang der Seite (vor deren eigene Skripte), sonst an den Anfang des Dokuments. */

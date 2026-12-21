@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Copy, Link2, LogOut, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react'
 import { PRODUCT_NAME } from '@shared/brand'
 import { INBOX_PROJECT_ID } from '@shared/types'
-import type { OrgDetail, ProjectShare, ShareLink, ShareMember, ShareRole } from '@shared/api/share'
+import type { OrgDetail, ProjectShare, RenderedPage, ShareLink, ShareMember, ShareRole } from '@shared/api/share'
 import { useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { useStore } from '../../lib/store'
@@ -27,7 +27,7 @@ const ownerRoleOptions: { value: ShareRole; label: string; description: string }
 ]
 
 /** Verschiebt ein Stück aus „Ohne Projekt“ in projectId; false, wenn es nicht geklappt hat (Fehler meldet act selbst) */
-type MoveTo = (projectId: string) => Promise<boolean>
+export type MoveTo = (projectId: string) => Promise<boolean>
 
 /**
  * Knopf im Projekt-, Thread- oder Artefaktkopf; im schmalen Kopf nur das Symbol. threadId: bietet „Als Kopie teilen“ an.
@@ -67,7 +67,7 @@ export function ShareButton({
 }
 
 /** „Ohne Projekt“ (Eingang) oder gar kein Projekt: lässt sich nicht teilen, erst in ein Projekt legen */
-function isUnshareable(projectId: string | null | undefined): projectId is null | undefined | typeof INBOX_PROJECT_ID {
+export function isUnshareable(projectId: string | null | undefined): projectId is null | undefined | typeof INBOX_PROJECT_ID {
   return !projectId || projectId === INBOX_PROJECT_ID
 }
 
@@ -110,8 +110,8 @@ export function ShareDialog({
   )
 }
 
-/** Stück aus „Ohne Projekt“: erst in ein Projekt legen, dann teilen */
-function PickProject({ moveTo, movingThreadId, onMoved }: { moveTo: MoveTo; movingThreadId?: string; onMoved: (projectId: string) => void }) {
+/** Stück aus „Ohne Projekt“: erst in ein Projekt legen, dann teilen (auch vom Lese-Link-Dialog genutzt, ArtifactLink.tsx) */
+export function PickProject({ moveTo, movingThreadId, onMoved, actionLabel = 'Verschieben und teilen' }: { moveTo: MoveTo; movingThreadId?: string; onMoved: (projectId: string) => void; actionLabel?: string }) {
   const s = useStore()
   const [dest, setDest] = useState('')
   const [busy, setBusy] = useState(false)
@@ -150,7 +150,7 @@ function PickProject({ moveTo, movingThreadId, onMoved }: { moveTo: MoveTo; movi
               onMoved(dest)
             }}
           >
-            {busy ? <Spinner /> : null} Verschieben und teilen
+            {busy ? <Spinner /> : null} {actionLabel}
           </Button>
         </div>
       )}
@@ -487,7 +487,8 @@ function Links({ share, onChange }: { share: ProjectShare; onChange: () => void 
   )
 }
 
-function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l: ShareLink) => void; onDeleted: () => void }) {
+/** capture: erfasster Stand der Vorschau beim Aktualisieren (Live-Seiten; null = keiner) */
+export function LinkRow({ l, onRefreshed, onDeleted, capture }: { l: ShareLink; onRefreshed: (l: ShareLink) => void; onDeleted: () => void; capture?: () => Promise<RenderedPage | null> }) {
   const call = useShareAct()
   const [busy, setBusy] = useState(false)
   const expired = expiryText(l.expiresAt) === 'Abgelaufen'
@@ -498,6 +499,7 @@ function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l:
         {(l.threadId || l.target) && <span className="text-muted">{linkScopeText(l)}</span>}
         <span className={cx(expired ? 'text-danger' : 'text-muted')}>{expiryText(l.expiresAt)}</span>
         {l.hasPassword && <span className="text-muted">Mit Passwort</span>}
+        {l.follow && <span className="text-muted">Folgt der neuesten Version</span>}
       </span>
       {l.url ? (
         <input readOnly className={cx(inputCls, 'h-8 font-mono text-[12px]')} value={l.url} aria-label="Adresse des Links" onFocus={(e) => e.currentTarget.select()} />
@@ -522,7 +524,7 @@ function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l:
           disabled={busy}
           onClick={async () => {
             setBusy(true)
-            const r = await call('share.linkRefresh', l.id)
+            const r = await call('share.linkRefresh', l.id, capture ? await capture() : null)
             setBusy(false)
             if (r) {
               onRefreshed(r)
@@ -552,7 +554,7 @@ function LinkRow({ l, onRefreshed, onDeleted }: { l: ShareLink; onRefreshed: (l:
   )
 }
 
-const EXPIRY_SELECT = EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : `Läuft nach ${o.days === 1 ? 'einem Tag' : `${o.days} Tagen`} ab` }))
+export const EXPIRY_SELECT = EXPIRY_OPTIONS.map((o) => ({ value: o.value, label: o.value === 'none' ? o.label : `Läuft nach ${o.days === 1 ? 'einem Tag' : `${o.days} Tagen`} ab` }))
 
 /** Ablauf nachträglich ändern: neue Laufzeit ab jetzt oder ohne Ablauf */
 function ExpiryChange({ l, onChanged }: { l: ShareLink; onChanged: (l: ShareLink) => void }) {

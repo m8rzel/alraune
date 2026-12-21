@@ -1,7 +1,9 @@
 // IPC für Teilen, Links, Abo und Organisationen (share.*, billing.*, org.*). Alles läuft über die Sync-Engine:
 // bei „Nur lokal“ gibt es keinen Netzverkehr (share.get liefert dann scope 'local', Listen sind leer).
 import { openExternal } from '../external'
-import { emitUi } from '../bus'
+import { emitUi, internal } from '../bus'
+import type { UiEvent } from '@shared/types'
+import type { RenderedPage } from '@shared/api/share'
 import { getCtx, getRepo } from '../context'
 import { handle } from '../ipc/handle'
 import { BillingService } from './billing'
@@ -11,6 +13,7 @@ import type { SyncEngine } from './engine'
 import { takeIncomingLink } from '../app-link'
 import { importLink } from './link-import'
 import { LinkService } from './links'
+import { renderArtifactPage } from './links-render'
 import { countLocalFiles } from './local-files'
 import { OrgService } from './orgs'
 import { SHARE_COUNT, SHARE_THRESHOLD } from './org-shares'
@@ -27,7 +30,7 @@ export function registerShareIpc(e: SyncEngine): void {
     emitUi({ type: 'share.updated' })
   }
   const share = new ShareService(e, { repo, emit })
-  const links = new LinkService(e, repo, emit, getCtx().dataDir)
+  const links = new LinkService(e, repo, emit, getCtx().dataDir, renderArtifactPage)
   share.links = links
   const orgs = new OrgService(e, share, repo, emit)
   const billing = new BillingService(e, (url) => openExternal(url))
@@ -64,7 +67,27 @@ export function registerShareIpc(e: SyncEngine): void {
     if (ok) emit()
     return ok
   })
-  handle('share.linkCreate', async (projectId, days, target, password) => links.create(projectId, days, target ?? null, typeof password === 'string' ? password : null))
+  handle('share.linkCreate', async (projectId, days, target, password, options) =>
+    links.create(projectId, days, target ?? null, typeof password === 'string' ? password : null, {
+      follow: options?.follow === true,
+      rendered: renderedOf(options?.rendered)
+    })
+  )
+  handle('share.artifactLinkInfo', async (artifactId) => links.artifactInfo(String(artifactId)))
+  handle('share.linkFollowDue', async (artifactId) => links.followDue(String(artifactId)))
+  handle('share.linkFollowRendered', async (artifactId, rendered) => {
+    const r = renderedOf(rendered)
+    return r ? links.followRendered(String(artifactId), r) : 0
+  })
+  // „Link folgt der neuesten Version“: nach Änderungen (gebündelt) folgende Links prüfen und neu hochladen
+  let followTimer: ReturnType<typeof setTimeout> | null = null
+  internal.on('ui', (ev: UiEvent) => {
+    if (ev.type !== 'project.updated' || followTimer) return
+    followTimer = setTimeout(() => {
+      followTimer = null
+      if (e.phase() === 'ready') void links.followChanges()
+    }, 4000)
+  })
   handle('share.linkTargets', async (projectId) => links.targets(projectId))
   handle('share.artifactRights', async (projectId, artifact) => share.artifactRights(projectId, artifact))
   handle('share.setArtifactRight', async (projectId, artifact, account, role) => share.setArtifactRight(projectId, artifact, account, role))
@@ -73,7 +96,7 @@ export function registerShareIpc(e: SyncEngine): void {
   setArtifactGuard((projectId, doc) => e.lockedDocs(projectId).get(doc) ?? null)
   // Kommentare: eigenes Konto und ob fremde gelöscht werden dürfen (Besitzer/Admin)
   setCommentAuthority((projectId) => e.commentAuthority(projectId))
-  handle('share.linkRefresh', async (linkId) => links.refresh(linkId))
+  handle('share.linkRefresh', async (linkId, rendered) => links.refresh(linkId, renderedOf(rendered)))
   handle('share.linkDelete', async (linkId) => links.remove(linkId))
   handle('share.linkSetExpiry', async (linkId, days) => links.setExpiry(linkId, days))
   // ohne Konto/Speicherort möglich: legt nur lokal ein Projekt an
@@ -127,4 +150,10 @@ export function registerShareIpc(e: SyncEngine): void {
     const file = p ? `Notfall-Zugang-Teil-${p.number}.pdf` : 'Notfall-Zugang.pdf'
     return saveKitPdf(orgKitHtml(name, words, p), 'Notfall-Zugang sichern', file)
   })
+}
+
+/** Erfasster Stand aus der Oberfläche: nur Text und Zeitpunkt, sonst nichts (null = keiner) */
+function renderedOf(v: unknown): RenderedPage | null {
+  const r = v as { html?: unknown; at?: unknown } | null | undefined
+  return r && typeof r === 'object' && typeof r.html === 'string' && typeof r.at === 'string' ? { html: r.html, at: r.at } : null
 }

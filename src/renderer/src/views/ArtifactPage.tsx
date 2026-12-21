@@ -2,7 +2,7 @@
 // rechts „Kommentieren“ (Leiste mit Kommentaren) und „Chatten“ – das wechselt ins Projekt in die geteilte Ansicht:
 // Chat links (Thread, in dem das Artefakt entstand, sonst Projekt-Chat, jeweils mit Harness-Auswahl), Artefakt rechts als Tab.
 import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronLeft, Columns2, Copy, Eye, FolderInput, FolderKanban, FolderOpen, History, LayoutGrid, MessageSquare, MessagesSquare, Redo2, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Columns2, Copy, Eye, FolderInput, FolderKanban, FolderOpen, History, LayoutGrid, Link2, MessageSquare, MessagesSquare, Redo2, RotateCcw, Send, Trash2, Undo2, X } from 'lucide-react'
 import { PAGE_PIN_BOARD, WHITEBOARD_PIN_BOARD, type ArtifactVersion, type HubArtifact } from '@shared/api/hub'
 import { ArtifactDetail, CurrentPreview, OldPreview } from '../components/hub/ArtifactDetail'
 import { ArtifactThumbnail } from '../components/hub/ArtifactThumbnail'
@@ -18,6 +18,7 @@ import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { HeaderLead } from '../components/HeaderLead'
 import { ShareButton } from '../components/share/ShareDialog'
+import { ArtifactLinkButton } from '../components/share/ArtifactLink'
 import { ArtifactRightsButton } from '../components/share/ArtifactRights'
 import { isPdfPath } from '../components/hub/FilePreviews'
 import { INBOX_PROJECT_ID } from '@shared/types'
@@ -39,6 +40,7 @@ export function ArtifactPage({
   const [artifact, setArtifact] = useState(initial)
   useEffect(() => setArtifact(initial), [initial])
   const [commentsOpen, setCommentsOpen] = useState(false)
+  const [linkOpen, setLinkOpen] = useState(false)
   const [details, setDetails] = useState(false)
   const project = s.projects.find((p) => p.id === artifact.projectId)
   const versions = useApi('hub.artifacts.versions', [artifact.id], (e) => e.type === 'project.updated')
@@ -152,6 +154,14 @@ export function ArtifactPage({
     return () => window.removeEventListener('keydown', onKey)
   }, [viewing])
 
+  /** Aus „Ohne Projekt“ in ein Projekt legen (Teilen- und Lese-Link-Dialog) */
+  const moveArtifact = async (pid: string): Promise<boolean> => {
+    const moved = await act('hub.artifacts.move', artifact.id, pid)
+    if (!moved) return false
+    setArtifact(moved)
+    onChanged()
+    return true
+  }
   const downloadEntry = downloadMenuEntry(artifact, viewing ?? undefined)
   const menu: MenuEntry[] = [
     { label: 'Versionen und Details', icon: <History size={14} />, onSelect: () => setDetails(true) },
@@ -164,6 +174,7 @@ export function ArtifactPage({
       }
     },
     ...(downloadEntry ? [downloadEntry] : []),
+    ...(artifact.kind !== 'link' ? [{ label: 'Lese-Link kopieren …', description: 'Nur dieses Artefakt, ohne Konto lesbar', icon: <Link2 size={14} />, onSelect: () => setLinkOpen(true) }] : []),
     {
       label: 'Im Finder zeigen',
       icon: <FolderOpen size={14} />,
@@ -251,13 +262,16 @@ export function ArtifactPage({
         <ShareButton
           projectId={artifact.projectId}
           threadId={artifact.threadId}
-          moveTo={async (pid) => {
-            const moved = await act('hub.artifacts.move', artifact.id, pid)
-            if (!moved) return false
-            setArtifact(moved)
-            onChanged()
-            return true
-          }}
+          moveTo={moveArtifact}
+        />
+        {/* Lese-Link nur für dieses Artefakt (jede Art: Design, Seite, Markdown, PDF, Bild, Text); aus „Ohne Projekt“ erst verschieben */}
+        <ArtifactLinkButton
+          projectId={artifact.projectId}
+          target={{ kind: 'artifact', id: artifact.id }}
+          title={artifact.title}
+          open={linkOpen}
+          onOpenChange={setLinkOpen}
+          moveTo={moveArtifact}
         />
         {/* Rechte je Artefakt: alles, was gemeinsam abgeglichen wird – Designs, Whiteboards und einfache Seiten (HTML, Markdown, PDF) */}
         {project && project.id !== INBOX_PROJECT_ID && (artifact.isDesign || artifact.kind === 'html' || artifact.kind === 'markdown' || (artifact.kind === 'file' && isPdfPath(artifact.path))) && <ArtifactRightsButton projectId={project.id} artifact={`design:${artifact.id}`} title={artifact.title} />}
