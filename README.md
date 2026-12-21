@@ -2,14 +2,15 @@
 
 <img src="build/brand/konrad-icon-dark.png" width="96" alt="Alraune">
 
-(formerly "Leitstand"; internally and in the repo name it is still partly called that. Since 2026-12-21 the data folder is named "Alraune" – see docs/BRANDING.md)
-
 A desktop app for macOS, Windows and Linux that orchestrates coding agents: a coordinator runs your projects, splits work into threads and runs each
 thread with the right harness (Claude Code, Codex, Gemini CLI, OpenCode, Grok) – every thread in its own Git worktree, locally,
 in Docker or over SSH on another machine.
 
-**Languages:** the app is available in English and German. English is the default; switch the language under
-Settings → General.
+**Download:** [alraune.work/download](https://alraune.work/download) picks the right build for your system –
+a signed and notarized DMG for macOS (Apple Silicon), an installer for Windows (x64), and an AppImage or .deb for
+Linux (x64). The app updates itself in the background.
+
+**Languages:** English by default, German available under Settings → General → Language.
 
 ## Requirements
 
@@ -30,17 +31,20 @@ npm install
 npm run dev
 ```
 
-Build the app (unsigned, for your own machine only):
+Build the app locally (for your own machine):
 
 ```bash
 npm run dist:dir
 ```
 
-The app is then at `dist/mac-arm64/Alraune.app`. Because it is not signed, open it the first time with
-right-click → Open. `npm run dist:mac` additionally builds a DMG.
+The app is then at `dist/mac-arm64/Alraune.app`. Local builds are not signed, so open it the first time with
+right-click → Open. `npm run dist:mac` additionally builds a DMG; `npm run dist:win` and `npm run dist:linux` build
+for Windows and Linux. Official releases are built, signed and notarized in CI on every push to `main`
+(`.github/workflows/release-mac.yml`, details in `docs/PACKAGING.md`).
 
-Data lives in `~/Library/Application Support/Alraune/data` (SQLite; formerly `leitstand`, copied on the first start of the new version, the old folder is kept as a backup). A second, separate instance, for example for
-testing or for device handoff on a single machine:
+Data lives in `~/Library/Application Support/Alraune/data` on macOS (SQLite; `%APPDATA%\Alraune` on Windows,
+`~/.config/Alraune` on Linux). A second, separate instance, for example for testing or for device handoff on a single
+machine:
 
 ```bash
 LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=TestDevice npm run dev
@@ -76,9 +80,6 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=TestDevice npm run dev
   folder shown as an unpacked extension in `chrome://extensions`. The popup shows which agent is currently working in the
   browser, with a stop button; the side panel shows steps and a summary. Works in Chrome, Edge, Brave,
   Vivaldi, Arc and Chromium; details in `docs/DISTRIBUTING-EXTENSIONS.md`.
-- **Data migration:** on first start, `~/Library/Application Support/leitstand` is copied to `…/Alraune` and
-  verified; the old folder is kept as a backup with `ALRAUNE-UMZUG.txt`. Afterwards remove the Chrome extension once
-  and load it from the new folder (Settings warns as long as the old copy is running).
 - **Incognito chat:** the ghost at the top right of the home screen. The chat lives only in memory: no entries in the
   database or sidebar, no sync, no device handoff, no project memory, no routing entries. The
   harness runs read-only (no write tools, no commands, no connectors, skills or hooks) in its own empty
@@ -118,16 +119,14 @@ To be honest about it:
   our own code, however, and therefore the most likely source of bugs.
 - **For confidential data:** only use it once an external audit exists, or only with a self-hosted
   server and people you trust. Compare safety codes before sharing.
-- The app is unsigned; there is no signature to verify that a downloaded build is genuine.
+- The macOS app is signed with a Developer ID and notarized by Apple; the Windows and Linux builds are not signed yet.
 
 Found a vulnerability? Please do not open a public issue; report it privately, see [`SECURITY.md`](SECURITY.md).
 
 ## Known limitations
 
-- **Unsigned:** no signature, no notarization, no auto-update (prepared in `docs/PACKAGING.md`,
-  requires an Apple Developer account).
-- **Windows and Linux** (x64) are built too, but are less tested than macOS: unsigned (Windows SmartScreen warns
-  on first start), no dictation and app control, shortcuts use Ctrl instead of ⌘. Details in `docs/PACKAGING.md`.
+- **Windows and Linux** (x64) are less tested than macOS: not signed (Windows SmartScreen warns on first start),
+  no dictation and app control, shortcuts use Ctrl instead of ⌘. Details in `docs/PACKAGING.md`.
 - **SSH locations:** MCP tunnels and live output over SSH have not been tested with a real harness; pull requests over SSH
   are deliberately disabled.
 - **After a restart**, running threads show "Stopped" and can be resumed; the hint about this is missing
@@ -136,7 +135,8 @@ Found a vulnerability? Please do not open a public issue; report it privately, s
 - **"Sign in in Terminal …"** always uses the CLI on the default path, not a custom CLI path.
 - **Helper commits** made when applying changes are not GPG-signed.
 - **Deleted projects** leave their worktrees behind.
-- Cloud sessions and a phone view are not built; the sync service has to be self-hosted (`server/README.md`).
+- **iPhone:** `mobile/` is a remote control for Alraune on your Macs (no harness runs on the phone); see
+  `mobile/README.md`. Cloud sessions, where harnesses run on a server, are not built.
 
 What is verified for real, only by tests, or not at all: `docs/VERIFIED.md`.
 

@@ -7,32 +7,29 @@ npm run dist:dir   # dist/mac-arm64/Alraune.app, fast, for trying it out
 npm run dist:mac   # additionally dist/Alraune-<version>-arm64.dmg
 ```
 
-The local build is **not signed** (only electron-builder's ad-hoc signature) and not notarized.
-On this Mac it opens via right-click → Open. On another Mac, Gatekeeper blocks it
-until it is signed and notarized.
+A local build is **not signed** (only electron-builder's ad-hoc signature) and not notarized.
+On the Mac that built it, it opens via right-click → Open; on another Mac, Gatekeeper blocks it. Official releases
+are signed and notarized in CI (see below).
 
 When launched from the Finder, the app adopts the login shell's PATH (`src/main/index.ts`, `adoptLoginShellPath`)
 so that `claude`, `codex`, `gemini` and `opencode` are found.
 
 Data lives in `~/Library/Application Support/Alraune/data` (can be overridden with `LEITSTAND_DATA_DIR`). Up to 0.1.x the folder was called `leitstand`; on the first start of the new version it is copied and verified, and the old one is kept as a backup (`src/main/user-data-migration.ts`).
 
-## What is missing for signing, notarization and auto-update
+## Signing, notarization and auto-update
 
-Prepared in `electron-builder.yml` and `build/entitlements.mac.plist`, but switched off. For this I need from you:
+Official macOS builds are signed with the Developer ID "Marcel Wiskow (Z3N7DRAYU2)" and notarized by Apple in CI
+(`.github/workflows/release-mac.yml`, job `mac`). The certificate and the App Store Connect API key live only in the CI
+secrets (`MAC_CERT_P12`, `MAC_CERT_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`), never in the
+repo. Without these secrets the workflow still builds, but the DMG stays unsigned.
 
-1. **Apple Developer Program** (€99/year) with your Apple account.
-2. A **"Developer ID Application"** certificate in this Mac's keychain (Xcode → Settings → Accounts → Manage Certificates).
-   Then remove `identity: null` from `electron-builder.yml`.
-3. For notarization an **app-specific password** (appleid.apple.com) or an **App Store Connect API key**
-   and your **Team ID**. These belong in environment variables (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`)
-   or in the CI secrets, never in the repo. Then `notarize: true`.
-4. **Auto-update** (built): for signed builds, CI uploads `updates/latest-mac.yml`, the ZIP and its blockmap to the
-   Hetzner bucket (`publish` in `electron-builder.yml`, upload in `release-mac.yml`, latest-mac.yml last). The app
-   (`src/main/updater.ts`, electron-updater) checks 5 s after start and every 30 minutes and downloads in the background. If
-   an update has been downloaded within the first 3 minutes after start and no thread is running, it restarts immediately; otherwise
-   the sidebar (bottom left) and Settings → General show "Restart", and at the latest it is installed on quit.
-   Only signed apps can update themselves: versions from before the updater (up to 0.1.5) must be installed once by hand from the DMG.
-   Nobody cleans up old ZIPs under `updates/` yet.
+**Auto-update:** CI uploads `updates/latest-mac.yml`, the ZIP and its blockmap to the Hetzner bucket (`publish` in
+`electron-builder.yml`, upload in `release-mac.yml`, latest-mac.yml last); Windows and the AppImage get
+`updates/latest.yml` and `updates/latest-linux.yml`. The app (`src/main/updater.ts`, electron-updater) checks 5 s after
+start and every 30 minutes and downloads in the background. If an update has been downloaded within the first 3 minutes
+after start and no thread is running, it restarts immediately; otherwise the sidebar (bottom left) and Settings → General
+show "Restart", and at the latest it is installed on quit. Versions up to 0.1.16 could not update themselves and must be
+installed once by hand from the DMG. Nobody cleans up old ZIPs under `updates/` yet.
 
 ## Dictation (native helper)
 
