@@ -50,6 +50,7 @@ import { type DeliveryState, deliveryOf, nextDelivery } from '@shared/delivery'
 import { withReactionHints } from '../messages/reactions'
 import { PRODUCT_NAME } from '@shared/brand'
 import { collectResultFiles, forgetAccessCache, resultFilesMeta, takeSnapshot } from './result-files'
+import { hadArtifactWorkSince } from './artifact-activity'
 import { saveToolImages, toolImagesDir } from './tool-images'
 import { handoffContextKey } from '../handoff/resume'
 import { forgetRemoteCache, remoteCollect as collectRemoteResultFiles, remoteMark, remoteResultFilesMeta } from './remote-result-files'
@@ -245,7 +246,9 @@ const THREAD_RULES = `# Regeln für diesen Thread (${PRODUCT_NAME})
   ${PRODUCT_NAME} an, auch wenn du dafür HTML schreibst und der Nutzer das Wort „Artefakt“ nicht sagt. Mehrere Ansichten
   (Hell und Dunkel, Desktop und Mobil, Varianten) sind ein Design mit Boards. Lose HTML-Dateien im Arbeitsordner oder per
   result_attach sind kein Ersatz; als Datei nur, wenn der Nutzer ausdrücklich eine Datei verlangt oder du es ins Repo
-  einbaust. Eigene Screenshots, mit denen du dein Ergebnis prüfst, hängst du nicht an. Siehst du die ${PRODUCT_NAME}-Werkzeuge
+  einbaust. Eigene Screenshots, mit denen du dein Ergebnis prüfst, hängst du nicht an. Artefakte und Boards laufen ohne
+  Zugriff auf den Arbeitsordner: lokale CSS-, Skript- und Bilddateien bettet ${PRODUCT_NAME} beim Speichern ein, alles
+  andere (CDN-Fonts ausgenommen) gehört inline ins HTML. Siehst du die ${PRODUCT_NAME}-Werkzeuge
   nicht direkt, lade sie mit der Werkzeugsuche (z. B. ToolSearch „leitstand artifact design“).
 - Live-Seiten (Daten aus Connectors des Nutzers, z. B. offene Tickets): erst als HTML-Artefakt anlegen, dann mit
   artifact_declare erklären, welche Connectors und lesenden Werkzeuge die Seite nutzt. In der Seite
@@ -893,8 +896,12 @@ async function runOnce(ar: ActiveRun, opts: RunOptions): Promise<{ next?: RunOpt
     for (const q of lost) setDelivery(q.messageId, 'end')
   }
 
-  // Ergebnis-Dateien dieses Laufs als Kacheln (ohne die, die die Harness schon angehängt hat)
-  if (resultRoot) {
+  // Ergebnis-Dateien dieses Laufs als Kacheln (ohne die, die die Harness schon angehängt hat). Hat der Lauf sein Ergebnis
+  // als Artefakt oder Design abgeliefert, sind übrige neue Dateien Zwischenstände (HTML-Entwürfe, Prüf-Screenshots):
+  // dann nur, was die Harness ausdrücklich angehängt hat.
+  const deliveredArtifact = hadArtifactWorkSince(t.id, Date.parse(runStartedAt))
+  if (deliveredArtifact) leaveRunDirs(t.id)
+  else if (resultRoot) {
     try {
       const attached = new Set(
         repo

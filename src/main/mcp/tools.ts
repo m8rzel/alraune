@@ -25,6 +25,8 @@ import { ManifestError, manifestPathFor, readManifestFor, validateManifest } fro
 import { manifestFromClaude } from '../runtime/claude-import'
 import { resolveConnector } from '../runtime/broker'
 import { listConnectors } from '../hub/connectors'
+import { inlineLocalAssets, missingAssetsMessage } from './inline-assets'
+import { noteArtifactWork } from '../threads/artifact-activity'
 
 export class ToolError extends Error {}
 
@@ -351,10 +353,37 @@ pre{white-space:pre-wrap;word-wrap:break-word;font:inherit}</style></head>
 `
 }
 
+/** Arbeitsordner, relativ zu dem eine Harness Pfade angibt: Arbeitskopie des Threads, sonst Projektordner */
+function workRootOf(scope: { projectId: string; threadId: string | null }): string | null {
+  const repo = getRepo()
+  const t = scope.threadId ? repo.getThread(scope.threadId) : null
+  return t?.worktreePath ?? repo.getProject(scope.projectId)?.path ?? null
+}
+
+/**
+ * Lokale CSS-, Skript- und Bild-Verweise einbetten (src/main/mcp/inline-assets.ts). Nicht auflösbare bleiben stehen (sie
+ * können auf Dateien im Artefakt-Ordner zeigen) und kommen als Hinweis in die Werkzeug-Antwort (assetWarnings → linkHint).
+ */
+export function selfContainedHtml(scope: { projectId: string; threadId: string | null }, html: string, what: string, missing?: string[]): string {
+  const r = inlineLocalAssets(html, workRootOf(scope))
+  if (r.missing.length && missing) missing.push(missingAssetsMessage(r.missing, what))
+  return r.html
+}
+
+/** Hinweise zu nicht eingebetteten Dateien je Artefakt, bis linkHint sie in die Werkzeug-Antwort schreibt */
+const assetWarnings = new Map<string, string[]>()
+function rememberAssetWarnings(artifactId: string, warnings: string[]): void {
+  if (warnings.length) assetWarnings.set(artifactId, warnings)
+  else assetWarnings.delete(artifactId)
+}
+
 export function publishArtifact(scope: { projectId: string; threadId: string | null }, input: { title: string; html?: string; markdown?: string }): Artifact {
   if (!input.html && !input.markdown) throw new ToolError('html oder markdown angeben.')
+  const warnings: string[] = []
+  if (input.html) input = { ...input, html: selfContainedHtml(scope, input.html, 'Das HTML', warnings) }
   const repo = getRepo()
   const id = newId('art')
+  rememberAssetWarnings(id, warnings)
   const rel = join(scope.projectId, id)
   const dir = join(getCtx().dataDir, 'artifacts', rel)
   mkdirSync(dir, { recursive: true })
@@ -384,6 +413,7 @@ export function publishArtifact(scope: { projectId: string; threadId: string | n
  */
 export function artifactCard(scope: { projectId: string; threadId: string | null }, a: Artifact, content: string): void {
   const repo = getRepo()
+  if (scope.threadId) noteArtifactWork(scope.threadId)
   if (scope.threadId) upsertArtifactCard(scope.projectId, scope.threadId, 'thread', a.id, content, {})
   // „Ohne Projekt“ hat keinen Projekt-Chat
   if (scope.projectId === INBOX_PROJECT_ID) return
@@ -462,6 +492,9 @@ export function updateArtifactForTool(
 ): Artifact {
   artifactOfProject(scope.projectId, artifactId)
   if (!input.html && !input.markdown) throw new ToolError('html oder markdown angeben.')
+  const warnings: string[] = []
+  if (input.html) input = { ...input, html: selfContainedHtml(scope, input.html, 'Das HTML', warnings) }
+  rememberAssetWarnings(artifactId, warnings)
   // Live-Seite: neues HTML behält die erklärten Fähigkeiten (gleiches Manifest, die Zustimmung gilt weiter)
   const live = input.html ? currentManifestText(artifactId) : null
   const a = addVersionFromText(artifactId, input, input.note, authorOf(scope), live ? { [RUNTIME_MANIFEST_FILE]: live } : {})
@@ -551,7 +584,9 @@ export function declareArtifactForTool(
 
 /** Hinweis an die Harness in der Werkzeug-Antwort: Verweis, den sie am Anfang ihrer Antwort als Link setzt. */
 export function linkHint(a: { id: string; title: string }): string {
-  return `Verlinke das Ergebnis am Anfang deiner Antwort als Markdown-Link, genau so: [${a.title.replace(/[[\]]/g, '')}](${artifactLink(a.id)}) – der Nutzer öffnet es damit in ${PRODUCT_NAME}. Zeig ihm keine Kennungen.`
+  const warn = assetWarnings.get(a.id)
+  assetWarnings.delete(a.id)
+  return `${warn ? `Achtung: ${warn.join(' ')} ` : ''}Verlinke das Ergebnis am Anfang deiner Antwort als Markdown-Link, genau so: [${a.title.replace(/[[\]]/g, '')}](${artifactLink(a.id)}) – der Nutzer öffnet es damit in ${PRODUCT_NAME}. Zeig ihm keine Kennungen.`
 }
 
 const asTool = <T>(fn: () => T): T => {
@@ -565,10 +600,13 @@ const asTool = <T>(fn: () => T): T => {
 
 /** Neues Design; Version 1 liegt wie alle späteren in einem eigenen v1-Ordner (Gerätewechsel nimmt ihn so mit). */
 export function createDesignForTool(scope: { projectId: string; threadId: string | null }, input: { title: string; boards: DesignBoardInput[]; mode?: DesignMode; notes?: DesignNote[] }): Artifact {
+  const warnings: string[] = []
+  const boards = input.boards.map((b) => ({ ...b, html: selfContainedHtml(scope, b.html, `Board „${b.name}“`, warnings) }))
   return asTool(() => {
-    const { manifest, html } = designFilesFor(input.title, input.boards, input.mode, input.notes)
+    const { manifest, html } = designFilesFor(input.title, boards, input.mode, input.notes)
     const repo = getRepo()
     const id = newId('art')
+    rememberAssetWarnings(id, warnings)
     const rel = join(scope.projectId, id, 'v1')
     writeDesignFiles(join(getCtx().dataDir, 'artifacts', rel), manifest, html)
     const art = repo.addArtifact({ id, projectId: scope.projectId, threadId: scope.threadId, title: manifest.title, kind: 'html', path: join(rel, 'index.html') })
@@ -621,6 +659,13 @@ export async function replyDesignCommentForTool(projectId: string, artifactId: s
 
 export function changeDesignForTool(scope: { projectId: string; threadId: string | null }, artifactId: string, change: DesignChange, note?: string): { text: string } {
   artifactOfProject(scope.projectId, artifactId)
+  const warnings: string[] = []
+  change = {
+    ...change,
+    ...(change.setHtml ? { setHtml: change.setHtml.map((x) => ({ ...x, html: selfContainedHtml(scope, x.html, `Board ${x.id}`, warnings) })) } : {}),
+    ...(change.add ? { add: change.add.map((b) => ({ ...b, html: selfContainedHtml(scope, b.html, `Board „${b.name}“`, warnings) })) } : {})
+  }
+  rememberAssetWarnings(artifactId, warnings)
   return asTool(() => {
     // Gesperrte Boards gehören dem Nutzer: Inhalt, Eigenschaften und Löschen bleiben der App vorbehalten
     const locked = new Set(readDesign(artifactId).manifest.boards.filter((b) => b.locked).map((b) => b.id))

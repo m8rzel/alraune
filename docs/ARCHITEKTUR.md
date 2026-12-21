@@ -248,6 +248,14 @@ Spalte lehnt das Bündel beim Gerätewechsel über `schemaGaps` ab (bewusst ohne
   result_attach, Thread-Werkzeuge des Koordinators) tragen deshalb `_meta["anthropic/alwaysLoad"] = true`
   (`newLeitstandMcpServer` in server.ts); sonst baut ein Agent Entwürfe als lose HTML-Dateien. Browser-, App- und
   übrige Werkzeuge bleiben hinter der Suche, damit der Kontext klein bleibt.
+- **Eigenständiges HTML:** Artefakte und Boards laufen ohne Zugriff auf den Arbeitsordner. Beim Speichern über die Werkzeuge
+  (artifact_publish/update, design_create/add_board/set_board) bettet `src/main/mcp/inline-assets.ts` lokale Verweise ein:
+  `<link rel=stylesheet>` → `<style>`, `<script src>` → Inhalt, Bilder/Schriften (auch `url()` in CSS) → data:-URL. Pfade
+  relativ zur Arbeitskopie bzw. zum Projektordner oder absolut; nur Asset-Endungen, keine versteckten Pfade, ≤ 5 MB je Datei,
+  ≤ 20 MB je Dokument. Nicht auflösbare Verweise bleiben stehen und kommen als „Achtung“ in die Werkzeug-Antwort.
+- **Ergebnis-Dateien nach Artefakten:** Hat ein Lauf ein Artefakt oder Design angelegt oder geändert
+  (`threads/artifact-activity.ts`), zeigt er keine automatisch gefundenen Ergebnis-Dateien – nur, was die Harness mit
+  `result_attach` anhängt. Sonst landen Zwischenstände (HTML-Entwürfe, Prüf-Screenshots) als Kachel-Flut im Chat.
 - **Whiteboards** sind Designs ohne Boards im Modus `whiteboard`: alle Inhalte sind native Elemente im Manifest (Notizen mit
   Farbe aus `NOTE_COLORS`, Texte, Formen, Bereiche `frame`, Verbinder `connector` mit `from`/`to`). Werkzeuge
   `whiteboard_create`/`whiteboard_read`/`whiteboard_edit`; Anordnung und Prüfung rein in `src/shared/whiteboard*.ts`

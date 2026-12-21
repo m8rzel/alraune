@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -9,6 +9,8 @@ import { getCtx, getRepo, initContext } from '../src/main/context'
 import { peekCoordinatorNotes } from '../src/main/coordinator/chat'
 import { getMcpEndpoint, MCP_TOOL_NAMES } from '../src/main/mcp/endpoint'
 import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
+import { readBoardHtml, readDesign } from '../src/main/hub/design'
+import { hadArtifactWorkSince } from '../src/main/threads/artifact-activity'
 import { setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { setProjectLevel } from '../src/main/permissions/store'
 import { answerDecision } from '../src/main/services/decisions'
@@ -194,6 +196,27 @@ describe('Leitstand-MCP-Server', () => {
     expect(existsSync(file)).toBe(true)
     expect(readFileSync(file, 'utf8')).toContain('<h1>Hallo</h1>')
     expect(getRepo().listMessages(projectId, null).some((m) => m.kind === 'artifact' && m.meta.artifactId === art.id)).toBe(true)
+    await c.close()
+  })
+
+  it('design_create bettet lokales CSS aus dem Arbeitsordner ein und warnt bei fehlenden Dateien', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'design-css-'))
+    writeFileSync(join(dir, 'dyno.css'), '.hero{font-size:72px}')
+    const pid = getRepo().createProject({ name: 'Design', path: dir }).id
+    const tid = getRepo().createThread({ projectId: pid, title: 'Hero', harness: 'claude-code', status: 'running' }).id
+    const c = await connect({ projectId: pid, threadId: tid })
+    const page = (css: string) => `<!DOCTYPE html><html><head><link rel="stylesheet" href="${css}"></head><body><h1 class="hero">Hi</h1></body></html>`
+    const r = await c.callTool({ name: 'design_create', arguments: { title: 'Hero', boards: [{ name: 'Hell', html: page('dyno.css') }] } })
+    expect(r.isError).toBeFalsy()
+    expect(textOf(r)).not.toContain('Achtung')
+    const art = getRepo().listArtifacts(pid)[0]
+    const board = readDesign(art.id).manifest.boards[0]
+    expect(readBoardHtml(art.id, board.id)).toContain('.hero{font-size:72px}')
+    expect(hadArtifactWorkSince(tid, Date.now() - 60_000)).toBe(true)
+    const r2 = await c.callTool({ name: 'design_add_board', arguments: { artifact_id: art.id, name: 'Dunkel', html: page('fehlt.css') } })
+    expect(r2.isError).toBeFalsy()
+    expect(textOf(r2)).toContain('Achtung')
+    expect(textOf(r2)).toContain('fehlt.css')
     await c.close()
   })
 

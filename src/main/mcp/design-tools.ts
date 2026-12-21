@@ -57,7 +57,7 @@ const size = { width: z.number().int().optional().describe('Breite in px (Standa
 const boardIn = z.object({
   name: z.string().min(1).describe('z. B. „Startseite“, „Login“'),
   group: z.string().optional().describe('Optionale Gruppe/Thema, z. B. „Onboarding“'),
-  html: z.string().min(1).describe('Vollständiges HTML-Dokument dieses Boards'),
+  html: z.string().min(1).describe(`Vollständiges, eigenständiges HTML-Dokument dieses Boards. Boards haben keinen Zugriff auf den Arbeitsordner: lokale CSS-, Skript- und Bilddateien (<link>, <script src>, <img>, url()) bettet ${PRODUCT_NAME} beim Speichern ein; SVG-Symbole immer mit width/height.`),
   ...size
 })
 
