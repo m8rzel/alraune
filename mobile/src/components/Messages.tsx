@@ -4,10 +4,11 @@
 import { useState } from 'react'
 import { Pressable, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
-import { ChevronRight, File as FileIcon, FileText, Image as ImageIcon, Wrench } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, File as FileIcon, FileText, Image as ImageIcon, Wrench } from 'lucide-react-native'
 import type { Artifact, Decision, Message, Thread } from '@/api/contract'
 import { fileName, splitAttachments, type MessageAttachment } from '@/lib/attachments'
 import { harnessMeta, statusDot } from '@/lib/format'
+import { toolLabel } from '@/lib/tool-labels'
 import { useAction } from '@/lib/useAction'
 import type { Transport } from '@/api/transport'
 import { fonts, useTheme } from '@/theme'
@@ -36,7 +37,9 @@ export function MessageList({
 }) {
   const { c } = useTheme()
   const shownDecisions = new Set<string>()
-  const out = messages.map((m) => {
+  const out = groupTools(messages).map((item) => {
+    if (Array.isArray(item)) return <ToolRun key={`tools-${item[0].id}`} list={item} />
+    const m = item
     const meta = m.meta ?? {}
     if (m.role === 'user') {
       // Anhangsblock abtrennen: Text als Blase, Anhänge als kleine Kacheln darunter
@@ -117,15 +120,13 @@ export function MessageList({
           />
         )
       }
-      case 'tool_use':
-      case 'tool_result':
       case 'activity':
         return (
           <View key={m.id} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
             <View style={{ paddingTop: 3 }}>
               <Wrench size={13} color={c.muted} strokeWidth={1.8} />
             </View>
-            <Txt size={13} color={c.muted} lines={2} style={{ flex: 1, fontFamily: m.kind === 'activity' ? fonts.regular : fonts.mono }}>
+            <Txt size={13} color={c.muted} lines={2} style={{ flex: 1, fontFamily: fonts.regular }}>
               {m.content}
             </Txt>
           </View>
@@ -159,6 +160,72 @@ export function MessageList({
       {out}
       {transport ? extra.map((d) => <DecisionCard key={d.id} decision={d} transport={transport} threads={threads} onDecided={onDecided} />) : null}
     </>
+  )
+}
+
+/** Aufeinanderfolgende Werkzeugaufrufe und -ergebnisse zu einem Block zusammenfassen (wie am Desktop). */
+function groupTools(messages: Message[]): (Message | Message[])[] {
+  const out: (Message | Message[])[] = []
+  for (const m of messages) {
+    if (m.role !== 'user' && (m.kind === 'tool_use' || m.kind === 'tool_result')) {
+      const last = out[out.length - 1]
+      if (Array.isArray(last)) last.push(m)
+      else out.push([m])
+    } else out.push(m)
+  }
+  return out
+}
+
+const labelOf = (m: Message) => {
+  const meta = m.meta ?? {}
+  return toolLabel(typeof meta.name === 'string' ? meta.name : m.content.split(/[\s(]/)[0], meta.input)
+}
+
+/** Eine dezente Zeile „Datei lesen, Im Code suchen · 5×“; Befehle und Ausgaben erst nach Antippen. */
+function ToolRun({ list }: { list: Message[] }) {
+  const { c } = useTheme()
+  const [open, setOpen] = useState(false)
+  const uses = list.filter((m) => m.kind === 'tool_use')
+  const names = [...new Set(uses.map(labelOf))]
+  const shown = names.slice(0, 3)
+  const Chevron = open ? ChevronDown : ChevronRight
+  return (
+    <View style={{ gap: 6 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${names.join(', ') || 'Werkzeuge'}, ${uses.length || list.length} Schritte`}
+        onPress={() => setOpen((o) => !o)}
+        hitSlop={6}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', maxWidth: '100%', opacity: pressed ? 0.6 : 1 })}
+      >
+        <Wrench size={13} color={c.muted} strokeWidth={1.8} />
+        <Txt size={13} color={c.muted} lines={1} style={{ flexShrink: 1 }}>
+          {shown.join(', ') || 'Werkzeuge'}
+          {names.length > shown.length ? ` und ${names.length - shown.length} weitere` : ''}
+        </Txt>
+        <Txt size={13} color={c.muted}>
+          · {uses.length || list.length}×
+        </Txt>
+        <Chevron size={12} color={c.muted} strokeWidth={1.8} />
+      </Pressable>
+      {open ? (
+        <View style={{ gap: 8, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: c.line, backgroundColor: c.pop }}>
+          {list.map((m) => (
+            <View key={m.id} style={{ gap: 2 }}>
+              {m.kind === 'tool_use' ? (
+                <Txt size={12} weight="semibold" color={c.text2}>
+                  {labelOf(m)}
+                </Txt>
+              ) : null}
+              <Txt size={11.5} color={m.kind === 'tool_result' ? c.muted : c.ink} selectable lines={8} style={{ fontFamily: fonts.mono, lineHeight: 17 }}>
+                {m.content.length > 1200 ? m.content.slice(0, 1200) + ' …' : m.content}
+              </Txt>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
   )
 }
 
