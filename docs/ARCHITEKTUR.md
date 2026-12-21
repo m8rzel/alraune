@@ -752,3 +752,23 @@ Host `<alraune-overlay>` an `<html>` mit geschlossenem Shadow-Root, `pointer-eve
 (der liest `body`), vor dem Bildschirmfoto für den Agenten ausgeblendet. Nach einer Navigation setzt der nächste Schritt
 es wieder ein. Fehler im Overlay lassen kein Werkzeug scheitern; aus = keine Skripte, keine Wartezeit. Die Seite kann den
 Host im DOM sehen (nicht hinein).
+Wird das Fenster schmaler oder die Seite gescrollt, wandern Rahmen und Cursor mit dem Element.
+
+### Chrome-Erweiterung (`extensions/chrome`, `src/main/browser/extension-bridge.ts`)
+
+Optional, Alraune braucht sie nicht. Manifest V3 mit nur `sidePanel`, `tabGroups`, `tabs`, `nativeMessaging` – keine
+Seitenrechte, keine Inhaltsskripte; Seiten steuert und bemalt nur Alraune (Overlay oben, nie doppelt). Zeigt je Thread,
+der den Browser nutzt, eine Karte in der Seitenleiste (Schritt, Verlauf, Vorschaubilder, Stopp, „Fenster zeigen“,
+Nachricht an den Thread), legt Agenten-Tabs in die blaue Tab-Gruppe „Alraune“, zählt arbeitende Agenten am Symbol.
+Feste Erweiterungs-ID über `key` im Manifest (`ALRAUNE_EXTENSION_ID`).
+
+Weg: Erweiterung ⇄ Native Messaging ⇄ Host-Programm (`extensions/native-host/alraune-bridge-host.cjs`, läuft mit
+`ELECTRON_RUN_AS_NODE` der App) ⇄ Unix-Socket im Datenordner (Ordner 0700, Socket 0600) ⇄ Alraune. Kein TCP-Port. Erste
+Zeile muss `hello` mit dem Kopplungs-Token aus `extension-bridge.json` (0600) sein, sonst trennt Alraune; das Token setzt
+der Host ein, die Erweiterung sieht es nie. Chrome startet den Host nur für `allowed_origins` = diese ID. Erlaubt sind
+nur `stop` (wie der Stopp-Knopf, plus Fenster schließen), `focus` und `message` (wie eine Nachricht des Nutzers, nur an
+Threads mit Browser-Lauf). Datenquelle ist `live.ts` (service.ts meldet jeden Schritt; Fenster-ID über
+`Browser.getWindowForTarget`, nur Chrome-Modi). Eingerichtet wird nur auf Klick (Einstellungen → Browser für Tests →
+Chrome-Erweiterung): Host + Start-Skript in den Datenordner, Host-Manifest ins Alraune-Chrome-Profil und ins normale
+Chrome, Erweiterung nach `<Datenordner>/chrome-extension` zum Laden im Entwicklermodus. Test-Instanzen schreiben nie
+ins normale Chrome. Prüflauf: `scripts/check-chrome-extension.cjs` (Chrome for Testing, eigenes Profil).

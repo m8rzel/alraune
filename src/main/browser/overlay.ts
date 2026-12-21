@@ -118,7 +118,28 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
         '<div class="bar"><span class="dot"></span><span class="title"></span><span class="sep">·</span><span class="step"></span></div>';
     }
     document.documentElement.appendChild(host);
-    o = S.overlay = { host, root, x: o ? o.x : null, y: o ? o.y : null };
+    const first = !o;
+    o = S.overlay = { host, root, x: o ? o.x : null, y: o ? o.y : null, el: o ? o.el : null };
+    if (first) {
+      // Fenster schmaler (z. B. Seitenleiste geöffnet) oder Seite gescrollt: Rahmen und Cursor wandern mit
+      const follow = () => {
+        const ov = S.overlay;
+        const t = ov && ov.el && ov.el.deref ? ov.el.deref() : null;
+        if (!t || !t.isConnected) return;
+        const fr = ov.root.querySelector('.frame');
+        if (!fr.classList.contains('on')) return;
+        const b = t.getBoundingClientRect();
+        fr.style.transition = 'opacity .2s'; // ohne Gleiten: der Rahmen soll am Element kleben
+        fr.style.left = (b.left - 3) + 'px'; fr.style.top = (b.top - 3) + 'px';
+        fr.style.width = (b.width + 2) + 'px'; fr.style.height = (b.height + 2) + 'px';
+        const c = ov.root.querySelector('.cursor');
+        ov.x = Math.round(b.left + Math.min(b.width / 2, Math.max(12, b.width * 0.3))); ov.y = Math.round(b.top + b.height / 2);
+        c.classList.add('instant');
+        c.style.transform = 'translate(' + (ov.x - 3) + 'px,' + (ov.y - 2) + 'px)';
+      };
+      addEventListener('resize', follow, { passive: true });
+      addEventListener('scroll', follow, { passive: true, capture: true });
+    }
   }
   const q = (s) => o.root.querySelector(s);
   if (cmd.op === 'hide') { o.host.style.setProperty('display', 'none', 'important'); await raf2(); return true; }
@@ -133,11 +154,13 @@ export function buildOverlayScript(cmd: OverlayCommand): string {
   q('.title').textContent = cmd.title;
   q('.step').textContent = cmd.step;
   const frame = q('.frame');
-  if (cmd.op === 'status') { frame.classList.remove('on'); return true; }
+  if (cmd.op === 'status') { frame.classList.remove('on'); o.el = null; return true; }
   // point
   const ref = S.byRef && S.byRef.get(cmd.ref);
   const el = ref && ref.deref ? ref.deref() : null;
-  if (!el || !el.isConnected) { frame.classList.remove('on'); return false; }
+  if (!el || !el.isConnected) { frame.classList.remove('on'); o.el = null; return false; }
+  o.el = new WeakRef(el);
+  frame.style.transition = '';
   let r = el.getBoundingClientRect();
   if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) {
     el.scrollIntoView({ block: 'center', inline: 'center' });

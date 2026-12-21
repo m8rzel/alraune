@@ -10,6 +10,9 @@ import { BrowserToolError, parseTarget, SiteAccess, siteChoiceFromAnswer, siteOf
 import { buildElementScript, buildSnapshotScript, formatSnapshot, sanitizeRawSnapshot, type ElementInfo } from './snapshot'
 import { PRODUCT_NAME } from '@shared/brand'
 import { BROWSER_OVERLAY_SETTING_KEY, normalizeOverlaySetting } from '@shared/browser-engine'
+import type { LiveBrowserSession } from '@shared/extension-bridge'
+import { HARNESS_LABELS } from '@shared/types'
+import { endLive, getLive, setLiveField, updateLive } from './live'
 import { buildOverlayScript, overlayStepText, overlayTitle, type OverlayCommand, type OverlayStep } from './overlay'
 
 export interface BrowserScope {
@@ -75,11 +78,53 @@ async function overlay(key: string, cmd: OverlayCommand): Promise<void> {
   }
 }
 
-const overlayStatus = (scope: BrowserScope, key: string, step: OverlayStep) =>
-  overlay(key, { op: 'status', title: overlayHeading(scope), step: overlayStepText(step) })
+/**
+ * Laufende Sitzung für Zuschauer außerhalb des Threads (Chrome-Erweiterung) nachführen: aktueller Schritt, Seite,
+ * Thread-Zustand. `fresh` = neuer Schritt (sonst nur Seite/Zustand auffrischen, etwa nach einer Navigation).
+ */
+function liveStep(scope: BrowserScope, key: string, step: OverlayStep, fresh = true): void {
+  try {
+    const d = getBrowserDriver()
+    const page = d.state(key)
+    const t = scope.threadId ? getRepo().getThread(scope.threadId) : null
+    const isNew = !getLive(key)
+    updateLive(
+      key,
+      () => ({
+        threadId: scope.threadId,
+        projectId: scope.projectId,
+        threadTitle: t?.title ?? getRepo().getProject(scope.projectId)?.name ?? 'Projekt',
+        projectName: getRepo().getProject(scope.projectId)?.name ?? '',
+        harness: t?.harness ? (HARNESS_LABELS[t.harness] ?? t.harness) : null,
+        running: true,
+        engine: (d.engineOf?.(key) as LiveBrowserSession['engine'] | null) ?? 'builtin',
+        chromeWindowId: null,
+        step: '',
+        url: null,
+        title: null
+      }),
+      {
+        url: page?.url ?? null,
+        title: page?.title ?? null,
+        running: t ? t.status === 'running' : true,
+        ...(fresh ? { addStep: { action: step.action, text: overlayStepText(step) } } : {})
+      }
+    )
+    // Fenster-ID im Chrome (für die Tab-Gruppe der Erweiterung) einmal nachschlagen
+    if (isNew && d.windowIdOf) void d.windowIdOf(key).then((id) => id !== null && setLiveField(key, { chromeWindowId: id }), () => {})
+  } catch {
+    /* Zuschauen darf die Werkzeuge nie stören */
+  }
+}
+
+const overlayStatus = (scope: BrowserScope, key: string, step: OverlayStep, fresh = true) => {
+  liveStep(scope, key, step, fresh)
+  return overlay(key, { op: 'status', title: overlayHeading(scope), step: overlayStepText(step) })
+}
 
 /** Cursor zum Element gleiten lassen (wartet die Bewegung ab), dann Klick-Puls, falls geklickt wird. */
 async function overlayPoint(scope: BrowserScope, key: string, ref: string, step: OverlayStep): Promise<void> {
+  liveStep(scope, key, step)
   await overlay(key, { op: 'point', title: overlayHeading(scope), step: overlayStepText(step), ref, animate: true })
   if (step.action === 'click') await overlay(key, { op: 'pulse' })
 }
@@ -230,6 +275,7 @@ export async function browserOpen(scope: BrowserScope, rawUrl: string, signal?: 
         isNetworkDenied: () => projectNetworkDenied(scope.projectId),
         onClosed: () => {
           overlayKeys.delete(key)
+          endLive(key)
           access.endSession(key)
         }
       },
@@ -287,7 +333,7 @@ export async function browserClick(scope: BrowserScope, ref: string, signal?: Ab
   }
   const after = await d.settle(key, TIMEOUTS.settle)
   // nach einer Navigation steht das Overlay in der neuen Seite noch nicht
-  await overlayStatus(scope, key, step)
+  await overlayStatus(scope, key, step, false)
   const note = blockedNote(key)
   recordBrowserActivity(scope, key, { action: 'click', url: after.url, title: after.title, detail: label })
   return `Geklickt: ${label}\n${pageLine(after)}${note}`
@@ -339,7 +385,7 @@ export async function browserType(scope: BrowserScope, ref: string, text: string
   if (opts.submit) {
     await d.pressEnter(key)
     after = await d.settle(key, TIMEOUTS.settle)
-    await overlayStatus(scope, key, { action: 'type', label })
+    await overlayStatus(scope, key, { action: 'type', label }, false)
   }
   const note = blockedNote(key)
   const detail = info.inLoginForm ? label : `${label} ← „${clip(text, 40)}“`
@@ -359,6 +405,7 @@ export async function browserScreenshot(scope: BrowserScope): Promise<{ text: st
     await overlay(key, { op: 'show' })
   }
   recordBrowserActivity(scope, key, { action: 'screenshot', url: page.url, title: page.title, thumbnail: shot.thumbnailDataUrl })
+  if (getLive(key)) updateLive(key, () => getLive(key)!, { addThumbnail: shot.thumbnailDataUrl })
   return { text: `Bildschirmfoto (${shot.width}×${shot.height}) von ${page.url}`, pngBase64: shot.pngBase64 }
 }
 
@@ -383,6 +430,7 @@ export function browserClose(scope: BrowserScope): string {
   const page = d.state(key)
   d.close(key)
   overlayKeys.delete(key)
+  endLive(key)
   access.endSession(key)
   recordBrowserActivity(scope, key, { action: 'close', url: page?.url ?? null, title: page?.title ?? null })
   return 'Browser-Fenster geschlossen. Einmal-Erlaubnisse sind damit verfallen.'

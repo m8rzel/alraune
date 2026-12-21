@@ -9,6 +9,7 @@ import { cx } from '../../lib/format'
 import { toast } from '../../lib/toast'
 import { Checkbox, Radio, RadioGroup } from '../controls'
 import { Button } from '../ui'
+import { ChromeExtensionSetting } from './ChromeExtensionSetting'
 
 const OPTIONS: [BrowserEngine, string, string][] = [
   ['builtin', 'Eingebaut', `Ein eigenes ${PRODUCT_NAME}-Fenster je Thread, getrennt von deinen anderen Browsern. Anmeldungen gelten nur dort.`],
@@ -104,6 +105,7 @@ export function BrowserEngineSetting() {
           </span>
         </span>
       </label>
+      <ChromeExtensionSetting chromeInstalled={chromeInstalled} />
     </div>
   )
 }

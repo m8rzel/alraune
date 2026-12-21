@@ -183,6 +183,12 @@ describe.skipIf(!chrome)('Chrome-Treiber (eigenes Profil, headless)', () => {
     const t1 = Date.now()
     await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref, animate: false }), 3_000)
     expect(Date.now() - t1).toBeLessThan(300)
+    // Fenster schmaler / Element verschoben (z. B. Seitenleiste geöffnet): Rahmen folgt dem Element
+    const frameVsInput = `(() => { const f = window.__leitstand.overlay.root.querySelector('.frame').getBoundingClientRect(); const i = document.getElementById('q').getBoundingClientRect(); return Math.round(f.left - i.left) })()`
+    expect(await driver.evaluate('t1', frameVsInput, 3_000)).toBe(-3)
+    await driver.evaluate('t1', `document.getElementById('q').style.marginLeft = '180px'; dispatchEvent(new Event('resize')); true`, 3_000)
+    expect(await driver.evaluate('t1', frameVsInput, 3_000)).toBe(-3)
+    await driver.evaluate('t1', `document.getElementById('q').style.marginLeft = ''; true`, 3_000)
     // unbekannte ref: kein Fehler, nur false
     expect(await driver.evaluate('t1', buildOverlayScript({ op: 'point', title: 'T', step: 'x', ref: 'e9999', animate: true }), 3_000)).toBe(false)
     // Klicks gehen durch das Overlay hindurch

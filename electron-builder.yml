@@ -19,6 +19,10 @@ extraResources:
   # Lizenztexte der eingebetteten Schriften (SIL OFL 1.1 verlangt sie bei der Weitergabe)
   - from: build/licenses
     to: licenses
+  # Optionale Chrome-Erweiterung + Native-Messaging-Host (src/main/browser/extension-bridge.ts kopiert sie beim Einrichten
+  # in den Datenordner)
+  - from: extensions
+    to: extensions
 # Lese-Links aus der Web-Ansicht („In Alraune öffnen“): alraune://link/… → CFBundleURLTypes. Nur hier registriert,
 # nie zur Laufzeit (src/main/app-link.ts); die App füllt die Adresse vor, übernommen wird erst nach Bestätigung.
 protocols:

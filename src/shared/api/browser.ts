@@ -1,6 +1,7 @@
 // IPC-Kanäle und Typen für Phase 3: eingebautes Browser-Fenster und App-Steuerung per Bedienungshilfen (Gerüst).
 // Wird in LeitstandApi (src/shared/ipc.ts) eingemischt.
 import type { BrowserEngine, BrowserEngineInfo } from '../browser-engine'
+import type { ExtensionStatus } from '../extension-bridge'
 
 /** Ein Schritt im Browser (eine Werkzeug-Aktion eines Threads). */
 export type BrowserAction = 'open' | 'snapshot' | 'click' | 'type' | 'screenshot' | 'back' | 'close' | 'blocked'
@@ -97,6 +98,12 @@ export interface BrowserApi {
   'browser.setOverlay': (on: boolean) => BrowserEngineInfo
   /** Öffnet chrome://inspect/#remote-debugging in Chrome. false = Chrome fehlt oder ließ sich nicht öffnen. */
   'browser.openChromeInspect': () => boolean
+  /** Chrome-Erweiterung: eingerichtet/verbunden, Ordner zum Laden */
+  'browser.extensionStatus': () => ExtensionStatus
+  /** Nur auf Klick: Host-Programm + Host-Manifest anlegen, Erweiterung in den Datenordner kopieren */
+  'browser.installExtensionHost': () => ExtensionStatus
+  'browser.revealExtension': () => boolean
+  'browser.openChromeExtensions': () => boolean
   'appControl.status': () => AppControlStatus
   /** Öffnet nur die Systemeinstellungen (Datenschutz → Bedienungshilfen), ändert nichts. */
   'appControl.openSettings': () => void

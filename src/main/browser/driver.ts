@@ -51,6 +51,10 @@ export interface BrowserDriver {
   takeBlocked(key: string): string | null
   focus(key: string): boolean
   close(key: string): void
+  /** Welcher Browser das Fenster zeigt (nur der Router weiß es). */
+  engineOf?(key: string): string | null
+  /** Fenster-ID im Chrome (gleich der windowId der Erweiterungs-API); null beim eingebauten Browser. */
+  windowIdOf?(key: string): Promise<number | null>
 }
 
 let driver: BrowserDriver | null = null

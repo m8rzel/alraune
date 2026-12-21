@@ -13,6 +13,7 @@ import { listGrants } from '../src/main/browser/grants-repo'
 import { browserClick, browserClose, browserOpen, browserScreenshot, browserSnapshot, browserType, isOfflineRequestAllowed } from '../src/main/browser/service'
 import type { ElementInfo } from '../src/main/browser/snapshot'
 import { OVERLAY_MARKER } from '../src/main/browser/overlay'
+import { clearLive, listLive } from '../src/main/browser/live'
 import { BROWSER_OVERLAY_SETTING_KEY } from '@shared/browser-engine'
 import { getMcpEndpoint, setMcpEndpointResolver } from '../src/main/mcp/endpoint'
 import { startMcpServer, type RunningMcpServer } from '../src/main/mcp/server'
@@ -202,6 +203,20 @@ describe('Browser-Dienst', () => {
     expect(meta.steps.map((s) => s.action)).toEqual(['snapshot', 'screenshot'])
     expect(meta.thumbnail).toBe('data:image/jpeg;base64,AAAA')
     expect(meta.windowKey).toBe(threadId)
+  })
+
+  it('Live-Sitzung für die Chrome-Erweiterung: Schritte, Vorschaubild, Ende mit dem Fenster', async () => {
+    clearLive()
+    nextAnswers = ['o2']
+    await browserOpen(scope(), 'https://example.com')
+    await browserClick(scope(), 'e1')
+    await browserScreenshot(scope())
+    const s = listLive().find((x) => x.key === threadId)!
+    expect(s).toMatchObject({ threadId, threadTitle: 'Recherche', projectName: 'Demo', harness: 'Claude Code', running: true })
+    expect(s.steps.map((x) => x.action)).toEqual(['open', 'click', 'screenshot'])
+    expect(s.thumbnails).toEqual(['data:image/jpeg;base64,AAAA'])
+    browserClose(scope())
+    expect(listLive().find((x) => x.key === threadId)).toBeUndefined()
   })
 
   it('Overlay: Cursor vor dem Klick, Bildschirmfoto für den Agenten ohne Overlay', async () => {

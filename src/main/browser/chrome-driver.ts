@@ -510,6 +510,16 @@ export class ChromeDriver implements BrowserDriver {
     this.dropTab(tab)
   }
 
+  async windowIdOf(key: string): Promise<number | null> {
+    if (!this.has(key)) return null
+    try {
+      const r = await this.conn!.send<{ windowId: number }>('Browser.getWindowForTarget', { targetId: this.tabs.get(key)!.targetId }, undefined, 5_000)
+      return typeof r.windowId === 'number' ? r.windowId : null
+    } catch {
+      return null
+    }
+  }
+
   /** Offene Schlüssel (für den Wechsel der Einstellung). */
   keys(): string[] {
     return [...this.tabs.keys()]

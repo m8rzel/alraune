@@ -1,5 +1,7 @@
 // IPC und Hintergrunddienste für Browser und Bedienungshilfen. Wird in src/main/index.ts aufgerufen.
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, shell, systemPreferences } from 'electron'
 import { BROWSER_ENGINE_SETTING_KEY, BROWSER_OVERLAY_SETTING_KEY, normalizeBrowserEngine, normalizeOverlaySetting, type BrowserEngine, type BrowserEngineInfo } from '@shared/browser-engine'
@@ -15,6 +17,10 @@ import { electronBrowserDriver } from './window'
 import { ChromeDriver } from './chrome-driver'
 import { CHROME_INSPECT_URL, findChrome } from './chrome-launch'
 import { RoutingBrowserDriver } from './router'
+import type { ExtensionStatus } from '@shared/extension-bridge'
+import { copyExtension, createBridgeHandlers, hostInstalled, installNativeHost, readBridgeConfig, startBridgeServer, writeHostProgram, type BridgeServer } from './extension-bridge'
+import { listLive, onLiveChange, setLiveField } from './live'
+import { sendToThread, stopThread } from '../threads/manager'
 
 const readEngine = (): BrowserEngine => normalizeBrowserEngine(getRepo().getSetting<unknown>(BROWSER_ENGINE_SETTING_KEY, null))
 const engineInfo = (): BrowserEngineInfo => ({ engine: readEngine(), chromeInstalled: !!findChrome(), overlay: overlayEnabled() })
@@ -59,6 +65,8 @@ export function registerBrowserIpc(): void {
       return await new Promise<boolean>((resolve) => execFile('open', ['-a', 'Google Chrome', CHROME_INSPECT_URL], (err) => resolve(!err)))
     return await new Promise<boolean>((resolve) => execFile(chrome, [CHROME_INSPECT_URL], (err) => resolve(!err)))
   })
+  registerExtensionBridge()
+
   // false = NICHT nachfragen, nur nachsehen. Kein Dialog, keine Änderung an den Systemeinstellungen.
   setTrustCheck(() => (process.platform === 'darwin' ? systemPreferences.isTrustedAccessibilityClient(false) : false))
 
@@ -71,5 +79,112 @@ export function registerBrowserIpc(): void {
   // Nur auf Klick des Nutzers: öffnet die Seite „Bedienungshilfen“ in den Systemeinstellungen, ändert nichts
   handle('appControl.openSettings', async () => {
     if (process.platform === 'darwin') await shell.openExternal(SETTINGS_URL)
+  })
+}
+
+// ---------- Chrome-Erweiterung (extension-bridge.ts) ----------
+
+const extensionsRoot = () => (app.isPackaged ? join(process.resourcesPath, 'extensions') : join(app.getAppPath(), 'extensions'))
+const hostSource = () => join(extensionsRoot(), 'native-host', 'alraune-bridge-host.cjs')
+
+/**
+ * NativeMessagingHosts-Ordner für das Host-Manifest: das eigene Chrome-Profil von Alraune und – nur in der echten App –
+ * das normale Chrome des Nutzers. Test-Instanzen schreiben nie in das echte Chrome (LEITSTAND_NATIVE_HOST_DIRS für Prüfläufe).
+ */
+function nativeHostDirs(): string[] {
+  const own = join(app.getPath('userData'), 'chrome-profile', 'NativeMessagingHosts')
+  const extra = (process.env.LEITSTAND_NATIVE_HOST_DIRS ?? '').split(':').filter(Boolean)
+  if (process.env.LEITSTAND_TEST === '1' || process.env.LEITSTAND_DATA_DIR) return [own, ...extra]
+  const user = process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts') : join(homedir(), '.config', 'google-chrome', 'NativeMessagingHosts')
+  return [own, user, ...extra]
+}
+
+function registerExtensionBridge(): void {
+  const dataDir = app.getPath('userData')
+  let server: BridgeServer | null = null
+  let pending: NodeJS.Timeout | null = null
+  const broadcastSoon = () => {
+    if (!server || pending) return
+    pending = setTimeout(() => {
+      pending = null
+      server?.broadcast()
+    }, 150)
+  }
+  const start = async () => {
+    const config = readBridgeConfig(dataDir)
+    if (!config || server) return
+    try {
+      server = await startBridgeServer({
+        config,
+        appName: app.getName(),
+        appVersion: app.getVersion(),
+        handlers: createBridgeHandlers({
+          listLive,
+          getThread: (id) => getRepo().getThread(id),
+          stopThread: (id) => stopThread(id, { reason: 'In der Chrome-Erweiterung gestoppt' }),
+          sendToThread: (id, text) => sendToThread(id, text, { from: 'user' }),
+          closeWindow: (key) => {
+            if (hasBrowserDriver() && getBrowserDriver().has(key)) getBrowserDriver().close(key)
+          },
+          focusWindow: (key) => (hasBrowserDriver() ? getBrowserDriver().focus(key) : false)
+        })
+      })
+    } catch (err) {
+      console.warn('[extension-bridge] Start fehlgeschlagen:', err instanceof Error ? err.message : err)
+    }
+  }
+  onLiveChange(broadcastSoon)
+  internal.on('ui', (ev: UiEvent) => {
+    if (ev.type === 'thread.updated' && listLive().some((s) => s.threadId === ev.threadId)) {
+      const t = getRepo().getThread(ev.threadId)
+      for (const s of listLive()) if (s.threadId === ev.threadId && t) setLiveField(s.key, { running: t.status === 'running', threadTitle: t.title || s.threadTitle })
+    }
+  })
+  app.on('will-quit', () => void server?.close())
+  if (readBridgeConfig(dataDir)) {
+    // Eingerichtet wurde früher: Erweiterung, Host-Programm und Start-Skript auf den Stand dieser App bringen
+    // (Update, App verschoben, dev ↔ gepackt). Die Host-Manifeste zeigen auf den festen Pfad im Datenordner.
+    try {
+      writeHostProgram({ dataDir, execPath: process.execPath, hostSource: hostSource() })
+      copyExtension(dataDir, join(extensionsRoot(), 'chrome'))
+    } catch {
+      /* alte Kopie bleibt */
+    }
+    void start()
+  }
+
+  const status = (): ExtensionStatus => {
+    const dir = join(dataDir, 'chrome-extension')
+    return {
+      hostInstalled: hostInstalled(dataDir, nativeHostDirs()),
+      connected: (server?.clients() ?? 0) > 0,
+      extensionVersion: server?.extensionVersion() ?? null,
+      extensionDir: existsSync(join(dir, 'manifest.json')) ? dir : null,
+      lastSeenAt: server?.lastSeenAt() ?? null
+    }
+  }
+  handle('browser.extensionStatus', () => status())
+  // Nur auf Klick des Nutzers
+  handle('browser.installExtensionHost', async () => {
+    installNativeHost({
+      dataDir,
+      execPath: process.execPath,
+      hostSource: hostSource(),
+      extensionSource: join(extensionsRoot(), 'chrome'),
+      hostDirs: nativeHostDirs()
+    })
+    await start()
+    return status()
+  })
+  handle('browser.revealExtension', () => {
+    const dir = status().extensionDir
+    if (dir) shell.showItemInFolder(join(dir, 'manifest.json'))
+    return !!dir
+  })
+  handle('browser.openChromeExtensions', async () => {
+    if (!findChrome()) return false
+    if (process.platform === 'darwin')
+      return await new Promise<boolean>((resolve) => execFile('open', ['-a', 'Google Chrome', 'chrome://extensions'], (err) => resolve(!err)))
+    return false
   })
 }

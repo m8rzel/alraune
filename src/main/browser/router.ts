@@ -162,6 +162,11 @@ export class RoutingBrowserDriver implements BrowserDriver {
     if (o) this.closeOwned(key, o)
   }
 
+  async windowIdOf(key: string): Promise<number | null> {
+    const c = this.current(key)
+    return c?.d.windowIdOf ? c.d.windowIdOf(key) : null
+  }
+
   /** Chrome-Tabs von Projekten, die inzwischen auf „ablehnen“ stehen, schließen. */
   enforceNetwork(): void {
     for (const key of [...this.owned.keys()]) this.current(key)

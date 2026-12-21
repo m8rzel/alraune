@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Alraune",
+  "short_name": "Alraune",
+  "version": "0.1.0",
+  "description": "Zuschauen und eingreifen, wenn Alraune-Agenten in Chrome arbeiten: Verlauf je Thread, Stopp-Knopf, Tab-Gruppe.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo6jD+bI9zwlmln53dMxvaWX0PpxEyF/nKdWVZe7UNiy8Q0Ez9M9FbzZSatRBUBRXFLJdr24XlczMuJPvMo+wwQQVO4YvIQqIGcLa2B0QMs/kj17U+k3ulXlBpMnG6D2exrFZ+AJhIVJINgO9xnahiKtRQB+L8GftD2eF3805YvzgM92zuFLAuVBhcc51yRsaW1aHCy9ON58Ek47BhhdKm9HUznHCYO8xQaWwVQe7bjqOjvw14aw6XOGH9d+9l6Mhw9tyeBIZfEnifAgqX1aXn+urNPlLufIyvHhHQGdSVjs/LKhPCqRG7o8vtW9UB0x1ME9YYUymxvBNrSeF+rMEHQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "sidePanel",
+    "tabGroups",
+    "tabs",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "Alraune",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}
