@@ -46,6 +46,8 @@ interface Props {
   onFocus?: () => void
   /** Wofür im Plus-Menü Connectors gewählt werden (Thread, neuer Chat, Koordinator); ohne: kein Eintrag. */
   connectorPick?: ConnectorPick | null
+  /** Keine Anhänge (Inkognito-Chat: Anhänge würden sonst in den Datenordner kopiert) – kein Plus-Menü, kein Ablegen/Einfügen von Dateien. */
+  noFiles?: boolean
 }
 
 
@@ -283,7 +285,7 @@ function useDictation(host: DictationHost) {
   return { active, state, levels: levelSource, listening: active || webListening, broken, hint, start, stop, discard, takeNow }
 }
 
-export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, quote, initialTags, addInitialTags, projectId, onFocus, connectorPick }: Props) {
+export function Composer({ placeholder, onSend, busy, onStop, disabled, size = 'md', footer, autoFocus, initial, quote, initialTags, addInitialTags, projectId, onFocus, connectorPick, noFiles }: Props) {
   const store = useStore()
   const [pickConnectors, setPickConnectors] = useState<ThreadConnector[] | null>(null)
   const [pickSkills, setPickSkills] = useState<SkillPickItem[] | null>(null)
@@ -645,7 +647,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
         dragOver && 'border-accent! bg-hover'
       )}
       onDragOver={(e) => {
-        if (disabled || !e.dataTransfer.types.includes('Files')) return
+        if (disabled || noFiles || !e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
         setDragOver(true)
       }}
@@ -653,7 +655,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false)
       }}
       onDrop={(e) => {
-        if (disabled || !e.dataTransfer.files.length) return
+        if (disabled || noFiles || !e.dataTransfer.files.length) return
         e.preventDefault()
         setDragOver(false)
         void addDropped([...e.dataTransfer.files])
@@ -661,7 +663,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
       onPaste={(e) => {
         // Bilder und Dateien aus der Zwischenablage (z. B. Screenshot) als Anhang; reiner Text bleibt normales Einfügen
         const files = [...e.clipboardData.files]
-        if (disabled || !files.length) return
+        if (disabled || noFiles || !files.length) return
         e.preventDefault()
         void addDropped(files)
       }}
@@ -781,7 +783,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
       />
       )}
       <div className="flex items-center gap-1.5">
-        <MenuButton
+        {!noFiles && <MenuButton
           label="Hinzufügen: Dateien, Bilder, Kontext"
           items={plusItems}
           onOpenChange={(open) => open && loadPickConnectors()}
@@ -790,7 +792,7 @@ export function Composer({ placeholder, onSend, busy, onStop, disabled, size = '
           className={cx('flex flex-none items-center justify-center rounded-lg border border-line2 text-text2 hover:bg-hover hover:text-ink', sm ? 'h-7 w-7' : 'h-8 w-8')}
         >
           <Plus size={sm ? 16 : 17} strokeWidth={1.8} />
-        </MenuButton>
+        </MenuButton>}
         {dictation.active && <LevelMeter source={dictation.levels} className="mx-1.5 min-w-0 flex-1" />}
         <div className="ml-auto flex min-w-0 items-center gap-1">
           {!dictation.active && footer}

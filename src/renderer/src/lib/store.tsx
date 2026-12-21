@@ -26,6 +26,9 @@ function clearProjectUnread(id: string): void {
   }
 }
 
+/** Startseite erneut aufgerufen (Seitenleiste „Neu“, Befehlspalette) */
+export const HOME_AGAIN_EVENT = 'leitstand:home-again'
+
 export type View = 'home' | 'project' | 'projects' | 'shared' | 'library' | 'docs' | 'schedule'
 // Harnesses, Routing, Connectors, Skills, Plugins und Geräte sind Bereiche der Einstellungen (openSettings), keine Seiten mehr.
 const VIEWS: readonly string[] = ['home', 'project', 'projects', 'shared', 'library', 'docs', 'schedule'] satisfies View[]
@@ -231,6 +234,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       reloadProjects: projectsApi.reload,
       info: infoApi.data,
       go: (v) => {
+        // „Neu“ bei schon offener Startseite: ein laufender Inkognito-Chat wird damit verlassen (HomeView hört zu)
+        if (v === 'home') window.dispatchEvent(new Event(HOME_AGAIN_EVENT))
         setView(v)
         setNavFocus(null)
         setDialog(null)

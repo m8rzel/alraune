@@ -346,6 +346,8 @@ export type UiEvent =
   | { type: 'message.deleted'; projectId: string; threadId: string | null; messageId: string }
   | { type: 'message.delta'; projectId: string; threadId: string | null; messageId: string; text: string }
   | { type: 'thread.updated'; projectId: string; threadId: string }
+  /** Inkognito-Chat geändert (nur an die Fenster dieses Macs, nie an Fernsteuerung oder Abgleich) */
+  | { type: 'incognito.updated'; chat: import('./api/incognito').IncognitoChat }
   | { type: 'checklist.updated'; projectId: string; threadId: string }
   | { type: 'decision.updated'; projectId: string; threadId: string | null; decisionId: string }
   | { type: 'memory.updated'; projectId: string | null; docId: string }

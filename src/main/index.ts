@@ -13,7 +13,7 @@ import { blockRuntimeNavigation } from './runtime/page-script'
 import { registerRuntimeIpc } from './runtime/ipc'
 import { installAppMenu } from './app-menu'
 import { appLinkFromArgv, isOpenAppLink, receiveAppLink } from './app-link'
-import { addUiSink, emitUi } from './bus'
+import { addUiSink, addWindowSink, emitUi } from './bus'
 import { initContext } from './context'
 import { registerBrowserIpc } from './browser/ipc'
 import { registerCoordinatorIpc } from './coordinator/ipc'
@@ -36,6 +36,8 @@ import { registerReviewIpc } from './review/ipc'
 import { registerGithubIpc } from './github/ipc'
 import { registerFilesIpc } from './threads/files-ipc'
 import { registerThreadIpc } from './threads/ipc'
+import { registerIncognitoIpc } from './incognito/ipc'
+import { endAllIncognito, incognitoCount } from './incognito/chat'
 import { rememberRunningAtQuit } from './threads/interrupted'
 import { discardWarmRuns, hasPendingNewChat, runningCount, stopAllThreads, warmRunCount } from './threads/manager'
 import { closeAllPtys } from './threads/pty'
@@ -179,6 +181,9 @@ function createWindow(): BrowserWindow {
   const off = addUiSink((e) => {
     if (!win.isDestroyed()) win.webContents.send(UI_EVENT_CHANNEL, e)
   })
+  const offWin = addWindowSink((e) => {
+    if (!win.isDestroyed()) win.webContents.send(UI_EVENT_CHANNEL, e)
+  })
   mainWindows.add(win)
   // Nur an dieses Fenster: Vollbild (Titelleiste rückt ohne Ampel nach links), Wischgeste und Maustasten Zurück/Vor
   const toWin = (e: UiEvent) => !win.isDestroyed() && win.webContents.send(UI_EVENT_CHANNEL, e)
@@ -189,7 +194,10 @@ function createWindow(): BrowserWindow {
   win.on('app-command', (_e, cmd) => (cmd === 'browser-backward' || cmd === 'browser-forward') && toWin({ type: 'nav.step', dir: cmd === 'browser-backward' ? -1 : 1 }))
   win.on('closed', () => {
     off()
+    offWin()
     mainWindows.delete(win)
+    // Letztes Fenster zu (macOS: App läuft weiter): Inkognito-Chats sind damit verlassen
+    if (![...mainWindows].some((w) => !w.isDestroyed())) void endAllIncognito()
   })
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
@@ -220,6 +228,7 @@ app.whenReady().then(async () => {
   handleAttachmentProtocol()
   registerCoreIpc()
   registerThreadIpc()
+  registerIncognitoIpc()
   registerFilesIpc()
   registerCoordinatorIpc()
   registerHandoffIpc()
@@ -272,15 +281,17 @@ function installQuitHook(): void {
     // Von Leitstand gestartete stdio-Connectors (und SSE-Verbindungen) beenden
     closeAllBridgeSessions()
     // Auch ohne warme Prozesse: ein vorbereiteter Worktree eines nie gesendeten Chats wird noch weggeräumt
-    if (quitting || (runningCount() === 0 && warmRunCount() === 0 && !hasPendingNewChat())) return
+    if (quitting || (runningCount() === 0 && warmRunCount() === 0 && !hasPendingNewChat() && incognitoCount() === 0)) return
     quitting = true
     e.preventDefault()
+    // Inkognito-Chats verlassen: Lauf beenden, Sitzungsdateien der Harness und Arbeitsordner löschen
+    const incognito = endAllIncognito()
     // Vorgewärmte Harness-Prozesse beenden (samt Temp-Konfiguration), auch wenn gerade nichts läuft
     const warm = discardWarmRuns()
-    if (runningCount() === 0) return void warm.finally(() => app.quit())
+    if (runningCount() === 0) return void Promise.all([warm, incognito]).finally(() => app.quit())
     // Für den Hinweis nach dem Neustart: welche Threads liefen gerade
     rememberRunningAtQuit()
-    void Promise.all([warm, stopAllThreads()]).finally(() => app.quit())
+    void Promise.all([warm, incognito, stopAllThreads()]).finally(() => app.quit())
   })
 }
 

@@ -1,21 +1,23 @@
-import { useEffect, useState } from 'react'
-import { ChevronDown, MessageSquare } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Ghost, MessageSquare, SquarePen } from 'lucide-react'
 import { Composer } from '../components/Composer'
 import { HomeTargetPicker, harnessBlocked, homeTargetLabel, type HomeTarget } from '../components/composer/HomeTargetPicker'
 import { UsageRing } from '../components/composer/UsageRing'
 import { ArtifactPreview } from '../components/ArtifactPreview'
 import { KIND_TINT } from '../lib/artifacts'
-import { act, invoke, useApi } from '../lib/api'
+import { act, friendlyError, invoke, onUiEvent, useApi } from '../lib/api'
 import { getPref, PREF, setPref, usePref } from '../lib/prefs'
 import type { MessageTag } from '@shared/tags'
 import { toast } from '../lib/toast'
 import { useAllArtifacts, type ArtifactRow } from '../lib/artifacts'
-import { useStore } from '../lib/store'
-import { agoShort } from '../lib/format'
-import { ProjectIcon } from '../components/ui'
+import { HOME_AGAIN_EVENT, useStore } from '../lib/store'
+import { agoShort, cx } from '../lib/format'
+import { IconButton, ProjectIcon } from '../components/ui'
 import { Select } from '../components/controls'
 import type { ConnectorPick } from '@shared/api/hub'
 import { INBOX_PROJECT_ID } from '@shared/types'
+import { INCOGNITO_HARNESSES, type IncognitoChat } from '@shared/api/incognito'
+import { IncognitoMessages, IncognitoNote } from '../components/IncognitoChat'
 import { BrandMark } from '../components/BrandMark'
 import { createTag, TAG_TILES } from '../components/composer/Tags'
 import { ArtifactThumbnail } from '../components/hub/ArtifactThumbnail'
@@ -33,7 +35,11 @@ export function HomeView() {
   const active = s.projects.filter((p) => !p.archived)
   // '' = ohne Projekt (Chat). Vorbelegt mit dem zuletzt geöffneten Projekt, sonst ohne Projekt.
   const [pid, setPid] = useState<string>(() => (s.projectId && active.some((p) => p.id === s.projectId) ? s.projectId : ''))
-  const project = active.find((p) => p.id === pid)
+  // Inkognito-Chat (Geist oben rechts): ohne Projekt, ohne Speichern; der Verlauf lebt nur im Hauptprozess
+  const [incognito, setIncognito] = useState(false)
+  const [chat, setChat] = useState<IncognitoChat | null>(null)
+  const chatRef = useRef<string | null>(null)
+  const project = incognito ? undefined : active.find((p) => p.id === pid)
   // Noch nichts gewählt (null): mit Projekt der Koordinator, ohne Projekt automatisch
   const [savedTarget, setSavedTarget] = usePref<HomeTarget | null>('homeTarget', null)
   const [model, setModel] = useState<string | null>(null)
@@ -52,8 +58,9 @@ export function HomeView() {
   useEffect(() => {
     if (draft !== null) setPref(PREF.homeDraft, null)
   }, [draft])
-  // Ohne Projekt gibt es keinen Koordinator → automatisch
-  const target: HomeTarget = !savedTarget ? (project ? 'coordinator' : 'auto') : !project && savedTarget === 'coordinator' ? 'auto' : savedTarget
+  // Ohne Projekt gibt es keinen Koordinator → automatisch; inkognito nur Harnesses, deren Verlauf sich sicher löschen lässt
+  const plainTarget: HomeTarget = !savedTarget ? (project ? 'coordinator' : 'auto') : !project && savedTarget === 'coordinator' ? 'auto' : savedTarget
+  const target: HomeTarget = incognito && plainTarget !== 'auto' && (plainTarget === 'coordinator' || !INCOGNITO_HARNESSES.includes(plainTarget)) ? 'auto' : plainTarget
   const harness = useApi('harness.list', [], (e) => e.type === 'harness.updated')
   // Plus-Menü „Connectors“: Koordinator des Projekts oder Entwurf des neuen Chats (gilt ab der ersten Nachricht)
   // Ohne Projekt: Posteingang (gleiche feste ID wie ensureInbox; die Auswahl gilt auch, bevor er existiert)
@@ -71,7 +78,58 @@ export function HomeView() {
   const account = useApi('ui.account', [])
   const firstName = (account.data?.fullName ?? '').trim().split(/\s+/)[0] ?? ''
 
+  // Inkognito-Chat: Stand nur über incognito.updated (geht nie über Abgleich oder Fernsteuerung)
+  useEffect(
+    () =>
+      onUiEvent((e) => {
+        if (e.type === 'incognito.updated' && e.chat.id === chatRef.current) setChat(e.chat)
+      }),
+    []
+  )
+  // Verlassen (Startseite zu, Fenster neu geladen): Sitzungsdateien der Harness und Arbeitsordner löschen
+  const endChat = () => {
+    const id = chatRef.current
+    chatRef.current = null
+    setChat(null)
+    if (id) void invoke('incognito.end', id).catch(() => undefined)
+  }
+  useEffect(() => {
+    // „Neu“ in der Seitenleiste: neuer Chat, Inkognito endet (wie bei claude.ai)
+    const again = () => {
+      endChat()
+      setIncognito(false)
+    }
+    window.addEventListener('beforeunload', endChat)
+    window.addEventListener(HOME_AGAIN_EVENT, again)
+    return () => {
+      window.removeEventListener('beforeunload', endChat)
+      window.removeEventListener(HOME_AGAIN_EVENT, again)
+      endChat()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const toggleIncognito = () => {
+    if (incognito) endChat()
+    setIncognito(!incognito)
+  }
+  const sendIncognito = async (text: string) => {
+    const fixed = target === 'auto' || target === 'coordinator' ? null : target
+    try {
+      if (chatRef.current) {
+        await invoke('incognito.send', chatRef.current, text)
+        return
+      }
+      const c = await invoke('incognito.start', { prompt: text, harness: fixed, model: fixed ? model : null })
+      chatRef.current = c.id
+      setChat(c)
+    } catch (err) {
+      toast.error(friendlyError(err))
+      return false
+    }
+  }
+
   const send = async (text: string) => {
+    if (incognito) return sendIncognito(text)
     if (project && target === 'coordinator') {
       s.openProject(project.id)
       await act('chat.send', project.id, text)
@@ -104,89 +162,144 @@ export function HomeView() {
   const warmTarget = target !== 'auto' && target !== 'coordinator' ? target : null
   const warmProject = project?.id ?? null
   const prewarm = () => {
-    if (!warmTarget) return
+    if (!warmTarget || incognito) return
     void (warmProject ? Promise.resolve({ id: warmProject }) : invoke('inbox.ensure'))
       .then((p) => p && invoke('threads.prewarmNew', { projectId: p.id, harness: warmTarget, model }))
       .catch(() => null)
   }
   useEffect(() => {
-    if (!warmTarget) return
+    if (!warmTarget || incognito) return
     const timer = setTimeout(prewarm, 1500)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [warmTarget, model, warmProject])
+  }, [warmTarget, model, warmProject, incognito])
   const ringHarness = target === 'coordinator' ? (coordinator.data?.harness ?? null) : target === 'auto' ? null : target
-  const placeholder =
-    project && target === 'coordinator'
+  const placeholder = incognito
+    ? `Inkognito-Chat – ${target === 'auto' ? 'Harness automatisch' : `mit ${homeTargetLabel(target)}`}`
+    : project && target === 'coordinator'
       ? `Was steht in ${project.name} an?`
       : `${project ? `Neuer Thread in ${project.name}` : 'Neuer Chat'} – ${target === 'auto' ? 'Harness wählt das Routing' : `mit ${homeTargetLabel(target)}`}`
 
-  return (
-    <main className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
-      <div className="drag h-[48px] flex-none" />
-      <div className="flex flex-1 flex-col items-center justify-center gap-[22px] px-6 pt-4 pb-16">
-        <h1 className="title-40 flex items-center gap-3.5">
-          <BrandMark size={38} className="text-ink" />
-          {greeting()}
-          {firstName ? `, ${firstName}` : ''}
-        </h1>
-        <div className="flex w-full max-w-[640px] flex-col gap-2">
-          <Composer
-            size="lg"
-            autoFocus
-            initial={draft ?? undefined}
-            initialTags={draftTags}
-            addInitialTags
-            placeholder={placeholder}
-            onSend={send}
-            onFocus={prewarm}
-            projectId={project?.id}
-            connectorPick={connectorPick}
-            footer={
-              <>
-                <HomeTargetPicker
-                  target={target}
-                  model={model}
-                  withCoordinator={!!project}
-                  coordinatorHarness={coordinator.data?.harness ?? null}
-                  list={harness.data}
-                  quotas={quotas.data}
-                  onTarget={(t) => {
-                    setSavedTarget(t)
-                    setModel(null)
-                  }}
-                  onModel={setModel}
-                />
-                {ringHarness && (
-                  <UsageRing harness={ringHarness} quota={quotas.data?.find((q) => q.harness === ringHarness)} plan={harness.data?.find((h) => h.id === ringHarness)?.plan} />
-                )}
-              </>
-            }
+  const composer = (
+    <Composer
+      size="lg"
+      autoFocus
+      key={chat?.id ?? 'home'}
+      initial={chat ? undefined : (draft ?? undefined)}
+      initialTags={chat ? undefined : draftTags}
+      addInitialTags
+      placeholder={placeholder}
+      onSend={send}
+      onFocus={prewarm}
+      busy={incognito && chat?.status === 'running'}
+      onStop={chat ? () => void invoke('incognito.stop', chat.id).catch(() => undefined) : undefined}
+      noFiles={incognito}
+      projectId={project?.id}
+      connectorPick={incognito ? null : connectorPick}
+      footer={
+        <>
+          <HomeTargetPicker
+            target={target}
+            model={model}
+            withCoordinator={!!project && !incognito}
+            coordinatorHarness={coordinator.data?.harness ?? null}
+            list={incognito ? harness.data?.filter((h) => INCOGNITO_HARNESSES.includes(h.id)) : harness.data}
+            quotas={quotas.data}
+            onTarget={(t) => {
+              setSavedTarget(t)
+              setModel(null)
+            }}
+            onModel={setModel}
           />
-          <div className="flex items-center gap-3.5 px-3 text-[13px] text-ink2">
-            <Select
-              label="Projekt wählen"
-              variant="ghost"
-              value={pid}
-              onChange={setPid}
-              width={220}
-              options={[
-                { value: '', label: 'Ohne Projekt', icon: <MessageSquare size={15} className="text-muted" /> },
-                ...active.map((p) => ({ value: p.id, label: p.name, icon: <ProjectIcon id={p.id} name={p.name} color={p.color} size={16} /> }))
-              ]}
-            />
-            <button className="whitespace-nowrap text-muted hover:text-ink" onClick={() => s.setDialog({ kind: 'newProject' })}>
-              + Neues Projekt
-            </button>
-            {!project && (
-              <span className="ml-auto truncate text-muted" title="Chats erscheinen links unter „Chats“ und lassen sich später in ein Projekt verschieben">
-                Landet links unter „Chats“
-              </span>
-            )}
+          {ringHarness && (
+            <UsageRing harness={ringHarness} quota={quotas.data?.find((q) => q.harness === ringHarness)} plan={harness.data?.find((h) => h.id === ringHarness)?.plan} />
+          )}
+        </>
+      }
+    />
+  )
+  const ghost = (
+    <IconButton
+      label={incognito ? 'Inkognito-Chat beenden' : 'Inkognito-Chat'}
+      aria-pressed={incognito}
+      onClick={toggleIncognito}
+      className={cx(incognito && 'bg-hover text-ink')}
+    >
+      <Ghost size={17} strokeWidth={1.8} />
+    </IconButton>
+  )
+
+  // Laufender Inkognito-Chat: Verlauf oben, Eingabe unten, Geist im Kopf
+  if (incognito && chat)
+    return (
+      <main className="flex h-full min-w-0 flex-1 flex-col">
+        <div className="drag flex h-[48px] flex-none items-center gap-2 border-b border-dashed border-line2 px-4">
+          <span className="flex min-w-0 items-center gap-2 text-[14px] text-ink">
+            <Ghost size={16} strokeWidth={1.8} aria-hidden />
+            <span className="truncate font-medium">Inkognito-Chat</span>
+            <span className="label-mono truncate text-xs text-faint">{homeTargetLabel(chat.harness)}</span>
+          </span>
+          <div className="ml-auto flex items-center gap-1">
+            <IconButton label="Neuer Inkognito-Chat" onClick={endChat}>
+              <SquarePen size={16} strokeWidth={1.8} />
+            </IconButton>
+            {ghost}
           </div>
         </div>
+        <IncognitoMessages chat={chat} />
+        <div className="mx-auto flex w-full max-w-[720px] flex-none flex-col gap-2 px-6 pb-5">
+          {composer}
+          <IncognitoNote />
+        </div>
+      </main>
+    )
 
-        {rows.length > 0 && (
+  return (
+    <main className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
+      <div className="drag flex h-[48px] flex-none items-center justify-end px-4">{ghost}</div>
+      <div className="flex flex-1 flex-col items-center justify-center gap-[22px] px-6 pt-4 pb-16">
+        {incognito ? (
+          <h1 className="title-40 flex items-center gap-3.5">
+            <Ghost size={36} strokeWidth={1.6} className="text-ink" aria-hidden />
+            Inkognito-Chat
+          </h1>
+        ) : (
+          <h1 className="title-40 flex items-center gap-3.5">
+            <BrandMark size={38} className="text-ink" />
+            {greeting()}
+            {firstName ? `, ${firstName}` : ''}
+          </h1>
+        )}
+        <div className="flex w-full max-w-[640px] flex-col gap-2">
+          {composer}
+          {incognito ? (
+            <IncognitoNote />
+          ) : (
+            <div className="flex items-center gap-3.5 px-3 text-[13px] text-ink2">
+              <Select
+                label="Projekt wählen"
+                variant="ghost"
+                value={pid}
+                onChange={setPid}
+                width={220}
+                options={[
+                  { value: '', label: 'Ohne Projekt', icon: <MessageSquare size={15} className="text-muted" /> },
+                  ...active.map((p) => ({ value: p.id, label: p.name, icon: <ProjectIcon id={p.id} name={p.name} color={p.color} size={16} /> }))
+                ]}
+              />
+              <button className="whitespace-nowrap text-muted hover:text-ink" onClick={() => s.setDialog({ kind: 'newProject' })}>
+                + Neues Projekt
+              </button>
+              {!project && (
+                <span className="ml-auto truncate text-muted" title="Chats erscheinen links unter „Chats“ und lassen sich später in ein Projekt verschieben">
+                  Landet links unter „Chats“
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {!incognito && rows.length > 0 && (
           <div className="mt-[26px] flex w-full max-w-[640px] flex-col gap-2.5">
             <div className="flex px-1.5 text-[13px] text-muted">
               Neueste Artefakte

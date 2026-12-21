@@ -81,6 +81,16 @@ LEITSTAND_DATA_DIR=/tmp/leitstand-b LEITSTAND_DEVICE_NAME=Testgerät npm run dev
 - **Datenumzug:** Beim ersten Start wird `~/Library/Application Support/leitstand` nach `…/Alraune` kopiert und
   geprüft; der alte Ordner bleibt mit `ALRAUNE-UMZUG.txt` als Sicherung. Danach die Chrome-Erweiterung einmal entfernen
   und aus dem neuen Ordner laden (die Einstellungen warnen, solange die alte Kopie läuft).
+- **Inkognito-Chat:** Geist oben rechts auf der Startseite. Der Chat lebt nur im Arbeitsspeicher: keine Einträge in der
+  Datenbank oder Seitenleiste, kein Abgleich, kein Gerätewechsel, kein Projektgedächtnis, keine Routing-Einträge. Die
+  Harness läuft lesend (keine Schreibwerkzeuge, keine Befehle, keine Connectors, Skills oder Hooks) in einem eigenen leeren
+  Ordner; Anhänge sind aus. Beim Verlassen (neuer Chat, „Neu“, Startseite verlassen, Fenster oder App schließen) löscht
+  Alraune die Sitzungsdateien, die die CLI angelegt hat, und den Ordner; nach einem Absturz beim nächsten Start (Liste
+  offener IDs in `incognito-pending.json`, ohne Inhalte). Wählbar: Claude Code und Codex. Gemini CLI lädt im lesenden Modus noch
+  MCP-Server und Hooks aus der eigenen Konfiguration, bei Grok ist das nicht geprüft, OpenCode hält den Verlauf in einer
+  Datenbank – diese drei folgen später. Grenzen: Codex führt zusätzlich eigene SQLite-Verzeichnisse
+  (`~/.codex/state_5.sqlite` u. a.), die Alraune nicht anfasst; Claude Code legt in `~/.claude.json` einen Eintrag mit
+  Ordnerpfad und Einstellungen an (keine Inhalte). Bei den Anbietern gelten deren eigene Regeln zur Speicherung.
 - **Ohne Netz:** Die Seitenleiste sagt es und was weiter geht; Fehler von Läufen nennen die fehlende Verbindung zuerst.
 - **Kürzel:** ⌘K Suchen und Befehle, ⌘N neuer Thread (im Projekt), ⇧⌘N neues Projekt, ⌘1–⌘9 angepinnte Projekte,
   ⌘\ Seitenleiste, ⌘. rechtes Panel, ⌘, Einstellungen, ⌘/ alle Kürzel.

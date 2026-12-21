@@ -25,6 +25,7 @@ import type { CoordinatorChoice } from './api/coordinator'
 import type { DictationApi } from './api/dictation'
 import type { GithubApi } from './api/github'
 import type { HubApi } from './api/hub'
+import type { IncognitoApi } from './api/incognito'
 import type { InterruptedApi } from './api/interrupted'
 import type { FilesApi } from './api/files'
 import type { HarnessLoginApi } from './api/harness-login'
@@ -94,7 +95,7 @@ export interface AppInfo {
   platform: string
 }
 
-export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi {
+export interface LeitstandApi extends Phase2Api, BrowserApi, LocationsApi, HubApi, HarnessLoginApi, HarnessMcpApi, UiApi, SearchApi, ReviewApi, ProjectToolsApi, InterruptedApi, DictationApi, GithubApi, FilesApi, SyncApi, ShareApi, RuntimeApi, IncognitoApi {
   'app.info': () => AppInfo
   'update.state': () => UpdateState
   'update.check': () => UpdateState

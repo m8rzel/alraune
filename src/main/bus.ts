@@ -22,3 +22,22 @@ export function emitUi(e: UiEvent): void {
   }
   internal.emit('ui', e)
 }
+
+/**
+ * Nur an die Fenster dieses Macs, an keine anderen Zuhörer (Fernsteuerung, Abgleich, interne Listener).
+ * Für flüchtige Inhalte wie den Inkognito-Chat, die den Hauptprozess nie über den Bus verlassen dürfen.
+ */
+const windowSinks = new Set<Sink>()
+export function addWindowSink(sink: Sink): () => void {
+  windowSinks.add(sink)
+  return () => windowSinks.delete(sink)
+}
+export function emitToWindows(e: UiEvent): void {
+  for (const s of windowSinks) {
+    try {
+      s(e)
+    } catch {
+      /* Fenster geschlossen */
+    }
+  }
+}
