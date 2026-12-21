@@ -101,7 +101,7 @@ function suite(kind: 'sqlite' | 'postgres'): void {
   it('liefert /v1/info', async () => {
     const r = await req(null, 'GET', '/v1/info')
     expect(r.statusCode).toBe(200)
-    expect(r.json()).toEqual({ name: 'Alraune Sync', protocol: 1, protocolMin: 1, minApp: null, hosted: false, auth: ['email'], features: ['store-admin-entries', 'room-relay', 'artifact-links'] })
+    expect(r.json()).toEqual({ name: 'Alraune Sync', protocol: 1, protocolMin: 1, minApp: null, hosted: false, auth: ['email'], features: ['store-admin-entries', 'room-relay', 'artifact-links', 'link-scripts'] })
   })
 
   it('meldet mit E-Mail-Code an; /v1/me ohne und mit Token', async () => {

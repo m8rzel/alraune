@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Seite</title>
+    <!--
+      Rahmen für geteilte Seiten mit Skripten (board-frame.js scriptFrame). Läuft nur in <iframe sandbox="allow-scripts">
+      (undurchsichtiger Origin: kein Zugriff auf die Web-Ansicht, ihre Adresse mit dem Schlüssel oder Speicher).
+      Die CSP dieser Antwort (share-routes.ts FRAME_CSP) gilt auch für die hineingeschriebene Seite: kein Netz, keine
+      Formulare nach außen. Den Inhalt nimmt der Rahmen genau einmal an, nur vom einbettenden Fenster.
+    -->
+    <script>
+      ;(function () {
+        function take(e) {
+          if (e.source !== window.parent || !e.data || e.data.type !== 'alraune-page' || typeof e.data.html !== 'string') return
+          window.removeEventListener('message', take)
+          document.open()
+          document.write(e.data.html)
+          document.close()
+        }
+        window.addEventListener('message', take)
+        window.parent.postMessage({ type: 'alraune-frame-ready' }, '*')
+      })()
+    </script>
+  </head>
+  <body></body>
+</html>

@@ -199,15 +199,20 @@ Stück (kopieren, aktualisieren, Ablauf ändern, löschen). Nur wer Links anlege
 „Rechte je Artefakt“ eingeschränkt ist. Aus „Ohne Projekt“ hängt der Link an der eigenen Hülle des Stücks (kein
 Verschieben mehr; „Einzelne Stücke teilen“ unten). Ziel `{ kind: 'artifact', id }`: Designs ergeben wie
 bisher `scope: 'design'`, alle anderen Arten `scope: 'artifact'` (`src/main/sync/link-artifact.ts`): HTML-Seite ohne
-design.json (ohne Skripte, eigene Stylesheets und Bilder eingebettet), Markdown, PDF, Bild (png/jpg/gif/webp/avif/svg),
+design.json (eigene Stylesheets und Bilder eingebettet; Skripte je nach Option, siehe unten), Markdown, PDF, Bild (png/jpg/gif/webp/avif/svg),
 Textdatei (csv, json, txt, Code …). Andere Dateien (z. B. .docx) und verlinkte Adressen lehnt der Dialog mit Begründung
-ab. Web-Ansicht: Seite nur im Rahmen ohne Skripte, Markdown wie Docs, Text als `<pre>`, Bild als `data:`, PDF im
+ab. Web-Ansicht: Seite im abgeschotteten Rahmen (mit oder ohne Skripte, siehe unten), Markdown wie Docs, Text als `<pre>`, Bild als `data:`, PDF im
 `blob:`-Rahmen mit dem Betrachter des Browsers plus „Herunterladen“ (Browser ohne eingebetteten Betrachter, z. B. Android).
 „Aus Link übernehmen“ nur für Markdown (wird ein Doc); Seiten, PDFs und Bilder bleiben Ansicht.
-Live- und Skriptseiten: In den Link kommt der fertig gerenderte Stand ohne Skripte mit Hinweis „Stand von …“. Seiten mit
+„Skripte ausführen“ (Option pro Link, Standard an, im Lese-Link-Dialog des Artefakts und im Teilen-Dialog): Seiten ohne
+Live-Laufzeit und Boards von Designs laufen im Link wie in der App – ein Rechner rechnet, Schalter schalten. Sie laufen
+im Rahmen mit nur `allow-scripts` und eigener CSP ohne Netz (Einzelheiten und Bedrohungsmodell in KRYPTO.md, „Seiten
+und Boards mit Skripten im Lese-Link“); die Web-Ansicht sagt „Interaktiv wie in der App“. Server-Fähigkeit
+`link-scripts`. Option aus: wie bisher ohne Skripte.
+Live-Seiten und Skriptseiten ohne Option: In den Link kommt der fertig gerenderte Stand ohne Skripte mit Hinweis „Stand von …“. Seiten mit
 Live-Laufzeit (`alraune.json`, Daten aus Connectors) liefert die geöffnete Vorschau über die Brücke (`postMessage`,
 `runtime/page-snapshot.ts`, die Seite bleibt ohne same-origin) – der Dialog warnt, dass damit Connector-Daten nach außen
-gehen; ohne offene Vorschau der Aufbau ohne Skripte. Skriptseiten ohne Live-Laufzeit rendert die App unsichtbar
+gehen; ohne offene Vorschau der Aufbau ohne Skripte. Skriptseiten ohne Live-Laufzeit (nur bei Option aus) rendert die App unsichtbar
 (`sync/links-render.ts`, wie die Miniaturen). „Link folgt der neuesten Version“: Das anlegende Gerät lädt bei einer neuen
 Version des Artefakts bzw. Docs selbst unter derselben Adresse hoch, nur wenn sich der Inhalt geändert hat (Prüfsumme
 ohne Zeitpunkte); Live-Seiten nur, solange ihre Vorschau offen ist, höchstens alle 15 Minuten. Ältere Server ohne die
@@ -220,8 +225,8 @@ Offen (Cloud): Domain und Betrieb (DNS, echter SMTP, S3 mit TLS, Sicherungen, St
 Export über 4 GiB (ZIP64), Aufbewahrungsfrist der Sicherungen (bestimmt, wann ein gelöschtes Konto auch dort weg ist).
 
 Offen (Teilen): Lesen einzelner Artefakte innerhalb eines Projekts einschränken (geht kryptografisch nicht, siehe unten); Entferntes Mitglied: der Hinweis zeigt nicht, wer entfernt hat; im Abgleich gelöschte Design-Dateien bleiben als Blob beim Server; ein offenes Board lädt ein eingetroffenes Bild erst beim nächsten Öffnen neu. Links: Anhänge gehen
-nicht mit; Bilder in Designs nur bis zu den Grenzen (darüber Platzhalter), Bilder in Docs gar nicht; Boards laufen in
-der Web-Ansicht ohne Skripte (interaktive Prototypen sind dort nur ein Standbild); Dateien über 2,2 MB (PDF, Bilder)
+nicht mit; Bilder in Designs nur bis zu den Grenzen (darüber Platzhalter), Bilder in Docs gar nicht; Seiten und Boards
+mit Skripten laufen im Link ohne Netz (was Daten von außen lädt, bleibt dort leer), Live-Seiten nur als Stand; Dateien über 2,2 MB (PDF, Bilder)
 gehen als Lese-Link nicht, Live-Seiten folgen nur bei geöffneter Vorschau; „In Alraune öffnen“ wirkt erst mit installierter, gepackter App (ohne sie
 passiert beim Klick nichts – dann Adresse kopieren); übernommene Threads tragen keine Harness-Sitzung mit.
 

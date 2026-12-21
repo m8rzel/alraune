@@ -3,6 +3,7 @@
 // allow-scripts), eigener undurchsichtiger Origin (kein allow-same-origin), keine Formulare, Pop-ups, Navigation nach
 // oben. Inhalt per srcdoc (nichts wird nachgeladen); die CSP der Seite gilt im Rahmen zusätzlich (wird vererbt).
 // Getestet: server/test/web-board-frame.test.ts (Attribute), tests/link-docs-e2e.test.ts (Chromium, Mutationsprobe).
+// Ausnahme mit Option „Skripte ausführen“ des Links: scriptFrame unten (nur allow-scripts, eigene Rahmenseite ohne Netz).
 
 /** Sandbox-Liste der Board-Rahmen: absichtlich leer */
 export const BOARD_SANDBOX = ''
@@ -18,5 +19,37 @@ export function boardFrame(doc, html, title) {
   f.setAttribute('title', title)
   f.setAttribute('tabindex', '-1')
   f.setAttribute('srcdoc', html)
+  return f
+}
+
+/**
+ * Sandbox-Liste für Seiten mit Skripten (Option „Skripte ausführen“ des Links): NUR allow-scripts. Ohne
+ * allow-same-origin bleibt der Origin undurchsichtig – kein Zugriff auf die Web-Ansicht, ihre Adresse (Schlüssel im
+ * Fragment), Cookies oder Speicher. Ohne allow-top-navigation, allow-popups, allow-forms, allow-modals.
+ */
+export const SCRIPT_SANDBOX = 'allow-scripts'
+/** Rahmenseite mit eigener CSP ohne Netz (server/src/share-routes.ts FRAME_CSP) */
+export const SCRIPT_FRAME_SRC = '/l/assets/frame.html'
+
+/**
+ * Rahmen für eine Seite mit Skripten. Der Inhalt geht per postMessage hinein, sobald die Rahmenseite sich meldet – nur
+ * an genau dieses Fenster und nur einmal. Die Adresse des Rahmens trägt weder Link-ID noch Schlüssel.
+ */
+export function scriptFrame(doc, html, title) {
+  const f = doc.createElement('iframe')
+  f.setAttribute('sandbox', SCRIPT_SANDBOX)
+  f.setAttribute('referrerpolicy', 'no-referrer')
+  f.setAttribute('title', title)
+  let sent = false
+  const win = doc.defaultView
+  const onMessage = (e) => {
+    if (sent || e.source !== f.contentWindow || !e.data || e.data.type !== 'alraune-frame-ready') return
+    sent = true
+    win.removeEventListener('message', onMessage)
+    // Undurchsichtiger Origin: Ziel '*' ist nötig, der Empfänger ist über e.source festgelegt
+    f.contentWindow.postMessage({ type: 'alraune-page', html }, '*')
+  }
+  win.addEventListener('message', onMessage)
+  f.setAttribute('src', SCRIPT_FRAME_SRC)
   return f
 }

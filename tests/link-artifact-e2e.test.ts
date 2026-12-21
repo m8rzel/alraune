@@ -124,7 +124,8 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links auf einzeln
     const pdfId = addArtifact(a.d, p.id, 'Angebot', 'file', 'angebot.pdf', { 'angebot.pdf': tinyPdf() })
     const imgId = addArtifact(a.d, p.id, 'Logo', 'image', 'logo.png', { 'logo.png': PNG })
 
-    const pageLink = await a.links.create(p.id, 7, { kind: 'artifact', id: pageId }, null, { follow: true })
+    // Option „Skripte ausführen“ aus: Seite ohne Skripte wie früher (mit Skripten: link-scripts-e2e.test.ts)
+    const pageLink = await a.links.create(p.id, 7, { kind: 'artifact', id: pageId }, null, { follow: true, scripts: false })
     expect(pageLink).toMatchObject({ target: { kind: 'artifact', id: pageId, title: 'Sprint-Tickets' }, follow: true })
     const pdfLink = await a.links.create(p.id, 7, { kind: 'artifact', id: pdfId })
     const imgLink = await a.links.create(p.id, null, { kind: 'artifact', id: imgId })

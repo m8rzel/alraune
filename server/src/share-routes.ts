@@ -70,11 +70,23 @@ export const LINK_ID_MAX = 600
  * deshalb Inline-Stile und data:-Bilder/-Schriften (eingebettete Bilder der Boards), aber nie Inline-Skripte und keine
  * fremden Adressen. frame-src/object-src nur blob:: die Web-Ansicht zeigt ein geteiltes PDF als blob:-Adresse im Rahmen
  * (Typ fest application/pdf, vorher auf %PDF- geprüft); Boards ohne Skripte können keine blob:-Adressen erzeugen und keine
- * fremden Seiten einbetten (srcdoc lädt nichts und bleibt erlaubt).
+ * fremden Seiten einbetten (srcdoc lädt nichts und bleibt erlaubt). frame-src 'self': der Rahmen für Seiten mit Skripten
+ * (/l/assets/frame.html, eigene CSP FRAME_CSP, sandbox="allow-scripts" ohne allow-same-origin).
  */
 export const LINK_CSP =
   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
-  "connect-src 'self'; frame-src blob:; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  "connect-src 'self'; frame-src 'self' blob:; object-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+/**
+ * CSP des Rahmens für geteilte Seiten mit Skripten (/l/assets/frame.html) – gilt auch für die per document.write
+ * hineingeschriebene Seite. Wie die Vorschau der App (artifact-protocol.ts): Inline-Skripte und data:/blob:, aber kein
+ * Netz (connect-src 'none'), keine fremden Skripte, Stile, Bilder oder Schriften, keine Formulare, kein <base>, keine
+ * eingebetteten Rahmen. Nur von der eigenen Web-Ansicht einbettbar. Der Rahmen hat einen undurchsichtigen Origin
+ * (sandbox ohne allow-same-origin): er liest weder die Adresse mit dem Schlüssel noch die Seite außen herum.
+ */
+export const FRAME_CSP =
+  "default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; " +
+  "media-src data: blob:; worker-src blob: data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 
 export function parseGrant(json: string | null | undefined): MemberGrant | null {
   if (!json) return null
@@ -432,6 +444,20 @@ export function registerShareRoutes(app: FastifyInstance, rc: RouteContext): voi
   }
   app.get('/l/assets/link.js', serve('dist/link.js', 'text/javascript; charset=utf-8', 'public, max-age=300'))
   app.get('/l/assets/link.css', serve('link.css', 'text/css; charset=utf-8', 'public, max-age=300'))
+  // Rahmen für Seiten mit Skripten: eigene, strengere CSP und einbettbar nur von der eigenen Web-Ansicht
+  app.get('/l/assets/frame.html', async (_req, reply) => {
+    const data = await webFile('frame.html')
+    if (!data) return reply.status(404).type('text/plain; charset=utf-8').send('Web-Ansicht ist nicht gebaut')
+    return reply
+      .header('Content-Security-Policy', FRAME_CSP)
+      .header('Referrer-Policy', 'no-referrer')
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('X-Frame-Options', 'SAMEORIGIN')
+      .header('X-Robots-Tag', 'noindex')
+      .header('Cache-Control', 'public, max-age=300')
+      .type('text/html; charset=utf-8')
+      .send(data)
+  })
   app.get<{ Params: { id: string } }>('/l/:id', async (req, reply) => {
     if (!ID.test(req.params.id)) {
       strict(reply)

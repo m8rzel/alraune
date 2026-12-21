@@ -121,8 +121,11 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links mit Docs un
 
     const docLink = await a.links.create(p.id, 7, { kind: 'doc', id: docId })
     expect(docLink.target).toEqual({ kind: 'doc', id: docId, title: 'Lastenheft' })
-    const designLink = await a.links.create(p.id, 7, { kind: 'design', id: designId })
-    const projectLink = await a.links.create(p.id, null)
+    // Option „Skripte ausführen“ aus: hier wird geprüft, dass Board-Skripte nicht laufen (mit Option:
+    // link-scripts-e2e.test.ts); mit Option (Standard) trägt das Design den Schalter
+    const designLink = await a.links.create(p.id, 7, { kind: 'design', id: designId }, null, { scripts: false })
+    const scripted = await a.links.create(p.id, 7, { kind: 'design', id: designId })
+    const projectLink = await a.links.create(p.id, null, null, null, { scripts: false })
     expect(projectLink.target).toBeNull()
 
     const open = async (url: string) => {
@@ -137,6 +140,8 @@ describe.skipIf(!existsSync(SERVER) || !existsSync(WEB))('Lese-Links mit Docs un
     expect(JSON.stringify(ds)).not.toContain('/Users/test')
     const gs = await open(designLink.url!)
     expect(gs.scope).toBe('design')
+    expect(gs.designs![0].scripts).toBeUndefined()
+    expect((await open(scripted.url!)).designs![0].scripts).toBe(true)
     expect(gs.designs![0].boards.map((b) => b.name)).toEqual(['Startseite', 'Anmeldung'])
     expect(gs.designs![0].boards[0].html).toContain('src="data:image/png;base64,')
     const ps = await open(projectLink.url!)

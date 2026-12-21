@@ -1,15 +1,16 @@
 // Lese-Links auf einzelne Artefakte (Ziel 'artifact'): Seite ohne design.json, Markdown, PDF, Bild, Text, Grenzen,
 // Skripte raus, erfasster Stand der Vorschau, Formprüfung beim Öffnen, Übernehmen nur für Markdown.
 // Gegen den echten Server und im Browser: tests/link-artifact-e2e.test.ts.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { b64, newKey, openLink, sealLink, type LinkSnapshot } from '@protocol'
 import { designFilesFor, writeDesignFiles } from '../src/main/hub/design'
 import { LINK_FILE_MAX_BYTES, artifactLinkInfo, hasScripts, inlineStylesheets, stripScripts } from '../src/main/sync/link-artifact'
+import { inlineScripts } from '../src/main/sync/link-content'
 import { importSnapshot } from '../src/main/sync/link-import'
 import { SyncHttpError } from '../src/main/sync/client'
-import { FOLLOW_RETRY_MS, LinkService, buildSnapshot, followFailure, snapshotHash, toTarget } from '../src/main/sync/links'
+import { FOLLOW_RETRY_MS, LinkService, buildSnapshot, followFailure, linkCreateOptionsOf, snapshotHash, toTarget } from '../src/main/sync/links'
 import { setVaultCipher, testVaultCipher } from '../src/main/sync/vault'
 import { linkIsFor, linkScopeText } from '../src/renderer/src/components/share/shareModel'
 import { makeDevice, tempRoot, type Device } from './handoff-fixture'
@@ -69,6 +70,30 @@ describe('Lese-Link auf ein einzelnes Artefakt', () => {
     const snap = buildSnapshot(d.repo, p, NOW, art(live), d.dataDir, { html: '<div id="t">3 Tickets</div><script>evil()</script>', at })
     expect(snap.artifact).toMatchObject({ source: 'rendered', renderedAt: at })
     expect(snap.artifact!.html).toBe('<div id="t">3 Tickets</div>')
+  })
+
+  it('„Skripte ausführen“: Seite behält Skripte (scripts: true); Live-Seite mit Laufzeit bleibt beim erfassten Stand', () => {
+    const { d, p } = setup()
+    const page = addArtifact(d, p, 'Rechner', 'html', 'index.html', { 'index.html': '<button onclick="go()">=</button><script src="c.js"></script>', 'c.js': 'function go(){}' })
+    const on = buildSnapshot(d.repo, p, NOW, art(page), d.dataDir, null, true).artifact!
+    expect(on).toMatchObject({ type: 'html', source: 'page', scripts: true })
+    expect(on.html).toBe('<button onclick="go()">=</button><script>function go(){}</script>')
+    const off = buildSnapshot(d.repo, p, NOW, art(page), d.dataDir, null, false).artifact!
+    expect(off.scripts).toBeUndefined()
+    expect(off.html).not.toMatch(/onclick|<script/)
+    // ohne Skripte in der Seite: kein Schalter für die Web-Ansicht
+    const plain = addArtifact(d, p, 'Statisch', 'html', 'index.html', { 'index.html': '<h1>Statisch</h1>' })
+    expect(buildSnapshot(d.repo, p, NOW, art(plain), d.dataDir, null, true).artifact!.scripts).toBeUndefined()
+    // Live-Laufzeit (alraune.json): Connectors laufen im Link nicht – erfasster Stand ohne Skripte
+    const live = addArtifact(d, p, 'Live', 'html', 'index.html', {
+      'index.html': '<div id="t"></div><script>t.textContent="x"</script>',
+      'alraune.json': JSON.stringify({ runtime: 1, capabilities: { mcp: { servers: [{ server: 'fake', tools: ['echo'] }] } } })
+    })
+    expect(artifactLinkInfo(d.repo, d.dataDir, live)).toMatchObject({ runtime: true })
+    const snap = buildSnapshot(d.repo, p, NOW, art(live), d.dataDir, { html: '<div id="t">x</div><script>y()</script>', at: '2026-01-01T09:15:00.000Z' }, true).artifact!
+    expect(snap).toMatchObject({ source: 'rendered' })
+    expect(snap.scripts).toBeUndefined()
+    expect(snap.html).toBe('<div id="t">x</div>')
   })
 
   it('Markdown, Text, Bild, PDF – jeweils mit Art und Inhalt', () => {
@@ -145,6 +170,21 @@ describe('Skripte entfernen und Stylesheets einbetten', () => {
     const out = inlineStylesheets('<link rel="stylesheet" href="a.css"><link rel="stylesheet" href="https://cdn.example/x.css"><link rel="stylesheet" href="../../etc.css"><link rel="icon" href="i.png">', dir, dir)
     expect(out).toBe('<style>p{color:red}</style><link rel="icon" href="i.png">')
   })
+
+  it('inlineScripts: eigene Skriptdateien eingebettet, nichts außerhalb, keine Verknüpfung, kein <base>', () => {
+    const base = tempRoot()
+    const dir = join(base, 'v1')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'calc.js'), 'let s = "</script><b>"')
+    writeFileSync(join(base, 'geheim.js'), 'geheim()')
+    symlinkSync(join(base, 'geheim.js'), join(dir, 'link.js'))
+    const out = inlineScripts(
+      '<base href="https://x.example/"><script type="module" src="calc.js"></script><script src="../geheim.js"></script><script src="link.js"></script><script src="https://cdn.example/a.js"></script><script>inline()</script>',
+      dir,
+      dir
+    )
+    expect(out).toBe('<script type="module">let s = "<\\/script><b>"</script><script src="https://cdn.example/a.js"></script><script>inline()</script>')
+  })
 })
 
 describe('Öffnen und Übernehmen', () => {
@@ -186,14 +226,14 @@ describe('Anzeige im Dialog', () => {
 interface FakeLink { id: string; object: string; body: string; size: number; createdAt: string; updatedAt: string; expiresAt: string | null }
 
 /** Nur, was LinkService vom Abgleich braucht; Fehler je Aufruf steuerbar (fail) */
-function fakeEngine(projectId: string, opts: { feature?: boolean | null; locked?: string[] } = {}) {
+function fakeEngine(projectId: string, opts: { feature?: boolean | null; locked?: string[]; without?: string[] } = {}) {
   const links = new Map<string, FakeLink>()
   const calls: string[] = []
   let fail: Error | null = null
   const engine = {
     serverUrl: () => 'https://cloud.example',
     serverNow: () => Date.parse(NOW),
-    serverFeature: async () => (calls.push('feature'), opts.feature === undefined ? true : opts.feature),
+    serverFeature: async (f: string) => (calls.push('feature'), opts.without?.includes(f) ? false : opts.feature === undefined ? true : opts.feature),
     ensureObject: async () => (calls.push('ensureObject'), { object_id: 'obj_1', space_id: 'sp_1' }),
     space: () => ({ role: 'owner' }),
     lockedDocs: () => new Map((opts.locked ?? []).map((k) => [k, true])),
@@ -213,6 +253,10 @@ function fakeEngine(projectId: string, opts: { feature?: boolean | null; locked?
           l.body = body!.body!
           l.updatedAt = new Date().toISOString()
           return l
+        }
+        if (method === 'DELETE') {
+          links.delete(decodeURIComponent(path.split('/').pop()!))
+          return null
         }
         throw new Error(`unerwartet: ${method} ${path}`)
       }
@@ -276,7 +320,8 @@ describe('Link folgt der neuesten Version', () => {
     const before = f.calls.length
     await svc.followChanges(t0 + 2 * FOLLOW_RETRY_MS)
     await svc.followChanges(t0 + 3 * FOLLOW_RETRY_MS)
-    expect(f.calls.length - before).toBeLessThanOrEqual(1)
+    // Abfragen der Server-Fähigkeiten zählen nicht (die Engine merkt sie sich)
+    expect(f.calls.slice(before).filter((c) => c !== 'feature').length).toBeLessThanOrEqual(1)
     // abgelaufen: Eintrag wird entfernt, kein weiterer Versuch
     bump(d, p, id, 4, '<h1>v4</h1>')
     f.failWith(new SyncHttpError('abgelaufen', 410))
@@ -306,6 +351,33 @@ describe('Link folgt der neuesten Version', () => {
     }
   })
 
+  it('„Skripte ausführen“: Option aus der Oberfläche, Server ohne Fähigkeit, Aufräumen beim Löschen', async () => {
+    setVaultCipher(testVaultCipher)
+    expect(linkCreateOptionsOf(undefined)).toEqual({ follow: false, rendered: null, scripts: true })
+    expect(linkCreateOptionsOf({ scripts: false, follow: 'ja', rendered: { html: 1 } })).toEqual({ follow: false, rendered: null, scripts: false })
+    const { d, p } = setup()
+    const id = addArtifact(d, p, 'Rechner', 'html', 'index.html', { 'index.html': '<button onclick="go()">=</button><script>function go(){}</script>' })
+    let rendered = 0
+    const render = async () => (rendered++, { html: '<p>Stand</p>', at: NOW })
+    // Server ohne link-scripts: wie bisher gerendert, ohne Skripte – die Wahl bleibt gespeichert
+    const old = fakeEngine(p, { without: ['link-scripts'] })
+    const svc = new LinkService(old.engine, d.repo, () => undefined, d.dataDir, render)
+    const l = await svc.create(p, 7, art(id))
+    expect(rendered).toBe(1)
+    expect(svc.scriptsOf(l.id)).toBe(true)
+    // mit Fähigkeit: Skripte, nichts gerendert
+    const svc2 = new LinkService(fakeEngine(p).engine, d.repo, () => undefined, d.dataDir, render)
+    const l2 = await svc2.create(p, 7, art(id))
+    expect(rendered).toBe(1)
+    expect(svc2.scriptsOf(l2.id)).toBe(true)
+    await svc2.remove(l2.id)
+    expect(svc2.scriptsOf(l2.id)).toBe(false)
+    // abgewählt: kein Eintrag; Links von vor der Option (ohne Eintrag) bleiben ohne Skripte
+    const l3 = await svc2.create(p, 7, art(id), null, { scripts: false })
+    expect(svc2.scriptsOf(l3.id)).toBe(false)
+    expect(d.repo.getSetting<Record<string, true>>('share.linkScripts', {})).toEqual({ [l.id]: true })
+  })
+
   it('eingeschränkte Rechte am Stück: kein Link, nichts gerendert oder angelegt', async () => {
     setVaultCipher(testVaultCipher)
     const { d, p } = setup()
@@ -316,8 +388,11 @@ describe('Link folgt der neuesten Version', () => {
     await expect(svc.create(p, 7, art(id))).rejects.toThrow(/eingeschränkte Rechte/)
     expect(rendered).toBe(0)
     expect(f.calls).toEqual([])
-    // Gegenprobe: ohne Sperre wird dieselbe Seite gerendert
+    // Gegenprobe: ohne Sperre wird dieselbe Seite gerendert (Option „Skripte ausführen“ aus); mit Option laufen ihre
+    // Skripte im Link selbst – dann wird nichts gerendert
     const open = new LinkService(fakeEngine(p).engine, d.repo, () => undefined, d.dataDir, async () => { rendered++; return null })
+    await open.create(p, 7, art(id), null, { scripts: false })
+    expect(rendered).toBe(1)
     await open.create(p, 7, art(id))
     expect(rendered).toBe(1)
   })

@@ -72,6 +72,8 @@ export interface RenderedPage {
 export interface LinkCreateOptions {
   follow?: boolean
   rendered?: RenderedPage | null
+  /** „Skripte ausführen“: Seiten ohne Live-Daten und Boards laufen im Link wie in der App (Standard an) */
+  scripts?: boolean
 }
 
 /**

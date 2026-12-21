@@ -549,7 +549,35 @@ Bausteine bleiben libsodium; nichts selbst erfunden.
   Event-Handler sind auch dadurch gesperrt, `frame-src blob:` verhindert fremde eingebettete Seiten. Damit Boards
   aussehen wie gestaltet, erlaubt die CSP Inline-Stile (`style-src 'unsafe-inline'`) und `data:` für Bilder und Schriften
   – nie für Skripte, nie fremde Adressen. Rest-Risiko: CSS-Tricks im Board können das Aussehen der Vorschau verfälschen,
-  aber nichts ausführen oder nach außen senden. Interaktive Prototypen sind in der Web-Ansicht nur ein Standbild.
+  aber nichts ausführen oder nach außen senden. Ohne die Option „Skripte ausführen“ sind interaktive Prototypen in der
+  Web-Ansicht nur ein Standbild.
+- **Seiten und Boards mit Skripten im Lese-Link** (Option „Skripte ausführen“ pro Link, beim Anlegen Standard an; Liste
+  `share.linkScripts` in den Einstellungen des anlegenden Geräts, gilt auch für Aktualisieren und Folgen; Links von
+  vor der Option bleiben ohne Skripte; nach dem Anlegen nicht umschaltbar – dafür neuen Link anlegen). Mit Option
+  behält eine HTML-Seite ohne Live-Laufzeit ihre Skripte (eigene Skriptdateien aus dem Versionsordner eingebettet, keine
+  Verknüpfungen, zusammen höchstens 1 MiB, `<base>` entfernt; bei Boards aus dem Board-Ordner; fremde `src` bleiben stehen und laden nicht), Feld
+  `artifact.scripts` bzw. `design.scripts`. Die Web-Ansicht zeigt sie in `<iframe sandbox="allow-scripts">` – **ohne**
+  `allow-same-origin`, `allow-top-navigation`, `allow-popups`, `allow-forms`, `allow-modals` – mit der Rahmenseite
+  `/l/assets/frame.html` (`scriptFrame` in `server/web/board-frame.js`). Sie hat eine eigene CSP (`FRAME_CSP` in
+  `server/src/share-routes.ts`) wie die Vorschau der App: Inline-Skripte, `data:`/`blob:`, aber `connect-src 'none'`,
+  keine fremden Skripte, Stile, Bilder, Schriften oder Rahmen, `form-action 'none'`, `base-uri 'none'`, kein
+  `unsafe-eval`, `frame-ancestors 'self'` und `X-Frame-Options: SAMEORIGIN`. Die Seite der Web-Ansicht selbst erlaubt
+  dafür nur `frame-src 'self' blob:`. Den Inhalt schreibt die Rahmenseite per `document.write`, nachdem sie ihn genau
+  einmal per `postMessage` vom einbettenden Fenster bekommen hat (Absender über `e.source` geprüft; die Web-Ansicht
+  schickt nur an `contentWindow` dieses Rahmens). Die CSP der Antwort gilt für das geschriebene Dokument weiter.
+  **Bedrohungsmodell:** Wer einen Link anlegt, gibt fremdem Code Ausführung beim Leser – im Browser des Lesers, in einem
+  undurchsichtigen Origin (`origin` ist `null`). Er erreicht weder das DOM der Web-Ansicht noch deren Adresse mit dem
+  Schlüssel im Fragment (die Adresse des Rahmens ist `/l/assets/frame.html` ohne Link-ID oder Schlüssel, Referrer ist
+  aus), keine Cookies oder Speicher des Servers, kein Netz (fetch, XHR, WebSocket, Bilder, Formulare blockiert),
+  keine Navigation des Hauptfensters, keine Pop-ups. Was bleibt: Rechenzeit (eine Endlosschleife hängt den Rahmen),
+  Inhalte, die nur aus der Momentaufnahme selbst stammen, und Phishing-Optik innerhalb des Rahmens – die Web-Ansicht
+  sagt darüber „Interaktiv wie in der App“. `postMessage` an das Elternfenster ist möglich; die Web-Ansicht wertet von
+  dort nur die eine Bereit-Meldung aus. Live-Seiten (`alraune.json`, Connectors, Speicher, Fragen an Claude) laufen
+  im Link nie: sie bleiben beim erfassten Stand ohne Skripte, mit Hinweis. Der Rahmen darf sich selbst auf andere
+  Adressen des Servers navigieren (weiter in der Sandbox, ohne den Schlüssel): Link- und Konto-Seiten verbieten das
+  Einbetten (`frame-ancestors 'none'`, `X-Frame-Options: DENY`), die API liefert nur JSON in den undurchsichtigen
+  Rahmen, den die Web-Ansicht nicht ausliest. Server ohne die Fähigkeit `link-scripts` (`/v1/info`, auch wenn sie gerade
+  nicht abrufbar ist) haben keine Rahmenseite: die App lädt für sie keine Skripte hoch und bleibt beim gerenderten Stand wie bisher.
 - **Docs und Designs übernehmen**: Design-Manifeste laufen durch dieselbe Prüfung wie eigene (`parseManifest`: IDs,
   Maße, Elemente), höchstens 60 Boards zu je 2 MB; was sie nicht besteht, wird ausgelassen. Übernommene Docs tragen als
   Autor der Version `link`, übernommene Designs die Quelle „Link“ (Adresse ohne Schlüssel) – fremder Inhalt, nicht vom
@@ -902,4 +930,8 @@ Das S3-Geheimnis und der Geräteschlüssel liegen im Tresor (`safeStorage`, Schl
 - `tests/link-docs-e2e.test.ts`: Link mit Doc und Design gegen den echten Server; mit `ALRAUNE_PLAYWRIGHT=<pfad zu
   playwright-core>` zusätzlich in Chromium: Inhalte sichtbar, kein Board-Skript läuft (inline, Event-Handler, Skript aus
   demselben Origin), Gegenprobe ohne `sandbox` führt das Skript aus
-- `server/test/web-board-frame.test.ts`: leere sandbox-Liste vor `srcdoc`, keine `allow-*` im Code, CSP-Direktiven
+- `tests/link-scripts-e2e.test.ts`: Rechner-Seite mit eigener Skriptdatei gegen den echten Server; mit
+  `ALRAUNE_PLAYWRIGHT` in Chromium: rechnet (23 × 3 = 69), liest weder Elternfenster noch dessen Adresse/Fragment,
+  `origin` `null`, kein Cookie/Speicher, fetch/Bild/Formular/Navigation oben/Pop-up blockiert, kein Treffer am Server
+- `server/test/web-board-frame.test.ts`: leere sandbox-Liste vor `srcdoc`, `allow-scripts` nur im Skript-Rahmen, keine
+  anderen `allow-*` im Code, Inhalt nur an den eigenen Rahmen, CSP-Direktiven beider Seiten

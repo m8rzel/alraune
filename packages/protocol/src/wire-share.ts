@@ -149,6 +149,13 @@ export type LinkScope = 'project' | 'thread' | 'doc' | 'design' | 'artifact'
  */
 export const SERVER_FEATURE_ARTIFACT_LINKS = 'artifact-links'
 
+/**
+ * Web-Ansicht lässt Skripte geteilter Seiten laufen (scripts: true): in <iframe sandbox="allow-scripts"> auf einer eigenen
+ * Rahmenseite (/l/assets/frame.html, CSP ohne Netz), undurchsichtiger Origin, Inhalt per postMessage. Ältere Server zeigen
+ * dieselben Links weiter ohne Skripte – nichts geht kaputt.
+ */
+export const SERVER_FEATURE_LINK_SCRIPTS = 'link-scripts'
+
 /** Art des Inhalts eines Artefakt-Links */
 export type LinkArtifactType = 'html' | 'markdown' | 'pdf' | 'image' | 'text'
 
@@ -174,6 +181,11 @@ export interface LinkArtifact {
   renderedAt?: string
   /** Bilder, die wegen der Grenzen nur als Platzhalter dabei sind */
   imagesOmitted?: number
+  /**
+   * html: Skripte sind drin und sollen laufen (Option „Skripte ausführen“ des Links). Die Web-Ansicht zeigt die Seite dann
+   * in <iframe sandbox="allow-scripts"> ohne Netz (SERVER_FEATURE_LINK_SCRIPTS), sonst wie bisher ohne Skripte.
+   */
+  scripts?: true
 }
 
 export interface LinkDoc {
@@ -207,6 +219,8 @@ export interface LinkDesign {
   whiteboard?: string
   /** Bilder, die wegen der Grenzen nur als Platzhalter dabei sind */
   imagesOmitted?: number
+  /** Boards dürfen ihre Skripte ausführen (wie LinkArtifact.scripts) */
+  scripts?: true
 }
 
 // =====================================================================

@@ -50,6 +50,48 @@ export const newImageBudget = (images = true): ImageBudget => ({ left: LINK_IMAG
 /** Adresse mit Schema (http:, data:, blob: …), protokoll-relativ oder nur Sprungmarke: bleibt, wie sie ist */
 const isForeignRef = (ref: string): boolean => /^[a-z][a-z0-9+.-]*:/i.test(ref) || ref.startsWith('//') || ref.startsWith('#') || ref === ''
 
+/** Eingebettete Skriptdateien einer Seite zusammen (Rohbytes) */
+const SCRIPTS_TOTAL_BYTES = 1024 * 1024
+
+/**
+ * Eigene Skriptdateien (<script src="relativ.js">) einbetten – in der Web-Ansicht lädt nichts nach (wie bei den
+ * Stylesheets: nur Dateien im Versionsordner, keine Verknüpfungen, zusammen höchstens SCRIPTS_TOTAL_BYTES). Fremde
+ * Adressen (CDN) bleiben stehen: die Web-Ansicht lädt sie so wenig wie die Vorschau der App (CSP). <base> fällt weg.
+ */
+export function inlineScripts(html: string, dir: string, root: string): string {
+  let left = SCRIPTS_TOTAL_BYTES
+  return html
+    .replace(/<base\b[^>]*>/gi, '')
+    .replace(/<script\b([^>]*)>\s*<\/script\s*>/gi, (tag, attrs: string) => {
+      const src = /\bsrc\s*=\s*(["'])([^"']*)\1/i.exec(attrs)?.[2] ?? /\bsrc\s*=\s*([^\s>]+)/i.exec(attrs)?.[1]
+      if (!src || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//')) return tag
+      let clean: string
+      try {
+        clean = decodeURIComponent(src.split(/[?#]/)[0])
+      } catch {
+        return ''
+      }
+      const file = isAbsolute(clean) ? null : resolve(dir, clean)
+      if (!file || !existsSync(file) || lstatSync(file).isSymbolicLink() || !inside(root, file)) return ''
+      const js = readFileSync(file)
+      if (js.length > left) return ''
+      left -= js.length
+      const rest = attrs.replace(/\s*\bsrc\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i, '')
+      // </script> im Skript würde das Element vorzeitig schließen
+      return `<script${rest}>${js.toString('utf8').replace(/<\/script/gi, '<\\/script')}</script>`
+    })
+}
+
+/** Liegt file (nach Verknüpfungen) innerhalb von root? */
+export function inside(root: string, file: string): boolean {
+  try {
+    const rel = relative(realpathSync(root), realpathSync(file))
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('..')
+  } catch {
+    return false
+  }
+}
+
 /**
  * Relative Bildadressen eines Boards einbetten. boardsDir: Ordner des Board-HTML; root: Versionsordner (nichts außerhalb
  * wird gelesen, keine Verknüpfungen). Gibt das neue HTML und die Zahl der Platzhalter zurück.
@@ -142,7 +184,8 @@ function designRows(repo: Repo, dataDir: string, projectId: string, artifactId: 
   return rows.filter((r) => designDir(dataDir, r) !== null)
 }
 
-export function designsFor(repo: Repo, dataDir: string, projectId: string, artifactId: string | null, budget: ImageBudget): LinkDesign[] {
+/** scripts: Option „Skripte ausführen“ – Boards mit Skripten laufen in der Web-Ansicht im abgeschotteten Rahmen ohne Netz */
+export function designsFor(repo: Repo, dataDir: string, projectId: string, artifactId: string | null, budget: ImageBudget, scripts = false): LinkDesign[] {
   const rows = designRows(repo, dataDir, projectId, artifactId)
   if (artifactId && !rows.length) throw new Error('Design nicht gefunden')
   return rows.map((a) => {
@@ -157,7 +200,8 @@ export function designsFor(repo: Repo, dataDir: string, projectId: string, artif
       } catch {
         html = ''
       }
-      const r = inlineBoardImages(html, boardsDir, dir, budget)
+      // Mit „Skripte ausführen“: eigene Skriptdateien des Boards einbetten (im Rahmen lädt nichts nach)
+      const r = inlineBoardImages(scripts ? inlineScripts(html, boardsDir, dir) : html, boardsDir, dir, budget)
       omitted += r.omitted
       return {
         id: b.id, name: b.name, group: b.group, width: b.width, height: b.height,
@@ -172,6 +216,7 @@ export function designsFor(repo: Repo, dataDir: string, projectId: string, artif
       d.whiteboard = whiteboardHtml(d.title, m.notes ?? [])
     }
     if (omitted) d.imagesOmitted = omitted
+    if (scripts && boards.some((b) => /<script\b/i.test(b.html) || /\son[a-z]+\s*=/i.test(b.html))) d.scripts = true
     return d
   })
 }

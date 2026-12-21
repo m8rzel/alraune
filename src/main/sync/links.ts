@@ -10,7 +10,8 @@
 // Live-Seiten nur mit erfasstem Stand aus der Vorschau, höchstens alle 15 Minuten und nur bei geändertem Inhalt.
 import { createHash, randomBytes } from 'node:crypto'
 import {
-  b64, isPasswordLink, linkUrl as protocolLinkUrl, newKey, resealPasswordLink, sealLink, sealLinkWithPassword, SERVER_FEATURE_ARTIFACT_LINKS, unb64,
+  b64, isPasswordLink, linkUrl as protocolLinkUrl, newKey, resealPasswordLink, sealLink, sealLinkWithPassword, SERVER_FEATURE_ARTIFACT_LINKS,
+  SERVER_FEATURE_LINK_SCRIPTS, unb64,
   type LinkSnapshot, type LinkWire, type SpaceRole
 } from '@protocol'
 import type { ArtifactLinkInfo, LinkCreateOptions, LinkTarget, LinkTargetOption, RenderedPage, ShareLink } from '@shared/api/share'
@@ -52,13 +53,26 @@ export function toTarget(raw: string | LinkTarget | null | undefined): LinkTarge
 
 const mb = (n: number): string => (n / 1_000_000).toLocaleString('de-DE', { maximumFractionDigits: 1 })
 
+/** Erfasster Stand aus der Oberfläche: nur Text und Zeitpunkt, sonst nichts (null = keiner) */
+export function renderedOf(v: unknown): RenderedPage | null {
+  const r = v as { html?: unknown; at?: unknown } | null | undefined
+  return r && typeof r === 'object' && typeof r.html === 'string' && typeof r.at === 'string' ? { html: r.html, at: r.at } : null
+}
+
+/** Optionen beim Anlegen aus der Oberfläche prüfen; „Skripte ausführen“ ist an, solange nicht ausdrücklich false */
+export function linkCreateOptionsOf(v: unknown): LinkCreateOptions {
+  const o = (v && typeof v === 'object' ? v : {}) as { follow?: unknown; rendered?: unknown; scripts?: unknown }
+  return { follow: o.follow === true, rendered: renderedOf(o.rendered), scripts: o.scripts !== false }
+}
+
 /**
  * Momentaufnahme: Titel, Threads mit fertigen Text-Nachrichten, beim ganzen Projekt auch Docs und Designs.
  * target: null = ganzes Projekt; Thread („Als Kopie teilen“), Doc oder Design = nur dieses, Titel ist dann dessen Titel.
  * dataDir: Datenordner (Designs liegen unter <dataDir>/artifacts); leer = ohne Designs.
  * Zu groß (LINK_SNAPSHOT_MAX_BYTES): erst ohne eingebettete Bilder, dann Fehler mit Hinweis.
  * Ziel 'artifact': ein Design ergibt scope 'design', alles andere scope 'artifact'; rendered = erfasster Stand der
- * Vorschau (nur für HTML-Seiten).
+ * Vorschau (nur für HTML-Seiten). scripts: Option „Skripte ausführen“ (Seiten ohne Live-Laufzeit und Boards behalten
+ * ihre Skripte; die Web-Ansicht lässt sie in einem abgeschotteten Rahmen ohne Netz laufen).
  */
 export function buildSnapshot(
   repo: Repo,
@@ -66,7 +80,8 @@ export function buildSnapshot(
   now = new Date().toISOString(),
   target: string | LinkTarget | null = null,
   dataDir = '',
-  rendered: RenderedPage | null = null
+  rendered: RenderedPage | null = null,
+  scripts = false
 ): LinkSnapshot {
   let t = toTarget(target)
   const p = repo.db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) as { name: string } | undefined
@@ -77,7 +92,7 @@ export function buildSnapshot(
     if (a.kind === 'html' && designDir(dataDir, a)) t = { kind: 'design', id: t.id }
     else {
       for (const images of [true, false]) {
-        const artifact = artifactFor(repo, dataDir, projectId, t.id, rendered, newImageBudget(images))
+        const artifact = artifactFor(repo, dataDir, projectId, t.id, rendered, newImageBudget(images), scripts)
         const snap: LinkSnapshot = { v: 1, title: artifact.title, createdAt: now, threads: [], scope: 'artifact', artifact }
         if (fits(snap, images && artifact.type === 'html')) return snap
       }
@@ -90,7 +105,7 @@ export function buildSnapshot(
   }
   if (t?.kind === 'design') {
     for (const images of [true, false]) {
-      const designs = designsFor(repo, dataDir, projectId, t.id, newImageBudget(images))
+      const designs = designsFor(repo, dataDir, projectId, t.id, newImageBudget(images), scripts)
       const snap: LinkSnapshot = { v: 1, title: designs[0].title, createdAt: now, threads: [], scope: 'design', designs }
       if (fits(snap, images)) return snap
     }
@@ -101,7 +116,7 @@ export function buildSnapshot(
   const docs = docsFor(repo, projectId)
   if (docs.length) base.docs = docs
   for (const images of [true, false]) {
-    const designs = designsFor(repo, dataDir, projectId, null, newImageBudget(images))
+    const designs = designsFor(repo, dataDir, projectId, null, newImageBudget(images), scripts)
     const snap: LinkSnapshot = designs.length ? { ...base, designs } : base
     if (fits(snap, images && designs.length > 0)) return snap
   }
@@ -170,6 +185,11 @@ const THREADS_KEY = 'share.linkThreads'
 const TARGETS_KEY = 'share.linkTargets'
 /** Link → Stand beim letzten Hochladen, wenn er der neuesten Version folgt (nur dieses Gerät) */
 const FOLLOW_KEY = 'share.linkFollow'
+/**
+ * Links mit Option „Skripte ausführen“ (nur dieses Gerät). Neue Links bekommen sie standardmäßig; Links von vor der
+ * Option stehen nicht in der Liste und bleiben beim Aktualisieren und Folgen ohne Skripte, wie angelegt.
+ */
+const SCRIPTS_KEY = 'share.linkScripts'
 /** Live-Seiten: höchstens so oft neu hochladen */
 export const FOLLOW_LIVE_INTERVAL_MS = 15 * 60_000
 /** version: Version des Ziels beim letzten Hochladen; hash: Inhalt (ohne Zeitpunkte); at: letzter Abgleich (ms) */
@@ -233,10 +253,11 @@ export class LinkService {
    * Stand für eine Skriptseite ohne mitgegebenen Stand: unsichtbar rendern (nur ohne Live-Laufzeit – deren Daten gibt es
    * nur in der geöffneten Vorschau). null = Quelltext ohne Skripte.
    */
-  private async autoRender(t: LinkTarget | null, given: RenderedPage | null): Promise<RenderedPage | null> {
+  private async autoRender(t: LinkTarget | null, given: RenderedPage | null, scripts = false): Promise<RenderedPage | null> {
     if (given || t?.kind !== 'artifact' || !this.render) return given
     const info = artifactLinkInfo(this.repo, this.dataDir, t.id)
-    if (info.type !== 'html' || !info.live || info.runtime) return null
+    // Mit „Skripte ausführen“ läuft eine Seite ohne Live-Laufzeit selbst – kein unsichtbares Rendern nötig
+    if (info.type !== 'html' || !info.live || info.runtime || scripts) return null
     return this.render(t.id, this.targetVersion(t)).catch(() => null)
   }
 
@@ -274,6 +295,19 @@ export class LinkService {
     if (threadId) return { kind: 'thread', id: threadId }
     const t = this.repo.getSetting<TargetStore>(TARGETS_KEY, {})[id]
     return t && (t.kind === 'doc' || t.kind === 'design' || t.kind === 'artifact') && typeof t.id === 'string' ? t : null
+  }
+
+  /** Option „Skripte ausführen“ dieses Links (beim Anlegen gewählt; ältere Links ohne Eintrag: aus) */
+  scriptsOf(id: string): boolean {
+    return !!this.repo.getSetting<Record<string, true>>(SCRIPTS_KEY, {})[id]
+  }
+
+  private setScripts(id: string, on: boolean): void {
+    const all = this.repo.getSetting<Record<string, true>>(SCRIPTS_KEY, {})
+    if (on) all[id] = true
+    else if (id in all) delete all[id]
+    else return
+    this.repo.setSetting(SCRIPTS_KEY, all)
   }
 
   private setTarget(id: string, target: LinkTarget | null): void {
@@ -364,7 +398,9 @@ export class LinkService {
     }
     // Ein Link hängt an einem Objekt auf dem Server: Projekt dafür abgleichen (privat, falls noch lokal)
     // Erst die Momentaufnahme (prüft auch, ob Thread, Doc oder Design zum Projekt gehören), dann erst etwas auf dem Server anlegen
-    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, options?.rendered ?? null))
+    const wanted = options?.scripts !== false
+    const scripts = await this.scriptsUsable(wanted)
+    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, options?.rendered ?? null, scripts), scripts)
     const row = await this.engine.ensureObject(projectId)
     // Rolle im Bereich bekannt (geteiltes Projekt): vorab prüfen, statt erst den Server ablehnen zu lassen
     const role = this.engine.space(row.space_id)?.role
@@ -383,6 +419,7 @@ export class LinkService {
     // Schlüssel vor dem Hochladen sichern: sonst gäbe es einen Link, dessen Adresse niemand mehr kennt
     this.setKey(id, entry)
     this.setTarget(id, target)
+    this.setScripts(id, wanted)
     if (follow) this.setFollow(id, { version: this.targetVersion(target), hash: snapshotHash(snapshot), at: Date.now() })
     let l: LinkWire
     try {
@@ -390,11 +427,20 @@ export class LinkService {
     } catch (e) {
       this.setKey(id, null)
       this.setTarget(id, null)
+      this.setScripts(id, false)
       this.setFollow(id, null)
       throw e
     }
     this.emit()
     return this.toShare(l)
+  }
+
+  /**
+   * Skripte nur, wenn die Web-Ansicht des Servers sie sicher im abgeschotteten Rahmen zeigen kann (Fähigkeit
+   * link-scripts). Ältere Server oder unbekannte Fähigkeiten (/v1/info gerade nicht erreichbar): gerenderter Stand wie bisher.
+   */
+  private async scriptsUsable(wanted: boolean): Promise<boolean> {
+    return wanted && (await this.engine.serverFeature(SERVER_FEATURE_LINK_SCRIPTS)) === true
   }
 
   /** Server zeigt Links auf einzelne Artefakte? Sonst klare Meldung statt eines Links, den die Web-Ansicht nicht kennt */
@@ -419,7 +465,8 @@ export class LinkService {
     if (!this.keys()[linkId]) throw new Error('Dieser Link wurde auf einem anderen Gerät angelegt – nur dort lässt er sich aktualisieren')
     const target = this.target(linkId)
     const projectId = await this.projectOf(linkId)
-    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, rendered))
+    const scripts = await this.scriptsUsable(this.scriptsOf(linkId))
+    const snapshot = buildSnapshot(this.repo, projectId, undefined, target, this.dataDir, await this.autoRender(target, rendered, scripts), scripts)
     if (snapshot.scope === 'artifact') await this.requireArtifactLinks()
     const l = await this.upload(linkId, snapshot)
     const f = this.follows()[linkId]
@@ -457,6 +504,7 @@ export class LinkService {
     this.setKey(linkId, null)
     this.setTarget(linkId, null)
     this.setFollow(linkId, null)
+    this.setScripts(linkId, false)
     this.emit()
     return true
   }
@@ -491,7 +539,8 @@ export class LinkService {
         try {
           list ??= await this.engine.http().req<LinkWire[]>('GET', '/v1/links')
           const projectId = await this.projectOf(linkId, list)
-          const snapshot = buildSnapshot(this.repo, projectId, undefined, t, this.dataDir, await this.autoRender(t, null))
+          const scripts = await this.scriptsUsable(this.scriptsOf(linkId))
+          const snapshot = buildSnapshot(this.repo, projectId, undefined, t, this.dataDir, await this.autoRender(t, null, scripts), scripts)
           const hash = snapshotHash(snapshot)
           if (hash !== f.hash) await this.upload(linkId, snapshot)
           this.setFollow(linkId, { version, hash, at: now })
@@ -529,7 +578,7 @@ export class LinkService {
       const f = this.follows()[linkId]
       if (!t || !f) continue
       try {
-        const snapshot = buildSnapshot(this.repo, await this.projectOf(linkId), undefined, t, this.dataDir, rendered)
+        const snapshot = buildSnapshot(this.repo, await this.projectOf(linkId), undefined, t, this.dataDir, rendered, await this.scriptsUsable(this.scriptsOf(linkId)))
         const hash = snapshotHash(snapshot)
         if (hash !== f.hash) {
           await this.upload(linkId, snapshot)

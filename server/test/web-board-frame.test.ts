@@ -3,8 +3,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BOARD_SANDBOX, boardFrame } from '../web/board-frame.js'
-import { LINK_CSP } from '../src/share-routes'
+import { BOARD_SANDBOX, SCRIPT_FRAME_SRC, SCRIPT_SANDBOX, boardFrame, scriptFrame } from '../web/board-frame.js'
+import { FRAME_CSP, LINK_CSP } from '../src/share-routes'
 
 /** Kleinste Attrappe von document: merkt sich Attribute und Reihenfolge */
 function fakeDoc() {
@@ -53,20 +53,67 @@ describe('Board-Rahmen der Link-Ansicht', () => {
     const src = code('link.js')
     const frame = code('board-frame.js')
     for (const s of [src, frame]) {
-      expect(s).not.toMatch(/allow-scripts|allow-same-origin|allow-popups|allow-top-navigation|allow-forms/)
+      expect(s).not.toMatch(/allow-same-origin|allow-popups|allow-top-navigation|allow-forms|allow-modals/)
       expect(s).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/)
     }
+    // allow-scripts genau einmal: als Liste des abgeschotteten Rahmens (scriptFrame), nirgends sonst
+    expect(src).not.toMatch(/allow-scripts/)
+    expect(frame.match(/allow-scripts/g)).toHaveLength(1)
+    expect(frame).toContain("SCRIPT_SANDBOX = 'allow-scripts'")
     // iframes entstehen nur in board-frame.js
     expect(src).not.toMatch(/createElement\(['"]iframe/)
-    expect(src).toContain('boardFrame(')
+    expect(src).toMatch(/scriptFrame : boardFrame\)\(/)
+  })
+
+  it('Rahmen für Seiten mit Skripten: nur allow-scripts, eigene Rahmenseite ohne Schlüssel in der Adresse, Inhalt nur an diesen Rahmen', () => {
+    expect(SCRIPT_SANDBOX).toBe('allow-scripts')
+    expect(SCRIPT_FRAME_SRC).toBe('/l/assets/frame.html')
+    const listeners: ((e: unknown) => void)[] = []
+    const posted: unknown[] = []
+    const content = { postMessage: (m: unknown, o: string) => posted.push([m, o]) }
+    const doc = {
+      defaultView: { addEventListener: (_t: string, f: (e: unknown) => void) => listeners.push(f), removeEventListener: () => listeners.splice(0) },
+      createElement(tag: string) {
+        const attrs = new Map<string, string>()
+        const order: string[] = []
+        return { tag, attrs, order, contentWindow: content, setAttribute: (k: string, v: string) => (order.push(k), attrs.set(k, v)) }
+      }
+    } as unknown as Document
+    const f = scriptFrame(doc, '<h1>Rechner</h1>', 'Rechner') as unknown as { attrs: Map<string, string>; order: string[] }
+    expect(f.attrs.get('sandbox')).toBe('allow-scripts')
+    expect(f.attrs.get('src')).toBe('/l/assets/frame.html')
+    expect(f.attrs.get('referrerpolicy')).toBe('no-referrer')
+    expect(f.attrs.has('srcdoc')).toBe(false)
+    expect(f.order.indexOf('sandbox')).toBeLessThan(f.order.indexOf('src'))
+    // fremde Absender bekommen nichts; der eigene Rahmen genau einmal
+    listeners[0]({ source: {}, data: { type: 'alraune-frame-ready' } })
+    expect(posted).toEqual([])
+    listeners[0]?.({ source: content, data: { type: 'alraune-frame-ready' } })
+    expect(posted).toEqual([[{ type: 'alraune-page', html: '<h1>Rechner</h1>' }, '*']])
+    expect(listeners).toEqual([])
+  })
+
+  it('CSP der Rahmenseite: Skripte inline, aber kein Netz, keine Formulare, nur hier einbettbar', () => {
+    const d = directives(FRAME_CSP)
+    expect(d.get('default-src')).toEqual(["'none'"])
+    expect(d.get('connect-src')).toEqual(["'none'"])
+    expect(d.get('form-action')).toEqual(["'none'"])
+    expect(d.get('base-uri')).toEqual(["'none'"])
+    expect(d.get('frame-src')).toEqual(["'none'"])
+    expect(d.get('frame-ancestors')).toEqual(["'self'"])
+    for (const [, v] of d) expect(v.join(' ')).not.toMatch(/unsafe-eval|https?:|\*|'self'(?!$)/)
+    const page = readFileSync(join(import.meta.dirname, '..', 'web', 'frame.html'), 'utf8')
+    // nimmt nur vom einbettenden Fenster an, genau einmal
+    expect(page).toContain('e.source !== window.parent')
+    expect(page).toContain("removeEventListener('message', take)")
   })
 
   it('CSP der Seite: keine Inline-Skripte, nichts von außen, keine eingebetteten Seiten', () => {
     const d = directives(LINK_CSP)
     expect(d.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"])
     expect(d.get('default-src')).toEqual(["'self'"])
-    // nur blob:-Rahmen (geteiltes PDF, von der Web-Ansicht selbst erzeugt), keine fremden Seiten
-    expect(d.get('frame-src')).toEqual(['blob:'])
+    // blob:-Rahmen (geteiltes PDF) und die eigene Rahmenseite für Seiten mit Skripten, keine fremden Seiten
+    expect(d.get('frame-src')).toEqual(["'self'", 'blob:'])
     expect(d.get('object-src')).toEqual(['blob:'])
     expect(d.get('base-uri')).toEqual(["'none'"])
     expect(d.get('form-action')).toEqual(["'none'"])

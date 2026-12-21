@@ -10,7 +10,7 @@ import { friendlyError, invoke, useApi } from '../../lib/api'
 import { cx } from '../../lib/format'
 import { pieceOf, useStore, type PieceRef } from '../../lib/store'
 import { toast } from '../../lib/toast'
-import { Select, confirmDialog } from '../controls'
+import { Checkbox, Select, confirmDialog } from '../controls'
 import { Button, IconButton, Modal, Spinner, inputCls } from '../ui'
 import { Access } from './Access'
 import { NeedsSetup, SafetyCode, SafetyStatus } from './parts'
@@ -486,6 +486,8 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
   const [password, setPassword] = useState('')
   // Einzelnes Stück: der Link zeigt genau dieses Stück (Artefakt bzw. Doc wie im Lese-Link-Dialog), keine Auswahl
   const [target, setTarget] = useState<LinkTargetValue>(piece?.kind === 'artifact' ? `artifact:${piece.itemId}` : piece?.kind === 'doc' ? `doc:${piece.itemId}` : 'project')
+  // „Skripte ausführen“ (Standard an): Seiten und Boards mit Skripten laufen im Link wie in der App, ohne Netz
+  const [scripts, setScripts] = useState(true)
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState<Record<string, ShareLink>>({})
   const passwordTooShort = password.length > 0 && password.length < 8
@@ -526,6 +528,16 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
             : 'Mit Passwort reicht die Adresse allein nicht. Das Passwort getrennt weitergeben – es lässt sich später nicht anzeigen.'}
         </span>
       </div>
+      {/* Nur wo Seiten oder Boards mitkommen: ganzes Projekt, Artefakt, Design */}
+      {!/^(thread|doc):/.test(target) && (
+      <label className="flex items-start gap-2 text-[13px] text-text2">
+        <Checkbox checked={scripts} onChange={setScripts} label="Skripte ausführen" testId="link-scripts" />
+        <span className="leading-snug">
+          Skripte ausführen
+          <span className="block text-[12px] text-muted">Seiten und Designs mit interaktiven Teilen laufen im Link wie in der App – ohne Netz. Live-Daten bleiben beim gezeigten Stand.</span>
+        </span>
+      </label>
+      )}
       <div className="flex flex-col gap-2 @[480px]:flex-row @[480px]:items-center">
         <Select label="Ablauf des Links" value={expiry} onChange={setExpiry} options={EXPIRY_SELECT} className="@[480px]:max-w-[240px]" />
         <Button
@@ -533,7 +545,7 @@ function Links({ share, piece, onChange }: { share: ProjectShare; piece: PieceRe
           className="self-start @[480px]:self-auto"
           onClick={async () => {
             setBusy(true)
-            const r = await call('share.linkCreate', share.projectId, expiryDays(expiry), linkTargetOf(target), password || null)
+            const r = await call('share.linkCreate', share.projectId, expiryDays(expiry), linkTargetOf(target), password || null, { scripts: scripts && !/^(thread|doc):/.test(target) })
             setBusy(false)
             if (r) {
               setPassword('')

@@ -94,6 +94,8 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
   const [expiry, setExpiry] = useState<ExpiryChoice>('7')
   const [password, setPassword] = useState('')
   const [follow, setFollow] = useState(false)
+  // „Skripte ausführen“: Seiten ohne Live-Daten und Boards laufen im Link wie in der App (abgeschottet, ohne Netz)
+  const [scripts, setScripts] = useState(true)
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState<Record<string, ShareLink>>({})
   const d = share.data ?? null
@@ -114,6 +116,8 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
         ? i.reason
         : null
   const passwordTooShort = password.length > 0 && password.length < 8
+  // Die Option betrifft Seiten mit Skripten ohne Live-Laufzeit und Designs (Boards); Live-Seiten bleiben beim Stand
+  const scriptable = i?.type === 'design' || (i?.type === 'html' && i.live && !runtime)
   return (
     <>
       <span className="text-[12.5px] leading-relaxed text-muted">
@@ -124,7 +128,9 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
         <span className="rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] leading-relaxed text-text2">
           {runtime
             ? 'Live-Seite: In den Link kommt der Stand, den die geöffnete Vorschau gerade zeigt – mit den Daten, die sie aus deinen Connectors geladen hat. Prüfe vorher, ob alles davon nach außen darf. Ohne geöffnete Vorschau zeigt der Link nur den Aufbau der Seite ohne Daten.'
-            : 'Diese Seite baut sich mit Skripten auf. Der Link zeigt den fertig gerenderten Stand ohne Skripte – interaktive Teile laufen dort nicht.'}
+            : scripts
+              ? 'Diese Seite hat Skripte. Im Link laufen sie wie in der App – abgeschottet und ohne Netz: Rechner, Schalter und Ähnliches funktionieren, Daten von außen lädt die Seite nicht.'
+              : 'Diese Seite baut sich mit Skripten auf. Der Link zeigt den fertig gerenderten Stand ohne Skripte – interaktive Teile laufen dort nicht.'}
         </span>
       )}
       {links.length > 0 && (
@@ -154,6 +160,15 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
               {passwordTooShort ? 'Mindestens 8 Zeichen.' : 'Mit Passwort reicht die Adresse allein nicht. Das Passwort getrennt weitergeben.'}
             </span>
           </div>
+          {scriptable && (
+            <label className="flex items-start gap-2 text-[13px] text-text2">
+              <Checkbox checked={scripts} onChange={setScripts} label="Skripte ausführen" testId="link-scripts" />
+              <span className="leading-snug">
+                Skripte ausführen
+                <span className="block text-[12px] text-muted">Interaktive Teile laufen im Link wie in der App – ohne Netz und ohne Zugriff auf die Seite außen herum.</span>
+              </span>
+            </label>
+          )}
           <label className="flex items-start gap-2 text-[13px] text-text2">
             <Checkbox checked={follow} onChange={setFollow} label="Link folgt der neuesten Version" testId="link-follow" />
             <span className="leading-snug">
@@ -174,8 +189,9 @@ function LinkBody({ projectId, target }: { projectId: string; target: LinkTarget
               onClick={async () => {
                 setBusy(true)
                 const rendered = capture ? await capture() : null
+                // Live-Seiten nehmen immer den erfassten Stand; die Option gilt nur für Seiten ohne Live-Daten und Boards
                 if (runtime && !rendered) toast.info('Keine geöffnete Vorschau – der Link zeigt die Seite ohne Live-Daten')
-                const r = await call('share.linkCreate', projectId, expiryDays(expiry), target, password || null, { follow, rendered })
+                const r = await call('share.linkCreate', projectId, expiryDays(expiry), target, password || null, { follow, rendered, scripts })
                 setBusy(false)
                 if (!r) return
                 setPassword('')

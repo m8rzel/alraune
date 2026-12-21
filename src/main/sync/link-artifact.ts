@@ -1,16 +1,18 @@
 // Lese-Link auf ein einzelnes Artefakt (scope 'artifact'): HTML-Seite ohne design.json, Markdown, PDF, Bild, Textdatei.
 // Designs (mit design.json) laufen weiter über link-content.ts (scope 'design').
-// HTML kommt ohne Skripte in den Link: entweder die Seite, wie sie ist, oder – bei Live- und Skriptseiten – der fertig
-// gerenderte Stand aus der Vorschau der App (RenderedPage), sonst der Quelltext ohne Skripte mit Hinweis.
-// Die Web-Ansicht zeigt HTML zusätzlich nur in <iframe sandbox> ohne allow-scripts (server/web/board-frame.js).
+// HTML: Mit „Skripte ausführen“ (Standard) kommt eine Seite ohne Live-Laufzeit samt Skripten in den Link (eigene
+// Skriptdateien eingebettet) und läuft in der Web-Ansicht in <iframe sandbox="allow-scripts"> ohne Netz
+// (server/web/board-frame.js scriptFrame) – so wie in der Vorschau der App (dort ebenfalls connect-src 'none').
+// Live-Seiten (Connectors, Speicher, Fragen) und Links ohne die Option: ohne Skripte – der fertig gerenderte Stand aus
+// der Vorschau (RenderedPage), sonst der Quelltext ohne Skripte mit Hinweis; gezeigt in <iframe sandbox> ohne Skripte.
 // Grenzen: LINK_SNAPSHOT_MAX_BYTES für die ganze Momentaufnahme; Dateien (PDF, Bild) höchstens LINK_FILE_MAX_BYTES roh.
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { LinkArtifact } from '@protocol'
 import type { ArtifactLinkInfo, RenderedPage } from '@shared/api/share'
 import type { Repo } from '../db/repo'
 import { readManifestFor } from '../runtime/manifest'
-import { designDir, inlineBoardImages, LINK_SNAPSHOT_MAX_BYTES, type ImageBudget } from './link-content'
+import { designDir, inlineBoardImages, inlineScripts, inside, LINK_SNAPSHOT_MAX_BYTES, type ImageBudget } from './link-content'
 
 /**
  * Größte Datei (PDF, Bild), die in einen Link passt: base64 macht ein Drittel mehr, dazu kommen Titel und JSON-Rahmen.
@@ -73,16 +75,6 @@ export function stripScripts(html: string): string {
     .replace(/<base\b[^>]*>/gi, '')
     .replace(/(<[^>]*?)\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '$1')
     .replace(/(\b(?:href|src|action|formaction)\s*=\s*)(["'])\s*javascript:[^"']*\2/gi, '$1$2#$2')
-}
-
-/** Liegt file (nach Verknüpfungen) innerhalb von root? */
-function inside(root: string, file: string): boolean {
-  try {
-    const rel = relative(realpathSync(root), realpathSync(file))
-    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('..')
-  } catch {
-    return false
-  }
 }
 
 /**
@@ -179,8 +171,17 @@ function readLimited(file: string, what: string): Buffer {
 /**
  * Inhalt eines Artefakt-Links. rendered: erfasster Stand der Vorschau (nur für HTML-Seiten verwendet).
  * budget: für eingebettete Bilder einer Seite (images=false: nur Platzhalter – zweiter Versuch bei zu großer Seite).
+ * scripts: Option „Skripte ausführen“ des Links – gilt für Seiten ohne Live-Laufzeit (die laufen dann wie in der App).
  */
-export function artifactFor(repo: Repo, dataDir: string, projectId: string, id: string, rendered: RenderedPage | null, budget: ImageBudget): LinkArtifact {
+export function artifactFor(
+  repo: Repo,
+  dataDir: string,
+  projectId: string,
+  id: string,
+  rendered: RenderedPage | null,
+  budget: ImageBudget,
+  scripts = false
+): LinkArtifact {
   const a = artifactRow(repo, id)
   if (!a || a.project_id !== projectId) throw new Error('Artefakt nicht gefunden')
   const info = infoFor(a, dataDir)
@@ -203,6 +204,16 @@ export function artifactFor(repo: Repo, dataDir: string, projectId: string, id: 
   let html: string
   let source: LinkArtifact['source']
   let renderedAt: string | undefined
+  if (scripts && !info.runtime) {
+    // Seite mit Skripten, aber ohne Live-Daten: läuft im Link wie in der App (nicht der erfasste Stand – sonst liefen die
+    // Skripte ein zweites Mal über eine schon veränderte Seite)
+    const page = inlineScripts(inlineStylesheets(readFileSync(file, 'utf8'), dir, root), dir, root)
+    const r = inlineBoardImages(page, dir, root, budget)
+    const out: LinkArtifact = { ...base, type: 'html', html: r.html, source: 'page' }
+    if (hasScripts(page)) out.scripts = true
+    if (r.omitted) out.imagesOmitted = r.omitted
+    return out
+  }
   if (rendered && typeof rendered.html === 'string' && rendered.html.trim()) {
     if (rendered.html.length > RENDERED_MAX_CHARS) throw new Error(`Der erfasste Stand der Seite ist zu groß (${mb(rendered.html.length)} MB, höchstens ${mb(LINK_SNAPSHOT_MAX_BYTES)} MB).`)
     html = rendered.html

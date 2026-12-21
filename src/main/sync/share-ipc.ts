@@ -12,7 +12,7 @@ import { blockedHarnesses } from './harness-policy'
 import type { SyncEngine } from './engine'
 import { takeIncomingLink } from '../app-link'
 import { importLink } from './link-import'
-import { LinkService } from './links'
+import { LinkService, linkCreateOptionsOf, renderedOf } from './links'
 import { renderArtifactPage } from './links-render'
 import { countLocalFiles } from './local-files'
 import { OrgService } from './orgs'
@@ -110,10 +110,7 @@ export function registerShareIpc(e: SyncEngine): void {
     return ok
   })
   handle('share.linkCreate', async (projectId, days, target, password, options) =>
-    links.create(projectId, days, target ?? null, typeof password === 'string' ? password : null, {
-      follow: options?.follow === true,
-      rendered: renderedOf(options?.rendered)
-    })
+    links.create(projectId, days, target ?? null, typeof password === 'string' ? password : null, linkCreateOptionsOf(options))
   )
   handle('share.artifactLinkInfo', async (artifactId) => links.artifactInfo(String(artifactId)))
   handle('share.linkFollowDue', async (artifactId) => links.followDue(String(artifactId)))
@@ -192,10 +189,4 @@ export function registerShareIpc(e: SyncEngine): void {
     const file = p ? `Notfall-Zugang-Teil-${p.number}.pdf` : 'Notfall-Zugang.pdf'
     return saveKitPdf(orgKitHtml(name, words, p), 'Notfall-Zugang sichern', file)
   })
-}
-
-/** Erfasster Stand aus der Oberfläche: nur Text und Zeitpunkt, sonst nichts (null = keiner) */
-function renderedOf(v: unknown): RenderedPage | null {
-  const r = v as { html?: unknown; at?: unknown } | null | undefined
-  return r && typeof r === 'object' && typeof r.html === 'string' && typeof r.at === 'string' ? { html: r.html, at: r.at } : null
 }
