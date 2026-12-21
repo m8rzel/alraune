@@ -375,3 +375,54 @@ export const LEAVE_ORG_BLOCKED = 'Die Organisation erlaubt das nicht (Richtlinie
 export function leavingOrgBlocked(currentOrgId: string | null, targetOrgId: string | null, allowExternalSharing: boolean | undefined): boolean {
   return currentOrgId !== null && targetOrgId !== currentOrgId && allowExternalSharing === false
 }
+
+// ---- Wer Zugriff hat: einzelne Personen, ganze Organisation oder ein Team ----
+
+/** Organisation als Ziel im Abschnitt „Wer Zugriff hat“ (teams null = Details noch nicht geladen) */
+export interface AccessOrg {
+  id: string
+  name: string
+  memberCount: number
+  teams: { id: string; name: string; memberCount: number }[] | null
+}
+
+/** Wert der Auswahl „Wer Zugriff hat“: privat, ganze Organisation oder Team einer Organisation */
+export function accessValue(t: MoveTarget): string {
+  if (t.orgId === null) return PRIVATE_TARGET
+  return t.teamId ? `team:${encodeURIComponent(t.orgId)}:${encodeURIComponent(t.teamId)}` : `org:${encodeURIComponent(t.orgId)}`
+}
+
+export function accessTarget(value: string): MoveTarget | null {
+  if (value === PRIVATE_TARGET) return { orgId: null, teamId: null }
+  const [kind, a, b] = value.split(':')
+  if (kind === 'org' && a) return { orgId: decodeURIComponent(a), teamId: null }
+  if (kind === 'team' && a && b) return { orgId: decodeURIComponent(a), teamId: decodeURIComponent(b) }
+  return null
+}
+
+const people = (n: number) => (n === 1 ? '1 Person' : `${n} Personen`)
+
+/**
+ * Auswahl „Wer Zugriff hat“: zuerst „Nur eingeladene Personen“, dann je Organisation „Alle in …“ und ihre Teams.
+ * blocked: Grund, warum ein Ziel gesperrt ist (Richtlinie der Organisation), sonst undefined.
+ */
+export function accessOptions(
+  orgs: AccessOrg[],
+  blocked: (orgId: string | null) => string | undefined = () => undefined
+): { value: string; label: string; description: string; disabled?: string }[] {
+  const out: { value: string; label: string; description: string; disabled?: string }[] = [
+    { value: PRIVATE_TARGET, label: 'Nur eingeladene Personen', description: blocked(null) ?? 'Du gibst das Projekt einzeln per E-Mail frei.', disabled: blocked(null) }
+  ]
+  for (const o of orgs) {
+    const why = blocked(o.id)
+    out.push({ value: accessValue({ orgId: o.id, teamId: null }), label: `Alle in „${o.name}“`, description: why ?? `Ganze Organisation · ${people(o.memberCount)}, auch wer später dazukommt`, disabled: why })
+    for (const t of o.teams ?? [])
+      out.push({
+        value: accessValue({ orgId: o.id, teamId: t.id }),
+        label: `Team „${t.name}“`,
+        description: why ?? `In „${o.name}“ · ${t.memberCount === 0 ? 'noch niemand im Team' : people(t.memberCount)}`,
+        disabled: why
+      })
+  }
+  return out
+}

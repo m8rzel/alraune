@@ -300,6 +300,12 @@ Die Kryptografie ist **noch nicht extern geprüft**.
   bis zu einer Minute).
 - Teilen-Dialog eines Organisations-Projekts: Mitglieder der Organisation sind dort nur sichtbar (verwaltet unter
   Einstellungen → Organisation); die Notfall-Identität erscheint nicht als Person.
+- Teilen-Dialog, Abschnitt „Wer Zugriff hat“ (gleich unter dem Stand, `components/share/Access.tsx`): „Nur eingeladene
+  Personen“, „Alle in „Organisation““ oder „Team „…““ jeder Organisation, in der man verwaltet. „Alle in …“ legt das
+  Projekt in den Bereich der Organisation bzw. des Teams (`org.moveProject`); vor dem Wechsel steht, wer danach Zugriff
+  hat und wer ihn verliert. Ersetzt den früheren Abschnitt „Organisation → Verschieben nach“ am Ende des Dialogs. Aus
+  Thread und Artefakt gilt das für das ganze Projekt; nur ein einzelnes Artefakt mit der Organisation zu teilen, ist
+  noch nicht gebaut (Plan „mehrere Organisationen“, Stufe 1b).
 - Übernommene Links mit schon vorhandenem Projektnamen heißen „… (Kopie)“.
 - Geteilte Projekte tragen in „Projekte“, „Angepinnt“ und „Letzte Elemente“ ein kleines, gedämpftes Symbol (Personen;
   Gebäude bei Organisationsprojekten) mit Tooltip „Geteilt mit …“ (zwei bis drei Adressen, dann „und N weiteren“),

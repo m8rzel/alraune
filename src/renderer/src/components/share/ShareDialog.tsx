@@ -1,5 +1,5 @@
 // Teilen-Dialog am Projekt: Person per E-Mail hinzufügen (Sicherheitscode vergleichen → Rolle → teilen),
-// Mitglieder (Rolle ändern, entfernen), Organisation (verschieben, MoveProject.tsx), Lese-Links (Momentaufnahme) anlegen, kopieren, aktualisieren, löschen.
+// Wer Zugriff hat (nur Eingeladene, ganze Organisation oder Team, Access.tsx), Mitglieder (Rolle ändern, entfernen), Lese-Links (Momentaufnahme) anlegen, kopieren, aktualisieren, löschen.
 // Ohne eingerichteten Speicherort/Schlüssel nur ein Hinweis mit Weg in die Einstellungen.
 import { useState } from 'react'
 import { Copy, Link2, LogOut, RefreshCw, Trash2, UserPlus, Users } from 'lucide-react'
@@ -11,7 +11,7 @@ import { useStore } from '../../lib/store'
 import { toast } from '../../lib/toast'
 import { Select, confirmDialog } from '../controls'
 import { Button, IconButton, Modal, Spinner, inputCls } from '../ui'
-import { MoveProject } from './MoveProject'
+import { Access } from './Access'
 import { NeedsSetup, SafetyCode, SafetyStatus } from './parts'
 import { ScopeNote, ThreadCopy } from './ShareScope'
 import { onShareEvent, useShareAct, useSyncReady } from './shareApi'
@@ -71,9 +71,9 @@ function ShareBody({ projectId, threadId, onClose }: { projectId: string; thread
   return (
     <>
       <ScopeNote share={d} org={org.data ?? null} fromThread={!!threadId} />
+      <Access share={d} onMoved={() => share.reload()} />
       {manage && <AddPerson projectId={projectId} onShared={update} />}
       <Members share={d} org={org.data ?? null} onChange={update} onLeft={onClose} />
-      <MoveProject share={d} onMoved={() => share.reload()} />
       {links && <Links share={d} onChange={() => share.reload()} />}
       {links && threadId && <ThreadCopy projectId={projectId} threadId={threadId} onCreated={() => share.reload()} />}
       {d.myRole === 'guest' && (

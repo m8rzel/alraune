@@ -20,6 +20,9 @@ import {
   otherPeopleCount,
   moveAvailability,
   moveConsequences,
+  accessOptions,
+  accessTarget,
+  accessValue,
   notOrgAdminText,
   seatsPriceText,
   moveErrorText,
@@ -189,6 +192,27 @@ describe('Projekt in Organisation verschieben', () => {
     const back = moveConsequences({ orgId: null, teamId: null }, {}, ['b@example.invalid', 'c@example.invalid'], ['b@example.invalid'])
     expect(back.access).toBe('Danach haben nur noch deine eigenen Geräte Zugriff.')
     expect(back.losing).toEqual(['b@example.invalid', 'c@example.invalid'])
+  })
+
+  it('„Wer Zugriff hat“: Werte hin und zurück, auch mit Sonderzeichen in Kennungen', () => {
+    for (const t of [{ orgId: null, teamId: null }, { orgId: 'o:1', teamId: null }, { orgId: 'o', teamId: 't/2:x' }]) expect(accessTarget(accessValue(t))).toEqual(t)
+    expect(accessValue({ orgId: null, teamId: 'egal' })).toBe('private')
+    expect(accessTarget('org:')).toBeNull()
+    expect(accessTarget('quatsch')).toBeNull()
+  })
+
+  it('„Wer Zugriff hat“: eingeladene Personen, ganze Organisation und ihre Teams', () => {
+    const opts = accessOptions([
+      { id: 'o', name: 'Agentur', memberCount: 4, teams: [{ id: 't', name: 'Design', memberCount: 1 }, { id: 'u', name: 'Leer', memberCount: 0 }] },
+      { id: 'p', name: 'Firma', memberCount: 1, teams: null }
+    ])
+    expect(opts.map((o) => o.label)).toEqual(['Nur eingeladene Personen', 'Alle in „Agentur“', 'Team „Design“', 'Team „Leer“', 'Alle in „Firma“'])
+    expect(opts[1].description).toContain('4 Personen')
+    expect(opts[2].description).toBe('In „Agentur“ · 1 Person')
+    expect(opts[3].description).toContain('noch niemand')
+    expect(opts.every((o) => !o.disabled)).toBe(true)
+    const locked = accessOptions([{ id: 'o', name: 'Agentur', memberCount: 2, teams: [] }, { id: 'p', name: 'Firma', memberCount: 1, teams: [] }], (id) => (id === 'o' ? undefined : 'gesperrt'))
+    expect(locked.map((o) => o.disabled)).toEqual(['gesperrt', undefined, 'gesperrt'])
   })
 
   it('Richtlinie „Teilen nach außen“ sperrt das Herausnehmen aus der Organisation', () => {
