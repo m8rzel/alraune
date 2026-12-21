@@ -1,6 +1,7 @@
 // Zentrale Kürzel-Tabelle: eine Quelle für Handler (App.tsx), Einstellungen › Tastaturkürzel, Hilfe-Dialog und Menüs.
 // Mac: ⌘ = metaKey. Strg-Kombinationen bleiben bewusst frei (Eingabefelder, Terminal).
 import { getPref, PREF } from './prefs'
+import { IS_MAC } from './platform'
 
 export type ShortcutId =
   | 'search'
@@ -60,13 +61,19 @@ export const SHORTCUT_GROUPS: Shortcut['group'][] = ['Allgemein', 'Navigation', 
 const BY_ID = new Map(SHORTCUTS.map((s) => [s.id, s]))
 
 /** Anzeige-Text eines Kürzels, z. B. für Menüs und Tooltips. */
-export function keysOf(id: ShortcutId): string {
-  return BY_ID.get(id)?.keys ?? ''
+export function keysOf(id: ShortcutId, mac: boolean = IS_MAC): string {
+  return keyLabel(BY_ID.get(id)?.keys ?? '', mac)
+}
+
+/** Windows/Linux: ⌘ heißt dort Strg, ⇧ Umschalt („⇧⌘N“ → „Strg+Umschalt+N“). */
+export function keyLabel(keys: string, mac: boolean = IS_MAC): string {
+  if (mac) return keys
+  return keys.replace(/(⇧)?⌘/g, (_m, shift: string | undefined) => (shift ? 'Strg+Umschalt+' : 'Strg+')).replace(/↩/g, 'Enter')
 }
 
 /** Anzeige für ⌘1–⌘9 (Index 0–8), sonst undefined. */
-export function pinnedKey(i: number): string | undefined {
-  return i >= 0 && i < 9 ? `⌘${i + 1}` : undefined
+export function pinnedKey(i: number, mac: boolean = IS_MAC): string | undefined {
+  return i >= 0 && i < 9 ? keyLabel(`⌘${i + 1}`, mac) : undefined
 }
 
 /** Tooltip-Text „Label (⌘K)“. */
@@ -92,7 +99,9 @@ export interface KeyLike {
 }
 
 /** Ordnet ein keydown einem globalen Kürzel zu. null = nicht unseres. */
-export function matchShortcut(e: KeyLike): ShortcutHit | null {
+export function matchShortcut(ev: KeyLike, mac: boolean = IS_MAC): ShortcutHit | null {
+  // Windows/Linux: Strg übernimmt die Rolle von ⌘ (die Windows-Taste gehört dem System)
+  const e = mac ? ev : { ...ev, metaKey: ev.ctrlKey, ctrlKey: ev.metaKey }
   if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === 'Escape') return { id: 'escape' }
   // Nur ⌘ (ohne Strg): Strg-Tasten gehören Eingabefeldern und dem Terminal
   if (!e.metaKey || e.ctrlKey) return null

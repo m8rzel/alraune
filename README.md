@@ -4,18 +4,18 @@
 
 (früher „Leitstand“; intern, im Repo-Namen und in Datenordnern heißt es weiter so – siehe docs/MARKEN.md)
 
-Native macOS-App: ein Koordinator führt deine Projekte, verteilt Arbeit auf Threads und führt jeden Thread mit der
+Desktop-App für macOS, Windows und Linux: ein Koordinator führt deine Projekte, verteilt Arbeit auf Threads und führt jeden Thread mit der
 passenden Harness (Claude Code, Codex, Gemini CLI, OpenCode) aus – jeder Thread im eigenen Git-Worktree, lokal,
 in Docker oder per SSH auf einem anderen Rechner.
 
-> **English:** Alraune is a native macOS app that orchestrates coding agents. A coordinator plans your projects and runs each
+> **English:** Alraune is a desktop app for macOS, Windows and Linux that orchestrates coding agents. A coordinator plans your projects and runs each
 > thread with the right harness (Claude Code, Codex, Gemini CLI, OpenCode, Grok) in its own Git worktree, locally, in Docker or
 > over SSH. The desktop app is Apache-2.0, the self-hostable sync server is AGPL-3.0. Docs are in German for now; issues and
 > pull requests in English are welcome.
 
 ## Voraussetzungen
 
-- macOS auf Apple Silicon, ein aktuelles Node mit npm (entwickelt mit Node 26).
+- macOS auf Apple Silicon, Windows 10/11 (x64) oder Linux (x64); zum Entwickeln ein aktuelles Node mit npm (entwickelt mit Node 26).
 - Mindestens eine der CLIs installiert und angemeldet: `claude`, `codex`, `gemini`, `opencode` oder `grok` (Grok Build von xAI:
   `curl -fsSL https://x.ai/cli/install.sh | bash`, dann `grok login`; ohne Alraune-Werkzeuge und Connectors, siehe docs/ARCHITEKTUR.md).
   Alraune meldet nie selbst an; die Anmeldung bleibt bei der jeweiligen CLI („Verbinden“ → „Im Terminal anmelden …“ öffnet nur deren
@@ -107,7 +107,8 @@ Fund einer Lücke: bitte nicht öffentlich als Issue, sondern vertraulich melden
 
 - **Unsigniert:** keine Signatur, keine Notarisierung, kein Auto-Update (vorbereitet in `docs/PAKETIERUNG.md`,
   braucht ein Apple-Developer-Konto).
-- **Nur macOS, nur Apple Silicon** gebaut und geprüft.
+- **Windows und Linux** (x64) werden mitgebaut, sind aber weniger geprüft als macOS: unsigniert (Windows SmartScreen warnt
+  beim ersten Start), ohne Diktat und App-Steuerung, Kürzel mit Strg statt ⌘. Details in `docs/PAKETIERUNG.md`.
 - **SSH-Orte:** MCP-Tunnel und Live-Ausgabe über SSH sind nicht mit einer echten Harness geprüft; Pull Requests über SSH
   sind bewusst aus.
 - **Nach einem Neustart** stehen laufende Threads auf „Gestoppt“ und lassen sich fortsetzen; der Hinweis darauf fehlt

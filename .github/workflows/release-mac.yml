@@ -1,15 +1,21 @@
-# Baut bei jedem Push auf main (App-Code) die macOS-App (arm64, unsigniert) und legt sie im Hetzner Object Storage ab.
+# Baut bei jedem Push auf main (App-Code) die Desktop-App für macOS (arm64), Windows (x64) und Linux (x64) mit derselben
+# Versionsnummer und legt sie im Hetzner Object Storage ab. Dateiname bleibt release-mac.yml: die Versionsnummer zählt
+# mit der run_number dieses Workflows weiter.
 # Ablage im Bucket:
-#   builds/Alraune-<version>-arm64.dmg   jede Version bleibt liegen
-#   latest/Alraune-arm64.dmg             immer der neueste Stand (fester Download-Link)
-#   releases.json                        Liste der Versionen mit Änderungen (liest die Website für den Changelog)
-#   updates/latest-mac.yml + ZIP         Auto-Update der installierten App (nur signierte Builds, src/main/updater.ts)
+#   builds/Alraune-<version>-arm64.dmg          jede Version bleibt liegen (ebenso -x64-setup.exe, -x86_64.AppImage, -amd64.deb)
+#   latest/Alraune-arm64.dmg                    immer der neueste Stand (fester Download-Link)
+#   latest/Alraune-x64-setup.exe, latest/Alraune-x86_64.AppImage, latest/Alraune-amd64.deb
+#   releases.json                               Liste der Versionen mit Änderungen und allen Downloads (liest die Website)
+#   updates/latest-mac.yml + ZIP                Auto-Update Mac (nur signierte Builds, src/main/updater.ts)
+#   updates/latest.yml + EXE                    Auto-Update Windows
+#   updates/latest-linux.yml + AppImage         Auto-Update Linux (AppImage; die .deb aktualisiert man mit der neuen .deb)
 # Secrets im Repo: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY
-name: macOS-Build
+# Auf anderen Branches (nur der unten genannte Testzweig) bauen nur Windows und Linux, ohne Upload.
+name: App-Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, desktop-windows-linux]
     paths-ignore:
       - "docs/**"
       - "mobile/**"
@@ -29,9 +35,12 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  mac:
+    if: github.ref == 'refs/heads/main'
     runs-on: mac
     timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -133,7 +142,8 @@ jobs:
           spctl -a -vvv -t open --context context:primary-signature "$dmg"
           echo "signed=1" >> "$GITHUB_OUTPUT"
 
-      - name: Hochladen und releases.json fortschreiben
+      - name: Hochladen
+        id: upload
         shell: bash
         # S3-Zugang nur in diesem Schritt (nicht bei npm ci und Build)
         env:
@@ -153,20 +163,12 @@ jobs:
           dmg=$(ls dist/*.dmg | head -1)
           file="Alraune-${version}-arm64.dmg"
           s3() { aws --endpoint-url "$S3_ENDPOINT" s3 "$@"; }
-          # bisherige Liste holen; leer nur, wenn es sie noch nicht gibt (sonst abbrechen statt Verlauf überschreiben)
-          if aws --endpoint-url "$S3_ENDPOINT" s3api head-object --bucket "$S3_BUCKET" --key releases.json >/dev/null 2>err.txt; then
-            s3 cp "s3://$S3_BUCKET/releases.json" releases.json
-          elif grep -qE "404|Not Found|NoSuchKey" err.txt; then
-            echo '{"releases":[]}' > releases.json
-          else
-            cat err.txt; exit 1
-          fi
-          SIGNED="${{ steps.sign.outputs.signed }}" node scripts/release/manifest.mjs releases.json "$dmg" "$version" "$file" "$S3_ENDPOINT" "$S3_BUCKET"
           s3 cp "$dmg" "s3://$S3_BUCKET/builds/$file" --acl public-read --content-type application/x-apple-diskimage
           s3 cp "$dmg" "s3://$S3_BUCKET/latest/Alraune-arm64.dmg" --acl public-read \
             --content-type application/x-apple-diskimage --cache-control "no-cache"
-          s3 cp releases.json "s3://$S3_BUCKET/releases.json" --acl public-read \
-            --content-type application/json --cache-control "max-age=60"
+          # für releases.json (Job manifest)
+          signed=$([ "${{ steps.sign.outputs.signed }}" = "1" ] && echo true || echo false)
+          echo "artifact={\"platform\":\"macos-arm64\",\"file\":\"$file\",\"stable\":\"Alraune-arm64.dmg\",\"size\":$(stat -f %z "$dmg"),\"sha256\":\"$(shasum -a 256 "$dmg" | cut -d' ' -f1)\",\"signed\":$signed}" >> "$GITHUB_OUTPUT"
           # Auto-Update: nur signierte Builds (macOS spielt unsignierte Updates nicht ein); latest-mac.yml zuletzt,
           # damit keine App eine ZIP sucht, die noch nicht oben liegt
           if [ "${{ steps.sign.outputs.signed }}" = "1" ]; then
@@ -179,11 +181,224 @@ jobs:
           else
             echo "::warning::unsigniert: kein Auto-Update veröffentlicht"
           fi
-          echo "### Alraune $version" >> "$GITHUB_STEP_SUMMARY"
-          echo "$(node -p "require('./releases.json').latest.url")" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Alraune $version (macOS)" >> "$GITHUB_STEP_SUMMARY"
+          echo "builds/$file" >> "$GITHUB_STEP_SUMMARY"
 
       # Eigener Runner: der Schlüsselbund mit der Developer ID bleibt nicht liegen, auch nicht nach einem Abbruch
       - name: Signier-Schlüsselbund entfernen
         if: always()
         shell: bash
         run: '[ -z "${CSC_KEYCHAIN:-}" ] || security delete-keychain "$CSC_KEYCHAIN" || true'
+
+  # Windows (NSIS-Installer, x64) und Linux (AppImage + .deb, x64) auf dem eigenen Linux-Runner (netcup) im Bau-Image
+  # von electron-builder (mit Wine für den Windows-Installer). Die nativen Module brauchen keinen Windows-Rechner:
+  # better-sqlite3 und node-pty bringen Windows-Binärdateien mit (N-API), node-pty wird nur für Linux gebaut.
+  windows:
+    runs-on: netcup
+    timeout-minutes: 45
+    container:
+      image: electronuserland/builder:wine
+    outputs:
+      artifacts: ${{ steps.upload.outputs.artifacts }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Version festlegen
+        id: ver
+        shell: bash
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          echo "version=${base}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      # ohne postinstall (electron-rebuild baut für das Runner-System); die Binärdateien kommen aus den prebuilds
+      - name: Abhängigkeiten
+        shell: bash
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          node node_modules/electron/install.js
+
+      - name: App bauen und paketieren
+        shell: bash
+        run: |
+          npx electron-vite build
+          npx electron-builder --win nsis --x64 --publish never \
+            -c.extraMetadata.version=${{ steps.ver.outputs.version }} 2>&1 | tee builder.log
+          if grep -q "cannot find path" builder.log; then echo "::error::electron-builder fand Abhängigkeiten nicht"; exit 1; fi
+          ls -la dist
+
+      - name: Hochladen
+        id: upload
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: nbg1
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          case "$S3_ENDPOINT" in http*) ;; *) S3_ENDPOINT="https://$S3_ENDPOINT" ;; esac
+          bash scripts/release/install-aws.sh
+          export PATH="$HOME/.local/aws-cli/bin:$PATH"
+          s3() { aws --endpoint-url "$S3_ENDPOINT" s3 "$@"; }
+          up() { # Datei, Ziel, Content-Type, [Cache-Control]
+            s3 cp "$1" "s3://$S3_BUCKET/$2" --acl public-read --content-type "$3" ${4:+--cache-control "$4"}
+          }
+          art() { # Plattform, Datei, fester Name
+            printf '{"platform":"%s","file":"%s","stable":"%s","size":%s,"sha256":"%s","signed":false}' \
+              "$1" "$(basename "$2")" "$3" "$(stat -c %s "$2")" "$(sha256sum "$2" | cut -d' ' -f1)"
+          }
+          exe=$(ls dist/*-x64-setup.exe | head -1)
+          up "$exe" "builds/$(basename "$exe")" application/vnd.microsoft.portable-executable
+          up "$exe" "latest/Alraune-x64-setup.exe" application/vnd.microsoft.portable-executable no-cache
+          # Auto-Update: Installer und Blockmap zuerst, latest.yml zuletzt
+          up "$exe" "updates/$(basename "$exe")" application/vnd.microsoft.portable-executable
+          up "$exe.blockmap" "updates/$(basename "$exe").blockmap" application/octet-stream
+          up dist/latest.yml updates/latest.yml text/yaml no-cache
+          echo "artifacts=[$(art windows-x64 "$exe" Alraune-x64-setup.exe)]" >> "$GITHUB_OUTPUT"
+          echo "### Alraune ${{ steps.ver.outputs.version }} (windows)" >> "$GITHUB_STEP_SUMMARY"
+          ls dist | grep -E '\.(exe|AppImage|deb)$' >> "$GITHUB_STEP_SUMMARY"
+
+  linux:
+    runs-on: netcup
+    timeout-minutes: 45
+    container:
+      image: electronuserland/builder:wine
+    outputs:
+      artifacts: ${{ steps.upload.outputs.artifacts }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Version festlegen
+        id: ver
+        shell: bash
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          echo "version=${base}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      # ohne postinstall (electron-rebuild baut für das Runner-System); die Binärdateien kommen aus den prebuilds
+      - name: Abhängigkeiten
+        shell: bash
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          node node_modules/electron/install.js
+
+      # node-pty hat keine Linux-prebuilds: gegen die Node-Header bauen (N-API, läuft so auch in Electron)
+      - name: node-pty für Linux bauen
+        shell: bash
+        run: cd node_modules/node-pty && npx --yes node-gyp@11 rebuild
+
+      - name: App bauen und paketieren
+        shell: bash
+        run: |
+          npx electron-vite build
+          npx electron-builder --linux AppImage deb --x64 --publish never \
+            -c.extraMetadata.version=${{ steps.ver.outputs.version }} 2>&1 | tee builder.log
+          if grep -q "cannot find path" builder.log; then echo "::error::electron-builder fand Abhängigkeiten nicht"; exit 1; fi
+          ls -la dist
+
+      - name: Hochladen
+        id: upload
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: nbg1
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          case "$S3_ENDPOINT" in http*) ;; *) S3_ENDPOINT="https://$S3_ENDPOINT" ;; esac
+          bash scripts/release/install-aws.sh
+          export PATH="$HOME/.local/aws-cli/bin:$PATH"
+          s3() { aws --endpoint-url "$S3_ENDPOINT" s3 "$@"; }
+          up() { # Datei, Ziel, Content-Type, [Cache-Control]
+            s3 cp "$1" "s3://$S3_BUCKET/$2" --acl public-read --content-type "$3" ${4:+--cache-control "$4"}
+          }
+          art() { # Plattform, Datei, fester Name
+            printf '{"platform":"%s","file":"%s","stable":"%s","size":%s,"sha256":"%s","signed":false}' \
+              "$1" "$(basename "$2")" "$3" "$(stat -c %s "$2")" "$(sha256sum "$2" | cut -d' ' -f1)"
+          }
+          img=$(ls dist/*-x86_64.AppImage | head -1)
+          deb=$(ls dist/*-amd64.deb | head -1)
+          up "$img" "builds/$(basename "$img")" application/octet-stream
+          up "$img" "latest/Alraune-x86_64.AppImage" application/octet-stream no-cache
+          up "$deb" "builds/$(basename "$deb")" application/vnd.debian.binary-package
+          up "$deb" "latest/Alraune-amd64.deb" application/vnd.debian.binary-package no-cache
+          up "$img" "updates/$(basename "$img")" application/octet-stream
+          up dist/latest-linux.yml updates/latest-linux.yml text/yaml no-cache
+          echo "artifacts=[$(art linux-x64-appimage "$img" Alraune-x86_64.AppImage),$(art linux-x64-deb "$deb" Alraune-amd64.deb)]" >> "$GITHUB_OUTPUT"
+          echo "### Alraune ${{ steps.ver.outputs.version }} (linux)" >> "$GITHUB_STEP_SUMMARY"
+          ls dist | grep -E '\.(exe|AppImage|deb)$' >> "$GITHUB_STEP_SUMMARY"
+
+  # releases.json einmal je Version fortschreiben, sobald die Mac-App oben liegt; Windows und Linux kommen dazu,
+  # wenn ihr Bau geklappt hat (ein Fehlschlag dort hält die Mac-Version nicht auf).
+  manifest:
+    needs: [mac, windows, linux]
+    if: always() && github.ref == 'refs/heads/main' && needs.mac.result == 'success'
+    runs-on: netcup
+    timeout-minutes: 10
+    container:
+      image: electronuserland/builder:wine
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # ganze Historie: die Änderungen seit der letzten Version kommen aus git log
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: releases.json fortschreiben
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: nbg1
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          MAC: ${{ needs.mac.outputs.artifact }}
+          WINDOWS: ${{ needs.windows.outputs.artifacts }}
+          LINUX: ${{ needs.linux.outputs.artifacts }}
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          case "$S3_ENDPOINT" in http*) ;; *) S3_ENDPOINT="https://$S3_ENDPOINT" ;; esac
+          bash scripts/release/install-aws.sh
+          export PATH="$HOME/.local/aws-cli/bin:$PATH"
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          version="${base}.${GITHUB_RUN_NUMBER}"
+          # bisherige Liste holen; leer nur, wenn es sie noch nicht gibt (sonst abbrechen statt Verlauf überschreiben)
+          if aws --endpoint-url "$S3_ENDPOINT" s3api head-object --bucket "$S3_BUCKET" --key releases.json >/dev/null 2>err.txt; then
+            aws --endpoint-url "$S3_ENDPOINT" s3 cp "s3://$S3_BUCKET/releases.json" releases.json
+          elif grep -qE "404|Not Found|NoSuchKey" err.txt; then
+            echo '{"releases":[]}' > releases.json
+          else
+            cat err.txt; exit 1
+          fi
+          export ARTIFACTS="[$MAC${WINDOWS:+,${WINDOWS:1:-1}}${LINUX:+,${LINUX:1:-1}}]"
+          node scripts/release/manifest.mjs releases.json "$version" "$S3_ENDPOINT" "$S3_BUCKET"
+          aws --endpoint-url "$S3_ENDPOINT" s3 cp releases.json "s3://$S3_BUCKET/releases.json" --acl public-read \
+            --content-type application/json --cache-control "max-age=60"
+          echo "### Alraune $version" >> "$GITHUB_STEP_SUMMARY"
+          node -p "require('./releases.json').latest.downloads.map(d => d.platform + ': ' + d.url).join('\n')" >> "$GITHUB_STEP_SUMMARY"

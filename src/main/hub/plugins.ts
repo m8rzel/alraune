@@ -27,7 +27,7 @@ import { INBOX_PROJECT_ID } from '@shared/types'
 import { getCtx, getRepo } from '../context'
 import { nowIso } from '../db/db'
 import { emitUi } from '../bus'
-import { childPathEnv, findBinary } from '../harness/util'
+import { childPathEnv, findBinary, launchable } from '../harness/util'
 import { parseSkillMd, type SkillRef } from './skills'
 import { hasSourceContent, sourceConnectors, sourceSkills } from './source-contents'
 
@@ -197,7 +197,8 @@ const COMMAND_TIMEOUT_MS = 5 * 60_000
 
 function run(file: string, args: string[], cwd: string, timeout: number, extraEnv: Record<string, string> = {}): Promise<string> {
   return new Promise((ok, fail) => {
-    execFile(file, args, { cwd, timeout, env: { ...process.env, PATH: childPathEnv(), ...extraEnv }, maxBuffer: 8 * 1024 * 1024 }, (err, out, errOut) => {
+    const l = launchable(file, args)
+    execFile(l.cmd, l.args, { cwd, timeout, env: { ...process.env, PATH: childPathEnv(), ...extraEnv }, maxBuffer: 8 * 1024 * 1024, windowsVerbatimArguments: l.windowsVerbatimArguments, windowsHide: true }, (err, out, errOut) => {
       if (err) return fail(new Error(`${basename(file)}: ${String(errOut || err.message).trim().split('\n').slice(-2).join(' ')}`))
       ok(String(out))
     })
@@ -208,6 +209,13 @@ function run(file: string, args: string[], cwd: string, timeout: number, extraEn
  * Entpackt .tgz/.tar.gz/.zip mit bsdtar (lehnt Pfade mit „..“ und absolute Pfade ab). Vorher wird die ausgepackte
  * Größe ermittelt (tar.gz: gzip-Strom gezählt, Zip: zentrales Verzeichnis) – über 200 MB wird nicht entpackt.
  */
+/** bsdtar je System: macOS /usr/bin/tar, Windows tar.exe aus System32, Linux bsdtar (libarchive-tools), sonst GNU tar (ohne Zip). */
+function tarBinary(): string {
+  if (process.platform === 'darwin') return '/usr/bin/tar'
+  if (process.platform === 'win32') return join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
+  return findBinary('bsdtar') ?? 'tar'
+}
+
 async function extract(file: string, into: string): Promise<void> {
   mkdirSync(into, { recursive: true })
   const head = readFileSync(file).subarray(0, 2)
@@ -216,7 +224,7 @@ async function extract(file: string, into: string): Promise<void> {
     await gunzipWithin(file, MAX_PLUGIN_BYTES)
   } else {
     // Zip: Größen aus dem zentralen Verzeichnis; jede Zeile muss streng passen, sonst wird nicht entpackt
-    const listing = await run('/usr/bin/tar', ['-tvf', file], into, 120_000)
+    const listing = await run(tarBinary(), ['-tvf', file], into, 120_000)
     let total = 0
     for (const line of listing.split('\n').filter((l) => l.trim())) {
       const m = LISTING_RE.exec(line)
@@ -225,7 +233,7 @@ async function extract(file: string, into: string): Promise<void> {
     }
     if (total > MAX_PLUGIN_BYTES) throw new Error('Ausgepackt wäre das Paket größer als 200 MB')
   }
-  await run('/usr/bin/tar', ['-xf', file, '-C', into], into, 120_000)
+  await run(tarBinary(), ['-xf', file, '-C', into], into, 120_000)
 }
 
 const LISTING_RE = /^[-dlhbcps][rwxsStT-]{9}[@+]?\s+\d+\s+\S+\s+\S+\s+(\d+)\s+[A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d{1,2}:\d{2}|\d{4})\s/
@@ -269,14 +277,19 @@ async function fetchHttps(url: string): Promise<Response> {
 /** Befehl in eigener Prozessgruppe: beim Zeitlimit endet auch alles, was er gestartet hat. */
 function runGroup(command: string, cwd: string, timeout: number): Promise<void> {
   return new Promise((ok, fail) => {
-    const child = spawn('/bin/sh', ['-c', command], { cwd, detached: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PATH: childPathEnv() } })
+    // Windows: über cmd.exe (shell: true) und ohne eigene Prozessgruppe; das Zeitlimit beendet dort den Baum per taskkill
+    const win = process.platform === 'win32'
+    const child = win
+      ? spawn(command, { cwd, shell: true, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PATH: childPathEnv() } })
+      : spawn('/bin/sh', ['-c', command], { cwd, detached: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PATH: childPathEnv() } })
     let errOut = ''
     child.stderr?.on('data', (d: Buffer) => {
       if (errOut.length < 8000) errOut += d.toString()
     })
     const timer = setTimeout(() => {
       try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL')
+        if (child.pid && win) execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], () => undefined)
+        else if (child.pid) process.kill(-child.pid, 'SIGKILL')
       } catch {
         /* schon beendet */
       }
@@ -317,7 +330,7 @@ async function fetchExtra(src: ExtraSource, confirmedCommand?: string): Promise<
         ['pack', src.version ? `${src.package}@${src.version}` : src.package, '--ignore-scripts', '--silent', '--pack-destination', tmp, ...(src.registry ? ['--registry', src.registry] : [])],
         tmp,
         GIT_TIMEOUT_MS,
-        { npm_config_userconfig: '/dev/null', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false' }
+        { npm_config_userconfig: process.platform === 'win32' ? 'NUL' : '/dev/null', npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false' }
       )
       const tgz = out.trim().split('\n').pop()?.trim()
       if (!tgz || !/\.tgz$/.test(tgz) || tgz.includes('/')) throw new Error('npm hat kein Paket geliefert')

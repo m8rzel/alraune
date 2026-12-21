@@ -1,5 +1,7 @@
-# Paketierung als macOS-App. Signieren und Notarisieren schaltet die CI mit den Apple-Secrets zu (release-mac.yml).
-# Auto-Update: ZIP + latest-mac.yml liegen unter updates/ im Hetzner-Bucket (publish unten, src/main/updater.ts).
+# Paketierung als macOS-, Windows- und Linux-App. Signieren und Notarisieren (Mac) schaltet die CI mit den Apple-Secrets zu
+# (release-mac.yml, Job mac); Windows und Linux baut derselbe Workflow auf dem Linux-Runner (Jobs windows, linux).
+# Auto-Update: latest-mac.yml + ZIP, latest.yml + EXE, latest-linux.yml + AppImage liegen unter updates/ im Hetzner-Bucket
+# (publish unten, src/main/updater.ts).
 # Sichtbarer Name „Alraune“ (zuvor Konrad, Leitstand); Bundle-Kennung bleibt, damit erteilte macOS-Rechte (Mikrofon, Spracherkennung,
 # Bedienungshilfen) weiter gelten. Datenordner und Schlüsselbund hält src/main/index.ts beim alten Namen.
 appId: io.spacelane.leitstand
@@ -13,10 +15,7 @@ files:
 asarUnpack:
   - "**/node_modules/better-sqlite3/**"
   - "**/node_modules/node-pty/**"
-# Diktat-Helfer (Swift, npm run build:native): liegt im Bundle, damit macOS die Mikrofon-/Spracherkennungs-Erlaubnis der App zuordnet.
 extraResources:
-  - from: build/native/leitstand-dictation
-    to: bin/leitstand-dictation
   # Lizenztexte der eingebetteten Schriften (SIL OFL 1.1 verlangt sie bei der Weitergabe)
   - from: build/licenses
     to: licenses
@@ -40,6 +39,10 @@ mac:
     # die ZIP braucht das Auto-Update (Squirrel.Mac spielt nur ZIPs ein)
     - target: zip
       arch: [arm64]
+  # Diktat-Helfer (Swift, npm run build:native): liegt im Bundle, damit macOS die Mikrofon-/Spracherkennungs-Erlaubnis der App zuordnet.
+  extraResources:
+    - from: build/native/leitstand-dictation
+      to: bin/leitstand-dictation
   # Ohne Developer-ID-Zertifikat: nicht signieren (Ad-hoc-Signatur macht electron-builder auf Apple Silicon selbst).
   identity: null
   hardenedRuntime: true
@@ -50,6 +53,49 @@ mac:
     NSMicrophoneUsageDescription: Alraune nimmt beim Diktieren deine Stimme auf, um sie in Text umzuwandeln.
     NSSpeechRecognitionUsageDescription: Alraune wandelt dein Diktat mit der Spracherkennung von macOS in Text um.
   notarize: false
+# Windows: NSIS-Installer je Nutzer (ohne Admin-Rechte), x64. Unsigniert: SmartScreen warnt beim ersten Start
+# („Weitere Informationen → Trotzdem ausführen“). Das Auto-Update (latest.yml) prüft ohne publisherName keine Signatur.
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+  # nur die Windows-Binärdateien der nativen Module mitnehmen
+  files:
+    - "!**/node_modules/better-sqlite3/prebuilds/!(win32-x64.node)"
+    - "!**/node_modules/node-pty/prebuilds/!(win32-x64)/**"
+    # der Linux-Runner baut node-pty für Linux nach build/; unter Windows lädt node-pty prebuilds/win32-x64
+    - "!**/node_modules/node-pty/build/**"
+nsis:
+  artifactName: Alraune-${version}-x64-setup.${ext}
+  oneClick: true
+  perMachine: false
+  shortcutName: Alraune
+  uninstallDisplayName: Alraune
+  deleteAppDataOnUninstall: false
+# Linux: AppImage (läuft überall, aktualisiert sich selbst) und .deb (Debian/Ubuntu, Update über neue .deb), x64.
+linux:
+  icon: build/icon.png
+  category: Development
+  executableName: alraune
+  synopsis: Orchestrator für mehrere KI-Agenten
+  maintainer: Marcel Wiskow
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  files:
+    - "!**/node_modules/better-sqlite3/prebuilds/!(linux-x64.node)"
+    - "!**/node_modules/node-pty/prebuilds/**"
+  desktop:
+    entry:
+      StartupWMClass: Alraune
+appImage:
+  artifactName: Alraune-${version}-x86_64.${ext}
+deb:
+  artifactName: Alraune-${version}-amd64.${ext}
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0]
 # Installationsfenster der DMG: Hintergrund im Stil der Website (Quelle build/dmg/background.html), Retina-TIFF.
 dmg:
   title: Alraune ${version}

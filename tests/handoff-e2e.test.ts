@@ -1,6 +1,6 @@
 // End-to-end: Gerätewechsel zwischen zwei lokalen "Geräten" über den echten Peer-Server auf 127.0.0.1.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -84,7 +84,7 @@ describe('Gerätewechsel end-to-end', () => {
     expect(treeHashes(wtB, isGitWorktreeRef)).toEqual(treeHashes(src.worktreePath, isGitWorktreeRef))
     expect(existsSync(join(projB, 'node_modules'))).toBe(false)
     expect(readFileSync(join(projB, 'notes.txt'), 'utf8')).toBe('nicht versioniert\n')
-    expect(execFileSync('stat', ['-f', '%Lp', join(projB, 'run.sh')], { encoding: 'utf8' }).trim()).toBe('755')
+    expect((statSync(join(projB, 'run.sh')).mode & 0o777).toString(8)).toBe('755')
     expect(readFileSync(join(wtB, '.git'), 'utf8')).toContain(projB)
     expect(out.commit.warnings.join(' ')).toContain('.env')
 

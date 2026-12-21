@@ -53,7 +53,8 @@ function buildArchive(): void {
   execFileSync('/usr/bin/tar', ['-czf', join(d, 'a.tgz'), '-C', d, 'archiv-1.0'])
   archiveBytes = readFileSync(join(d, 'a.tgz'))
   // dasselbe als Zip im Stil von GitHub (ein Ordner „repo-main/“)
-  execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', join(d, 'archiv-1.0'), join(d, 'a.zip')])
+  if (process.platform === 'darwin') execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', join(d, 'archiv-1.0'), join(d, 'a.zip')])
+  else execFileSync('zip', ['-qr', join(d, 'a.zip'), 'archiv-1.0'], { cwd: d })
   zipBytes = readFileSync(join(d, 'a.zip'))
   ARCHIVE_SHA = createHash('sha256').update(archiveBytes).digest('hex')
 }

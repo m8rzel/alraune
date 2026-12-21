@@ -193,6 +193,8 @@ export interface PtyDataEvent {
 }
 
 export interface PreloadBridge {
+  /** Betriebssystem (process.platform), synchron für Kürzel und Titelleiste; fehlt in Tests (dann macOS). */
+  platform?: string
   invoke<K extends ApiChannel>(channel: K, ...args: ApiArgs<K>): Promise<ApiResult<K>>
   onEvent(cb: (e: UiEvent) => void): () => void
   onPty(cb: (e: PtyDataEvent) => void): () => void

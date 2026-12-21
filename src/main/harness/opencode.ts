@@ -19,7 +19,7 @@ import { opencodePermissionConfig, opencodeToolToMcp } from '../permissions/harn
 import { permissionsForRun } from '../permissions/store'
 import { ollamaProviderConfig, ollamaStatus } from '../quota/ollama'
 import { isCoordinatorRun, type HarnessAdapter, type HarnessEvent, type HarnessRun, type HarnessRunInput, type ToolImage } from './types'
-import { AsyncQueue, TOOL_IMAGES_MAX, childPathEnv, extractVersion, findBinary, guardHarnessCmd, imageFromDataUrl, runQuiet, summarizeToolUse, withImages } from './util'
+import { AsyncQueue, TOOL_IMAGES_MAX, childPathEnv, extractVersion, findBinary, guardHarnessCmd, imageFromDataUrl, launchable, runQuiet, summarizeToolUse, withImages } from './util'
 import { PRODUCT_NAME } from '@shared/brand'
 
 export interface OpenCodeConfigExtras {
@@ -431,10 +431,13 @@ export class OpenCodeAdapter implements HarnessAdapter {
         // Passwort aus der Umgebung des Servers tilgen, bevor Shell-Befehle laufen (siehe OPENCODE_ENV_SCRUB_PLUGIN)
         plugins: [pathToFileURL(secrets.writeFile('leitstand-env-scrub.js', OPENCODE_ENV_SCRUB_PLUGIN)).href]
       }
-      child = spawn(guardHarnessCmd(bin), ['serve', '--port', String(port), '--hostname', '127.0.0.1'], {
+      const l = launchable(guardHarnessCmd(bin), ['serve', '--port', String(port), '--hostname', '127.0.0.1'])
+      child = spawn(l.cmd, l.args, {
         cwd: input.location.cwd,
         env: { ...process.env, PATH: childPathEnv(), ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig(input, extras, secrets.ref)), OPENCODE_SERVER_PASSWORD: password },
-        stdio: ['ignore', 'pipe', 'pipe']
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsVerbatimArguments: l.windowsVerbatimArguments,
+        windowsHide: true
       })
       let stderr = ''
       child.stderr?.on('data', (d) => (stderr = (stderr + String(d)).slice(-2000)))

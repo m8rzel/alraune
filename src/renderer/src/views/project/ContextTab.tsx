@@ -92,7 +92,7 @@ export function ContextTab() {
                     e.stopPropagation()
                     setEditInstr(null)
                   }
-                  if (e.key === 'Enter' && e.metaKey) void saveInstr()
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void saveInstr()
                 }}
                 placeholder="Antworte auf Deutsch. E-Mails nur nach Freigabe. Bei Code immer ein PR."
               />

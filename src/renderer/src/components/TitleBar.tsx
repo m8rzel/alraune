@@ -14,9 +14,10 @@ import { keysOf, withKeys } from '../lib/shortcuts'
 import { useStore } from '../lib/store'
 import { peekBusy } from '../lib/sidebarState'
 import { PLACE_LEFT } from './HeaderLead'
+import { IS_MAC } from '../lib/platform'
 
-/** Abstand der Leiste vom linken Fensterrand: rechts neben der Ampel, im Vollbild (ohne Ampel) weiter links. */
-export const TITLEBAR_LEFT = { traffic: 84, fullscreen: 12 } as const
+/** Abstand der Leiste vom linken Fensterrand: rechts neben der Ampel, im Vollbild und unter Windows/Linux (Fensterrahmen des Systems, keine Ampel) weiter links. */
+export const TITLEBAR_LEFT = { traffic: IS_MAC ? 84 : 12, fullscreen: 12 } as const
 /** Verzögerung beim Aufgleiten bzw. Wegfahren der eingeklappten Seitenleiste. */
 export const PEEK_DELAY = { open: 150, close: 300 } as const
 
