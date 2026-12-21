@@ -1,4 +1,4 @@
-// Seitenleiste nach claude.ai: Wortmarke, Ausblenden (mit Symbolleiste), Navigation, „Angepinnt“ (Projekte und Artefakte),
+// Seitenleiste nach claude.ai: Wortmarke, Ausblenden (mit Symbolleiste), Navigation (scrollt mit der Liste), „Angepinnt“ (Projekte und Artefakte),
 // „Chats“ (ohne Projekt) und „Letzte Elemente“ (Projekte und zuletzt geöffnete Artefakte gemischt, einklappbar), Kontozeile mit Kontomenü.
 // Docs und geplante Aufgaben stehen nicht mehr hier: beide sind Teil der Bibliothek.
 import { useRef, useState, type ReactNode } from 'react'
@@ -477,29 +477,31 @@ export function Sidebar({ overlay, shown }: { overlay?: boolean; shown?: boolean
       />}
       {/* Oben liegen Ampel und Titelleiste (Umschalter, Zurück/Vor) – hier nur Ziehfläche */}
       <div className="drag h-12 flex-none" />
-      <div className="flex flex-col gap-px px-2 py-1">
-        <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label="Neu" active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
-        <NavItem icon={<Search size={16} strokeWidth={1.8} />} label="Suchen" onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
-        <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label="Projekte" active={s.view === 'projects'} onClick={() => s.go('projects')} />
-        {/* immer da: „Aus Link übernehmen“ geht auch ohne Konto; die Liste selbst erst mit Speicherort und Schlüssel */}
-        <NavItem icon={<Users size={16} strokeWidth={1.8} />} label="Mit mir geteilt" active={s.view === 'shared'} onClick={() => s.go('shared')} extra={<SharedCount />} />
-        <NavItem
-          icon={<Library size={16} strokeWidth={1.8} />}
-          label="Deine Bibliothek"
-          active={s.view === 'library'}
-          onClick={() => s.go('library')}
-          extra={
-            <span className="-my-1 ml-auto hidden group-hover:flex" onClick={(e) => e.stopPropagation()}>
-              <MenuButton label="Etwas Neues erstellen" items={libItems} width={240} className="flex h-6 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
-                <Plus size={14} />
-              </MenuButton>
-            </span>
-          }
-        />
-      </div>
-
-      <InterruptedNotice />
+      {/* Navigation, Hinweis und Gruppen teilen sich einen Scrollbereich: die Navigation scrollt mit, fix bleiben nur
+          Ziehfläche oben und Kontozeile unten */}
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+        <div className="flex flex-col gap-px px-2 py-1">
+          <NavItem icon={<Plus size={16} strokeWidth={1.8} />} label="Neu" active={s.view === 'home'} onClick={() => s.go('home')} kbd={keysOf('new')} />
+          <NavItem icon={<Search size={16} strokeWidth={1.8} />} label="Suchen" onClick={() => s.setDialog({ kind: 'search' })} kbd={keysOf('search')} />
+          <NavItem icon={<SquareStack size={16} strokeWidth={1.8} />} label="Projekte" active={s.view === 'projects'} onClick={() => s.go('projects')} />
+          {/* immer da: „Aus Link übernehmen“ geht auch ohne Konto; die Liste selbst erst mit Speicherort und Schlüssel */}
+          <NavItem icon={<Users size={16} strokeWidth={1.8} />} label="Mit mir geteilt" active={s.view === 'shared'} onClick={() => s.go('shared')} extra={<SharedCount />} />
+          <NavItem
+            icon={<Library size={16} strokeWidth={1.8} />}
+            label="Deine Bibliothek"
+            active={s.view === 'library'}
+            onClick={() => s.go('library')}
+            extra={
+              <span className="-my-1 ml-auto hidden group-hover:flex" onClick={(e) => e.stopPropagation()}>
+                <MenuButton label="Etwas Neues erstellen" items={libItems} width={240} className="flex h-6 w-6 items-center justify-center rounded-md text-muted hover:bg-active hover:text-ink">
+                  <Plus size={14} />
+                </MenuButton>
+              </span>
+            }
+          />
+        </div>
+
+        <InterruptedNotice />
         <Group id="pinned" label="Angepinnt" count={pinned.length + pinnedArts.length}>
           {pinned.map((p, i) => (
             <ProjectRow key={p.id} p={p} a={activityOf(activity, p.id)} hotkey={pinnedKey(i)} share={shares[p.id]} />
