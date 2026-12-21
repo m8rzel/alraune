@@ -96,13 +96,13 @@ Neutrale Graustufen, **ein** Akzent. Alle Werte stehen als Tokens in `src/render
 
 | Rolle | Hell | Dunkel |
 |---|---|---|
-| Hintergrund | `#FFFFFF` | `#0E0E10` |
-| Seitenleiste | `#F5F5F6` | `#0B0B0D` |
-| Fläche | `#F5F5F6` | `#161618` |
-| Erhöht | `#F0F0F2` | `#1F1F23` |
-| Linie | `#E2E2E5` | `#2A2A2E` |
+| Hintergrund | `#FFFFFF` | `#1B1B1E` |
+| Seitenleiste | `#F5F5F6` | `#161619` |
+| Fläche | `#F5F5F6` | `#232327` |
+| Erhöht | `#F0F0F2` | `#2B2B30` |
+| Linie | `#E2E2E5` | `#35353B` |
 | Text | `#111113` | `#EDEDEF` |
-| Text gedämpft | `#5F5F67` | `#9A9AA2` |
+| Text gedämpft | `#5F5F67` | `#A3A3AB` |
 
 - **Akzent Signalblau `#3E63FF`** mit weißer Schrift (Kontrast 4,7:1), nur für Hauptknopf, aktive Auswahl,
   Fokusring und Links. Als Text/Link im Dunkeln `#7B93FF` (6,9:1), weil `#3E63FF` dort nur 4,1:1 hätte.
